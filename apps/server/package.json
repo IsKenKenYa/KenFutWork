@@ -47,7 +47,7 @@
     "node-unrar-js": "2.0.2",
     "openai": "^7.41.0",
     "oracledb": "^26.1.0",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "pdfjs-dist": "5.4.296",
     "pg": "^8.23.1",
     "pngjs": "^7.0.0",
@@ -55,7 +55,7 @@
     "sharp": "^0.35.5",
     "sherpa-onnx-node": "^1.13.8",
     "ssh2": "^1.17.0",
-    "tar": "^7.5.22",
+    "tar": "^8.0.2",
     "undici": "^8.12.3",
     "xlsx": "^0.18.5",
     "zod": "^4.6.7"
@@ -69,7 +69,7 @@
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.15",
     "vitest": "^4.1.12",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "scripts": {
     "api:spec": "node --import tsx ./src/openapi/generate.ts",
