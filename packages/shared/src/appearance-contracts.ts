@@ -66,6 +66,25 @@ export const APPEARANCE_CANVAS_PRESET_IDS = [
   "darkroom",
   "swiss",
 ] as const;
+/** 内置壁纸预设 ID（均为纯 CSS 多层光学构图，零外链且支持 WebGL2 液态玻璃折射）。 */
+export const APPEARANCE_WALLPAPER_PRESET_IDS = [
+  "none",
+  "prism-silk",
+  "aurora-mist",
+  "warm-dunes",
+  "studio-glass",
+  "deep-ocean",
+] as const;
+export const APPEARANCE_WALLPAPER_KINDS = ["none", "preset", "custom"] as const;
+export const APPEARANCE_WALLPAPER_LIMITS = {
+  minOpacity: 15,
+  maxOpacity: 100,
+  defaultOpacity: 72,
+  minBlurPx: 0,
+  maxBlurPx: 32,
+  defaultBlurPx: 0,
+  maxUrlLength: 2048,
+} as const;
 /** 主题包大区规范：缺省继承 global，后续扩展局部混搭模式直接复用此结构。 */
 export const APPEARANCE_THEME_ZONES = [
   "global",
@@ -88,6 +107,27 @@ const THEME_ID_REGEX = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const HEX_COLOR_REGEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const CSS_VAR_NAME_REGEX = /^--[a-zA-Z0-9-]+$/;
 const UNSAFE_CSS_VALUE_REGEX = /[;{}]|url\s*\(|expression\s*\(|@import/i;
+const UNSAFE_WALLPAPER_URL_CHARS = /["'()\\;\r\n{}<>]/;
+
+const HTTP_WALLPAPER_URL_REGEX =
+  /^https?:\/\/[^/\s?#]+(?::\d{1,5})?(?:[/?#][^\s]*)?$/i;
+
+/** 校验外部壁纸地址安全性：仅允许 http(s) 链接或站内单斜杠相对路径，拒绝 data:/javascript: 与 CSS 注入字符。 */
+export function isSafeAppearanceWallpaperUrl(raw: string): boolean {
+  const value = raw.trim();
+  if (
+    value.length === 0 ||
+    value.length > APPEARANCE_WALLPAPER_LIMITS.maxUrlLength ||
+    UNSAFE_WALLPAPER_URL_CHARS.test(value) ||
+    /\s/.test(value)
+  ) {
+    return false;
+  }
+  if (value.startsWith("/") && !value.startsWith("//")) {
+    return true;
+  }
+  return HTTP_WALLPAPER_URL_REGEX.test(value);
+}
 
 const BUILTIN_STYLE_PACK_SET = new Set<string>(BUILTIN_STYLE_PACK_IDS);
 
@@ -298,6 +338,48 @@ export const appearanceCanvasSyncSchema = z.object({
 
 export type AppearanceCanvasSync = z.infer<typeof appearanceCanvasSyncSchema>;
 
+export const appearanceWallpaperPresetIdSchema = z.enum(
+  APPEARANCE_WALLPAPER_PRESET_IDS,
+);
+export type AppearanceWallpaperPresetId = z.infer<
+  typeof appearanceWallpaperPresetIdSchema
+>;
+
+export const appearanceWallpaperKindSchema = z.enum(APPEARANCE_WALLPAPER_KINDS);
+export type AppearanceWallpaperKind = z.infer<
+  typeof appearanceWallpaperKindSchema
+>;
+
+export const appearanceWallpaperSchema = z.object({
+  kind: appearanceWallpaperKindSchema.default("none"),
+  presetId: appearanceWallpaperPresetIdSchema.default("none"),
+  customUrl: z
+    .string()
+    .trim()
+    .max(APPEARANCE_WALLPAPER_LIMITS.maxUrlLength)
+    .refine(isSafeAppearanceWallpaperUrl, {
+      message: "壁纸链接仅支持 http(s) 地址或站内相对路径。",
+    })
+    .nullable()
+    .default(null),
+  /** 是否使用本机上传并存储在浏览器本地数据库的壁纸图片（不写入服务端 JSON）。 */
+  hasLocalImage: z.boolean().default(false),
+  opacity: z
+    .number()
+    .int()
+    .min(APPEARANCE_WALLPAPER_LIMITS.minOpacity)
+    .max(APPEARANCE_WALLPAPER_LIMITS.maxOpacity)
+    .default(APPEARANCE_WALLPAPER_LIMITS.defaultOpacity),
+  blurPx: z
+    .number()
+    .int()
+    .min(APPEARANCE_WALLPAPER_LIMITS.minBlurPx)
+    .max(APPEARANCE_WALLPAPER_LIMITS.maxBlurPx)
+    .default(APPEARANCE_WALLPAPER_LIMITS.defaultBlurPx),
+});
+
+export type AppearanceWallpaper = z.infer<typeof appearanceWallpaperSchema>;
+
 export const DEFAULT_APPEARANCE_SETTINGS = {
   schemaVersion: APPEARANCE_SCHEMA_VERSION,
   colorMode: "system" as AppearanceColorMode,
@@ -325,6 +407,14 @@ export const DEFAULT_APPEARANCE_SETTINGS = {
     followWorkbench: true,
     overrideThemeId: null as string | null,
   },
+  wallpaper: {
+    kind: "none" as AppearanceWallpaperKind,
+    presetId: "none" as AppearanceWallpaperPresetId,
+    customUrl: null as string | null,
+    hasLocalImage: false,
+    opacity: APPEARANCE_WALLPAPER_LIMITS.defaultOpacity,
+    blurPx: APPEARANCE_WALLPAPER_LIMITS.defaultBlurPx,
+  },
   customThemes: [] as AppearanceCustomTheme[],
 };
 
@@ -346,6 +436,9 @@ export const appearanceSettingsSchema = z.object({
   layout: appearanceLayoutSchema.default(DEFAULT_APPEARANCE_SETTINGS.layout),
   canvasSync: appearanceCanvasSyncSchema.default(
     DEFAULT_APPEARANCE_SETTINGS.canvasSync,
+  ),
+  wallpaper: appearanceWallpaperSchema.default(
+    DEFAULT_APPEARANCE_SETTINGS.wallpaper,
   ),
   customThemes: z
     .array(appearanceCustomThemeSchema)
@@ -395,6 +488,34 @@ export const appearanceSettingsPatchSchema = z
       .object({
         followWorkbench: z.boolean().optional(),
         overrideThemeId: z.string().trim().min(1).max(48).nullable().optional(),
+      })
+      .optional(),
+    wallpaper: z
+      .object({
+        kind: appearanceWallpaperKindSchema.optional(),
+        presetId: appearanceWallpaperPresetIdSchema.optional(),
+        customUrl: z
+          .string()
+          .trim()
+          .max(APPEARANCE_WALLPAPER_LIMITS.maxUrlLength)
+          .refine(isSafeAppearanceWallpaperUrl, {
+            message: "壁纸链接仅支持 http(s) 地址或站内相对路径。",
+          })
+          .nullable()
+          .optional(),
+        hasLocalImage: z.boolean().optional(),
+        opacity: z
+          .number()
+          .int()
+          .min(APPEARANCE_WALLPAPER_LIMITS.minOpacity)
+          .max(APPEARANCE_WALLPAPER_LIMITS.maxOpacity)
+          .optional(),
+        blurPx: z
+          .number()
+          .int()
+          .min(APPEARANCE_WALLPAPER_LIMITS.minBlurPx)
+          .max(APPEARANCE_WALLPAPER_LIMITS.maxBlurPx)
+          .optional(),
       })
       .optional(),
     customThemes: z
@@ -534,6 +655,31 @@ export function mergeAppearanceSettings(
                 : {}),
               ...(patch.canvasSync.overrideThemeId !== undefined
                 ? { overrideThemeId: patch.canvasSync.overrideThemeId }
+                : {}),
+            },
+          }
+        : {}),
+      ...(patch.wallpaper !== undefined
+        ? {
+            wallpaper: {
+              ...current.wallpaper,
+              ...(patch.wallpaper.kind !== undefined
+                ? { kind: patch.wallpaper.kind }
+                : {}),
+              ...(patch.wallpaper.presetId !== undefined
+                ? { presetId: patch.wallpaper.presetId }
+                : {}),
+              ...(patch.wallpaper.customUrl !== undefined
+                ? { customUrl: patch.wallpaper.customUrl }
+                : {}),
+              ...(patch.wallpaper.hasLocalImage !== undefined
+                ? { hasLocalImage: patch.wallpaper.hasLocalImage }
+                : {}),
+              ...(patch.wallpaper.opacity !== undefined
+                ? { opacity: patch.wallpaper.opacity }
+                : {}),
+              ...(patch.wallpaper.blurPx !== undefined
+                ? { blurPx: patch.wallpaper.blurPx }
                 : {}),
             },
           }

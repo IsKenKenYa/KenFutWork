@@ -38981,6 +38981,14 @@
                     "followWorkbench": true,
                     "overrideThemeId": null
                   },
+                  "wallpaper": {
+                    "kind": "none",
+                    "presetId": "none",
+                    "customUrl": null,
+                    "hasLocalImage": false,
+                    "opacity": 72,
+                    "blurPx": 0
+                  },
                   "customThemes": []
                 },
                 "type": "object",
@@ -39189,6 +39197,77 @@
                     "required": [
                       "followWorkbench",
                       "overrideThemeId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "wallpaper": {
+                    "default": {
+                      "kind": "none",
+                      "presetId": "none",
+                      "customUrl": null,
+                      "hasLocalImage": false,
+                      "opacity": 72,
+                      "blurPx": 0
+                    },
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "default": "none",
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "preset",
+                          "custom"
+                        ]
+                      },
+                      "presetId": {
+                        "default": "none",
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "prism-silk",
+                          "aurora-mist",
+                          "warm-dunes",
+                          "studio-glass",
+                          "deep-ocean"
+                        ]
+                      },
+                      "customUrl": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2048
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "hasLocalImage": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "opacity": {
+                        "default": 72,
+                        "type": "integer",
+                        "minimum": 15,
+                        "maximum": 100
+                      },
+                      "blurPx": {
+                        "default": 0,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 32
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "presetId",
+                      "customUrl",
+                      "hasLocalImage",
+                      "opacity",
+                      "blurPx"
                     ],
                     "additionalProperties": false
                   },
@@ -39488,6 +39567,7 @@
                   "geometry",
                   "layout",
                   "canvasSync",
+                  "wallpaper",
                   "customThemes"
                 ],
                 "additionalProperties": false
@@ -41029,6 +41109,54 @@
                         "type": "null"
                       }
                     ]
+                  }
+                }
+              },
+              "wallpaper": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "preset",
+                      "custom"
+                    ]
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "prism-silk",
+                      "aurora-mist",
+                      "warm-dunes",
+                      "studio-glass",
+                      "deep-ocean"
+                    ]
+                  },
+                  "customUrl": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "hasLocalImage": {
+                    "type": "boolean"
+                  },
+                  "opacity": {
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 100
+                  },
+                  "blurPx": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 32
                   }
                 }
               },
@@ -61707,6 +61835,14 @@
                         "followWorkbench": true,
                         "overrideThemeId": null
                       },
+                      "wallpaper": {
+                        "kind": "none",
+                        "presetId": "none",
+                        "customUrl": null,
+                        "hasLocalImage": false,
+                        "opacity": 72,
+                        "blurPx": 0
+                      },
                       "customThemes": []
                     },
                     "type": "object",
@@ -61915,6 +62051,77 @@
                         "required": [
                           "followWorkbench",
                           "overrideThemeId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "wallpaper": {
+                        "default": {
+                          "kind": "none",
+                          "presetId": "none",
+                          "customUrl": null,
+                          "hasLocalImage": false,
+                          "opacity": 72,
+                          "blurPx": 0
+                        },
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "default": "none",
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "preset",
+                              "custom"
+                            ]
+                          },
+                          "presetId": {
+                            "default": "none",
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "prism-silk",
+                              "aurora-mist",
+                              "warm-dunes",
+                              "studio-glass",
+                              "deep-ocean"
+                            ]
+                          },
+                          "customUrl": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 2048
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "hasLocalImage": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "opacity": {
+                            "default": 72,
+                            "type": "integer",
+                            "minimum": 15,
+                            "maximum": 100
+                          },
+                          "blurPx": {
+                            "default": 0,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 32
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "presetId",
+                          "customUrl",
+                          "hasLocalImage",
+                          "opacity",
+                          "blurPx"
                         ],
                         "additionalProperties": false
                       },
@@ -62214,6 +62421,7 @@
                       "geometry",
                       "layout",
                       "canvasSync",
+                      "wallpaper",
                       "customThemes"
                     ],
                     "additionalProperties": false

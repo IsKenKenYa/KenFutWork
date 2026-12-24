@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   APPEARANCE_CUSTOM_THEMES_MAX,
   APPEARANCE_FONT_SIZE_LIMITS,
+  APPEARANCE_WALLPAPER_LIMITS,
   appearanceCustomThemeSchema,
   appearanceSettingsPatchSchema,
   appearanceSettingsSchema,
   DEFAULT_APPEARANCE_SETTINGS,
   DEFAULT_STYLE_PACK_ID,
+  isSafeAppearanceWallpaperUrl,
   mergeAppearanceSettings,
   parseAppearanceSettings,
 } from "./appearance-contracts.js";
@@ -197,5 +199,52 @@ describe("appearance-contracts", () => {
     expect(parseAppearanceSettings({ colorMode: "neon-purple" })).toEqual(
       DEFAULT_APPEARANCE_SETTINGS,
     );
+  });
+
+  it("壁纸配置校验安全 URL、强度与模糊边界，局部合并保留其余字段", () => {
+    expect(isSafeAppearanceWallpaperUrl("https://example.test/bg.jpg")).toBe(
+      true,
+    );
+    expect(isSafeAppearanceWallpaperUrl("/wallpapers/studio.webp")).toBe(true);
+    for (const unsafe of [
+      "javascript:alert(1)",
+      "data:image/png;base64,AAAA",
+      "//evil.example.test/x.png",
+      'https://example.test/a.png")',
+      "https://example.test/a.png;background:red",
+    ]) {
+      expect(isSafeAppearanceWallpaperUrl(unsafe)).toBe(false);
+    }
+
+    const base = appearanceSettingsSchema.parse({
+      wallpaper: {
+        kind: "preset",
+        presetId: "prism-silk",
+        opacity: 80,
+        blurPx: 4,
+      },
+    });
+    const merged = mergeAppearanceSettings(base, {
+      wallpaper: { blurPx: 12 },
+    });
+    expect(merged.wallpaper).toEqual({
+      kind: "preset",
+      presetId: "prism-silk",
+      customUrl: null,
+      hasLocalImage: false,
+      opacity: 80,
+      blurPx: 12,
+    });
+
+    expect(
+      appearanceSettingsPatchSchema.safeParse({
+        wallpaper: { opacity: APPEARANCE_WALLPAPER_LIMITS.minOpacity - 1 },
+      }).success,
+    ).toBe(false);
+    expect(
+      appearanceSettingsPatchSchema.safeParse({
+        wallpaper: { blurPx: APPEARANCE_WALLPAPER_LIMITS.maxBlurPx + 1 },
+      }).success,
+    ).toBe(false);
   });
 });
