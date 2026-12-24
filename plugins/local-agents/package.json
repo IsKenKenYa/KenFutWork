@@ -1,7 +1,7 @@
 {
   "name": "kenfutwork-local-agents",
   "version": "1.0.0",
-  "description": "智能体团队插件：统一接入本机 DeepSeek Harness、OpenCode、Command Code、Claude Code、Codex、Antigravity 等全部 CLI 智能体与云端 API 供应商；通过宿主回环 MCP 工具桥保留全部技能、MCP、插件与画布能力；支持按会话切换智能体与侧栏群聊协作。",
+  "description": "智能体团队插件：接入本机各类智能体，支持在会话中选择不同智能体、切换模型来源与创建多智能体群聊协作。",
   "type": "module",
   "main": "index.js",
   "files": [
@@ -9,6 +9,8 @@
     "cordis.patch.yml",
     "README.md",
     "assets/icon.svg",
+    "assets/kenfutwork-logo.svg",
+    "assets/brand-icons.js",
     "assets/panel.html",
     "assets/panel.js"
   ],

@@ -109,9 +109,18 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | 上游 | [milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot)，固定提交 `f5cd8f9b3db3ef629d971f8ee2913a20f02a25bf` |
 | 版权人 | Copyright 2026 Supamaus Software Private Limited and OpenMausBot contributors；部分 Antigravity ACP 行为改编自 T3 Code（Copyright 2026 T3 Tools Inc.，MIT） |
 | 许可 | Apache License 2.0（严格排除 `enterprise/` 商业专有目录与使用 `@cursor/sdk` 专有依赖的 `server/drivers/grok-build/`） |
-| 使用位置 | `apps/server/src/agent/harness/acp-client.ts`、`apps/server/src/agent/harness/drivers/acp-specs.ts`、`apps/server/src/agent/harness/drivers/claude-code.ts`、`apps/server/src/agent/harness/drivers/codex.ts`、`apps/server/src/agent/harness/drivers/muse-code.ts`、`apps/server/src/agent/harness/cli-detection.ts` |
-| 义务履行 | 仓库保留上游完整许可与声明文本：`licenses/openmausbot-LICENSE.txt`、`licenses/openmausbot-NOTICE.txt`；每个经修改或重写的驱动文件头部均注明源自 OpenMausBot Apache-2.0 且已修改；不使用 OpenMausBot / MausBot 名称与吉祥物商标 |
+| 使用位置 | `apps/server/src/agent/harness/acp-client.ts`、`apps/server/src/agent/harness/drivers/acp-specs.ts`、`apps/server/src/agent/harness/drivers/claude-code.ts`、`apps/server/src/agent/harness/drivers/codex.ts`、`apps/server/src/agent/harness/drivers/muse-code.ts`、`apps/server/src/agent/harness/cli-detection.ts`；品牌矢量图标来自 `src/components/ProviderIcons.tsx` 与 `src/components/HermesMark.tsx`，分别汇总于 `apps/web/src/components/workbench/zcode/lib/agentBrandSvgs.ts` 与 `plugins/local-agents/assets/brand-icons.js` |
+| 义务履行 | 仓库保留上游完整许可与声明文本：`licenses/openmausbot-LICENSE.txt`、`licenses/openmausbot-NOTICE.txt`；每个经修改或重写的驱动与图标文件头部均注明源自 OpenMausBot Apache-2.0 且已修改；不使用 OpenMausBot / MausBot 名称与吉祥物商标 |
 | 商标 | OpenMausBot / MausBot 及各 CLI 品牌名归各自权利人，Apache-2.0 第 6 条不授予商标权 |
+
+### A12. Lobe Icons 智能体品牌矢量图标（MIT）
+
+| 项 | 内容 |
+| --- | --- |
+| 上游 | [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons)（`@lobehub/icons-static-svg`）：`cline.svg`、`minimax-color.svg`、`qoder.svg`、`gemini-color.svg` |
+| 许可与版权 | MIT，Copyright (c) 2024 LobeHub |
+| 使用位置 | `apps/web/src/components/workbench/zcode/lib/agentBrandSvgs.ts`、`plugins/local-agents/assets/brand-icons.js`（仅作对应智能体名称旁的指示性标识，修改为内联独立 SVG 字符串并加前缀区分渐变 id） |
+| 商标 | Cline、MiniMax、Qoder、Google Gemini 等商标归各自权利人，MIT 许可仅覆盖图标文件本身，不授予商标权 |
 
 ### A10. Claude Code 官方市场清单测试夹具（Anthropic 公开数据）
 
