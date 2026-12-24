@@ -1,6 +1,7 @@
 import type {
   GroupChatCreateRequest,
   GroupChatSummary,
+  GroupChatUpdateRequest,
   GroupMember,
   HarnessIconKind,
   RegisteredHarnessProviderSummary,
@@ -113,6 +114,36 @@ export async function createGroupChat(
       error?: { message?: string };
     } | null;
     return { ok: false, message: body?.error?.message ?? "创建群聊失败" };
+  }
+  const parsed = groupChatSummarySchema.safeParse(await response.json());
+  if (!parsed.success) {
+    return { ok: false, message: "响应格式无效" };
+  }
+  return { ok: true, group: parsed.data };
+}
+
+/** 更新群聊置顶、重命名、归档或未读状态。 */
+export async function updateGroupChat(
+  conversationId: string,
+  patch: GroupChatUpdateRequest,
+  fetchImpl: typeof fetch = fetch,
+): Promise<
+  { ok: true; group: GroupChatSummary } | { ok: false; message: string }
+> {
+  const response = await fetchImpl(
+    apiUrl(`/api/group-chats/${encodeURIComponent(conversationId)}`),
+    {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+  );
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    return { ok: false, message: body?.error?.message ?? "更新群聊失败" };
   }
   const parsed = groupChatSummarySchema.safeParse(await response.json());
   if (!parsed.success) {

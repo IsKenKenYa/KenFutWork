@@ -6,7 +6,8 @@
  * 修改说明：统一收敛为 KenFutWork `AcpDriverSpec`，保留各 CLI 自带原生工具。
  */
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AcpDriverSpec } from "../acp-client.js";
 
@@ -50,10 +51,15 @@ function hasDeepSeekCredential(
   }
 }
 
-function deepseekWireValue(model: string): string {
+function deepseekWireValue(model: string, authMode?: string): string {
   const slash = model.indexOf("/");
-  if (slash <= 0 || slash === model.length - 1) return model;
-  return JSON.stringify([model.slice(0, slash), model.slice(slash + 1)]);
+  if (slash > 0 && slash < model.length - 1) {
+    return JSON.stringify([model.slice(0, slash), model.slice(slash + 1)]);
+  }
+  if (authMode === "host-provider") {
+    return JSON.stringify(["deepseek-official", model]);
+  }
+  return model;
 }
 
 export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
@@ -74,6 +80,49 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
       ...(apiKey ? { DEEPSEEK_API_KEY: apiKey } : {}),
       ...(baseUrl ? { DEEPSEEK_BASE_URL: baseUrl } : {}),
     }),
+    // dsh 的 ~/.dsh/settings.yaml 与 .credentials.yaml 优先级高于 env，
+    // 切换 KenFutWork 模型时必须使用隔离临时 DSH_HOME，避免误打到用户自有配置端点。
+    async prepareHostProviderLaunch({ apiKey, baseUrl, model, protocol }) {
+      if (protocol === "anthropic") {
+        throw new Error(
+          "DeepSeek Harness 当前仅支持 OpenAI 兼容协议供应商，请切换供应商或使用内置引擎。",
+        );
+      }
+      const effectiveModel = model?.trim();
+      if (!effectiveModel) {
+        throw new Error(
+          "DeepSeek Harness 使用 KenFutWork 模型时缺少可用模型 ID，请先在供应商中选择模型。",
+        );
+      }
+      const effectiveBaseUrl = baseUrl?.trim() || "https://api.deepseek.com";
+      const tempHome = await mkdtemp(join(tmpdir(), "kenfutwork-dsh-"));
+      const settingsYaml = [
+        "agent-default-model:",
+        "  provider: deepseek-official",
+        `  model: ${JSON.stringify(effectiveModel)}`,
+        "llm-deepseek:",
+        `  baseURL: ${JSON.stringify(effectiveBaseUrl)}`,
+        "  models:",
+        `    - id: ${JSON.stringify(effectiveModel)}`,
+        `      name: ${JSON.stringify(effectiveModel)}`,
+        "      contextWindow: 128000",
+        "      inputModalities:",
+        "        - text",
+        "",
+      ].join("\n");
+      await writeFile(join(tempHome, "settings.yaml"), settingsYaml, {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+      return {
+        env: {
+          DSH_HOME: tempHome,
+          DEEPSEEK_BASE_URL: effectiveBaseUrl,
+          ...(apiKey ? { DEEPSEEK_API_KEY: apiKey } : {}),
+        },
+        cleanup: () => rm(tempHome, { recursive: true, force: true }),
+      };
+    },
   },
   {
     id: "opencode",
@@ -97,6 +146,10 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     credentialEnv: ["OPENCODE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"],
     nativeConfigDirs: [".config/opencode", ".local/share/opencode"],
     selectModelConfigId: "model",
+    formatModelWireValue: (model, authMode) =>
+      authMode === "host-provider" && !model.startsWith("kenfutwork/")
+        ? `kenfutwork/${model}`
+        : model,
     hostProviderEnv: ({ apiKey, baseUrl, protocol }) =>
       protocol === "anthropic"
         ? {
@@ -109,6 +162,48 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
               : {}),
             ...(baseUrl ? { OPENAI_BASE_URL: baseUrl } : {}),
           },
+    // OpenCode v1.18+ 通过 OPENCODE_CONFIG_CONTENT 注入自定义供应商；
+    // 同时清理继承的 API Key / BASE_URL 环境变量，确保严格使用宿主选择的供应商与模型。
+    prepareHostProviderLaunch({ apiKey, baseUrl, model, protocol }) {
+      const effectiveModel = model?.trim();
+      if (!effectiveModel) {
+        throw new Error(
+          "OpenCode 使用 KenFutWork 模型时缺少可用模型 ID，请先在供应商中选择模型。",
+        );
+      }
+      const npm =
+        protocol === "anthropic"
+          ? "@ai-sdk/anthropic"
+          : "@ai-sdk/openai-compatible";
+      const options: Record<string, string> = {};
+      if (baseUrl?.trim()) options.baseURL = baseUrl.trim();
+      if (apiKey?.trim()) options.apiKey = apiKey.trim();
+      const content = {
+        model: `kenfutwork/${effectiveModel}`,
+        provider: {
+          kenfutwork: {
+            npm,
+            name: "KenFutWork",
+            options,
+            models: {
+              [effectiveModel]: { name: effectiveModel },
+            },
+          },
+        },
+      };
+      return {
+        unsetEnv: [
+          "OPENCODE_API_KEY",
+          "OPENAI_API_KEY",
+          "ANTHROPIC_API_KEY",
+          "OPENAI_BASE_URL",
+          "ANTHROPIC_BASE_URL",
+        ],
+        env: {
+          OPENCODE_CONFIG_CONTENT: JSON.stringify(content),
+        },
+      };
+    },
   },
   {
     id: "command-code",
@@ -190,6 +285,17 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "copilot",
     cliNames: ["copilot"],
     spawnArgs: () => ["--acp"],
+    // VS Code 自带的 copilot-shim\copilot.exe 在未安装真实 Copilot CLI 时 --version 返回退出码 127。
+    validateDetected: (detected) => {
+      if (detected.version?.trim()) return { ok: true };
+      const isVsCodeShim = /copilot-shim/iu.test(detected.binaryPath);
+      return {
+        ok: false,
+        reason: isVsCodeShim
+          ? "未安装 GitHub Copilot CLI（检测到 VS Code 占位启动器，请在终端运行 copilot 完成安装）。"
+          : "未安装可用的 GitHub Copilot CLI。",
+      };
+    },
     loginHint: "请先完成 GitHub Copilot 登录。",
     authModes: ["native"],
     nativeConfigDirs: [".copilot"],

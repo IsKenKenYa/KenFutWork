@@ -157,15 +157,34 @@ export function WorkspaceTimelineTasksSection({
   const remoteTimelineHasMoreByWorkspaceKey = useRemoteTimelineTaskStore(
     (state) => state.hasMoreByWorkspaceKey,
   );
+  const localWorkspaceKeys = useMemo(
+    () =>
+      new Set(
+        scopedWorkspaceTabs.map((tab) =>
+          buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity),
+        ),
+      ),
+    [scopedWorkspaceTabs],
+  );
   const remoteWorkspaceKeys = useMemo(
     () => [
       ...new Set(
         workspaceTabs
-          .filter((tab) => tab.workspaceIdentity || tab.remoteTarget || tab.remoteSessionId)
-          .map((tab) => buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity)),
+          .filter(
+            (tab) =>
+              (tab.remoteTarget ||
+                tab.remoteSessionId ||
+                tab.workspaceIdentity) &&
+              !localWorkspaceKeys.has(
+                buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity),
+              ),
+          )
+          .map((tab) =>
+            buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity),
+          ),
       ),
     ],
-    [workspaceTabs],
+    [localWorkspaceKeys, workspaceTabs],
   );
   const remoteItems = useMemo(() => {
     return remoteWorkspaceKeys.flatMap(
@@ -173,7 +192,16 @@ export function WorkspaceTimelineTasksSection({
     );
   }, [remoteTimelineItemsByWorkspaceKey, remoteWorkspaceKeys]);
   const sortedItems = useMemo(() => {
-    return [...localItems, ...remoteItems].sort((left, right) =>
+    const deduped = new Map<string, ZCodeTaskMeta>();
+    for (const item of [...localItems, ...remoteItems]) {
+      const key = buildTimelineItemKey(
+        item.workspacePath,
+        item.taskId,
+        item.workspaceIdentity,
+      );
+      if (!deduped.has(key)) deduped.set(key, item);
+    }
+    return [...deduped.values()].sort((left, right) =>
       compareZCodeTaskListItems(left, right, taskSortBy),
     );
   }, [localItems, remoteItems, taskSortBy]);
@@ -226,16 +254,9 @@ export function WorkspaceTimelineTasksSection({
   const remoteHasMore = remoteWorkspaceKeys.some(
     (workspaceKey) => remoteTimelineHasMoreByWorkspaceKey[workspaceKey],
   );
-  const syncingRemoteWorkspaces = workspaceTabs.some((tab) => {
-    if (!tab.workspaceIdentity && !tab.remoteTarget && !tab.remoteSessionId) {
-      return false;
-    }
-    return Boolean(
-      remoteTimelineLoadingByWorkspaceKey[
-        buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity)
-      ],
-    );
-  });
+  const syncingRemoteWorkspaces = remoteWorkspaceKeys.some((workspaceKey) =>
+    Boolean(remoteTimelineLoadingByWorkspaceKey[workspaceKey]),
+  );
   const loading = localLoading || syncingRemoteWorkspaces;
   const hasKnownMore = localHasMore || remoteHasMore || total > items.length;
   const currentLimitFilled = sortedItems.length >= visibleTaskLimit;

@@ -17722,6 +17722,75 @@
       }
     },
     "/api/group-chats/{id}": {
+      "patch": {
+        "operationId": "patchGroupChatsById",
+        "summary": "更新群聊组织状态与名称",
+        "description": "支持对群聊执行置顶/取消置顶、重命名、归档与未读标记更新，与普通任务组织状态共享持久化存储。",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/groupChatUpdateRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/groupChatSummarySchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deleteGroupChatsById",
         "summary": "删除多 Agent 群聊",
@@ -38291,6 +38360,15 @@
                     "additionalProperties": false
                   }
                 },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "archived": {
+                  "type": "boolean"
+                },
+                "unread": {
+                  "type": "boolean"
+                },
                 "updatedAt": {
                   "type": "string"
                 }
@@ -38441,6 +38519,15 @@
               "additionalProperties": false
             }
           },
+          "pinned": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "unread": {
+            "type": "boolean"
+          },
           "updatedAt": {
             "type": "string"
           }
@@ -38455,6 +38542,27 @@
           "groupMembers",
           "updatedAt"
         ],
+        "additionalProperties": false
+      },
+      "groupChatUpdateRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "unread": {
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       },
       "harnessProviderListResponseSchema": {
@@ -67845,6 +67953,38 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "speed": {
+                        "type": "object",
+                        "properties": {
+                          "avgTokensPerSecond": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lastTokensPerSecond": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "avgTokensPerSecond",
+                          "lastTokensPerSecond"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [

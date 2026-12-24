@@ -514,7 +514,10 @@ export function getSidePaneTabTitle(
     );
   }
   if (tab.type === "selection-side-chat") {
-    return `${formatMessage({ id: "sidePane.selectionChat" })} ${tab.ordinal}`;
+    return (
+      tab.title?.trim() ||
+      `${formatMessage({ id: "sidePane.selectionChat" })} ${tab.ordinal}`
+    );
   }
   if (tab.type === "subagent-session") {
     return tab.title?.trim() || formatMessage({ id: "sidePane.subagent" });

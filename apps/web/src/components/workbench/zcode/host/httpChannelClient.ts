@@ -7,6 +7,7 @@ import {
   canvasDocumentUpdatedMessageSchema,
   clampCodeUiReconnectDelayMs,
   codeGoalControlStateSchema,
+  codeTaskOrganizationArgsSchema,
   codeUiWorkspaceSchema,
   isPluginIconResourceReference,
   type ProjectDirectoryRelinkSnapshot,
@@ -41,6 +42,13 @@ import {
   DirectoryChoiceCancelledError,
 } from "./ProjectDirectoryChoice";
 import { notifyPluginInventoryChanged } from "./parentBridge";
+import { captureTaskPinCall, readTaskPinResult } from "./taskPinRpc";
+import {
+  captureTaskRenameCall,
+  runTaskRenameCall,
+  type TaskRenameCall,
+} from "./taskRenameRpc";
+import { captureTaskUnreadCall, readTaskUnreadResult } from "./taskUnreadRpc";
 import { TaskWorkspaceRegistry } from "./taskWorkspaceRegistry";
 import { RemoteServiceAccess } from "./upstream/remoteServiceAccess";
 import { readSharedBootstrapSlice } from "./workbenchBootstrapShared";
@@ -1174,13 +1182,203 @@ export class CodeHttpChannelClient implements IChannelClient {
     return [{ ...first, viewerScope }, ...values.slice(1)];
   }
 
+  private static readonly STRICT_TASK_ORG_METHODS = new Set([
+    "setTaskPinned",
+    "setTaskUnread",
+    "archiveTask",
+    "unarchiveTask",
+    "deleteArchivedTask",
+    "renameTask",
+  ]);
+
+  private async hydrateTaskOrganizationArgs(
+    service: string,
+    method: string,
+    rawArgs: unknown,
+  ): Promise<unknown> {
+    if (
+      service !== ServiceChannels.ZCodeTask ||
+      !CodeHttpChannelClient.STRICT_TASK_ORG_METHODS.has(method) ||
+      !Array.isArray(rawArgs) ||
+      !rawArgs[0] ||
+      typeof rawArgs[0] !== "object" ||
+      Array.isArray(rawArgs[0])
+    ) {
+      return rawArgs;
+    }
+    const first = rawArgs[0] as Record<string, unknown>;
+    const taskId = typeof first.taskId === "string" ? first.taskId : null;
+    if (!taskId) return rawArgs;
+
+    let obs = this.workspaces.taskObservation(taskId);
+    const needsPin =
+      method === "setTaskPinned" &&
+      typeof first.observedPinRevision !== "number";
+    const needsUnread =
+      method === "setTaskUnread" &&
+      typeof first.observedLastUnreadAt !== "number";
+    const needsControl = !first.taskControl;
+
+    if (
+      !obs ||
+      (needsControl && obs.branchGeneration === undefined) ||
+      (needsPin && obs.pinRevision === undefined) ||
+      (needsUnread && obs.lastUnreadAt === undefined)
+    ) {
+      const workspacePath =
+        typeof first.workspacePath === "string"
+          ? first.workspacePath
+          : obs?.rootDirectory;
+      if (workspacePath) {
+        try {
+          const meta = await this.callChannel<unknown>(
+            ServiceChannels.ZCodeTask,
+            "getTaskMeta",
+            [
+              {
+                taskId,
+                workspacePath,
+                ...(typeof first.workspaceIdentity === "string" &&
+                first.workspaceIdentity.trim()
+                  ? { workspaceIdentity: first.workspaceIdentity }
+                  : {}),
+              },
+            ],
+          );
+          if (meta) this.workspaces.registerTask(meta);
+          obs = this.workspaces.taskObservation(taskId);
+        } catch {
+          /* 读取失败时继续用既有观察或由后续严格校验报错 */
+        }
+      }
+    }
+
+    const workspacePath =
+      obs?.rootDirectory ??
+      (typeof first.workspacePath === "string" ? first.workspacePath : "");
+    const workspaceIdentity =
+      obs?.workspaceIdentity ??
+      (typeof first.workspaceIdentity === "string" &&
+      first.workspaceIdentity.trim()
+        ? first.workspaceIdentity
+        : undefined);
+    const taskControl =
+      first.taskControl ??
+      (obs && obs.branchGeneration !== undefined
+        ? {
+            projectId: obs.projectId,
+            branchGeneration: obs.branchGeneration,
+          }
+        : undefined);
+
+    const base: Record<string, unknown> = {
+      taskId,
+      workspacePath,
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      ...(taskControl ? { taskControl } : {}),
+    };
+
+    if (method === "setTaskPinned") {
+      return [
+        {
+          ...base,
+          observedPinRevision:
+            typeof first.observedPinRevision === "number"
+              ? first.observedPinRevision
+              : obs?.pinRevision,
+          pinned: first.pinned,
+        },
+      ];
+    }
+    if (method === "setTaskUnread") {
+      return [
+        {
+          ...base,
+          observedLastUnreadAt:
+            typeof first.observedLastUnreadAt === "number"
+              ? first.observedLastUnreadAt
+              : obs?.lastUnreadAt,
+          unread: first.unread,
+          ...(first.expectedUnreadAt !== undefined
+            ? { expectedUnreadAt: first.expectedUnreadAt }
+            : {}),
+        },
+      ];
+    }
+    if (method === "renameTask") {
+      return [
+        {
+          ...base,
+          title: first.title,
+        },
+      ];
+    }
+    return [base];
+  }
+
+  private async renameTask(call: TaskRenameCall) {
+    const requireTarget = () => {
+      const current = this.workspaces.taskObservation(call.target.taskId);
+      if (
+        current &&
+        (current.projectId !== call.target.taskControl.projectId ||
+          current.rootDirectory !== call.target.workspacePath ||
+          (current.branchGeneration !== undefined &&
+            current.branchGeneration !==
+              call.target.taskControl.branchGeneration))
+      )
+        throw new Error("任务身份已改变，请重新加载列表。");
+    };
+    requireTarget();
+    await this.connect();
+    const connectionId = this.connectionId;
+    return runTaskRenameCall(call, {
+      agentService: this.services.zcodeAgentService,
+      requireCurrent: () => {
+        if (
+          this.controller.signal.aborted ||
+          connectionId !== this.connectionId
+        )
+          throw new Error("任务更新期间连接已改变，请重新加载列表。");
+        requireTarget();
+      },
+      readMeta: (target) =>
+        this.callChannel<unknown>(ServiceChannels.ZCodeTask, "getTaskMeta", [
+          target,
+        ]),
+    });
+  }
+
   private async callChannel<TResult>(
     service: string,
     method: string,
     args?: unknown,
   ): Promise<TResult> {
-    let values = args ?? [];
-    if (Array.isArray(values))
+    const hydratedArgs = await this.hydrateTaskOrganizationArgs(
+      service,
+      method,
+      args ?? [],
+    );
+    const renameCall = captureTaskRenameCall(service, method, hydratedArgs);
+    if (renameCall) {
+      const renamed = await this.renameTask(renameCall);
+      this.workspaces.registerTask(renamed);
+      return renamed as TResult;
+    }
+    const pinCall = captureTaskPinCall(service, method, hydratedArgs);
+    const unreadCall = pinCall
+      ? undefined
+      : captureTaskUnreadCall(service, method, hydratedArgs);
+    const isStrictArchiveMethod =
+      service === ServiceChannels.ZCodeTask &&
+      ["archiveTask", "unarchiveTask", "deleteArchivedTask"].includes(method);
+    const strictArchiveArgs = isStrictArchiveMethod
+      ? codeTaskOrganizationArgsSchema.parse(hydratedArgs)
+      : undefined;
+
+    let values =
+      pinCall?.args ?? unreadCall?.args ?? strictArchiveArgs ?? hydratedArgs;
+    if (!pinCall && !unreadCall && !strictArchiveArgs && Array.isArray(values))
       values = this.injectViewer(
         service,
         method,
@@ -1215,6 +1413,30 @@ export class CodeHttpChannelClient implements IChannelClient {
         this.pluginInventoryChanges.fire();
         notifyPluginInventoryChanged(this.clientInstanceId);
       }
+    }
+    if (pinCall) {
+      const current = this.workspaces.taskObservation(pinCall.target.taskId);
+      if (
+        this.controller.signal.aborted ||
+        connectionId !== this.connectionId ||
+        (current &&
+          (current.projectId !== pinCall.target.taskControl.projectId ||
+            current.rootDirectory !== pinCall.target.workspacePath ||
+            (current.branchGeneration !== undefined &&
+              current.branchGeneration !==
+                pinCall.target.taskControl.branchGeneration)))
+      )
+        throw new Error("任务更新期间连接已改变，请重新加载列表。");
+      const meta = readTaskPinResult(pinCall, response.result);
+      this.workspaces.registerTask(meta);
+      return meta as TResult;
+    }
+    if (unreadCall) {
+      if (this.controller.signal.aborted || connectionId !== this.connectionId)
+        throw new Error("任务更新期间连接已改变，请重新加载列表。");
+      const meta = readTaskUnreadResult(unreadCall, response.result);
+      this.workspaces.registerTask(meta);
+      return meta as TResult;
     }
     if (service === ServiceChannels.Terminal && method === "create") {
       if (this.controller.signal.aborted || connectionId !== this.connectionId)

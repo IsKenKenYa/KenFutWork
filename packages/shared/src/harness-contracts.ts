@@ -144,10 +144,33 @@ export const groupChatSummarySchema = z
     agentRef: z.string().nullable(),
     groupAdminAgentRef: z.string().nullable(),
     groupMembers: z.array(groupMemberSchema),
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
+    unread: z.boolean().optional(),
     updatedAt: z.string(),
   })
   .strict();
 export type GroupChatSummary = z.infer<typeof groupChatSummarySchema>;
+
+export const groupChatUpdateRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
+    unread: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (input) =>
+      input.title !== undefined ||
+      input.pinned !== undefined ||
+      input.archived !== undefined ||
+      input.unread !== undefined,
+    "至少需要提供一个待更新字段。",
+  );
+export type GroupChatUpdateRequest = z.infer<
+  typeof groupChatUpdateRequestSchema
+>;
 
 export const groupChatListResponseSchema = z
   .object({

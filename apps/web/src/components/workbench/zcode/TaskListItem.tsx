@@ -818,14 +818,20 @@ export function TaskListItemContextMenuContent({
   // 手机远控/无 Provider 环境默认 false → 菜单项整体不渲染）。
   const splitPaneEntry = useV4SplitPaneEntry();
   const splitPaneEntryEnabled = splitPaneEntry.enabled;
+  const taskTitle =
+    task.title ||
+    intl.formatMessage({
+      id: task.forkedFromTaskId ? "taskList.forkedUntitled" : "taskList.untitled",
+    });
   const splitPaneTarget = useMemo(
     () => ({
       workspacePath,
       ...(task.workspaceIdentity?.trim() ? { workspaceIdentity: task.workspaceIdentity } : {}),
       ...(remoteSessionId ? { remoteSessionId } : {}),
       sessionId: task.taskId,
+      title: taskTitle,
     }),
-    [remoteSessionId, task.taskId, task.workspaceIdentity, workspacePath],
+    [remoteSessionId, task.taskId, task.workspaceIdentity, taskTitle, workspacePath],
   );
   // 当前 focused session、已有 group 与 pane 上限统一由 shell owner 裁决；row 不再直接写 layout store。
   const canOpenInSplitPane = splitPaneEntry.canOpenSession(splitPaneTarget);
@@ -847,11 +853,6 @@ export function TaskListItemContextMenuContent({
     // 因此路径探测和 provider 配置探测可以直接随打开态运行，避免每个 idle row 订阅和计算。
     loadTaskPaths: true,
   });
-  const taskTitle =
-    task.title ||
-    intl.formatMessage({
-      id: task.forkedFromTaskId ? "taskList.forkedUntitled" : "taskList.untitled",
-    });
 
   const handleOpenTaskFeedback = useCallback(async () => {
     // 任务右键菜单之前只能复制日志/路径，反馈时缺少任务上下文。

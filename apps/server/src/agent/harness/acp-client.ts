@@ -64,6 +64,32 @@ export interface AcpDriverSpec {
     model?: string;
     protocol?: string;
   }) => Record<string, string | undefined>;
+  /**
+   * 宿主供应商启动前准备（如隔离临时配置目录或注入 OPENCODE_CONFIG_CONTENT）：
+   * 用于原生配置文件优先级高于环境变量的 CLI，避免误读用户自有配置或泄露宿主密钥。
+   */
+  prepareHostProviderLaunch?: (input: {
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+    protocol?: string;
+    env: Record<string, string | undefined>;
+  }) =>
+    | Promise<{
+        env?: Record<string, string | undefined>;
+        unsetEnv?: readonly string[];
+        cleanup?: () => Promise<void>;
+      }>
+    | {
+        env?: Record<string, string | undefined>;
+        unsetEnv?: readonly string[];
+        cleanup?: () => Promise<void>;
+      };
+  /** 探测到可执行文件后的附加校验（例如排除 VS Code copilot-shim 占位启动器）。 */
+  validateDetected?: (
+    detected: DetectedCli,
+    env: Record<string, string | undefined>,
+  ) => { ok: boolean; reason?: string };
   /** 原生登录模式下需透传的凭据/配置 env 键。 */
   credentialEnv?: readonly string[];
   /** 原生登录模式下需在沙箱中白名单放行的真实用户配置目录（相对主目录或绝对路径）。 */
@@ -71,7 +97,7 @@ export interface AcpDriverSpec {
   /** 是否在 `initialize` 之外要求独立 `session/set_config_option` 切换模型。 */
   selectModelConfigId?: string;
   /** 把 `<provider>/<model>` 转换为该 CLI 期望的 wire 值。 */
-  formatModelWireValue?: (model: string) => string;
+  formatModelWireValue?: (model: string, authMode: HarnessAuthMode) => string;
   /** 构造发送给 `session/prompt` 的文本（如 Command Code 的指令分隔标记）。 */
   buildPromptText?: (input: {
     systemPrompt: string;
@@ -296,6 +322,13 @@ export function createAcpHarnessProvider(
         ...(runtimeOptions.env ?? process.env),
         ...(cli.extraEnv ?? {}),
       };
+      const requestedModel = resolveCliRequestedModel({
+        authMode,
+        preferenceModel: runtimeOptions.model,
+        hostProviderModel: runtimeOptions.hostProvider?.model,
+        routeModel: context.modelRoute?.model,
+      });
+      let hostProviderCleanup: (() => Promise<void>) | undefined;
       if (authMode === "host-provider") {
         if (!spec.authModes.includes("host-provider")) {
           await bridge.close();
@@ -309,10 +342,28 @@ export function createAcpHarnessProvider(
             `${spec.displayName} 已切换为 KenFutWork 模型，请先在侧栏选择供应商实例。`,
           );
         }
-        const injected = spec.hostProviderEnv
-          ? spec.hostProviderEnv(runtimeOptions.hostProvider)
-          : buildDefaultHostProviderEnv(runtimeOptions.hostProvider);
-        Object.assign(baseEnv, injected);
+        if (spec.prepareHostProviderLaunch) {
+          try {
+            const prepared = await spec.prepareHostProviderLaunch({
+              ...runtimeOptions.hostProvider,
+              ...(requestedModel ? { model: requestedModel } : {}),
+              env: baseEnv,
+            });
+            hostProviderCleanup = prepared.cleanup;
+            for (const key of prepared.unsetEnv ?? []) {
+              delete baseEnv[key];
+            }
+            if (prepared.env) Object.assign(baseEnv, prepared.env);
+          } catch (error) {
+            await bridge.close();
+            throw error;
+          }
+        } else {
+          const injected = spec.hostProviderEnv
+            ? spec.hostProviderEnv(runtimeOptions.hostProvider)
+            : buildDefaultHostProviderEnv(runtimeOptions.hostProvider);
+          Object.assign(baseEnv, injected);
+        }
       }
       const childEnv = withLoopbackNoProxy({
         ...baseEnv,
@@ -320,12 +371,6 @@ export function createAcpHarnessProvider(
         KENFUTWORK_HOST_MCP_SECRET: bridge.secret,
       });
 
-      const requestedModel = resolveCliRequestedModel({
-        authMode,
-        preferenceModel: runtimeOptions.model,
-        hostProviderModel: runtimeOptions.hostProvider?.model,
-        routeModel: context.modelRoute?.model,
-      });
       const businessArgs = runtimeOptions.customArgs?.length
         ? runtimeOptions.customArgs
         : spec.spawnArgs({
@@ -381,6 +426,9 @@ export function createAcpHarnessProvider(
         }
         killProcessTree(child);
         await bridge.close();
+        if (hostProviderCleanup) {
+          await hostProviderCleanup().catch(() => {});
+        }
         if (proxyDir) {
           await rm(proxyDir, { recursive: true, force: true }).catch(() => {});
         }
@@ -731,7 +779,7 @@ export function createAcpHarnessProvider(
             activeSessionId = session.sessionId;
             if (spec.selectModelConfigId && requestedModel) {
               const value = spec.formatModelWireValue
-                ? spec.formatModelWireValue(requestedModel)
+                ? spec.formatModelWireValue(requestedModel, authMode)
                 : requestedModel;
               await sendRequest(
                 "session/set_config_option",
@@ -895,6 +943,17 @@ export async function probeAcpDriverStatus(
           ? "点击填写程序路径与启动参数。"
           : `未安装 ${spec.displayName}`,
     };
+  }
+  if (spec.validateDetected) {
+    const verdict = spec.validateDetected(detected, env);
+    if (!verdict.ok) {
+      return {
+        detected,
+        signedIn: false,
+        available: false,
+        unavailableReason: verdict.reason ?? `未安装 ${spec.displayName}`,
+      };
+    }
   }
   if (options.authMode === "host-provider") {
     if (options.hasHostProvider === false) {

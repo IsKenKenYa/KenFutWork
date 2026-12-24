@@ -11,6 +11,16 @@ export interface TaskWorkspaceIdentity {
   rootDirectory: string;
 }
 
+export interface TaskObservationRecord {
+  taskId: string;
+  projectId: string;
+  rootDirectory: string;
+  workspaceIdentity: string;
+  branchGeneration?: number;
+  pinRevision?: number;
+  lastUnreadAt?: number;
+}
+
 /** Project 默认与 Task 固定目录分别记录；目录更新不能改写既有 Task 的身份。 */
 export class TaskWorkspaceRegistry {
   private readonly projects = new Map<string, CodeUiWorkspace>();
@@ -21,6 +31,7 @@ export class TaskWorkspaceRegistry {
   >();
   private readonly selectedProjectByPath = new Map<string, string>();
   private readonly tasks = new Map<string, TaskWorkspaceIdentity>();
+  private readonly taskObservations = new Map<string, TaskObservationRecord>();
   private readonly listeners = new Set<() => void>();
   readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -93,6 +104,48 @@ export class TaskWorkspaceRegistry {
         previous.rootDirectory !== entry.workspacePath)
     )
       throw new Error("Task 的工作目录身份发生了不合法变化。");
+    const taskControl =
+      entry.taskControl &&
+      typeof entry.taskControl === "object" &&
+      typeof (entry.taskControl as Record<string, unknown>).branchGeneration ===
+        "number"
+        ? (entry.taskControl as { branchGeneration: number })
+        : null;
+    const identity =
+      typeof entry.workspaceIdentity === "string" &&
+      entry.workspaceIdentity.trim()
+        ? entry.workspaceIdentity
+        : JSON.stringify([entry.projectId, entry.workspacePath]);
+    const prevObs = this.taskObservations.get(entry.taskId);
+    const nextBranchGeneration =
+      taskControl?.branchGeneration ?? prevObs?.branchGeneration;
+    const nextPinRevision =
+      typeof entry.pinRevision === "number" &&
+      Number.isInteger(entry.pinRevision) &&
+      entry.pinRevision >= 0
+        ? entry.pinRevision
+        : prevObs?.pinRevision;
+    const nextLastUnreadAt =
+      typeof entry.lastUnreadAt === "number" &&
+      Number.isInteger(entry.lastUnreadAt) &&
+      entry.lastUnreadAt >= 0
+        ? entry.lastUnreadAt
+        : prevObs?.lastUnreadAt;
+    this.taskObservations.set(entry.taskId, {
+      taskId: entry.taskId,
+      projectId: entry.projectId,
+      rootDirectory: entry.workspacePath,
+      workspaceIdentity: identity,
+      ...(nextBranchGeneration !== undefined
+        ? { branchGeneration: nextBranchGeneration }
+        : {}),
+      ...(nextPinRevision !== undefined
+        ? { pinRevision: nextPinRevision }
+        : {}),
+      ...(nextLastUnreadAt !== undefined
+        ? { lastUnreadAt: nextLastUnreadAt }
+        : {}),
+    });
     if (previous) return;
     this.tasks.set(entry.taskId, {
       taskId: entry.taskId,
@@ -121,6 +174,10 @@ export class TaskWorkspaceRegistry {
   }
   task(taskId: string) {
     return this.tasks.get(taskId) ?? null;
+  }
+  taskObservation(taskId: string): TaskObservationRecord | undefined {
+    const obs = this.taskObservations.get(taskId);
+    return obs ? { ...obs } : undefined;
   }
   applyDirectoryRelink(
     snapshot: ProjectDirectoryRelinkSnapshot,
@@ -176,6 +233,7 @@ export class TaskWorkspaceRegistry {
       identities: new Map(this.workspaceByIdentity),
       selected: new Map(this.selectedProjectByPath),
       tasks: new Map(this.tasks),
+      taskObservations: new Map(this.taskObservations),
     };
     const restore = () => {
       this.projects.clear();
@@ -188,9 +246,15 @@ export class TaskWorkspaceRegistry {
       for (const item of old.selected) this.selectedProjectByPath.set(...item);
       this.tasks.clear();
       for (const item of old.tasks) this.tasks.set(...item);
+      this.taskObservations.clear();
+      for (const item of old.taskObservations)
+        this.taskObservations.set(...item);
       this.notify();
     };
-    for (const taskId of affected) this.tasks.delete(taskId);
+    for (const taskId of affected) {
+      this.tasks.delete(taskId);
+      this.taskObservations.delete(taskId);
+    }
     const oldIdentity = JSON.stringify([snapshot.projectId, snapshot.workDir]);
     this.workspaceByIdentity.delete(oldIdentity);
     const ids = this.projectIdsByPath.get(snapshot.workDir);

@@ -28,15 +28,21 @@ export interface FlattenedBranchTreeRow {
 export function resolveBranchDisplayName(
   branch: Pick<SessionBranchNode, "branchId" | "label">,
   isRoot: boolean,
+  rootFallbackLabel?: string | null,
 ): string {
   const trimmed = branch.label?.trim();
   if (trimmed) return trimmed;
-  return isRoot ? "主分支" : branch.branchId.slice(0, 8);
+  if (isRoot) {
+    const synced = rootFallbackLabel?.trim();
+    return synced ? synced : "main";
+  }
+  return branch.branchId.slice(0, 8);
 }
 
 /** 按父子拓扑展开分支树，保证父分支在子分支之前且稳定排序。 */
 export function buildBranchTreeRows(
   tree: SessionBranchTree | null,
+  rootFallbackLabel?: string | null,
 ): FlattenedBranchTreeRow[] {
   if (!tree || tree.branches.length === 0) return [];
   const byId = new Map(tree.branches.map((node) => [node.branchId, node]));
@@ -65,7 +71,7 @@ export function buildBranchTreeRows(
       branch: node,
       depth,
       isRoot,
-      displayName: resolveBranchDisplayName(node, isRoot),
+      displayName: resolveBranchDisplayName(node, isRoot, rootFallbackLabel),
     });
     for (const child of childrenMap.get(node.branchId) ?? []) {
       visit(child, depth + 1);
@@ -77,6 +83,25 @@ export function buildBranchTreeRows(
     if (!visited.has(node.branchId)) visit(node, 0);
   }
   return rows;
+}
+
+type BranchSwitchListener = (threadId: string) => void;
+const branchSwitchListeners = new Set<BranchSwitchListener>();
+
+/** 通知会话面板当前线程已切换活跃分支，触发快照重连。 */
+export function notifySessionBranchSwitched(threadId: string) {
+  for (const listener of branchSwitchListeners) {
+    listener(threadId);
+  }
+}
+
+export function subscribeSessionBranchSwitched(
+  listener: BranchSwitchListener,
+): () => void {
+  branchSwitchListeners.add(listener);
+  return () => {
+    branchSwitchListeners.delete(listener);
+  };
 }
 
 export async function fetchSessionBranchTree(

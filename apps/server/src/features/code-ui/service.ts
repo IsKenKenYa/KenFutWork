@@ -4343,9 +4343,52 @@ export class CodeUiService {
       path: root.root_directory,
       additionalDirectories: root.additional_directories ?? [],
     };
-    const snapshot = root.state.snapshots.find(
+    let snapshot = (root.state.snapshots ?? []).find(
       (item) => item.sessionId === root.id,
     );
+    if (!snapshot && root.conversation_kind === "group") {
+      // 兼容旧版建群写入的空 snapshots 状态，首次打开时就地补齐合法根快照并持久化。
+      const legacyTitle =
+        typeof (root.state as { title?: unknown }).title === "string"
+          ? ((root.state as { title?: string }).title?.trim() ?? "")
+          : "";
+      const repairedHost = createCodeUiConversation({
+        goals: this.goals,
+        sessionId: root.id,
+        workspacePath: project.path,
+        config: {
+          provider: "zcode",
+          model: "",
+          thought: "",
+          followupMode: "queue",
+          mode: "build",
+          planEnabled: false,
+        },
+        taskControl: {
+          projectId: root.project_id,
+          branchGeneration: Number(root.branch_generation),
+        },
+      });
+      const repairedState = repairedHost.exportState();
+      const repairedRoot = repairedState.snapshots.find(
+        (item) => item.sessionId === root.id,
+      );
+      if (repairedRoot && legacyTitle) {
+        repairedRoot.meta.title = legacyTitle;
+        repairedRoot.meta.titleSource = "custom";
+      }
+      await this.deps.repository
+        .save(
+          workspace.instanceId,
+          root.id,
+          Number(root.revision),
+          repairedState,
+          root.active_run_id,
+        )
+        .catch(() => {});
+      root.state = repairedState;
+      snapshot = repairedRoot;
+    }
     if (!snapshot) throw new Error("Code 根快照缺失，无法恢复");
     // 旧恢复投影先按取消收尾；Run账本的启动对账在listen之后才写入失败。
     // 仅同一Run的持久失败可恢复原因，无原因取消保留原终态。

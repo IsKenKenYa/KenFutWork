@@ -1752,6 +1752,24 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                         ? { projectId: activeCanvasProjectId }
                         : {})}
                       activeConversationId={activeTaskId ?? null}
+                      resolveWorkspaceScope={(conversation) => {
+                        const matchedTab = workspaceTabs.find(
+                          (tab) =>
+                            parseLocalWorkspaceIdentity(
+                              tab.workspaceIdentity,
+                              tab.workspacePath,
+                            )?.projectId === conversation.projectId,
+                        );
+                        const resolvedIdentity =
+                          matchedTab?.workspaceIdentity ?? workspaceIdentity;
+                        return {
+                          workspacePath:
+                            matchedTab?.workspacePath ?? workspacePath,
+                          ...(resolvedIdentity
+                            ? { workspaceIdentity: resolvedIdentity }
+                            : {}),
+                        };
+                      }}
                       onOpenConversation={(conversation) => {
                         const matchedTab = workspaceTabs.find(
                           (tab) =>

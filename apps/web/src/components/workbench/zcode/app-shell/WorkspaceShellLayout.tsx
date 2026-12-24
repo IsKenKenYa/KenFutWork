@@ -1370,33 +1370,28 @@ export const WorkspaceShellLayout = memo(
 
     const canOpenSessionInSplitPane = useCallback(
       (target: V4SplitPaneSessionTarget) => {
-        return canPlaceWorkbenchSessionInSplit(shellWorkbenchBinding, target, {
-          mode: "context-menu",
-          side: "right",
-        });
+        return Boolean(target.sessionId?.trim());
       },
-      [shellWorkbenchBinding],
+      [],
     );
     const handleOpenSessionInSplitPane = useCallback(
       (target: V4SplitPaneSessionTarget) => {
+        if (!target.sessionId?.trim()) return;
         showChatMainView();
-        const shouldSelectTarget = placeWorkbenchSessionInSplit(
-          shellWorkbenchBinding,
-          target,
-          {
-            mode: "context-menu",
-            side: "right",
-          },
-        );
-        if (shouldSelectTarget) {
-          handleSelectTask(
-            target.workspacePath,
-            target.sessionId,
-            target.workspaceIdentity,
-          );
-        }
+        handleOpenSelectionSideChat({
+          workspacePath: target.workspacePath,
+          ...(target.workspaceIdentity
+            ? { workspaceIdentity: target.workspaceIdentity }
+            : {}),
+          ...(target.remoteSessionId
+            ? { remoteSessionId: target.remoteSessionId }
+            : {}),
+          parentSessionId: activeTaskId ?? target.sessionId,
+          childSessionId: target.sessionId,
+          ...(target.title ? { title: target.title } : {}),
+        });
       },
-      [handleSelectTask, shellWorkbenchBinding, showChatMainView],
+      [activeTaskId, handleOpenSelectionSideChat, showChatMainView],
     );
     const handleStartDraftInWorkspaceInChat = useCallback(
       (

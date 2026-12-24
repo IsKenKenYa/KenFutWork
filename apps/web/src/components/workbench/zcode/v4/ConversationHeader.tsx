@@ -35,8 +35,9 @@ interface ConversationHeaderProps {
 }
 
 /**
- * pane chrome：不占布局高度，只在左上角悬浮拆分/关闭/分支入口。
- * 保留 title data 节点，供 E2E 读取投影但不恢复旧横条。
+ * pane 顶部轻工具栏：占据独立行高而非悬浮遮挡正文/代码块，
+ * 左侧承接分支树与跨工作区徽标，右侧承接搜索/导出或关闭分屏入口。
+ * 保留 title data 节点，供 E2E 读取投影。
  */
 function ConversationHeaderImpl({
   title,
@@ -45,7 +46,7 @@ function ConversationHeaderImpl({
   branchControl,
 }: ConversationHeaderProps) {
   const { intl } = useZCodeIntl();
-  const hasFloatingActions =
+  const hasActions =
     Boolean(workspaceBadge) || Boolean(onClosePane) || Boolean(branchControl);
 
   return (
@@ -55,60 +56,34 @@ function ConversationHeaderImpl({
         data-title={title}
         className="sr-only"
       />
-      {hasFloatingActions ? (
+      {hasActions ? (
         <div
-          data-v4-pane-actions="floating"
-          className="pointer-events-none absolute left-2 top-2 z-20 flex max-w-[calc(100%-1rem)] items-center gap-1"
+          data-v4-pane-actions="toolbar"
+          className="relative z-20 flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-background/90 px-3"
         >
-          {workspaceBadge ? (
-            <span
-              data-testid={TID_V4_PANE_WORKSPACE_BADGE}
-              data-remote={workspaceBadge.remote ? "true" : "false"}
-              title={workspaceBadge.workspacePath}
-              className="pointer-events-auto flex h-7 max-w-[10rem] shrink items-center gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-popover)] px-2 font-mono text-ui-base text-[var(--color-foreground-subtle)] shadow-md"
-            >
-              <span className="truncate">{workspaceBadge.label}</span>
-              {workspaceBadge.remote ? (
-                <span className="shrink-0">
-                  {intl.formatMessage({ id: "v4Pane.remote" })}
-                </span>
-              ) : null}
-            </span>
-          ) : null}
-          {/* 产品侧暂时下线 pane chrome 拆分入口；保留回调接口与底层能力，便于后续恢复。*/}
-          {/* {onSplitRight ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-md"
-              data-testid={TID_V4_SPLIT_OPEN}
-              onClick={onSplitRight}
-              title={intl.formatMessage({ id: "v4Pane.splitRightTitle" })}
-              aria-label={intl.formatMessage({ id: "v4Pane.splitRight" })}
-              className="pointer-events-auto bg-[var(--color-popover)] shadow-md"
-            >
-              <SquareSplitHorizontalIcon className="size-4" />
-            </Button>
-          ) : null} */}
-          {/* {onSplitDown ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-md"
-              data-testid={TID_V4_SPLIT_DOWN}
-              onClick={onSplitDown}
-              title={intl.formatMessage({ id: "v4Pane.splitDownTitle" })}
-              aria-label={intl.formatMessage({ id: "v4Pane.splitDown" })}
-              className="pointer-events-auto bg-[var(--color-popover)] shadow-md"
-            >
-              <SquareSplitVerticalIcon className="size-4" />
-            </Button>
-          ) : null} */}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {workspaceBadge ? (
+              <span
+                data-testid={TID_V4_PANE_WORKSPACE_BADGE}
+                data-remote={workspaceBadge.remote ? "true" : "false"}
+                title={workspaceBadge.workspacePath}
+                className="flex h-6 max-w-[10rem] shrink items-center gap-1 rounded-md border border-border/70 bg-surface px-2 font-mono text-ui-xs text-foreground-subtle"
+              >
+                <span className="truncate">{workspaceBadge.label}</span>
+                {workspaceBadge.remote ? (
+                  <span className="shrink-0">
+                    {intl.formatMessage({ id: "v4Pane.remote" })}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
+            {branchControl}
+          </div>
           {onClosePane ? (
             <Button
               type="button"
-              variant="outline"
-              size="icon-md"
+              variant="ghost"
+              size="icon-sm"
               data-testid={TID_V4_SPLIT_CLOSE}
               onClick={() =>
                 runUserAction({
@@ -124,12 +99,11 @@ function ConversationHeaderImpl({
               }
               title={intl.formatMessage({ id: "v4Pane.closePaneTitle" })}
               aria-label={intl.formatMessage({ id: "v4Pane.closePane" })}
-              className="pointer-events-auto bg-[var(--color-popover)] shadow-md"
+              className="shrink-0 text-foreground-subtle hover:bg-hover hover:text-foreground"
             >
-              <XIcon className="size-4" />
+              <XIcon className="size-3.5" />
             </Button>
           ) : null}
-          {branchControl}
         </div>
       ) : null}
     </>
