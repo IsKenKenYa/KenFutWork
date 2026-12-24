@@ -200,11 +200,15 @@ test("本机智能体插件启用时弹出三列面板并支持空白会话切�
   expect(trigger.textContent).not.toContain("内置");
 
   await openMenu(user);
-  await waitFor(() =>
-    expect(screen.getByRole("group", { name: "智能体" })).toBeTruthy(),
+  const agentGroup = await waitFor(() =>
+    screen.getByRole("group", { name: "智能体" }),
   );
+  expect(agentGroup.parentElement?.className).toContain("overflow-y-auto");
   expect(screen.getByRole("group", { name: "执行方式" })).toBeTruthy();
-  expect(screen.getByRole("group", { name: "权限" })).toBeTruthy();
+  const permissionGroup = screen.getByRole("group", { name: "权限" });
+  expect(permissionGroup).toBeTruthy();
+  expect(screen.getByRole("menuitemradio", { name: /^自动审批/ })).toBeTruthy();
+  expect(screen.queryByRole("menuitemradio", { name: /^自动编辑/ })).toBeNull();
 
   await user.click(screen.getByRole("menuitemradio", { name: "OpenCode" }));
   await waitFor(() =>

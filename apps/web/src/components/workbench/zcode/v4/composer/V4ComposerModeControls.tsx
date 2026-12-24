@@ -28,6 +28,7 @@ import {
 import {
   PERMISSION_MENU_TIERS,
   type PermissionTier,
+  permissionTierIcons,
   tierToCodeMode,
   usePermissionTier,
 } from "@zui/host/PermissionTierControl.js";
@@ -51,7 +52,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 function noop(): void {}
 
 /**
- * 会话设置菜单：权限档（变更前确认 / 自动编辑 / 完全访问）与执行方式（自主 / 计划 /
+ * 会话设置菜单：权限档（变更前确认 / 自动审批 / 完全访问 / 自动审查）与执行方式（自主 / 计划 /
  * 对话 / 目标 / 创造）合并为**一个**下拉，两组并列在同一面板里。
  *
  * 为什么合并：此前工具条上并排三个入口（模式、执行方式、权限），用户要点开其中两个
@@ -369,7 +370,7 @@ function V4ComposerModeSwitchImpl({
         <DropdownMenuContent
           side="top"
           sideOffset={4}
-          className={cn(showAgentColumn ? "w-[31rem]" : "w-64")}
+          className="w-auto max-w-[min(36rem,calc(100vw-2rem))]"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!isCoarseTouchDevice())
@@ -380,13 +381,9 @@ function V4ComposerModeSwitchImpl({
                 ?.focus();
           }}
         >
-          {/* 并列面板：左列执行方式、中列权限，本机智能体插件启用时右侧并列第三列智能体。 */}
+          {/* 并列面板：左列执行方式、中列权限，智能体团队插件启用时右侧并列第三列智能体（超出时独立滚动）。 */}
           <div className="flex items-stretch gap-1 p-1">
-            <div
-              className={cn(
-                showAgentColumn ? "w-[7.25rem] shrink-0" : "min-w-0 flex-1",
-              )}
-            >
+            <div className="w-36 shrink-0">
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 执行方式
               </div>
@@ -402,10 +399,10 @@ function V4ComposerModeSwitchImpl({
                       key={mode.id}
                       value={mode.id}
                       disabled={disabled}
-                      className="min-h-9 px-2"
+                      className="min-h-9 pl-2 pr-8"
                     >
                       <ModeIcon className="size-4 shrink-0" />
-                      <span>{mode.label}</span>
+                      <span className="truncate">{mode.label}</span>
                     </DropdownMenuRadioItem>
                   );
                 })}
@@ -415,11 +412,7 @@ function V4ComposerModeSwitchImpl({
               className="my-1 w-px self-stretch bg-border"
               aria-hidden="true"
             />
-            <div
-              className={cn(
-                showAgentColumn ? "w-[8.25rem] shrink-0" : "min-w-0 flex-1",
-              )}
-            >
+            <div className="w-44 shrink-0">
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 权限
               </div>
@@ -430,16 +423,20 @@ function V4ComposerModeSwitchImpl({
                 }}
                 aria-label="权限"
               >
-                {permissions.map((entry) => (
-                  <DropdownMenuRadioItem
-                    key={entry.value}
-                    value={entry.value}
-                    disabled={disabled || tierSaving}
-                    className="min-h-9 items-center px-2"
-                  >
-                    <span>{entry.label}</span>
-                  </DropdownMenuRadioItem>
-                ))}
+                {permissions.map((entry) => {
+                  const TierIcon = permissionTierIcons[entry.value];
+                  return (
+                    <DropdownMenuRadioItem
+                      key={entry.value}
+                      value={entry.value}
+                      disabled={disabled || tierSaving}
+                      className="min-h-9 items-center pl-2 pr-8"
+                    >
+                      <TierIcon className="size-4 shrink-0" />
+                      <span className="truncate">{entry.label}</span>
+                    </DropdownMenuRadioItem>
+                  );
+                })}
               </DropdownMenuRadioGroup>
             </div>
             {showAgentColumn ? (
@@ -448,11 +445,11 @@ function V4ComposerModeSwitchImpl({
                   className="my-1 w-px self-stretch bg-border"
                   aria-hidden="true"
                 />
-                <div className="min-w-0 flex-1">
+                <div className="flex w-52 shrink-0 flex-col">
                   <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                     智能体
                   </div>
-                  <div className="max-h-60 overflow-y-auto">
+                  <div className="max-h-48 overflow-y-auto pr-0.5">
                     <DropdownMenuRadioGroup
                       value={effectiveAgentRef}
                       onValueChange={(next) => {
@@ -469,7 +466,7 @@ function V4ComposerModeSwitchImpl({
                             key={ref}
                             value={ref}
                             disabled={disabled || agentSaving}
-                            className="min-h-9 px-2"
+                            className="min-h-9 pl-2 pr-8"
                             onSelect={(event) => {
                               if (hasMessages && ref !== effectiveAgentRef) {
                                 event.preventDefault();

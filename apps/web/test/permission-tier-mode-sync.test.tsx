@@ -434,7 +434,7 @@ it("在非 plan 方式切换权限档同步更新 mode，保存失败时回滚",
   );
 
   await openMenu(user);
-  await user.click(screen.getByRole("menuitemradio", { name: /^自动编辑/ }));
+  await user.click(screen.getByRole("menuitemradio", { name: /^自动审批/ }));
   await waitFor(() =>
     expect(screen.getByTestId("draft-mode").textContent).toBe("edit"),
   );

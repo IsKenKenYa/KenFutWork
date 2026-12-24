@@ -31,7 +31,17 @@ import {
   SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
 import { SettingsSearchInput } from "@zui/settings/SettingsSearchInput.js";
-import { Pencil, Trash2, X } from "lucide-react";
+import {
+  Hand,
+  type LucideIcon,
+  Pencil,
+  ScanEye,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { surfaceJson } from "./surfaceApi";
 
@@ -209,13 +219,21 @@ export function tierToCodeMode(
  * `custom`（自定义规则表）不在此出现——它只在设置页的权限分区里编辑，
  * 聊天框摆一个出来会多一个档位却无从配置。
  */
+export const permissionTierIcons: Record<PermissionTier, LucideIcon> = {
+  default: Hand,
+  "auto-approve": ShieldCheck,
+  "full-access": ShieldAlert,
+  custom: SlidersHorizontal,
+  "auto-review": ScanEye,
+};
+
 export const PERMISSION_MENU_TIERS: ReadonlyArray<{
   value: PermissionTier;
   label: string;
   hint: string;
 }> = [
   { value: "default", label: "变更前确认", hint: "人工或审批模型" },
-  { value: "auto-approve", label: "自动编辑", hint: "自动修改文件" },
+  { value: "auto-approve", label: "自动审批", hint: "已批准的调用自动通过" },
   { value: "full-access", label: "完全访问", hint: "访问本机文件与网络" },
   {
     value: "auto-review",
