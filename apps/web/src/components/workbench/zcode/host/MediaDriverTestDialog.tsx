@@ -26,10 +26,14 @@ import { Switch } from "@zui/components/ui/switch.js";
 import {
   ExternalLinkIcon,
   Loader2Icon,
+  Maximize2Icon,
+  PauseIcon,
   PlayIcon,
   RefreshCwIcon,
   SettingsIcon,
   SquareIcon,
+  Volume2Icon,
+  VolumeXIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { surfaceJson } from "./surfaceApi";
@@ -58,6 +62,144 @@ function hasMissingRequiredConfig(
     if (field.secret) return !connection.secretKeys.includes(field.key);
     return !(connection.values[field.key] ?? "").trim();
   });
+}
+
+function formatMediaTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function DriverVideoPlayer({ src }: { src: string }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused || video.ended) {
+      void video.play().catch(() => undefined);
+    } else {
+      video.pause();
+    }
+  };
+
+  const toggleMute = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const nextMuted = !video.muted;
+    video.muted = nextMuted;
+    setMuted(nextMuted);
+  };
+
+  const handleSeek = (value: number) => {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(value)) return;
+    video.currentTime = value;
+    setCurrentTime(value);
+  };
+
+  const handleFullscreen = () => {
+    const container = containerRef.current;
+    const video = videoRef.current as
+      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+      | null;
+    if (container && typeof container.requestFullscreen === "function") {
+      void container.requestFullscreen().catch(() => undefined);
+      return;
+    }
+    video?.webkitEnterFullscreen?.();
+  };
+
+  const progressPct =
+    duration > 0
+      ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
+      : 0;
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid="driver-video-player"
+      className="overflow-hidden rounded-lg border border-border bg-black"
+    >
+      <video
+        ref={videoRef}
+        src={src}
+        playsInline
+        preload="metadata"
+        onClick={togglePlay}
+        onLoadedMetadata={(event) => {
+          const nextDuration = event.currentTarget.duration;
+          setDuration(Number.isFinite(nextDuration) ? nextDuration : 0);
+        }}
+        onTimeUpdate={(event) => {
+          setCurrentTime(event.currentTarget.currentTime);
+        }}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        className="block max-h-72 w-full cursor-pointer bg-black object-contain"
+      >
+        <track kind="captions" />
+      </video>
+      <div className="flex items-center gap-2.5 border-t border-white/10 bg-zinc-950 px-3 py-2 text-white">
+        <button
+          type="button"
+          aria-label={playing ? "暂停视频" : "播放视频"}
+          onClick={togglePlay}
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-white transition-colors hover:bg-white/15"
+        >
+          {playing ? (
+            <PauseIcon className="size-3.5" aria-hidden="true" />
+          ) : (
+            <PlayIcon className="size-3.5" aria-hidden="true" />
+          )}
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={duration > 0 ? duration : 0}
+          step={0.05}
+          value={Math.min(currentTime, duration || 0)}
+          aria-label="播放进度"
+          onChange={(event) => handleSeek(Number(event.target.value))}
+          style={{
+            background: `linear-gradient(to right, #ffffff ${progressPct}%, rgba(255, 255, 255, 0.25) ${progressPct}%)`,
+          }}
+          className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full accent-white"
+        />
+        <span className="shrink-0 font-mono text-ui-xs tabular-nums text-white/85">
+          {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
+        </span>
+        <button
+          type="button"
+          aria-label={muted ? "取消静音" : "静音"}
+          onClick={toggleMute}
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-white transition-colors hover:bg-white/15"
+        >
+          {muted ? (
+            <VolumeXIcon className="size-3.5" aria-hidden="true" />
+          ) : (
+            <Volume2Icon className="size-3.5" aria-hidden="true" />
+          )}
+        </button>
+        <button
+          type="button"
+          aria-label="全屏播放"
+          onClick={handleFullscreen}
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-white transition-colors hover:bg-white/15"
+        >
+          <Maximize2Icon className="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function getConfigStatusText(
@@ -547,13 +689,7 @@ export function MediaDriverTestDialog({
                           className="max-h-64 rounded-lg border border-border object-contain"
                         />
                       ) : (
-                        <video
-                          src={output.url}
-                          controls
-                          className="max-h-64 w-full rounded-lg border border-border"
-                        >
-                          <track kind="captions" />
-                        </video>
+                        <DriverVideoPlayer key={output.url} src={output.url} />
                       )}
                       <a
                         href={output.url}

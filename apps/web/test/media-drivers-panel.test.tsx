@@ -1024,3 +1024,98 @@ it("AI 助手支持在预览区直接微调源码并一键重新校验", async (
     within(dialog).getByRole("button", { name: "使用此代码" }),
   ).toHaveProperty("disabled", false);
 });
+
+it("驱动测试返回视频时渲染自绘高清播放器控件而非原生模糊 controls", async () => {
+  const videoDriver: InstalledMediaDriver = {
+    id: "woowu-video",
+    installationId: "55555555-5555-4555-8555-555555555555",
+    generation: 1,
+    revision: 1,
+    enabled: true,
+    configured: true,
+    currentVersion: {
+      id: "66666666-6666-4666-8666-666666666666",
+      installationId: "55555555-5555-4555-8555-555555555555",
+      generation: 1,
+      revision: 1,
+      sourceDigest: "a".repeat(64),
+      compiledDigest: "b".repeat(64),
+      sourceBytes: 120,
+      methods: ["submit", "query"],
+      approvedOrigins: ["https://relay.example.test"],
+      createdAt: "2026-12-24T00:00:00Z",
+      manifest: {
+        apiVersion: 1,
+        id: "woowu-video",
+        version: "1.0.0",
+        name: "视频测试驱动",
+        origins: ["https://relay.example.test"],
+        connectionFields: [
+          { key: "apiKey", label: "API Key", secret: true, required: true },
+        ],
+        models: [
+          {
+            id: "minimax-h3-g",
+            name: "MiniMax H3",
+            capability: "video",
+            execution: "async",
+            parameters: [],
+          },
+        ],
+      },
+    },
+  };
+
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/media-drivers") && !init?.method) {
+        return Response.json({ drivers: [videoDriver] });
+      }
+      if (url.endsWith("/api/media-drivers/woowu-video/config")) {
+        return Response.json({
+          connection: {
+            driverId: "woowu-video",
+            values: {},
+            secretKeys: ["apiKey"],
+            allowedOrigins: ["https://relay.example.test"],
+            updatedAt: "2026-12-24T00:00:00Z",
+          },
+        });
+      }
+      if (url.endsWith("/api/media-drivers/woowu-video/test")) {
+        return Response.json({
+          state: "succeeded",
+          elapsedMs: 420,
+          outputs: [
+            {
+              kind: "video",
+              url: "https://cdn.example.test/out.mp4",
+            },
+          ],
+        });
+      }
+      return Response.json({}, { status: 404 });
+    }),
+  );
+
+  renderPanel([SAMPLE_CHAT_PROVIDER]);
+  await screen.findByText("视频测试驱动");
+  await userEvent.click(screen.getByRole("button", { name: "测试" }));
+
+  const testDialog = await screen.findByTestId("media-driver-test-dialog");
+  await userEvent.click(
+    within(testDialog).getByRole("button", { name: "开始测试" }),
+  );
+
+  const player = await within(testDialog).findByTestId("driver-video-player");
+  const videoEl = player.querySelector("video");
+  expect(videoEl).toBeTruthy();
+  expect(videoEl?.hasAttribute("controls")).toBe(false);
+  expect(within(player).getByRole("button", { name: "播放视频" })).toBeTruthy();
+  expect(within(player).getByRole("slider", { name: "播放进度" })).toBeTruthy();
+  expect(within(player).getByRole("button", { name: "静音" })).toBeTruthy();
+  expect(within(player).getByRole("button", { name: "全屏播放" })).toBeTruthy();
+});

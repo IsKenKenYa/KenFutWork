@@ -779,3 +779,179 @@ it("接口检测结果应用仅在逐个检测时锁定单协议模型并保留�
   ).not.toContain("google-image");
   expect(mediaProtocolsForCapability("embedding")).toEqual([]);
 });
+
+it("文本供应商模型列表自动隐藏误标为对话的视频模型，并为新模型展示紧凑能力标签", async () => {
+  const providerId = "33333333-3333-4333-8333-333333333333";
+  const view = buildProviderView({
+    providers: [
+      {
+        providerId,
+        providerName: "woowu",
+        enabled: true,
+        executable: true,
+        credentialConfigured: true,
+        configRevision: 1,
+        effectiveConfig: {
+          group: "standard-personal",
+          access: { type: "api-key" },
+          api: {
+            type: "openai-chat-completions",
+            baseUrl: "https://ai-space.example.test",
+          },
+        },
+        personalConfig: {
+          group: "standard-personal",
+          access: { type: "api-key" },
+          api: {
+            type: "openai-chat-completions",
+            baseUrl: "https://ai-space.example.test",
+          },
+        },
+        native: {
+          id: providerId,
+          scope: "local",
+          name: "woowu",
+          protocol: "openai-compatible",
+          baseUrl: "https://ai-space.example.test",
+          hasCredential: true,
+          configRevision: 1,
+          headerKeys: [],
+          enabled: true,
+          models: [
+            { id: "gpt-6.1-sol", name: "gpt-6.1-sol", capability: "chat" },
+            { id: "seed-2.0-lite", name: "seed-2.0-lite", capability: "chat" },
+            {
+              id: "seed-audio-1.5",
+              name: "seed-audio-1.5",
+              capability: "chat",
+            },
+            { id: "wan3.0-video", name: "wan3.0-video", capability: "chat" },
+          ],
+        },
+        models: [
+          {
+            kind: "candidate",
+            modelId: "gpt-6.1-sol",
+            builtin: false,
+            effectiveBuiltinConfig: {},
+            personalExactConfig: {},
+            effectiveConfig: {
+              enabled: true,
+              properties: {
+                contextWindow: 1_050_000,
+                supportsToolCall: true,
+                inputFormat: { supportsImage: true, supportsPdf: true },
+              },
+              optionSpecs: {
+                reasoningLevel: {
+                  values: ["none", "low", "medium", "high", "xhigh", "max"],
+                },
+              },
+            },
+            enabled: true,
+            executable: true,
+            selectable: true,
+            issues: [],
+          },
+          {
+            kind: "candidate",
+            modelId: "seed-2.0-lite",
+            builtin: false,
+            effectiveBuiltinConfig: {},
+            personalExactConfig: {},
+            effectiveConfig: {
+              enabled: true,
+              properties: {
+                contextWindow: 256_000,
+                supportsToolCall: true,
+                inputFormat: { supportsImage: true, supportsPdf: true },
+              },
+              optionSpecs: {
+                reasoningLevel: {
+                  values: ["minimal", "low", "medium", "high"],
+                },
+              },
+            },
+            enabled: true,
+            executable: true,
+            selectable: true,
+            issues: [],
+          },
+          {
+            kind: "candidate",
+            modelId: "seed-audio-1.5",
+            builtin: false,
+            effectiveBuiltinConfig: {},
+            personalExactConfig: {},
+            effectiveConfig: {
+              enabled: true,
+              properties: { contextWindow: 200_000, supportsToolCall: true },
+            },
+            enabled: true,
+            executable: true,
+            selectable: true,
+            issues: [],
+          },
+          {
+            kind: "candidate",
+            modelId: "wan3.0-video",
+            builtin: false,
+            effectiveBuiltinConfig: {},
+            personalExactConfig: {},
+            effectiveConfig: {
+              enabled: true,
+              properties: { contextWindow: 200_000, supportsToolCall: true },
+            },
+            enabled: true,
+            executable: true,
+            selectable: true,
+            issues: [],
+          },
+        ],
+        issues: [],
+      },
+    ],
+  });
+
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input, options) => {
+      if (String(input).endsWith("/events")) {
+        return codeHostNotificationResponse(options?.signal);
+      }
+      const call = JSON.parse(String(options?.body ?? "{}"));
+      if (call.service === "providerSettingsService") {
+        return Response.json({ result: view });
+      }
+      return Response.json({ result: {} });
+    }),
+  );
+
+  const client = new CodeHttpChannelClient({
+    apiBase: "http://localhost:3001",
+  });
+  await client.connect();
+  renderSection(client);
+
+  try {
+    await screen.findByTestId(`provider-row-${providerId}`);
+    await userEvent.click(screen.getByRole("button", { name: "设置 woowu" }));
+    const editor = await screen.findByTestId("provider-editor-dialog");
+    const main = within(editor);
+
+    // 误存为 chat 的 wan3.0-video 自动归入视频并在文本列表隐藏。
+    expect(main.queryByText("wan3.0-video")).toBeNull();
+    // seed-audio-1.5 自动归类为「音频」并显示「语音对话」。
+    expect(main.getByText("seed-audio-1.5")).toBeTruthy();
+    expect(main.getByText("音频")).toBeTruthy();
+    expect(main.getByText("语音对话")).toBeTruthy();
+    // gpt-6.1-sol 与 seed-2.0-lite 显示紧凑上下文与能力标签。
+    expect(main.getByText("1.05M")).toBeTruthy();
+    expect(main.getByText("256K")).toBeTruthy();
+    expect(main.getAllByText("视觉").length).toBeGreaterThanOrEqual(2);
+    expect(main.getAllByText("推理").length).toBeGreaterThanOrEqual(2);
+  } finally {
+    client.dispose();
+  }
+});

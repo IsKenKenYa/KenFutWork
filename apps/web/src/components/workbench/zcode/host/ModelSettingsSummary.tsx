@@ -1,3 +1,4 @@
+import { inferModelCapability } from "@kenfutwork/shared";
 import type { ProviderSettingsFormModel } from "@zui/lib/providerSettingsFormTypes.js";
 
 export const MODEL_KIND_LABELS = {
@@ -14,7 +15,15 @@ export type ModelKind = keyof typeof MODEL_KIND_LABELS;
 
 export function modelKind(model: ProviderSettingsFormModel): ModelKind {
   const capability = model.native?.capability ?? "chat";
-  return capability === "image-edit" ? "image" : capability;
+  if (capability === "image-edit") return "image";
+  if (capability === "chat") {
+    // 兼容早期规则未覆盖的媒体/音频模型 ID（如 wan3.0-video、seed-audio-1.5），无需重新拉取即可归类。
+    const inferred = inferModelCapability(model.modelId);
+    if (inferred !== "chat") {
+      return inferred === "image-edit" ? "image" : inferred;
+    }
+  }
+  return capability;
 }
 
 export const MODEL_GROUPS = {
@@ -56,28 +65,67 @@ function executionLabel(execution: "auto" | "sync" | "async" | undefined) {
   return undefined;
 }
 
-export function modelCapabilitySummary(
+export function formatCompactContextWindow(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return "";
+  if (tokens >= 1_000_000) {
+    if (tokens === 1_000_000 || tokens === 1_048_576) return "1M";
+    if (tokens % 1_000_000 === 0) return `${tokens / 1_000_000}M`;
+    return `${Number((tokens / 1_000_000).toFixed(2))}M`;
+  }
+  if (tokens >= 1_000) {
+    if (tokens % 1024 === 0 && tokens % 1000 !== 0) {
+      return `${tokens / 1024}K`;
+    }
+    return `${Math.round(tokens / 1000)}K`;
+  }
+  return String(Math.round(tokens));
+}
+
+function supportsReasoning(model: ProviderSettingsFormModel): boolean {
+  const nativeEfforts = (model.native?.reasoningEfforts ?? []).filter(
+    (value) => value !== "disabled" && value !== "none" && value !== "off",
+  );
+  if (nativeEfforts.length > 0) return true;
+  const spec = model.config.optionSpecs?.reasoningLevel;
+  const values = spec?.values ?? [];
+  const activeValues = values.filter(
+    (value) => value !== "disabled" && value !== "none" && value !== "off",
+  );
+  if (activeValues.length === 0) return false;
+  // 通配兜底规则默认填入 ["disabled","enabled"] + map "{}"，不视作真实推理档位。
+  const isWildcardPlaceholder =
+    activeValues.length === 1 &&
+    activeValues[0] === "enabled" &&
+    (!spec?.map || spec.map.trim() === "{}");
+  return !isWildcardPlaceholder;
+}
+
+interface ModelCapabilityTag {
+  label: string;
+  mono?: boolean;
+}
+
+function buildModelCapabilityTags(
   model: ProviderSettingsFormModel,
-): string {
+): ModelCapabilityTag[] {
+  const kind = modelKind(model);
   const native = model.native;
   const execTag = executionLabel(native?.execution);
-  if (native?.capability === "video") {
-    const caps = native.videoGeneration;
-    return (
-      [
-        execTag,
-        caps?.firstLastFrame === true ? "首尾帧" : undefined,
-        caps?.referenceImages ? "参考图" : undefined,
-        caps?.resolutions?.join(" / "),
-        caps?.durations?.map((value) => `${value}s`).join(" / "),
-        caps?.audio === true ? "生成音频" : undefined,
-      ]
-        .filter(Boolean)
-        .join(" · ") || "能力待确认"
-    );
+  if (kind === "video") {
+    const caps = native?.videoGeneration;
+    return [
+      execTag,
+      caps?.firstLastFrame === true ? "首尾帧" : undefined,
+      caps?.referenceImages ? "参考图" : undefined,
+      caps?.resolutions?.join(" / "),
+      caps?.durations?.map((value) => `${value}s`).join(" / "),
+      caps?.audio === true ? "生成音频" : undefined,
+    ]
+      .filter((item): item is string => Boolean(item))
+      .map((label) => ({ label }));
   }
-  if (native?.capability === "image" || native?.capability === "image-edit") {
-    const caps = native.imageGeneration;
+  if (kind === "image") {
+    const caps = native?.imageGeneration;
     const modes = {
       generate: "文生图",
       edit: "图生图",
@@ -85,48 +133,75 @@ export function modelCapabilitySummary(
       remix: "重绘",
       merge: "合成",
     };
-    return (
-      [
-        execTag,
-        caps?.modes?.map((mode) => modes[mode]).join(" / "),
-        caps?.qualities?.join(" / "),
-        caps?.maxOutputs ? `单次${caps.maxOutputs}张` : undefined,
-      ]
-        .filter(Boolean)
-        .join(" · ") || "能力待确认"
-    );
-  }
-  if (native?.capability === "tts") {
-    return (
-      [execTag, native.ttsVoice ? `音色 ${native.ttsVoice}` : "语音合成"]
-        .filter(Boolean)
-        .join(" · ") || "语音合成"
-    );
-  }
-  if (native?.capability === "asr") {
-    return [execTag, "语音转文字"].filter(Boolean).join(" · ");
-  }
-  if (native?.capability === "audio") return "音频";
-  if (native?.capability === "embedding") {
-    return native.embeddingDimensions
-      ? `${native.embeddingDimensions} 维向量`
-      : "文本向量";
-  }
-  if (native?.capability === "rerank") {
-    return native.rerankTopN ? `Top ${native.rerankTopN}` : "语义重排";
-  }
-  const properties = model.config.properties;
-  return (
-    [
-      properties?.inputFormat?.supportsImage ? "视觉输入" : undefined,
-      properties?.supportsToolCall ? "工具调用" : undefined,
-      properties?.contextWindow
-        ? `${properties.contextWindow.toLocaleString()} Token`
-        : undefined,
+    return [
+      execTag,
+      caps?.modes?.map((mode) => modes[mode]).join(" / "),
+      caps?.qualities?.join(" / "),
+      caps?.maxOutputs ? `单次${caps.maxOutputs}张` : undefined,
     ]
-      .filter(Boolean)
-      .join(" · ") || "能力待确认"
-  );
+      .filter((item): item is string => Boolean(item))
+      .map((label) => ({ label }));
+  }
+  if (kind === "tts") {
+    return [execTag, native?.ttsVoice ? `音色 ${native.ttsVoice}` : "语音合成"]
+      .filter((item): item is string => Boolean(item))
+      .map((label) => ({ label }));
+  }
+  if (kind === "asr") {
+    return [execTag, "语音转文字"]
+      .filter((item): item is string => Boolean(item))
+      .map((label) => ({ label }));
+  }
+  if (kind === "audio") {
+    return [{ label: "语音对话" }];
+  }
+  if (kind === "embedding") {
+    return [
+      {
+        label: native?.embeddingDimensions
+          ? `${native.embeddingDimensions} 维`
+          : "文本向量",
+        mono: Boolean(native?.embeddingDimensions),
+      },
+    ];
+  }
+  if (kind === "rerank") {
+    return [
+      {
+        label: native?.rerankTopN ? `Top ${native.rerankTopN}` : "语义重排",
+        mono: Boolean(native?.rerankTopN),
+      },
+    ];
+  }
+
+  const properties = model.config.properties;
+  const tags: ModelCapabilityTag[] = [];
+  const contextText = properties?.contextWindow
+    ? formatCompactContextWindow(properties.contextWindow)
+    : "";
+  if (contextText) {
+    tags.push({ label: contextText, mono: true });
+  }
+  if (properties?.inputFormat?.supportsImage) {
+    tags.push({ label: "视觉" });
+  }
+  if (supportsReasoning(model)) {
+    tags.push({ label: "推理" });
+  }
+  if (properties?.inputFormat?.supportsPdf) {
+    tags.push({ label: "PDF", mono: true });
+  }
+  if (properties?.supportsToolCall) {
+    tags.push({ label: "工具" });
+  }
+  return tags;
+}
+
+export function modelCapabilitySummary(
+  model: ProviderSettingsFormModel,
+): string {
+  const tags = buildModelCapabilityTags(model);
+  return tags.map((tag) => tag.label).join(" · ") || "能力待确认";
 }
 
 export function ModelSettingsSummary({
@@ -136,6 +211,8 @@ export function ModelSettingsSummary({
   model: ProviderSettingsFormModel;
   inputTestId?: string | undefined;
 }) {
+  const kind = modelKind(model);
+  const tags = buildModelCapabilityTags(model);
   return (
     <>
       <div className="min-w-0 flex-1 py-1">
@@ -152,12 +229,23 @@ export function ModelSettingsSummary({
           {model.modelId}
         </div>
       </div>
-      <span className="hidden w-20 shrink-0 text-ui-xs text-foreground-subtle lg:block">
-        {MODEL_KIND_LABELS[modelKind(model)]}
+      <span className="hidden w-16 shrink-0 text-ui-xs text-foreground-subtle lg:block">
+        {MODEL_KIND_LABELS[kind]}
       </span>
-      <span className="hidden w-[30%] text-ui-sm text-foreground-subtle lg:block">
-        {modelCapabilitySummary(model)}
-      </span>
+      <div className="hidden w-[34%] shrink-0 flex-wrap items-center gap-1 lg:flex">
+        {tags.length > 0 ? (
+          tags.map((tag) => (
+            <span
+              key={tag.label}
+              className={`rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle ${tag.mono ? "font-mono" : ""}`}
+            >
+              {tag.label}
+            </span>
+          ))
+        ) : (
+          <span className="text-ui-xs text-foreground-subtle">能力待确认</span>
+        )}
+      </div>
     </>
   );
 }
