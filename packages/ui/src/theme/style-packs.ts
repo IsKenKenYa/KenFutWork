@@ -298,6 +298,15 @@ export function getBuiltinStylePack(
   return BUILTIN_STYLE_PACKS.find((pack) => pack.id === id);
 }
 
+/** 始终返回一个可用内置风格包（未命中时回落 KenFut 工坊）。 */
+export function resolveBuiltinStylePack(id: string): StylePackDefinition {
+  const matched = getBuiltinStylePack(id) ?? BUILTIN_STYLE_PACKS[0];
+  if (!matched) {
+    throw new Error("BUILTIN_STYLE_PACKS 不能为空。");
+  }
+  return matched;
+}
+
 function rgba(hex: string, alpha: number): string {
   const { r, g, b } = hexToRgb(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
