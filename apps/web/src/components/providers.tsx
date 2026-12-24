@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
 
@@ -10,7 +11,17 @@ import {
 } from "../lib/local-instance-context";
 import { ToastProvider } from "./toast";
 
+/** 纯静态前端预览路由（不调用任何后端接口、不读取实例数据），不套本机实例连接边界。 */
+const STANDALONE_PREVIEW_ROUTES = new Set([
+  "/design-system",
+  "/loading-preview",
+]);
+
 export function Providers({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const normalizedPath = pathname ? pathname.replace(/\/+$/, "") || "/" : "";
+  const isStandalonePreview = STANDALONE_PREVIEW_ROUTES.has(normalizedPath);
+
   return (
     <ThemeProvider
       attribute="class"
@@ -22,12 +33,16 @@ export function Providers({ children }: { children: ReactNode }) {
       // 切档瞬间禁用全局 transition，避免半套浅色/深色 token 交错闪一下。
       disableTransitionOnChange
     >
-      <LocalInstanceProvider>
-        <InstanceThemeSync />
-        <ToastProvider>
-          <LocalInstanceBoundary>{children}</LocalInstanceBoundary>
-        </ToastProvider>
-      </LocalInstanceProvider>
+      {isStandalonePreview ? (
+        <ToastProvider>{children}</ToastProvider>
+      ) : (
+        <LocalInstanceProvider>
+          <InstanceThemeSync />
+          <ToastProvider>
+            <LocalInstanceBoundary>{children}</LocalInstanceBoundary>
+          </ToastProvider>
+        </LocalInstanceProvider>
+      )}
     </ThemeProvider>
   );
 }

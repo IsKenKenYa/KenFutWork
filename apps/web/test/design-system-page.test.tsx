@@ -2,11 +2,34 @@
 
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import DesignSystemPage from "../src/app/design-system/page";
+import { Providers } from "../src/components/providers";
+
+const navMock = vi.hoisted(() => ({
+  pathname: "/design-system",
+}));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => navMock.pathname,
+}));
+
+vi.mock("../src/lib/local-access", () => ({
+  LOCAL_ACCESS_LOST_EVENT: "kenfutwork:local-access-lost",
+  LocalAccessError: class LocalAccessError extends Error {
+    constructor(
+      readonly status: number,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
+  loadLocalInstance: () => new Promise(() => {}),
+}));
 
 afterEach(() => {
   cleanup();
+  navMock.pathname = "/design-system";
 });
 
 describe("/design-system 活体组件矩阵与对比度检验页", () => {
@@ -33,5 +56,24 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog.getAttribute("data-size")).toBe("lg");
     expect(screen.getByText("标准弹窗规格：LG")).toBeTruthy();
+  });
+
+  it("纯静态预览路由 /design-system 跳过本机连接边界，/workbench 仍受本机边界保护", () => {
+    navMock.pathname = "/design-system";
+    render(
+      <Providers>
+        <div data-testid="ds-child">设计系统内容</div>
+      </Providers>,
+    );
+    expect(screen.getByTestId("ds-child")).toBeTruthy();
+
+    cleanup();
+    navMock.pathname = "/workbench";
+    render(
+      <Providers>
+        <div data-testid="wb-child">工作台内容</div>
+      </Providers>,
+    );
+    expect(screen.queryByTestId("wb-child")).toBeNull();
   });
 });
