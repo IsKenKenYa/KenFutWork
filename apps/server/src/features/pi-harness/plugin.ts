@@ -1,3 +1,4 @@
+import { findLocalCli } from "../../agent/harness/cli-detection.js";
 import {
   createPiRpcHarnessProvider,
   PI_RPC_HARNESS_ID,
@@ -21,20 +22,50 @@ export function createPiRpcHarnessPlugin(options?: {
     name: "pi-rpc-harness",
     inject: ["capabilities"],
     apply(ctx) {
+      const capabilities = {
+        context: "host" as const,
+        compaction: false,
+        branch: true,
+        subagents: false,
+        nativeTools: false,
+      };
       const provider = createPiRpcHarnessProvider(
         options?.command ? { command: options.command } : {},
       );
       const registered: RegisteredHarnessProvider = {
         id: PI_RPC_HARNESS_ID,
         displayName: "Pi",
-        capabilities: provider.capabilities ?? {
-          context: "host",
-          compaction: false,
-          branch: true,
-          subagents: false,
-          nativeTools: false,
-        },
+        iconKind: "pi",
+        authModes: ["native"],
+        capabilities: provider.capabilities ?? capabilities,
         provider,
+        async listAgents() {
+          const detected = await findLocalCli({
+            names: [options?.command?.trim() || "pi"],
+            probeVersion: true,
+          });
+          const available = Boolean(detected);
+          return [
+            {
+              id: PI_RPC_HARNESS_ID,
+              agentRef: PI_RPC_HARNESS_ID,
+              providerId: PI_RPC_HARNESS_ID,
+              displayName: "Pi",
+              iconKind: "pi",
+              capabilities: provider.capabilities ?? capabilities,
+              authMode: "native",
+              authModes: ["native"],
+              available,
+              signedIn: available,
+              supportsDirectInvocation: available,
+              ...(!available ? { unavailableReason: "未安装 Pi CLI" } : {}),
+              ...(detected?.version ? { version: detected.version } : {}),
+              ...(detected?.binaryPath
+                ? { binaryPath: detected.binaryPath }
+                : {}),
+            },
+          ];
+        },
       };
       return ctx
         .get("capabilities")
