@@ -959,13 +959,52 @@
   background-attachment: fixed;
 }
 
+/* 启用壁纸时建立 body 隔离层叠上下文，让 -z-10 壁纸垫底且不遮挡静态流/固定定位路由，同时保持 ManagementDocumentHost 覆盖不透穿 */
+:root[data-kf-wallpaper="active"] body {
+  position: relative;
+  isolation: isolate;
+  background-color: transparent;
+}
+
+:root[data-kf-wallpaper="active"] [data-desktop-window-frame="true"],
+:root[data-kf-wallpaper="active"] .kenfutwork-code-shell:not(.fixed) {
+  background-color: transparent;
+  background-image: none;
+}
+
+:root[data-kf-wallpaper="active"] .kenfutwork-code-shell.fixed {
+  background-color: var(--kf-bg);
+}
+
+:root[data-kf-wallpaper="active"] .kenfutwork-code-shell:not(.fixed) .bg-sidebar {
+  background-color: color-mix(in oklab, var(--kf-sidebar) 62%, transparent);
+  backdrop-filter: saturate(185%) blur(16px);
+  -webkit-backdrop-filter: saturate(185%) blur(16px);
+}
+
+:root[data-kf-wallpaper="active"]
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-conversation-frame="true"] {
+  background-color: color-mix(in oklab, var(--kf-bg) 48%, transparent);
+}
+
+:root[data-kf-wallpaper="active"] .kenfutwork-code-shell:not(.fixed) .bg-card {
+  background-color: color-mix(in oklab, var(--kf-card) 78%, transparent);
+  backdrop-filter: saturate(175%) blur(14px);
+  -webkit-backdrop-filter: saturate(175%) blur(14px);
+}
+
 :root[data-ui-theme="liquid-glass"]
   :where(
     [data-slot="card"],
     [data-slot="surface"],
     [data-slot="dialog-content"],
+    [data-slot="sheet-content"],
     [data-slot="popover-content"],
     [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="context-menu-sub-content"],
     [data-slot="select-content"]
   ),
 :root[data-kf-pack="liquid-glass"]
@@ -973,8 +1012,12 @@
     [data-slot="card"],
     [data-slot="surface"],
     [data-slot="dialog-content"],
+    [data-slot="sheet-content"],
     [data-slot="popover-content"],
     [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="context-menu-sub-content"],
     [data-slot="select-content"]
   ) {
   background-color: color-mix(
@@ -990,15 +1033,41 @@
 :root[data-ui-theme="liquid-glass"] .bg-sidebar,
 :root[data-kf-pack="liquid-glass"] .bg-sidebar,
 :root[data-kf-surface="liquid"] .bg-sidebar {
-  background-color: color-mix(in oklab, var(--kf-sidebar) 56%, transparent);
+  background-color: color-mix(in oklab, var(--kf-sidebar) 54%, transparent);
   backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
   -webkit-backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
 }
 
-:root[data-ui-theme="liquid-glass"] .kenfutwork-code-shell .bg-background,
-:root[data-kf-pack="liquid-glass"] .kenfutwork-code-shell .bg-background,
-:root[data-kf-surface="liquid"] .kenfutwork-code-shell .bg-background {
-  background-color: color-mix(in oklab, var(--kf-bg) 52%, transparent);
+:root[data-ui-theme="liquid-glass"]
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-conversation-frame="true"],
+:root[data-kf-pack="liquid-glass"]
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-conversation-frame="true"],
+:root[data-kf-surface="liquid"]
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-conversation-frame="true"] {
+  background-color: color-mix(in oklab, var(--kf-bg) 42%, transparent);
+}
+
+/* 仅对会话主区内的次级主视图容器去叠底，避免误伤按钮选中态、粘性表头与错误遮罩 */
+:root[data-ui-theme="liquid-glass"]
+  [data-workspace-conversation-frame="true"]
+  > [data-workspace-main-view]
+  > main.bg-background,
+:root[data-kf-pack="liquid-glass"]
+  [data-workspace-conversation-frame="true"]
+  > [data-workspace-main-view]
+  > main.bg-background,
+:root[data-kf-surface="liquid"]
+  [data-workspace-conversation-frame="true"]
+  > [data-workspace-main-view]
+  > main.bg-background,
+:root[data-kf-wallpaper="active"]
+  [data-workspace-conversation-frame="true"]
+  > [data-workspace-main-view]
+  > main.bg-background {
+  background-color: transparent;
 }
 
 :root[data-ui-theme="liquid-glass"] .kenfutwork-code-shell .bg-card,

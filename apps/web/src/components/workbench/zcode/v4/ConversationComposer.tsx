@@ -1,5 +1,6 @@
 // 已修改（KenFutWork）：透传 onSwitchMode / onSyncDefaultMode 给权限与执行方式菜单。
 /* oxlint-disable eslint(max-lines) -- composer 集中收口输入区 wiring（附件/草稿/历史/mention），拆分会打散收口粒度。 */
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import type { ModelSelectionView } from "@zcode/services";
 import {
   type PlanIdentitySnapshot,
@@ -2735,6 +2736,7 @@ function ConversationComposerImpl({
     ],
   );
   const isBlockedByInteraction = blockingRequestId !== null;
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
 
   // v4 pendingInteractions 是 bottom dock 阻塞态；composer 必须保留挂载，
   // 只在视觉和可访问树中隐藏，避免权限/问答卡片出现时丢失草稿和编辑器内部状态。
@@ -2781,7 +2783,10 @@ function ConversationComposerImpl({
       <div
         className={cn(
           "chat-composer-input-surface w-full transition-[min-height]",
-          contextHeader && "rounded-2xl bg-surface shadow-xl/5",
+          contextHeader &&
+            (liquidGlassActive
+              ? "rounded-[28px] border border-white/25 bg-white/35 backdrop-blur-md dark:border-white/12 dark:bg-white/[0.06]"
+              : "rounded-2xl bg-surface shadow-xl/5"),
           // 录音时输入区顶上去（参考视频：占位变「开始说话」、输入区加高）
           voice?.recording && "min-h-32",
         )}

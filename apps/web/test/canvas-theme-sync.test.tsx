@@ -203,4 +203,64 @@ describe("工作台与独立画布主题双向联动", () => {
     expect(blenderBtn.getAttribute("aria-pressed")).toBe("true");
     expect(window.localStorage.getItem("kenfut-canvas:theme")).toBe("blender");
   });
+
+  it("启用壁纸时宿主联动画布自动切为半透明透底，且外观设置页可直接切换内置壁纸并调节强度", async () => {
+    const user = userEvent.setup();
+    const withWallpaperDark = buildWorkbenchCanvasHostTheme({
+      scheme: "dark",
+      label: "液态玻璃",
+      themeId: "liquid-glass",
+      wallpaperActive: true,
+    });
+    expect(withWallpaperDark.tokens?.bg).toBe(
+      "color-mix(in oklab, var(--kf-bg) 42%, transparent)",
+    );
+    expect(withWallpaperDark.tokens?.bgImage).toBe("none");
+
+    const withWallpaperLight = buildWorkbenchCanvasHostTheme({
+      scheme: "light",
+      label: "液态玻璃",
+      themeId: "liquid-glass",
+      wallpaperActive: true,
+    });
+    expect(withWallpaperLight.tokens?.bg).toBe(
+      "color-mix(in oklab, var(--kf-bg) 46%, transparent)",
+    );
+
+    render(
+      <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
+        <AppearanceProvider overrideScheme="dark">
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <AppearanceSectionContent
+              theme="zai-dark"
+              setTheme={() => {}}
+              codePreviewSettings={DEFAULT_CODE_PREVIEW_SETTINGS}
+              setCodePreviewSettings={() => {}}
+              uiFontSizePx={14}
+              setUiFontSizePx={() => {}}
+            />
+          </ZCodeIntlProvider>
+        </AppearanceProvider>
+      </ThemeProvider>,
+    );
+
+    const presetBtn = screen.getByRole("button", { name: "棱镜丝绸" });
+    await user.click(presetBtn);
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute("data-kf-wallpaper")).toBe(
+        "active",
+      );
+      expect(presetBtn.getAttribute("aria-pressed")).toBe("true");
+    });
+
+    expect(screen.getByRole("slider", { name: "壁纸强度" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "壁纸模糊" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "清除" }));
+    await waitFor(() => {
+      expect(
+        document.documentElement.getAttribute("data-kf-wallpaper"),
+      ).toBeNull();
+    });
+  });
 });

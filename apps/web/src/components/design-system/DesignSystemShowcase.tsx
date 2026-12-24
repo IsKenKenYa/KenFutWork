@@ -40,6 +40,7 @@ import {
   getBuiltinStylePack,
   Input,
   importThemePackJson,
+  isWallpaperActive,
   Kbd,
   Label,
   LiquidGlassSurfaceOverlay,
@@ -86,6 +87,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
   useLiquidGlassRuntime,
+  WallpaperBackdrop,
+  WallpaperSelector,
 } from "@kenfutwork/ui";
 import {
   ArrowUpIcon,
@@ -135,6 +138,9 @@ export function DesignSystemShowcase() {
   const [providerUrl, setProviderUrl] = useState("https://api.example.test/v1");
   const [urlError, setUrlError] = useState<string | undefined>(undefined);
   const [glassLabExpanded, setGlassLabExpanded] = useState(false);
+  const [previewLocalWallpaper, setPreviewLocalWallpaper] = useState<
+    string | null
+  >(null);
 
   const [packDialogMode, setPackDialogMode] = useState<"json" | "agent" | null>(
     null,
@@ -180,6 +186,8 @@ export function DesignSystemShowcase() {
       kfSidebar: root.getAttribute("data-kf-sidebar"),
       kfChat: root.getAttribute("data-kf-chat"),
       kfChrome: root.getAttribute("data-kf-chrome"),
+      kfWallpaper: root.getAttribute("data-kf-wallpaper"),
+      kfWallpaperKind: root.getAttribute("data-kf-wallpaper-kind"),
     };
     return () => {
       root.className = prevSnapshot.className;
@@ -199,6 +207,8 @@ export function DesignSystemShowcase() {
         ["data-kf-sidebar", prevSnapshot.kfSidebar],
         ["data-kf-chat", prevSnapshot.kfChat],
         ["data-kf-chrome", prevSnapshot.kfChrome],
+        ["data-kf-wallpaper", prevSnapshot.kfWallpaper],
+        ["data-kf-wallpaper-kind", prevSnapshot.kfWallpaperKind],
       ];
       for (const [attr, value] of pairs) {
         if (value === null) root.removeAttribute(attr);
@@ -210,9 +220,9 @@ export function DesignSystemShowcase() {
   useEffect(() => {
     const root = document.documentElement;
     root.removeAttribute("data-ui-theme");
-    applyAppearanceToDocument(settings, scheme, root);
+    applyAppearanceToDocument(settings, scheme, root, previewLocalWallpaper);
     root.setAttribute("data-kf-scope", scheme);
-  }, [settings, scheme]);
+  }, [previewLocalWallpaper, settings, scheme]);
 
   const contrastReport = useMemo(
     () => evaluateResolvedThemeContrast(settings, scheme),
@@ -343,15 +353,30 @@ export function DesignSystemShowcase() {
   const isFloatingChrome = settings.layout.panelChrome === "floating";
   const isHairlineChrome = settings.layout.panelChrome === "hairline";
   const { active: liquidGlassActive } = useLiquidGlassRuntime();
+  const wallpaperActive = isWallpaperActive(
+    settings.wallpaper,
+    previewLocalWallpaper,
+  );
 
   return (
     <TooltipProvider>
+      <WallpaperBackdrop
+        wallpaper={settings.wallpaper}
+        scheme={scheme}
+        localDataUrl={previewLocalWallpaper}
+      />
       <div
-        className="min-h-dvh bg-[var(--kf-bg)] text-[var(--kf-fg)] transition-[background-color,color] duration-[var(--kf-duration-base)]"
+        className={`relative min-h-dvh text-[var(--kf-fg)] transition-[background-color,color] duration-[var(--kf-duration-base)] ${
+          wallpaperActive ? "bg-transparent" : "bg-[var(--kf-bg)]"
+        }`}
         style={{
           fontFamily: "var(--kf-font-sans)",
-          backgroundImage: "var(--kf-bg-gradient)",
-          backgroundAttachment: "fixed",
+          ...(wallpaperActive
+            ? {}
+            : {
+                backgroundImage: "var(--kf-bg-gradient)",
+                backgroundAttachment: "fixed",
+              }),
         }}
       >
         <a
@@ -407,6 +432,7 @@ export function DesignSystemShowcase() {
                   setSettings(DEFAULT_APPEARANCE_SETTINGS);
                   setScheme("light");
                   setGlassLabExpanded(false);
+                  setPreviewLocalWallpaper(null);
                 }}
               >
                 <RotateCcwIcon aria-hidden="true" className="size-3.5" />
@@ -621,6 +647,16 @@ export function DesignSystemShowcase() {
                 />
               </div>
             </div>
+
+            <Surface padding="sm" className="grid gap-3">
+              <WallpaperSelector
+                wallpaper={settings.wallpaper}
+                scheme={scheme}
+                localDataUrl={previewLocalWallpaper}
+                onLocalImageChange={setPreviewLocalWallpaper}
+                onChange={(patch) => patchSettings({ wallpaper: patch })}
+              />
+            </Surface>
           </section>
 
           {/* ── 2. 真实工作台复刻预览（直接还原 KenFutWork 侧栏 + 会话 + 输入框） ── */}
@@ -644,7 +680,7 @@ export function DesignSystemShowcase() {
             <div
               data-slot="workbench-live-preview"
               className={`grid min-h-[430px] overflow-hidden rounded-[var(--kf-radius-xl)] border border-[var(--kf-border)] ${
-                liquidGlassActive
+                wallpaperActive || liquidGlassActive
                   ? "bg-transparent shadow-[var(--kf-shadow-md)]"
                   : "bg-[var(--kf-bg-alt)]"
               } ${
@@ -653,7 +689,7 @@ export function DesignSystemShowcase() {
                   : "grid-cols-1 sm:grid-cols-[236px_minmax(0,1fr)]"
               } ${isFloatingChrome || liquidGlassActive ? "gap-2.5 p-2.5" : ""}`}
               style={
-                liquidGlassActive
+                liquidGlassActive && !wallpaperActive
                   ? { backgroundImage: "var(--kf-bg-gradient)" }
                   : undefined
               }

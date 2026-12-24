@@ -9,7 +9,13 @@ import {
   ToolRail,
   type ToolRailGroup,
 } from "@kenfut/canvas";
-import { findThemeById, useOptionalAppearance } from "@kenfutwork/ui";
+import {
+  findThemeById,
+  getCachedLocalWallpaperDataUrl,
+  isWallpaperActive,
+  subscribeLocalWallpaper,
+  useOptionalAppearance,
+} from "@kenfutwork/ui";
 import {
   Box,
   Clapperboard,
@@ -78,6 +84,7 @@ export function buildWorkbenchCanvasHostTheme(params: {
   explicitSurface?: KenFutCanvasThemeSurface | undefined;
   zoneCanvasPreset?: KenFutCanvasThemeId | undefined;
   swatches?: readonly [string, string, string, string] | undefined;
+  wallpaperActive?: boolean | undefined;
 }): KenFutCanvasHostTheme {
   const {
     scheme,
@@ -87,6 +94,7 @@ export function buildWorkbenchCanvasHostTheme(params: {
     explicitSurface,
     zoneCanvasPreset,
     swatches,
+    wallpaperActive = false,
   } = params;
   const surface = inferSurfaceFromTheme({
     themeId,
@@ -104,8 +112,16 @@ export function buildWorkbenchCanvasHostTheme(params: {
         : "graphite");
 
   const tokens: KenFutCanvasThemeTokens = {
-    bg: "var(--kf-bg)",
-    bgImage: surface === "solid" ? "none" : "var(--kf-bg-gradient, none)",
+    bg: wallpaperActive
+      ? scheme === "dark"
+        ? "color-mix(in oklab, var(--kf-bg) 42%, transparent)"
+        : "color-mix(in oklab, var(--kf-bg) 46%, transparent)"
+      : "var(--kf-bg)",
+    bgImage: wallpaperActive
+      ? "none"
+      : surface === "solid"
+        ? "none"
+        : "var(--kf-bg-gradient, none)",
     grid:
       scheme === "dark"
         ? "color-mix(in oklab, var(--kf-fg) 9%, transparent)"
@@ -287,7 +303,20 @@ export function useKenFutCanvasTheme(): [
     ? (fromAppearance ?? (scheme === "light" ? "paper" : "graphite"))
     : (fromAppearance ?? picked ?? (scheme === "light" ? "paper" : "graphite"));
 
+  const [localWallpaperRev, setLocalWallpaperRev] = useState(0);
+
+  useEffect(() => {
+    return subscribeLocalWallpaper(() => {
+      setLocalWallpaperRev((rev) => rev + 1);
+    });
+  }, []);
+
   const hostTheme = useMemo<KenFutCanvasHostTheme>(() => {
+    void localWallpaperRev;
+    const wallpaperActive = isWallpaperActive(
+      appearanceCtx?.settings.wallpaper,
+      getCachedLocalWallpaperDataUrl(),
+    );
     const activeUiTheme = getUiTheme(uiThemeId);
     const appearanceFound = appearanceCtx
       ? findThemeById(
@@ -314,6 +343,7 @@ export function useKenFutCanvasTheme(): [
         explicitSurface: activeUiTheme.surface,
         zoneCanvasPreset: getCanvasTheme(zoneCanvasId)?.id,
         swatches: activeUiTheme.swatches[scheme],
+        wallpaperActive,
       });
     }
 
@@ -323,6 +353,7 @@ export function useKenFutCanvasTheme(): [
         label: appearanceFound.pack.name,
         themeId: appearanceFound.pack.id,
         swatches: appearanceFound.pack.swatches[scheme],
+        wallpaperActive,
       });
     }
 
@@ -339,6 +370,7 @@ export function useKenFutCanvasTheme(): [
         explicitSurface: appearanceFound.theme.surface,
         zoneCanvasPreset: getCanvasTheme(zoneCanvasId)?.id,
         swatches: appearanceFound.theme.swatches[scheme],
+        wallpaperActive,
       });
     }
 
@@ -349,8 +381,9 @@ export function useKenFutCanvasTheme(): [
       basePack: activeUiTheme?.basePack,
       explicitSurface: activeUiTheme?.surface,
       swatches: activeUiTheme?.swatches[scheme],
+      wallpaperActive,
     });
-  }, [appearanceCtx, scheme, uiThemeId]);
+  }, [appearanceCtx, localWallpaperRev, scheme, uiThemeId]);
 
   return [activeTheme, choose, followWorkbench, setFollowWorkbench, hostTheme];
 }

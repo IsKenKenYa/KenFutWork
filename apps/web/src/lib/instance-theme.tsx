@@ -12,6 +12,7 @@ import {
   registerLiquidGlassLoader,
   resolveColorScheme,
   useOptionalAppearance,
+  WallpaperBackdrop,
   writeCachedAppearance,
 } from "@kenfutwork/ui";
 import { useTheme } from "next-themes";
@@ -56,6 +57,7 @@ export function AppearanceBridge({
       overrideScheme={overrideScheme}
       applyToDocument={applyToDocument}
     >
+      {applyToDocument ? <WallpaperBackdrop /> : null}
       {children}
     </AppearanceProvider>
   );

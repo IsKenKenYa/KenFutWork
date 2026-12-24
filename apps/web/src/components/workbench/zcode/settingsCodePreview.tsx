@@ -1,5 +1,8 @@
-import type { AppearanceCanvasPresetId } from "@kenfutwork/shared";
-import { useOptionalAppearance } from "@kenfutwork/ui";
+import {
+  DEFAULT_APPEARANCE_SETTINGS,
+  type AppearanceCanvasPresetId,
+} from "@kenfutwork/shared";
+import { useOptionalAppearance, WallpaperSelector } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import { Card, CardContent } from "@zui/components/ui/card.js";
 import { Input } from "@zui/components/ui/input.js";
@@ -531,6 +534,19 @@ export function AppearanceSectionContent({
                   />
                 ))}
               </div>
+            </div>
+            <div className="border-t border-border px-4 py-3.5">
+              <WallpaperSelector
+                compact
+                scheme={activePreviewMode}
+                wallpaper={
+                  appearanceCtx?.settings.wallpaper ??
+                  DEFAULT_APPEARANCE_SETTINGS.wallpaper
+                }
+                onChange={(patch) =>
+                  appearanceCtx?.updateAppearance({ wallpaper: patch })
+                }
+              />
             </div>
             <SettingsRow
               label="画布跟随工作台主题"
