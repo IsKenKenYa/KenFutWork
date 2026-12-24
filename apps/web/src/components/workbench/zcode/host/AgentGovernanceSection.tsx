@@ -348,7 +348,7 @@ export function HostAgentGovernanceSection() {
 
       {harnessProviders.some((p) => p.authModes && p.authModes.length > 1) ? (
         <section className="space-y-3">
-          <SettingsSubheading>本机智能体认证</SettingsSubheading>
+          <SettingsSubheading>智能体团队认证</SettingsSubheading>
           <SettingsGroupCard>
             {harnessProviders
               .filter((p) => p.authModes && p.authModes.length > 1)
@@ -367,7 +367,8 @@ export function HostAgentGovernanceSection() {
                       value={current}
                       disabled={saving}
                       onValueChange={(next) => {
-                        if (next !== "native" && next !== "host-provider") return;
+                        if (next !== "native" && next !== "host-provider")
+                          return;
                         setDriverPreferences((prev) => ({
                           ...prev,
                           [key]: { ...prev[key], authMode: next },
@@ -383,7 +384,9 @@ export function HostAgentGovernanceSection() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="native">原生登录</SelectItem>
-                        <SelectItem value="host-provider">宿主供应商</SelectItem>
+                        <SelectItem value="host-provider">
+                          宿主供应商
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

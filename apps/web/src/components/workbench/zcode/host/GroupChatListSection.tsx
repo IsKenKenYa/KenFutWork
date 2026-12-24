@@ -24,6 +24,7 @@ import { useCallback, useEffect, useState } from "react";
 import { GroupChatCreateDialog } from "./GroupChatCreateDialog";
 import {
   notifyGroupChatsChanged,
+  subscribeAgentsChanged,
   subscribeGroupChatsChanged,
   useLocalAgentsPluginEnabled,
 } from "./localAgentsPluginState";
@@ -79,9 +80,16 @@ export function GroupChatListSection({
 
   useEffect(() => {
     if (!pluginEnabled) return;
-    return subscribeGroupChatsChanged(() => {
+    const unsubGroups = subscribeGroupChatsChanged(() => {
       void reload();
     });
+    const unsubAgents = subscribeAgentsChanged(() => {
+      void reload();
+    });
+    return () => {
+      unsubGroups();
+      unsubAgents();
+    };
   }, [pluginEnabled, reload]);
 
   const handleOpenChange = useCallback((next: boolean) => {
@@ -140,7 +148,7 @@ export function GroupChatListSection({
               )}
             </button>
           </CollapsibleTrigger>
-          <div className="flex shrink-0 items-center pr-1.5 opacity-0 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
+          <div className="flex shrink-0 items-center pr-1.5 opacity-65 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
             <ControlHintTooltip
               title={availableCount < 2 ? "至少需要两个可用智能体" : "新建群聊"}
             >
@@ -189,7 +197,11 @@ export function GroupChatListSection({
                       className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
                     >
                       <span className="relative flex size-4 shrink-0 items-center justify-center">
-                        <AgentIcon iconKind={adminIconKind} size="xs" />
+                        <AgentIcon
+                          iconKind={adminIconKind}
+                          size="xs"
+                          decorative
+                        />
                       </span>
                       <span className="min-w-0 flex-1 truncate text-ui-base text-foreground">
                         {group.title}

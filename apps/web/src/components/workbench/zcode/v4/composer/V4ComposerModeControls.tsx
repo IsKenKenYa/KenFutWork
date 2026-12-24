@@ -369,7 +369,7 @@ function V4ComposerModeSwitchImpl({
         <DropdownMenuContent
           side="top"
           sideOffset={4}
-          className={cn(showAgentColumn ? "w-[27rem]" : "w-64")}
+          className={cn(showAgentColumn ? "w-[28rem]" : "w-64")}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!isCoarseTouchDevice())
