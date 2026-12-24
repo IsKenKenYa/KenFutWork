@@ -45,7 +45,7 @@
       }
       body {
         margin: 0;
-        padding: 16px 18px 20px;
+        padding: 16px 18px 24px;
         background: var(--bg);
         color: var(--text);
         font: 13px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei",
@@ -56,41 +56,27 @@
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        margin-bottom: 14px;
+        margin-bottom: 12px;
         flex-wrap: wrap;
       }
-      .tabs {
-        display: inline-flex;
-        padding: 3px;
-        border-radius: 9px;
-        background: var(--panel-subtle);
-        border: 1px solid var(--line);
+      .heading {
+        display: flex;
+        flex-direction: column;
         gap: 2px;
       }
-      .tab {
-        height: 28px;
-        padding: 0 12px;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: var(--muted);
-        font: inherit;
-        font-weight: 500;
-        cursor: pointer;
+      .heading-title {
+        font-size: 14px;
+        font-weight: 600;
       }
-      .tab.active {
-        background: var(--panel);
-        color: var(--text);
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+      .summary {
+        color: var(--muted);
+        font-size: 12px;
       }
       .actions {
         display: flex;
         align-items: center;
         gap: 8px;
-      }
-      .summary {
-        color: var(--muted);
-        font-size: 12px;
+        flex-wrap: wrap;
       }
       button.btn {
         font: inherit;
@@ -104,7 +90,7 @@
         cursor: pointer;
         white-space: nowrap;
       }
-      button.btn:hover {
+      button.btn:hover:not(:disabled) {
         border-color: var(--accent);
         color: var(--accent);
       }
@@ -113,7 +99,7 @@
         border-color: var(--accent);
         color: var(--on-accent);
       }
-      button.btn.primary:hover {
+      button.btn.primary:hover:not(:disabled) {
         color: var(--on-accent);
         filter: brightness(1.06);
       }
@@ -121,7 +107,7 @@
         color: var(--danger);
       }
       button.btn:disabled {
-        opacity: 0.55;
+        opacity: 0.5;
         cursor: default;
       }
       .list {
@@ -129,15 +115,25 @@
         flex-direction: column;
         gap: 10px;
       }
+      .section-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        margin: 6px 2px 0;
+      }
       .card {
         background: var(--panel);
         border: 1px solid var(--line);
         border-radius: 10px;
         padding: 12px 14px;
       }
+      .card.add-card {
+        border-color: var(--accent);
+        margin-bottom: 12px;
+      }
       .row {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         gap: 10px;
       }
       .badge-icon {
@@ -152,6 +148,7 @@
         flex-shrink: 0;
         background: var(--muted-bg);
         color: var(--text);
+        margin-top: 1px;
       }
       .meta {
         min-width: 0;
@@ -160,7 +157,7 @@
       .title-line {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
         flex-wrap: wrap;
       }
       .title {
@@ -199,16 +196,76 @@
         color: var(--muted);
         word-break: break-all;
       }
-      .cfg {
+      .model-box {
         margin-top: 10px;
         padding-top: 10px;
         border-top: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .model-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .model-label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .segmented {
+        display: inline-flex;
+        padding: 2px;
+        border-radius: 8px;
+        background: var(--panel-subtle);
+        border: 1px solid var(--line);
+        gap: 2px;
+      }
+      .seg-btn {
+        height: 24px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .seg-btn.active {
+        background: var(--panel);
+        color: var(--text);
+        font-weight: 600;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+      }
+      .seg-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .host-picker {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+        gap: 8px;
+        align-items: center;
+      }
+      @media (max-width: 480px) {
+        .host-picker {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .cfg {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px dashed var(--line);
         display: grid;
         gap: 8px;
       }
       .field {
         display: grid;
-        grid-template-columns: 92px minmax(0, 1fr);
+        grid-template-columns: 88px minmax(0, 1fr);
         align-items: center;
         gap: 10px;
       }
@@ -216,8 +273,8 @@
         font-size: 12px;
         color: var(--muted);
       }
-      .field input,
-      .field select {
+      input,
+      select {
         height: 30px;
         padding: 0 9px;
         border-radius: 7px;
@@ -225,80 +282,44 @@
         background: var(--bg);
         color: var(--text);
         font: inherit;
+        font-size: 12px;
         min-width: 0;
         width: 100%;
       }
-      .chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-top: 6px;
-      }
-      .chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 2px 8px;
-        border-radius: 6px;
-        font-size: 11px;
+      .note {
+        margin: 0 0 12px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        font-size: 12px;
         background: var(--panel-subtle);
         border: 1px solid var(--line);
-      }
-      .member-pick {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        max-height: 210px;
-        overflow-y: auto;
-        padding: 8px;
-        border-radius: 8px;
-        border: 1px solid var(--line);
-        background: var(--bg);
-      }
-      .member-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-      }
-      .member-row label {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        cursor: pointer;
-        flex: 1;
-        min-width: 0;
-      }
-      .note {
-        margin-top: 12px;
-        font-size: 12px;
         color: var(--muted);
       }
       .note.err {
         color: var(--danger);
+        border-color: rgba(248, 113, 113, 0.4);
       }
     </style>
   </head>
   <body>
     <div class="topbar">
-      <div class="tabs" role="tablist">
-        <button id="tab-agents" type="button" class="tab active" role="tab">
-          本机智能体
-        </button>
-        <button id="tab-groups" type="button" class="tab" role="tab">
-          多智能体群聊
-        </button>
+      <div class="heading">
+        <div class="heading-title">本机智能体</div>
+        <div id="summary" class="summary">正在检测本机智能体…</div>
       </div>
       <div class="actions">
-        <span id="summary" class="summary"></span>
-        <button id="btn-filter" type="button" class="btn">仅看已检测</button>
-        <button id="btn-refresh" type="button" class="btn">刷新探测</button>
+        <button id="btn-add" type="button" class="btn primary">
+          + 添加智能体
+        </button>
+        <button id="btn-filter" type="button" class="btn">显示全部</button>
+        <button id="btn-refresh" type="button" class="btn">重新检测</button>
       </div>
     </div>
-    <main id="content" class="list">
-      <div class="card summary">正在加载本机智能体与群聊状态…</div>
-    </main>
     <p id="note" class="note" hidden></p>
+    <section id="add-panel" class="card add-card" hidden></section>
+    <main id="content" class="list">
+      <div class="card summary">正在加载本机智能体状态…</div>
+    </main>
     <script src="./panel.js"></script>
   </body>
 </html>
