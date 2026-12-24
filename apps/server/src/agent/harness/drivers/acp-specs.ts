@@ -144,7 +144,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
   },
   {
     id: "antigravity",
-    displayName: "Antigravity（反重力）",
+    displayName: "Google Gemini (Antigravity)",
     iconKind: "antigravity",
     cliNames:
       process.platform === "win32" ? ["agy.exe"] : ["agy", "antigravity"],
@@ -237,7 +237,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
   },
   {
     id: "grok",
-    displayName: "Grok CLI",
+    displayName: "Grok (SuperGrok)",
     iconKind: "grok",
     cliNames: ["grok"],
     spawnArgs: () => ["--acp"],

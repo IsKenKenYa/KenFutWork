@@ -167,14 +167,16 @@ describe("自带插件目录解析（打包布局契约）", () => {
     );
     expect(computerUseSkills[0]?.description).toContain("原生桌面应用");
 
-    // 本机智能体插件：自带侧栏管理面板入口与静态资源，聚焦检测、添加与模型来源切换，通过兼容性门禁。
+    // 智能体团队插件：自带侧栏管理面板入口与静态资源，聚焦全部本机 CLI 与云端 API 配置，通过兼容性门禁。
     const localAgents = byName.get("kenfutwork-local-agents");
     expect(localAgents, "kenfutwork-local-agents").toBeTruthy();
     expect(localAgents?.report.compatible).toBe(true);
+    expect(localAgents?.manifest.title).toBe("智能体团队");
     expect(localAgents?.manifest.assets).toBe(true);
     expect(localAgents?.manifest.ui?.[0]?.slot).toBe("sidebar");
+    expect(localAgents?.manifest.ui?.[0]?.title).toBe("智能体团队");
     expect(localAgents?.files["assets/panel.html"]).toContain("./panel.js");
-    expect(localAgents?.files["assets/panel.html"]).toContain("添加智能体");
+    expect(localAgents?.files["assets/panel.html"]).toContain("智能体团队");
     expect(localAgents?.files["assets/panel.html"]).not.toContain("tab-groups");
     expect(localAgents?.files["assets/panel.js"]).toContain(
       "/api/instance/harness-providers?refresh=1",
@@ -184,5 +186,6 @@ describe("自带插件目录解析（打包布局契约）", () => {
     );
     expect(localAgents?.files["assets/panel.js"]).toContain("Agent 自有配置");
     expect(localAgents?.files["assets/panel.js"]).toContain("KenFutWork 模型");
+    expect(localAgents?.files["assets/panel.js"]).toContain("云端 API 供应商");
   });
 });
