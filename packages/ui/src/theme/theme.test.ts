@@ -13,6 +13,7 @@ import {
 import {
   applyAppearanceToDocument,
   buildAgentThemePrompt,
+  evaluateResolvedThemeContrast,
   exportThemePackJson,
   importThemePackJson,
   migrateLegacyLocalAppearance,
@@ -199,7 +200,81 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
     const zonedRoot = document.createElement("div");
     applyAppearanceToDocument(zonedSettings, "light", zonedRoot);
     expect(zonedRoot.style.getPropertyValue("--kf-primary")).toBe("#7a3606");
+    expect(zonedRoot.getAttribute("data-kf-surface")).toBe("frosted");
     expect(resolveCanvasThemeId(zonedSettings, "dark")).toBe("darkroom");
+
+    // 切换回内置包时清除 data-kf-surface
+    applyAppearanceToDocument(DEFAULT_APPEARANCE_SETTINGS, "light", zonedRoot);
+    expect(zonedRoot.getAttribute("data-kf-surface")).toBeNull();
+
+    // zones.global 引入低对比度配色时，真实对比度评估必须报失败
+    const lowContrastSettings = mergeAppearanceSettings(
+      DEFAULT_APPEARANCE_SETTINGS,
+      {
+        lightThemeId: "low-contrast-zone",
+        customThemes: [
+          {
+            schemaVersion: 1,
+            id: "low-contrast-zone",
+            name: "低对比测试",
+            tagline: "测试",
+            basePack: "warm-paper",
+            swatches: {
+              light: ["#f5f2eb", "#ede8dc", "#fcfaf5", "#9a4408"],
+              dark: ["#161412", "#1c1916", "#25211c", "#f5a623"],
+            },
+            zones: {
+              global: {
+                light: {
+                  "--kf-bg": "#ffffff",
+                  "--kf-fg": "#ffffff",
+                },
+              },
+            },
+          },
+        ],
+      },
+    );
+    const lowContrastReport = evaluateResolvedThemeContrast(
+      lowContrastSettings,
+      "light",
+    );
+    expect(lowContrastReport.passed).toBe(false);
+
+    // 未知的画布预设 ID 在运行时回落到基础包的默认画布映射
+    const invalidCanvasSettings = {
+      ...DEFAULT_APPEARANCE_SETTINGS,
+      lightThemeId: "swiss-custom",
+      customThemes: [
+        {
+          schemaVersion: 1 as const,
+          id: "swiss-custom",
+          name: "瑞士变种",
+          tagline: "测试",
+          basePack: "swiss-grid" as const,
+          swatches: {
+            light: ["#ffffff", "#f5f5f5", "#ffffff", "#c92a20"] as [
+              string,
+              string,
+              string,
+              string,
+            ],
+            dark: ["#0e0e0e", "#141414", "#1a1a1a", "#ff6b57"] as [
+              string,
+              string,
+              string,
+              string,
+            ],
+          },
+          zones: {
+            canvas: {
+              lightThemeId: "typo-canvas" as never,
+            },
+          },
+        },
+      ],
+    };
+    expect(resolveCanvasThemeId(invalidCanvasSettings, "light")).toBe("swiss");
 
     const prompt = buildAgentThemePrompt({
       basePackId: "liquid-glass",

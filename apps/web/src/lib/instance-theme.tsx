@@ -33,7 +33,13 @@ export function toNextTheme(
 }
 
 /** 将 next-themes 的解析明暗桥接到全局 AppearanceProvider，作为全站唯一外观真相源。 */
-export function AppearanceBridge({ children }: { children: ReactNode }) {
+export function AppearanceBridge({
+  children,
+  applyToDocument = true,
+}: {
+  children: ReactNode;
+  applyToDocument?: boolean;
+}) {
   const { resolvedTheme } = useTheme();
   const overrideScheme =
     resolvedTheme === "dark"
@@ -42,7 +48,10 @@ export function AppearanceBridge({ children }: { children: ReactNode }) {
         ? "light"
         : undefined;
   return (
-    <AppearanceProvider overrideScheme={overrideScheme}>
+    <AppearanceProvider
+      overrideScheme={overrideScheme}
+      applyToDocument={applyToDocument}
+    >
       {children}
     </AppearanceProvider>
   );

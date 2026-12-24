@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DesignSystemPage from "../src/app/design-system/page";
@@ -80,6 +80,78 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
     expect(
       screen.getByRole("textbox", { name: "Agent 主题创建指令" }),
     ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "关闭" }));
+
+    // 导入覆盖 --kf-primary 且设置低对比度的主题包：
+    // 1) 页面容器不再重复声明 data-kf-pack 遮蔽根变量（与 Portal 共享同一 documentElement 变量源）
+    // 2) data-kf-surface 写入文档根节点
+    // 3) WCAG 徽章按导入后的真实配色标红告警
+    await user.click(screen.getByRole("button", { name: "导入 / 导出主题包" }));
+    const jsonBox = screen.getByRole("textbox", { name: "标准主题包 JSON" });
+    fireEvent.change(jsonBox, {
+      target: {
+        value: JSON.stringify({
+          schemaVersion: 1,
+          id: "white-on-white",
+          name: "低对比测试包",
+          basePack: "warm-paper",
+          surface: "frosted",
+          swatches: {
+            light: ["#f5f2eb", "#ede8dc", "#fcfaf5", "#9a4408"],
+            dark: ["#161412", "#1c1916", "#25211c", "#f5a623"],
+          },
+          zones: {
+            global: {
+              light: {
+                "--kf-bg": "#ffffff",
+                "--kf-fg": "#ffffff",
+                "--kf-primary": "#0a5ec2",
+              },
+            },
+          },
+        }),
+      },
+    });
+    await user.click(screen.getByRole("button", { name: "导入并应用" }));
+
+    // 切回浅色态触发 zones.global.light 生效与 WCAG 检查
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("tab", { name: "浅色" }));
+    expect(document.documentElement.getAttribute("data-kf-pack")).toBe(
+      "warm-paper",
+    );
+    expect(document.documentElement.getAttribute("data-kf-surface")).toBe(
+      "frosted",
+    );
+    expect(
+      document.documentElement.style.getPropertyValue("--kf-primary"),
+    ).toBe("#0a5ec2");
+    expect(document.body.querySelector("[data-kf-pack]")).toBeNull();
+    expect(screen.getByText("存在低对比风险")).toBeTruthy();
+
+    // 剪贴板写入被拒绝时显示明确错误提示而非伪造成功
+    const originalClipboard = navigator.clipboard;
+    const originalExecCommand = document.execCommand;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: vi.fn().mockRejectedValue(new Error("denied")),
+      },
+    });
+    document.execCommand = vi.fn().mockReturnValue(false);
+    try {
+      await user.click(
+        screen.getByRole("button", { name: "导入 / 导出主题包" }),
+      );
+      await user.click(screen.getByRole("button", { name: "复制 JSON" }));
+      expect(screen.getByRole("alert").textContent).toContain("复制失败");
+    } finally {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: originalClipboard,
+      });
+      document.execCommand = originalExecCommand;
+    }
   });
 
   it("纯静态预览路由 /design-system 跳过本机连接边界，/workbench 仍受本机边界保护", () => {

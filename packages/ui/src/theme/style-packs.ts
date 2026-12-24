@@ -1,5 +1,6 @@
 import {
   type AppearanceBorderStyle,
+  type AppearanceCanvasPresetId,
   type AppearanceNeutralPalette,
   type AppearanceRadiusScale,
   normalizeAppearanceHexColor,
@@ -40,8 +41,8 @@ export interface StylePackDefinition {
   };
   /** 跟随工作台时映射到画布（--kfc-*）的默认主题 ID。 */
   canvasThemeMap: {
-    light: string;
-    dark: string;
+    light: AppearanceCanvasPresetId;
+    dark: AppearanceCanvasPresetId;
   };
 }
 

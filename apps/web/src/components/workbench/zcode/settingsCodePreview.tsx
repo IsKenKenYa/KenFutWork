@@ -45,6 +45,7 @@ import {
   setUiFontPreferences,
   setUiLayoutPreferences,
   subscribeUiThemes,
+  toAppearanceCustomTheme,
   type UiDensity,
   type UiRadiusScale,
   type UiThemeDefinition,
@@ -446,16 +447,33 @@ export function AppearanceSectionContent({
                     active={activeUiThemeId === item.id}
                     onSelect={() => {
                       if (appearanceCtx) {
-                        const mappedPackId =
-                          item.id === DEFAULT_UI_THEME_ID
-                            ? "zcode-classic"
-                            : KENFUT_BRIDGE_THEME_IDS.has(item.id)
-                              ? item.id
-                              : "zcode-classic";
-                        appearanceCtx.updateAppearance({
-                          lightThemeId: mappedPackId,
-                          darkThemeId: mappedPackId,
-                        });
+                        if (item.source === "custom") {
+                          const pack = toAppearanceCustomTheme(item);
+                          const nextCustomThemes = [
+                            ...appearanceCtx.settings.customThemes.filter(
+                              (entry) => entry.id !== pack.id,
+                            ),
+                            pack,
+                          ];
+                          appearanceCtx.updateAppearance({
+                            customThemes: nextCustomThemes,
+                            lightThemeId: pack.id,
+                            darkThemeId: pack.id,
+                            accentOverride: null,
+                            neutralPalette: "auto",
+                          });
+                        } else {
+                          const mappedPackId =
+                            item.id === DEFAULT_UI_THEME_ID
+                              ? "zcode-classic"
+                              : KENFUT_BRIDGE_THEME_IDS.has(item.id)
+                                ? item.id
+                                : "zcode-classic";
+                          appearanceCtx.updateAppearance({
+                            lightThemeId: mappedPackId,
+                            darkThemeId: mappedPackId,
+                          });
+                        }
                       }
                       setActiveUiThemeId(item.id);
                     }}
@@ -470,7 +488,28 @@ export function AppearanceSectionContent({
                     }
                     onDelete={
                       item.source === "custom"
-                        ? () => deleteCustomUiTheme(item.id)
+                        ? () => {
+                            deleteCustomUiTheme(item.id);
+                            if (appearanceCtx) {
+                              const remaining =
+                                appearanceCtx.settings.customThemes.filter(
+                                  (entry) => entry.id !== item.id,
+                                );
+                              const resetLight =
+                                appearanceCtx.settings.lightThemeId === item.id;
+                              const resetDark =
+                                appearanceCtx.settings.darkThemeId === item.id;
+                              appearanceCtx.updateAppearance({
+                                customThemes: remaining,
+                                ...(resetLight
+                                  ? { lightThemeId: "zcode-classic" }
+                                  : {}),
+                                ...(resetDark
+                                  ? { darkThemeId: "zcode-classic" }
+                                  : {}),
+                              });
+                            }
+                          }
                         : undefined
                     }
                   />

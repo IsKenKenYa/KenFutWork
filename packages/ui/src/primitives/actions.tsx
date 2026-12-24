@@ -18,7 +18,7 @@ export const buttonVariants = cva(
         default:
           "bg-[var(--kf-primary)] text-[var(--kf-primary-fg)] hover:bg-[var(--kf-primary-hover)]",
         outline:
-          "border-[var(--kf-border-strong)] bg-[var(--kf-card)] text-[var(--kf-fg)] hover:border-[var(--kf-fg-subtle)] hover:bg-[var(--kf-surface-hover)] aria-expanded:bg-[var(--kf-surface-hover)]",
+          "border-[var(--kf-input-border)] bg-[var(--kf-card)] text-[var(--kf-fg)] hover:border-[var(--kf-fg-subtle)] hover:bg-[var(--kf-surface-hover)] aria-expanded:bg-[var(--kf-surface-hover)]",
         secondary:
           "bg-[var(--kf-bg-alt)] text-[var(--kf-fg)] hover:bg-[var(--kf-surface-hover)] aria-expanded:bg-[var(--kf-surface-hover)]",
         ghost:

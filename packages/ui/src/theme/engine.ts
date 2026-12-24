@@ -1,4 +1,5 @@
 import {
+  APPEARANCE_CANVAS_PRESET_IDS,
   APPEARANCE_FONT_SIZE_LIMITS,
   type AppearanceCustomTheme,
   type AppearanceSettings,
@@ -9,13 +10,20 @@ import {
   normalizeAppearanceHexColor,
   parseAppearanceSettings,
 } from "@kenfutwork/shared";
-import { pickReadableInk } from "./contrast.js";
+import {
+  evaluatePaletteContrast,
+  type PaletteContrastReport,
+  pickReadableInk,
+} from "./contrast.js";
 import {
   type BUILTIN_STYLE_PACKS,
   buildTokensFromSwatches,
   getBuiltinStylePack,
   type ResolvedColorScheme,
+  resolveBuiltinStylePack,
 } from "./style-packs.js";
+
+const KNOWN_CANVAS_PRESET_SET = new Set<string>(APPEARANCE_CANVAS_PRESET_IDS);
 
 export const APPEARANCE_STORAGE_KEY = "kenfutwork-appearance";
 export const APPEARANCE_CHANGE_EVENT = "kenfutwork:appearance-change";
@@ -150,6 +158,16 @@ export function applyAppearanceToDocument(
   root.setAttribute("data-kf-root", "true");
   root.setAttribute("data-kf-pack", basePackId);
 
+  const explicitSurface =
+    resolved && resolved.kind !== "builtin"
+      ? resolved.theme.surface
+      : undefined;
+  if (explicitSurface) {
+    root.setAttribute("data-kf-surface", explicitSurface);
+  } else {
+    root.removeAttribute("data-kf-surface");
+  }
+
   if (settings.neutralPalette === "auto") {
     root.removeAttribute("data-kf-neutral");
   } else {
@@ -283,7 +301,8 @@ export function resolveCanvasThemeId(
 ): string {
   if (
     !settings.canvasSync.followWorkbench &&
-    settings.canvasSync.overrideThemeId
+    settings.canvasSync.overrideThemeId &&
+    KNOWN_CANVAS_PRESET_SET.has(settings.canvasSync.overrideThemeId)
   ) {
     return settings.canvasSync.overrideThemeId;
   }
@@ -294,7 +313,9 @@ export function resolveCanvasThemeId(
       scheme === "dark"
         ? found.theme.zones?.canvas?.darkThemeId
         : found.theme.zones?.canvas?.lightThemeId;
-    if (zoneCanvasId) return zoneCanvasId;
+    if (zoneCanvasId && KNOWN_CANVAS_PRESET_SET.has(zoneCanvasId)) {
+      return zoneCanvasId;
+    }
   }
   const pack =
     found?.kind === "builtin"
@@ -303,6 +324,55 @@ export function resolveCanvasThemeId(
   return (
     pack?.canvasThemeMap[scheme] ?? (scheme === "dark" ? "graphite" : "paper")
   );
+}
+
+/** 按主题引擎实际应用的最终配色（基础包 + 色板派生 + tokens + zones.global + 强调色覆写）执行 WCAG 对比度评估。 */
+export function evaluateResolvedThemeContrast(
+  settings: AppearanceSettings,
+  scheme: ResolvedColorScheme,
+): PaletteContrastReport {
+  const activeThemeId = resolveActiveThemeId(settings, scheme);
+  const found = findThemeById(activeThemeId, settings.customThemes);
+  const basePack =
+    found?.kind === "builtin"
+      ? found.pack
+      : resolveBuiltinStylePack(found?.theme.basePack ?? DEFAULT_STYLE_PACK_ID);
+  const basePalette = basePack.palettes[scheme];
+  const effectiveTokens: Record<string, string> =
+    found && found.kind !== "builtin"
+      ? {
+          ...buildTokensFromSwatches(found.theme.swatches[scheme], scheme),
+          ...(found.theme.tokens?.[scheme] ?? {}),
+          ...(found.theme.zones?.global?.[scheme] ?? {}),
+        }
+      : {};
+  const pickHex = (tokenKey: string, fallback: string): string => {
+    const candidate = effectiveTokens[tokenKey]?.trim();
+    return candidate && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/u.test(candidate)
+      ? normalizeAppearanceHexColor(candidate, fallback)
+      : fallback;
+  };
+  const primaryBase = pickHex("--kf-primary", basePalette.primary);
+  const accent = settings.accentOverride
+    ? normalizeAppearanceHexColor(settings.accentOverride)
+    : primaryBase;
+  return evaluatePaletteContrast({
+    background: pickHex("--kf-bg", basePalette.background),
+    sidebar: pickHex("--kf-sidebar", basePalette.sidebar),
+    card: pickHex("--kf-card", basePalette.card),
+    foreground: pickHex("--kf-fg", basePalette.foreground),
+    mutedForeground: pickHex("--kf-fg-muted", basePalette.mutedForeground),
+    primary: accent,
+    primaryForeground: settings.accentOverride
+      ? pickReadableInk(accent)
+      : pickHex("--kf-primary-fg", basePalette.primaryForeground),
+    destructive: pickHex("--kf-destructive", basePalette.destructive),
+    destructiveForeground: pickHex(
+      "--kf-destructive-fg",
+      basePalette.destructiveForeground,
+    ),
+    inputBorder: pickHex("--kf-input-border", basePalette.inputBorder),
+  });
 }
 
 /** 读取浏览器首屏快照缓存；缺失时尝试迁移旧版 kenfutwork-ui-* 键。 */

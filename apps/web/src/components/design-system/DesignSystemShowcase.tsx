@@ -33,7 +33,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyState,
-  evaluatePaletteContrast,
+  evaluateResolvedThemeContrast,
   exportThemePackJson,
   FormField,
   findThemeById,
@@ -109,6 +109,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { copyTextToClipboard } from "../../lib/chat-menu";
 
 const LazyLiquidGlassLab = lazy(() => import("./LiquidGlassLab"));
 
@@ -165,6 +166,7 @@ export function DesignSystemShowcase() {
       kfRoot: root.getAttribute("data-kf-root"),
       kfScope: root.getAttribute("data-kf-scope"),
       kfPack: root.getAttribute("data-kf-pack"),
+      kfSurface: root.getAttribute("data-kf-surface"),
       kfNeutral: root.getAttribute("data-kf-neutral"),
       kfRadius: root.getAttribute("data-kf-radius"),
       kfBorder: root.getAttribute("data-kf-border"),
@@ -183,6 +185,7 @@ export function DesignSystemShowcase() {
         ["data-kf-root", prevSnapshot.kfRoot],
         ["data-kf-scope", prevSnapshot.kfScope],
         ["data-kf-pack", prevSnapshot.kfPack],
+        ["data-kf-surface", prevSnapshot.kfSurface],
         ["data-kf-neutral", prevSnapshot.kfNeutral],
         ["data-kf-radius", prevSnapshot.kfRadius],
         ["data-kf-border", prevSnapshot.kfBorder],
@@ -206,10 +209,10 @@ export function DesignSystemShowcase() {
     root.setAttribute("data-kf-scope", scheme);
   }, [settings, scheme]);
 
-  const contrastReport = useMemo(() => {
-    const base = activePack.palettes[scheme];
-    return evaluatePaletteContrast(base);
-  }, [activePack, scheme]);
+  const contrastReport = useMemo(
+    () => evaluateResolvedThemeContrast(settings, scheme),
+    [settings, scheme],
+  );
 
   const canvasMappedTheme = useMemo(
     () => resolveCanvasThemeId(settings, scheme),
@@ -303,13 +306,14 @@ export function DesignSystemShowcase() {
         ...settings.customThemes.filter((item) => item.id !== imported.id),
         imported,
       ];
-      patchSettings({
+      const nextSettings = mergeAppearanceSettings(settings, {
         customThemes: nextCustom,
         lightThemeId: imported.id,
         darkThemeId: imported.id,
         accentOverride: null,
         neutralPalette: "auto",
       });
+      setSettings(nextSettings);
       setPackFeedback({ kind: "ok", text: `已导入并应用「${imported.name}」` });
     } catch (cause) {
       setPackFeedback({
@@ -337,9 +341,6 @@ export function DesignSystemShowcase() {
   return (
     <TooltipProvider>
       <div
-        data-kf-root="true"
-        data-kf-scope={scheme}
-        data-kf-pack={activePack.id}
         className="min-h-dvh bg-[var(--kf-bg)] text-[var(--kf-fg)] transition-[background-color,color] duration-[var(--kf-duration-base)]"
         style={{ fontFamily: "var(--kf-font-sans)" }}
       >
@@ -630,13 +631,10 @@ export function DesignSystemShowcase() {
             <div
               data-slot="workbench-live-preview"
               className={`grid min-h-[430px] overflow-hidden rounded-[var(--kf-radius-xl)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] ${
-                isFloatingChrome ? "gap-2.5 p-2.5" : ""
-              }`}
-              style={{
-                gridTemplateColumns: sidebarIsRail
-                  ? "58px minmax(0, 1fr)"
-                  : "236px minmax(0, 1fr)",
-              }}
+                sidebarIsRail
+                  ? "grid-cols-[56px_minmax(0,1fr)]"
+                  : "grid-cols-1 sm:grid-cols-[236px_minmax(0,1fr)]"
+              } ${isFloatingChrome ? "gap-2.5 p-2.5" : ""}`}
             >
               {/* 左侧真实导航栏 */}
               <aside
@@ -645,7 +643,9 @@ export function DesignSystemShowcase() {
                   isFloatingChrome
                     ? "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] shadow-[var(--kf-shadow-xs)]"
                     : isHairlineChrome
-                      ? "border-r border-[var(--kf-border)]"
+                      ? sidebarIsRail
+                        ? "border-r border-[var(--kf-border)]"
+                        : "border-b border-[var(--kf-border)] sm:border-r sm:border-b-0"
                       : ""
                 }`}
               >
@@ -1395,9 +1395,16 @@ export function DesignSystemShowcase() {
             <DialogFooter>
               <Button
                 variant="outline"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(packJsonDraft);
-                  setPackFeedback({ kind: "ok", text: "已复制主题包 JSON" });
+                onClick={async () => {
+                  const ok = await copyTextToClipboard(packJsonDraft);
+                  setPackFeedback(
+                    ok
+                      ? { kind: "ok", text: "已复制主题包 JSON" }
+                      : {
+                          kind: "error",
+                          text: "复制失败 · 请从文本框手动复制",
+                        },
+                  );
                 }}
               >
                 <DownloadIcon aria-hidden="true" className="size-3.5" />
@@ -1451,7 +1458,14 @@ export function DesignSystemShowcase() {
                 className="font-mono text-xs"
               />
               {packFeedback ? (
-                <p role="status" className="text-xs text-[var(--kf-success)]">
+                <p
+                  role={packFeedback.kind === "error" ? "alert" : "status"}
+                  className={
+                    packFeedback.kind === "error"
+                      ? "text-xs text-[var(--kf-destructive)]"
+                      : "text-xs text-[var(--kf-success)]"
+                  }
+                >
                   {packFeedback.text}
                 </p>
               ) : null}
@@ -1461,9 +1475,16 @@ export function DesignSystemShowcase() {
                 关闭
               </Button>
               <Button
-                onClick={() => {
-                  void navigator.clipboard?.writeText(generatedPrompt);
-                  setPackFeedback({ kind: "ok", text: "已复制 Agent 指令" });
+                onClick={async () => {
+                  const ok = await copyTextToClipboard(generatedPrompt);
+                  setPackFeedback(
+                    ok
+                      ? { kind: "ok", text: "已复制 Agent 指令" }
+                      : {
+                          kind: "error",
+                          text: "复制失败 · 请从文本框手动复制",
+                        },
+                  );
                 }}
               >
                 <CopyIcon aria-hidden="true" className="size-3.5" />

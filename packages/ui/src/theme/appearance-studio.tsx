@@ -25,9 +25,9 @@ import { Button, SegmentedControl } from "../primitives/actions.js";
 import { Badge } from "../primitives/display.js";
 import { Input, Switch, Textarea } from "../primitives/fields.js";
 import { useOptionalAppearance } from "./appearance-context.js";
-import { evaluatePaletteContrast, pickReadableInk } from "./contrast.js";
 import {
   buildAgentThemePrompt,
+  evaluateResolvedThemeContrast,
   exportThemePackJson,
   findThemeById,
   importThemePackJson,
@@ -37,7 +37,6 @@ import {
 } from "./engine.js";
 import {
   BUILTIN_STYLE_PACKS,
-  buildTokensFromSwatches,
   type ResolvedColorScheme,
   resolveBuiltinStylePack,
 } from "./style-packs.js";
@@ -131,53 +130,10 @@ export function AppearanceStudio({
   const pluginThemes = listPluginThemes();
   const customThemes = settings.customThemes;
 
-  const contrastReport = React.useMemo(() => {
-    const found = findThemeById(activeThemeId, customThemes);
-    const basePack =
-      found?.kind === "builtin"
-        ? found.pack
-        : resolveBuiltinStylePack(found?.theme.basePack ?? "kenfut-studio");
-    const basePalette = basePack.palettes[resolvedScheme];
-    const effectiveTokens: Record<string, string> =
-      found && found.kind !== "builtin"
-        ? {
-            ...buildTokensFromSwatches(
-              found.theme.swatches[resolvedScheme],
-              resolvedScheme,
-            ),
-            ...(found.theme.tokens?.[resolvedScheme] ?? {}),
-            ...(found.theme.zones?.global?.[resolvedScheme] ?? {}),
-          }
-        : {};
-    const pickHex = (tokenKey: string, fallback: string): string => {
-      const candidate = effectiveTokens[tokenKey]?.trim();
-      return candidate &&
-        /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/u.test(candidate)
-        ? normalizeAppearanceHexColor(candidate, fallback)
-        : fallback;
-    };
-    const primaryBase = pickHex("--kf-primary", basePalette.primary);
-    const accent = settings.accentOverride
-      ? normalizeAppearanceHexColor(settings.accentOverride)
-      : primaryBase;
-    return evaluatePaletteContrast({
-      background: pickHex("--kf-bg", basePalette.background),
-      sidebar: pickHex("--kf-sidebar", basePalette.sidebar),
-      card: pickHex("--kf-card", basePalette.card),
-      foreground: pickHex("--kf-fg", basePalette.foreground),
-      mutedForeground: pickHex("--kf-fg-muted", basePalette.mutedForeground),
-      primary: accent,
-      primaryForeground: settings.accentOverride
-        ? pickReadableInk(accent)
-        : pickHex("--kf-primary-fg", basePalette.primaryForeground),
-      destructive: pickHex("--kf-destructive", basePalette.destructive),
-      destructiveForeground: pickHex(
-        "--kf-destructive-fg",
-        basePalette.destructiveForeground,
-      ),
-      inputBorder: pickHex("--kf-input-border", basePalette.inputBorder),
-    });
-  }, [activeThemeId, customThemes, resolvedScheme, settings.accentOverride]);
+  const contrastReport = React.useMemo(
+    () => evaluateResolvedThemeContrast(settings, resolvedScheme),
+    [settings, resolvedScheme],
+  );
 
   const failedContrastChecks = React.useMemo(
     () => contrastReport.checks.filter((item) => !item.passed),

@@ -113,6 +113,20 @@ describe("appearance-contracts", () => {
     });
     expect(valid.basePack).toBe("kenfut-studio");
     expect(valid.tokens?.dark?.["--kf-accent"]).toBe("#66b2ff");
+
+    expect(
+      appearanceCustomThemeSchema.safeParse({
+        id: "bad-canvas-zone",
+        name: "错误画布预设",
+        swatches: {
+          light: ["#fff", "#eee", "#fff", "#2e63fa"],
+          dark: ["#111", "#222", "#333", "#7ea2ff"],
+        },
+        zones: {
+          canvas: { lightThemeId: "non-existent-canvas" },
+        },
+      }).success,
+    ).toBe(false);
   });
 
   it("超出自定义主题数量上限时拒绝", () => {

@@ -198,6 +198,7 @@ export {
   APPEARANCE_STORAGE_KEY,
   applyAppearanceToDocument,
   buildAgentThemePrompt,
+  evaluateResolvedThemeContrast,
   exportThemePackJson,
   findThemeById,
   importThemePackJson,

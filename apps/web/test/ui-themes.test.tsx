@@ -1,3 +1,4 @@
+import type { AppearanceSettings } from "@kenfutwork/shared";
 import { AppearanceProvider } from "@kenfutwork/ui";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -556,5 +557,118 @@ describe("ui-themes extensible skin system", () => {
       "deepseek-harness",
     );
     expect(document.documentElement.getAttribute("data-kf-pack")).toBeNull();
+  });
+
+  it("工作台设置导入标准主题包 JSON 时完整保留 basePack / surface / zones 并持久化到 AppearanceProvider，同时拒绝非法画布预设", async () => {
+    const persistedSnapshots: AppearanceSettings[] = [];
+
+    applyTheme("zai-light");
+    render(
+      <AppearanceProvider
+        onPersist={(next) => {
+          persistedSnapshots.push(next);
+        }}
+      >
+        <ZCodeIntlProvider initialLocale="zh-CN">
+          <AppearanceSectionContent
+            codePreviewSettings={DEFAULT_CODE_PREVIEW_SETTINGS}
+            setCodePreviewSettings={vi.fn()}
+            theme="zai-light"
+            setTheme={vi.fn()}
+            uiFontSizePx={14}
+            setUiFontSizePx={vi.fn()}
+          />
+        </ZCodeIntlProvider>
+      </AppearanceProvider>,
+    );
+
+    // 1. 拒绝未知画布预设 ID
+    await userEvent.click(screen.getByRole("button", { name: "导入 JSON" }));
+    const textarea = screen.getByLabelText("主题 JSON");
+    fireEvent.change(textarea, {
+      target: {
+        value: JSON.stringify({
+          schemaVersion: 1,
+          id: "invalid-canvas-pack",
+          name: "错误画布包",
+          basePack: "swiss-grid",
+          swatches: {
+            light: ["#ffffff", "#f5f5f5", "#ffffff", "#c92a20"],
+            dark: ["#0e0e0e", "#141414", "#1a1a1a", "#ff6b57"],
+          },
+          zones: {
+            canvas: { lightThemeId: "unknown-canvas" },
+          },
+        }),
+      },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "导入并应用" }));
+    expect(screen.getByRole("alert")).toBeTruthy();
+
+    // 2. 导入合法标准主题包，完整保留 basePack / surface / zones
+    fireEvent.change(textarea, {
+      target: {
+        value: JSON.stringify({
+          schemaVersion: 1,
+          id: "frosted-amber",
+          name: "暖雾琥珀",
+          tagline: "纸面配毛玻璃测试",
+          basePack: "warm-paper",
+          surface: "frosted",
+          swatches: {
+            light: ["#f5f2eb", "#ede8dc", "#fcfaf5", "#9a4408"],
+            dark: ["#161412", "#1c1916", "#25211c", "#f5a623"],
+          },
+          zones: {
+            global: {
+              light: { "--kf-primary": "#7a3606" },
+            },
+            canvas: {
+              lightThemeId: "paper",
+              darkThemeId: "darkroom",
+            },
+          },
+        }),
+      },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "导入并应用" }));
+
+    const stored = getUiTheme("frosted-amber");
+    expect(stored?.basePack).toBe("warm-paper");
+    expect(stored?.surface).toBe("frosted");
+    expect(stored?.zones?.canvas?.darkThemeId).toBe("darkroom");
+    expect(document.documentElement.getAttribute("data-kf-pack")).toBe(
+      "warm-paper",
+    );
+    expect(document.documentElement.getAttribute("data-kf-surface")).toBe(
+      "frosted",
+    );
+    expect(
+      document.documentElement.style.getPropertyValue("--kf-primary"),
+    ).toBe("#7a3606");
+
+    const latestPersisted = persistedSnapshots.at(-1);
+    expect(latestPersisted?.lightThemeId).toBe("frosted-amber");
+    const persistedTheme = latestPersisted?.customThemes.find(
+      (item) => item.id === "frosted-amber",
+    );
+    expect(persistedTheme?.basePack).toBe("warm-paper");
+    expect(persistedTheme?.surface).toBe("frosted");
+    expect(persistedTheme?.zones?.canvas?.darkThemeId).toBe("darkroom");
+
+    // 3. 首帧引导脚本重载后不丢失自定义主题包的 basePack 与 surface
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+    window.localStorage.setItem("theme", "light");
+    // biome-ignore lint/security/noGlobalEval: 验证首屏引导脚本恢复标准主题包属性。
+    window.eval(THEME_BOOTSTRAP_SCRIPT);
+    expect(document.documentElement.getAttribute("data-kf-pack")).toBe(
+      "warm-paper",
+    );
+    expect(document.documentElement.getAttribute("data-kf-surface")).toBe(
+      "frosted",
+    );
+
+    deleteCustomUiTheme("frosted-amber");
   });
 });

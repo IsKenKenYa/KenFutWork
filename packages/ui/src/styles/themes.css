@@ -722,3 +722,189 @@
   --kf-sidebar: #111111;
   --kf-card: #1a1a1a;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   主题包显式 surface 材质覆盖（独立于 basePack，缺省时继承基础风格包默认材质）
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root:not(.dark)[data-kf-surface="solid"],
+:root.dark[data-kf-surface="solid"],
+[data-kf-scope="light"][data-kf-surface="solid"],
+[data-kf-scope="dark"][data-kf-surface="solid"] {
+  --kf-bg-gradient: none;
+  --kf-backdrop-blur: 0px;
+  --kf-surface-alpha: 100%;
+}
+
+[data-kf-surface="solid"]
+  :where(
+    [data-slot="surface"],
+    [data-slot="dialog-content"],
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="settings-group"]
+  ) {
+  background-color: var(--kf-card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root:not(.dark)[data-kf-surface="gradient"],
+[data-kf-scope="light"][data-kf-surface="gradient"] {
+  --kf-backdrop-blur: 0px;
+  --kf-surface-alpha: 100%;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 72% 44% at 14% 0%,
+      color-mix(in oklab, var(--kf-primary) 7%, transparent),
+      transparent 66%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--kf-primary) 4%, var(--kf-bg)) 0%,
+      var(--kf-bg) 48%,
+      var(--kf-bg) 100%
+    );
+}
+
+:root.dark[data-kf-surface="gradient"],
+[data-kf-scope="dark"][data-kf-surface="gradient"] {
+  --kf-backdrop-blur: 0px;
+  --kf-surface-alpha: 100%;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 72% 44% at 14% 0%,
+      color-mix(in oklab, var(--kf-primary) 10%, transparent),
+      transparent 66%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--kf-primary) 6%, var(--kf-bg)) 0%,
+      var(--kf-bg) 48%,
+      var(--kf-bg) 100%
+    );
+}
+
+:root:not(.dark)[data-kf-surface="frosted"],
+[data-kf-scope="light"][data-kf-surface="frosted"] {
+  --kf-backdrop-blur: 20px;
+  --kf-surface-alpha: 74%;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 64% 46% at 12% 8%,
+      rgba(255, 255, 255, 0.9),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 60% 44% at 88% 18%,
+      color-mix(in oklab, var(--kf-primary) 12%, transparent),
+      transparent 64%
+    ),
+    linear-gradient(180deg, var(--kf-bg) 0%, var(--kf-bg-alt) 100%);
+  --kf-shadow-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 10px rgba(15, 23, 42, 0.05),
+    0 8px 22px rgba(15, 23, 42, 0.04);
+}
+
+:root.dark[data-kf-surface="frosted"],
+[data-kf-scope="dark"][data-kf-surface="frosted"] {
+  --kf-backdrop-blur: 20px;
+  --kf-surface-alpha: 72%;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 64% 46% at 14% 8%,
+      color-mix(in oklab, var(--kf-fg) 10%, transparent),
+      transparent 62%
+    ),
+    linear-gradient(180deg, var(--kf-bg) 0%, var(--kf-bg-alt) 100%);
+  --kf-shadow-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+:root:not(.dark)[data-kf-surface="liquid"],
+[data-kf-scope="light"][data-kf-surface="liquid"] {
+  --kf-backdrop-blur: 22px;
+  --kf-surface-alpha: 68%;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 60% 42% at 18% 10%,
+      rgba(255, 255, 255, 0.95),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 56% 42% at 82% 18%,
+      color-mix(in oklab, var(--kf-primary) 14%, transparent),
+      transparent 62%
+    ),
+    linear-gradient(180deg, var(--kf-bg) 0%, var(--kf-bg-alt) 100%);
+  --kf-shadow-sm:
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    0 4px 16px rgba(15, 23, 42, 0.06),
+    0 12px 30px rgba(15, 23, 42, 0.05);
+}
+
+:root.dark[data-kf-surface="liquid"],
+[data-kf-scope="dark"][data-kf-surface="liquid"] {
+  --kf-backdrop-blur: 22px;
+  --kf-surface-alpha: 68%;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 64% 44% at 18% 10%,
+      color-mix(in oklab, var(--kf-fg) 12%, transparent),
+      transparent 58%
+    ),
+    linear-gradient(180deg, var(--kf-bg) 0%, var(--kf-bg-alt) 100%);
+  --kf-shadow-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 14px rgba(0, 0, 0, 0.34);
+}
+
+[data-kf-surface="frosted"]
+  :where(
+    [data-slot="surface"],
+    [data-slot="dialog-content"],
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="settings-group"]
+  ),
+[data-kf-surface="liquid"]
+  :where(
+    [data-slot="surface"],
+    [data-slot="dialog-content"],
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="settings-group"]
+  ) {
+  background-color: color-mix(
+    in oklab,
+    var(--kf-card) var(--kf-surface-alpha),
+    transparent
+  );
+  backdrop-filter: saturate(185%) blur(var(--kf-backdrop-blur));
+  -webkit-backdrop-filter: saturate(185%) blur(var(--kf-backdrop-blur));
+  box-shadow: var(--kf-shadow-sm);
+}
+
+@media (forced-colors: active) {
+  [data-kf-surface="frosted"]
+    :where(
+      [data-slot="surface"],
+      [data-slot="dialog-content"],
+      [data-slot="popover-content"],
+      [data-slot="select-content"],
+      [data-slot="dropdown-menu-content"],
+      [data-slot="settings-group"]
+    ),
+  [data-kf-surface="liquid"]
+    :where(
+      [data-slot="surface"],
+      [data-slot="dialog-content"],
+      [data-slot="popover-content"],
+      [data-slot="select-content"],
+      [data-slot="dropdown-menu-content"],
+      [data-slot="settings-group"]
+    ) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: Canvas;
+    box-shadow: none;
+  }
+}

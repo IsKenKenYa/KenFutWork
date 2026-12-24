@@ -57,6 +57,15 @@ export const APPEARANCE_THEME_SURFACES = [
   "frosted",
   "liquid",
 ] as const;
+/** 已知画布专业主题预设 ID，与 @kenfut/canvas 的 KFC_THEMES 一一对应。 */
+export const APPEARANCE_CANVAS_PRESET_IDS = [
+  "graphite",
+  "paper",
+  "blender",
+  "riso",
+  "darkroom",
+  "swiss",
+] as const;
 /** 主题包大区规范：缺省继承 global，后续扩展局部混搭模式直接复用此结构。 */
 export const APPEARANCE_THEME_ZONES = [
   "global",
@@ -135,6 +144,13 @@ export type AppearanceThemeSurface = z.infer<
   typeof appearanceThemeSurfaceSchema
 >;
 
+export const appearanceCanvasPresetIdSchema = z.enum(
+  APPEARANCE_CANVAS_PRESET_IDS,
+);
+export type AppearanceCanvasPresetId = z.infer<
+  typeof appearanceCanvasPresetIdSchema
+>;
+
 export const appearanceThemeZoneSchema = z.enum(APPEARANCE_THEME_ZONES);
 export type AppearanceThemeZone = z.infer<typeof appearanceThemeZoneSchema>;
 
@@ -205,8 +221,8 @@ export const appearanceThemeZonesSchema = z.object({
   conversation: appearanceThemeZoneOverrideSchema.optional(),
   canvas: z
     .object({
-      lightThemeId: z.string().trim().min(1).max(48).optional(),
-      darkThemeId: z.string().trim().min(1).max(48).optional(),
+      lightThemeId: appearanceCanvasPresetIdSchema.optional(),
+      darkThemeId: appearanceCanvasPresetIdSchema.optional(),
     })
     .optional(),
   icons: z.string().trim().min(1).max(48).optional(),

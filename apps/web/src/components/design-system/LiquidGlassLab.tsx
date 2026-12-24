@@ -73,7 +73,7 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
     <GlassSurfaceProvider surface={surface}>
       <div
         data-slot="liquid-glass-lab"
-        className={`relative overflow-hidden rounded-[var(--kf-radius-xl)] border border-[var(--kf-border)] p-5 sm:p-6 ${
+        className={`relative overflow-hidden rounded-[var(--kf-radius-xl)] border border-[var(--kf-border)] p-3 sm:p-5 lg:p-6 ${
           isDark ? "dark" : ""
         }`}
         style={{
@@ -88,7 +88,7 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
           {/* ── 左侧：悬浮浅白毛玻璃通知 + 底部透镜胶囊导航栏（按住拖动折射底层内容） ── */}
           <div
             data-slot="liquid-glass-refraction-stage"
-            className="relative flex min-h-[340px] flex-col justify-between overflow-hidden rounded-[22px] border border-[var(--kf-border)] p-4 lg:col-span-7"
+            className="relative flex min-h-[340px] flex-col justify-between overflow-hidden rounded-[22px] border border-[var(--kf-border)] p-3 sm:p-4 lg:col-span-7"
             style={{
               backgroundColor: isDark ? "#141923" : "#f8f9fb",
             }}
@@ -182,39 +182,53 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
               </GlassCard>
             </div>
 
-            {/* 底部悬浮折射透镜导航栏（点击或按住拖动触发 WebGL2 透镜滑动） */}
-            <div className="relative z-10 flex items-center justify-center gap-2.5 pt-2">
+            {/* 底部悬浮折射透镜导航栏（点击或按住拖动触发 WebGL2 透镜滑动，窄屏自动收敛紧凑尺寸） */}
+            <div className="relative z-10 flex max-w-full items-center justify-center gap-1.5 pt-2 sm:gap-2.5">
               <GlassTabs<DockTabId>
                 aria-label="液态玻璃透镜导航栏"
-                size="lg"
+                size="sm"
                 surface={surface}
                 value={activeDockTab}
                 onValueChange={setActiveDockTab}
+                className="max-w-full sm:[&_button]:h-9 sm:[&_button]:px-3.5 sm:[&_button]:text-[13px]"
                 options={[
                   {
                     value: "home",
-                    label: "首页",
+                    "aria-label": "首页",
+                    label: (
+                      <span className="hidden min-[440px]:inline">首页</span>
+                    ),
                     icon: <HomeIcon aria-hidden="true" className="size-4" />,
                   },
                   {
                     value: "canvas",
-                    label: "画布",
+                    "aria-label": "画布",
+                    label: (
+                      <span className="hidden min-[440px]:inline">画布</span>
+                    ),
                     icon: <LayersIcon aria-hidden="true" className="size-4" />,
                   },
                   {
                     value: "discover",
-                    label: "发现",
+                    "aria-label": "发现",
+                    label: (
+                      <span className="hidden min-[440px]:inline">发现</span>
+                    ),
                     icon: <CompassIcon aria-hidden="true" className="size-4" />,
                   },
                   {
                     value: "profile",
-                    label: "我的",
+                    "aria-label": "我的",
+                    label: (
+                      <span className="hidden min-[440px]:inline">我的</span>
+                    ),
                     icon: <UserIcon aria-hidden="true" className="size-4" />,
                   },
                 ]}
               />
               <GlassButton
-                size="md"
+                size="sm"
+                className="shrink-0 sm:h-9 sm:w-9"
                 aria-label="快速新建"
                 icon={<PlusIcon aria-hidden="true" className="size-4" />}
                 onClick={() =>

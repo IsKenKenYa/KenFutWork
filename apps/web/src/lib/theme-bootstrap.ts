@@ -89,14 +89,14 @@ if(ap&&typeof ap==="object"){
 var tid=dark?ap.darkThemeId:ap.lightThemeId;
 if(typeof tid==="string"&&pb[tid]){pack=tid;bg=dark?pb[tid].dark:pb[tid].light;}
 else if(typeof tid==="string"&&Array.isArray(ap.customThemes)){
-for(var i=0;i<ap.customThemes.length;i++){var ct=ap.customThemes[i];if(ct&&ct.id===tid){pack=ct.basePack||"kenfut-studio";if(ct.swatches&&ct.swatches[mode]&&ct.swatches[mode][0])bg=ct.swatches[mode][0];break;}}
+for(var i=0;i<ap.customThemes.length;i++){var ct=ap.customThemes[i];if(ct&&ct.id===tid){pack=ct.basePack||"kenfut-studio";if(ct.surface)r.setAttribute("data-kf-surface",ct.surface);if(ct.swatches&&ct.swatches[mode]&&ct.swatches[mode][0])bg=ct.swatches[mode][0];break;}}
 }
 if(ap.neutralPalette&&ap.neutralPalette!=="auto")r.setAttribute("data-kf-neutral",ap.neutralPalette);
 if(ap.geometry){if(ap.geometry.radius&&ap.geometry.radius!=="default")r.setAttribute("data-kf-radius",ap.geometry.radius);if(ap.geometry.borderStyle&&ap.geometry.borderStyle!=="hairline")r.setAttribute("data-kf-border",ap.geometry.borderStyle);if(ap.geometry.motion&&ap.geometry.motion!=="standard")r.setAttribute("data-kf-motion",ap.geometry.motion);}
 if(ap.layout){if(ap.layout.density&&ap.layout.density!=="default")r.setAttribute("data-kf-density",ap.layout.density);if(ap.layout.sidebar)r.setAttribute("data-kf-sidebar",ap.layout.sidebar);if(ap.layout.chatFlow)r.setAttribute("data-kf-chat",ap.layout.chatFlow);if(ap.layout.panelChrome)r.setAttribute("data-kf-chrome",ap.layout.panelChrome);}
 if(ap.typography){if(typeof ap.typography.baseFontSizePx==="number"){r.style.setProperty("--ui-font-size",Math.min(${MAX_UI_FONT_SIZE_PX},Math.max(${MIN_UI_FONT_SIZE_PX},Math.round(ap.typography.baseFontSizePx)))+"px");}if(ap.typography.textFontFamily)r.style.setProperty("--kenfutwork-font-sans",ap.typography.textFontFamily);if(ap.typography.codeFontFamily)r.style.setProperty("--kenfutwork-font-mono",ap.typography.codeFontFamily);}
 var us=localStorage.getItem("kenfutwork-ui-theme");
-if(us&&us!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(us)){r.setAttribute("data-ui-theme",us);if(pb[us]){bg=dark?pb[us].dark:pb[us].light;pack=${JSON.stringify(BUILTIN_STYLE_PACKS.map((p) => p.id))}.indexOf(us)!==-1?us:"";}else{pack="";}}
+if(us&&us!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(us)){r.setAttribute("data-ui-theme",us);if(pb[us]){bg=dark?pb[us].dark:pb[us].light;pack=${JSON.stringify(BUILTIN_STYLE_PACKS.map((p) => p.id))}.indexOf(us)!==-1?us:"";}else if(us!==tid){pack="";r.removeAttribute("data-kf-surface");}}
 }else{
 var s=localStorage.getItem("kenfutwork-ui-theme"),f=localStorage.getItem("kenfutwork-ui-fonts"),l=localStorage.getItem("kenfutwork-ui-layout");
 var size=Number(localStorage.getItem(${JSON.stringify(UI_FONT_SIZE_STORAGE_KEY)})??NaN);

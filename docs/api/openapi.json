@@ -39433,13 +39433,25 @@
                               "properties": {
                                 "lightThemeId": {
                                   "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 48
+                                  "enum": [
+                                    "graphite",
+                                    "paper",
+                                    "blender",
+                                    "riso",
+                                    "darkroom",
+                                    "swiss"
+                                  ]
                                 },
                                 "darkThemeId": {
                                   "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 48
+                                  "enum": [
+                                    "graphite",
+                                    "paper",
+                                    "blender",
+                                    "riso",
+                                    "darkroom",
+                                    "swiss"
+                                  ]
                                 }
                               },
                               "additionalProperties": false
@@ -41255,13 +41267,25 @@
                           "properties": {
                             "lightThemeId": {
                               "type": "string",
-                              "minLength": 1,
-                              "maxLength": 48
+                              "enum": [
+                                "graphite",
+                                "paper",
+                                "blender",
+                                "riso",
+                                "darkroom",
+                                "swiss"
+                              ]
                             },
                             "darkThemeId": {
                               "type": "string",
-                              "minLength": 1,
-                              "maxLength": 48
+                              "enum": [
+                                "graphite",
+                                "paper",
+                                "blender",
+                                "riso",
+                                "darkroom",
+                                "swiss"
+                              ]
                             }
                           }
                         },
@@ -62135,13 +62159,25 @@
                                   "properties": {
                                     "lightThemeId": {
                                       "type": "string",
-                                      "minLength": 1,
-                                      "maxLength": 48
+                                      "enum": [
+                                        "graphite",
+                                        "paper",
+                                        "blender",
+                                        "riso",
+                                        "darkroom",
+                                        "swiss"
+                                      ]
                                     },
                                     "darkThemeId": {
                                       "type": "string",
-                                      "minLength": 1,
-                                      "maxLength": 48
+                                      "enum": [
+                                        "graphite",
+                                        "paper",
+                                        "blender",
+                                        "riso",
+                                        "darkroom",
+                                        "swiss"
+                                      ]
                                     }
                                   },
                                   "additionalProperties": false

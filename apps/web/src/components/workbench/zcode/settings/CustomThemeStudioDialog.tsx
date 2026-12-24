@@ -1,3 +1,5 @@
+import { appearanceSettingsSchema } from "@kenfutwork/shared";
+import { useOptionalAppearance } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -17,9 +19,10 @@ import {
 import { useState } from "react";
 import {
   buildTokensFromSwatches,
-  importUiThemeJson,
   normalizeHexColor,
+  parseUiThemePackJson,
   saveCustomUiTheme,
+  toAppearanceCustomTheme,
   type UiThemeDefinition,
   type UiThemeSwatches,
 } from "../lib/uiThemes";
@@ -100,6 +103,7 @@ export function CustomThemeStudioDialog({
   defaultPolarity: Polarity;
   onOpenChange: (open: boolean) => void;
 }) {
+  const appearanceCtx = useOptionalAppearance();
   const [mode, setMode] = useState<StudioMode>(initialMode);
   const [polarity, setPolarity] = useState<Polarity>(defaultPolarity);
   const [name, setName] = useState(editing ? source.name : "我的主题");
@@ -112,7 +116,17 @@ export function CustomThemeStudioDialog({
   const [error, setError] = useState<string | null>(null);
 
   const visualDraft = {
-    ...(editing ? { id: source.id, tagline: source.tagline } : {}),
+    ...(editing
+      ? {
+          id: source.id,
+          tagline: source.tagline,
+          ...(source.basePack ? { basePack: source.basePack } : {}),
+          ...(source.surface ? { surface: source.surface } : {}),
+          ...(source.zones ? { zones: source.zones } : {}),
+          ...(source.author ? { author: source.author } : {}),
+          ...(source.version ? { version: source.version } : {}),
+        }
+      : {}),
     tokens: {
       light: paletteTokens(source, swatches, "light"),
       dark: paletteTokens(source, swatches, "dark"),
@@ -145,6 +159,32 @@ export function CustomThemeStudioDialog({
     });
   };
 
+  const syncToAppearanceProvider = (saved: UiThemeDefinition) => {
+    if (!appearanceCtx) return;
+    const pack = toAppearanceCustomTheme(saved);
+    const nextCustomThemes = [
+      ...appearanceCtx.settings.customThemes.filter(
+        (item) => item.id !== pack.id,
+      ),
+      pack,
+    ];
+    appearanceSettingsSchema.parse({
+      ...appearanceCtx.settings,
+      customThemes: nextCustomThemes,
+      lightThemeId: pack.id,
+      darkThemeId: pack.id,
+      accentOverride: null,
+      neutralPalette: "auto",
+    });
+    appearanceCtx.updateAppearance({
+      customThemes: nextCustomThemes,
+      lightThemeId: pack.id,
+      darkThemeId: pack.id,
+      accentOverride: null,
+      neutralPalette: "auto",
+    });
+  };
+
   const handleSaveVisual = () => {
     setError(null);
     for (const variant of ["light", "dark"] as const) {
@@ -158,7 +198,8 @@ export function CustomThemeStudioDialog({
       }
     }
     try {
-      saveCustomUiTheme(visualDraft);
+      const saved = saveCustomUiTheme(visualDraft);
+      syncToAppearanceProvider(saved);
       onOpenChange(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "保存自定义主题失败");
@@ -168,7 +209,34 @@ export function CustomThemeStudioDialog({
   const handleImportJson = () => {
     setError(null);
     try {
-      importUiThemeJson(jsonText);
+      const parsedPack = parseUiThemePackJson(jsonText);
+      if (appearanceCtx) {
+        const nextCustomThemes = [
+          ...appearanceCtx.settings.customThemes.filter(
+            (item) => item.id !== parsedPack.id,
+          ),
+          parsedPack,
+        ];
+        appearanceSettingsSchema.parse({
+          ...appearanceCtx.settings,
+          customThemes: nextCustomThemes,
+          lightThemeId: parsedPack.id,
+          darkThemeId: parsedPack.id,
+        });
+      }
+      const saved = saveCustomUiTheme({
+        id: parsedPack.id,
+        name: parsedPack.name,
+        tagline: parsedPack.tagline,
+        basePack: parsedPack.basePack,
+        ...(parsedPack.surface ? { surface: parsedPack.surface } : {}),
+        ...(parsedPack.zones ? { zones: parsedPack.zones } : {}),
+        ...(parsedPack.author ? { author: parsedPack.author } : {}),
+        ...(parsedPack.version ? { version: parsedPack.version } : {}),
+        swatches: parsedPack.swatches,
+        ...(parsedPack.tokens ? { tokens: parsedPack.tokens } : {}),
+      });
+      syncToAppearanceProvider(saved);
       onOpenChange(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "导入主题 JSON 失败");

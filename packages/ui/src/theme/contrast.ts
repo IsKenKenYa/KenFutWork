@@ -130,6 +130,12 @@ export function evaluatePaletteContrast(palette: {
       minimum: WCAG_UI_CONTRAST_MIN,
     },
     {
+      pair: "次要按钮描边 / 卡片底面",
+      foreground: palette.inputBorder,
+      background: palette.card,
+      minimum: WCAG_UI_CONTRAST_MIN,
+    },
+    {
       pair: "主强调色 / 主背景",
       foreground: palette.primary,
       background: palette.background,

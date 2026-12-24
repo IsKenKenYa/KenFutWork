@@ -1,6 +1,20 @@
 "use client";
 
-import { BUILTIN_STYLE_PACKS } from "@kenfutwork/ui";
+import {
+  type AppearanceCustomTheme,
+  type AppearanceThemeSurface,
+  type AppearanceThemeZones,
+  appearanceCustomThemeSchema,
+  appearanceThemeSurfaceSchema,
+  appearanceThemeZonesSchema,
+  DEFAULT_STYLE_PACK_ID,
+  type StylePackId,
+  stylePackIdSchema,
+} from "@kenfutwork/shared";
+import {
+  BUILTIN_STYLE_PACKS,
+  buildTokensFromSwatches as buildKfTokensFromSwatches,
+} from "@kenfutwork/ui";
 
 export interface UiThemeSwatches {
   /** [background, sidebar, card, accent] 四色缩略预览。 */
@@ -20,24 +34,38 @@ export interface UiThemeDefinition {
   id: string;
   name: string;
   tagline: string;
+  basePack?: StylePackId;
+  surface?: AppearanceThemeSurface;
+  zones?: AppearanceThemeZones;
+  author?: string;
+  version?: string;
   swatches: UiThemeSwatches;
   /** 插件或用户自定义主题提供的明暗 CSS 变量覆盖（键必须以 `--` 开头）。 */
-  tokens?: {
-    light?: Record<string, string>;
-    dark?: Record<string, string>;
-  };
+  tokens?:
+    | {
+        light?: Record<string, string> | undefined;
+        dark?: Record<string, string> | undefined;
+      }
+    | undefined;
   source?: "builtin" | "plugin" | "custom";
 }
 
 export interface CustomThemeInput {
-  id?: string;
+  id?: string | undefined;
   name: string;
-  tagline?: string;
+  tagline?: string | undefined;
+  basePack?: StylePackId | undefined;
+  surface?: AppearanceThemeSurface | undefined;
+  zones?: AppearanceThemeZones | undefined;
+  author?: string | undefined;
+  version?: string | undefined;
   swatches: UiThemeSwatches;
-  tokens?: {
-    light?: Record<string, string>;
-    dark?: Record<string, string>;
-  };
+  tokens?:
+    | {
+        light?: Record<string, string> | undefined;
+        dark?: Record<string, string> | undefined;
+      }
+    | undefined;
 }
 
 export interface UiFontPreferences {
@@ -365,6 +393,42 @@ function sanitizeSwatches(
   };
 }
 
+/** 将 --kf-* 语义令牌镜像到存量 ZCode CSS 变量，保证标准主题包在旧工作台区域同步生效。 */
+function mirrorKfOverridesToLegacy(
+  target: Record<string, string>,
+  overrides: Record<string, string>,
+): void {
+  if (overrides["--kf-primary"] && !overrides["--color-primary"]) {
+    target["--primary"] = overrides["--kf-primary"];
+    target["--color-primary"] = overrides["--kf-primary"];
+    target["--brand"] = overrides["--kf-primary"];
+    target["--color-brand"] = overrides["--kf-primary"];
+  }
+  if (
+    overrides["--kf-primary-fg"] &&
+    !overrides["--color-primary-foreground"]
+  ) {
+    target["--primary-foreground"] = overrides["--kf-primary-fg"];
+    target["--color-primary-foreground"] = overrides["--kf-primary-fg"];
+  }
+  if (overrides["--kf-bg"] && !overrides["--color-background"]) {
+    target["--background"] = overrides["--kf-bg"];
+    target["--color-background"] = overrides["--kf-bg"];
+  }
+  if (overrides["--kf-sidebar"] && !overrides["--color-sidebar"]) {
+    target["--sidebar"] = overrides["--kf-sidebar"];
+    target["--color-sidebar"] = overrides["--kf-sidebar"];
+  }
+  if (overrides["--kf-card"] && !overrides["--color-card"]) {
+    target["--card"] = overrides["--kf-card"];
+    target["--color-card"] = overrides["--kf-card"];
+  }
+  if (overrides["--kf-fg"] && !overrides["--color-foreground"]) {
+    target["--foreground"] = overrides["--kf-fg"];
+    target["--color-foreground"] = overrides["--kf-fg"];
+  }
+}
+
 export function readCustomUiThemes(): UiThemeDefinition[] {
   if (typeof window === "undefined") return [];
   try {
@@ -391,6 +455,13 @@ export function readCustomUiThemes(): UiThemeDefinition[] {
         const darkTokens = candidate.tokens?.dark
           ? sanitizeTokenMap(candidate.tokens.dark)
           : buildTokensFromSwatches(swatches.dark, "dark");
+        const parsedBasePack = stylePackIdSchema.safeParse(candidate.basePack);
+        const parsedSurface = appearanceThemeSurfaceSchema.safeParse(
+          candidate.surface,
+        );
+        const parsedZones = candidate.zones
+          ? appearanceThemeZonesSchema.safeParse(candidate.zones)
+          : null;
         result.push({
           id: candidate.id,
           name:
@@ -399,8 +470,17 @@ export function readCustomUiThemes(): UiThemeDefinition[] {
               : candidate.id,
           tagline:
             typeof candidate.tagline === "string" && candidate.tagline.trim()
-              ? candidate.tagline.trim().slice(0, 32)
+              ? candidate.tagline.trim().slice(0, 48)
               : "自定义皮肤",
+          ...(parsedBasePack.success ? { basePack: parsedBasePack.data } : {}),
+          ...(parsedSurface.success ? { surface: parsedSurface.data } : {}),
+          ...(parsedZones?.success ? { zones: parsedZones.data } : {}),
+          ...(typeof candidate.author === "string" && candidate.author.trim()
+            ? { author: candidate.author.trim().slice(0, 48) }
+            : {}),
+          ...(typeof candidate.version === "string" && candidate.version.trim()
+            ? { version: candidate.version.trim().slice(0, 24) }
+            : {}),
           swatches,
           tokens: { light: lightTokens, dark: darkTokens },
           source: "custom",
@@ -444,18 +524,52 @@ export function saveCustomUiTheme(input: CustomThemeInput): UiThemeDefinition {
     throw new Error(`禁止覆盖内置主题：${id}`);
   }
   const swatches = sanitizeSwatches(input.swatches);
-  const tokens = {
-    light: input.tokens?.light
-      ? sanitizeTokenMap(input.tokens.light)
-      : buildTokensFromSwatches(swatches.light, "light"),
-    dark: input.tokens?.dark
-      ? sanitizeTokenMap(input.tokens.dark)
-      : buildTokensFromSwatches(swatches.dark, "dark"),
+  const buildModeTokens = (mode: "light" | "dark"): Record<string, string> => {
+    const merged: Record<string, string> = {
+      ...buildTokensFromSwatches(swatches[mode], mode),
+      ...buildKfTokensFromSwatches(swatches[mode], mode),
+    };
+    const explicit = input.tokens?.[mode]
+      ? sanitizeTokenMap(input.tokens[mode])
+      : undefined;
+    if (explicit) {
+      Object.assign(merged, explicit);
+      mirrorKfOverridesToLegacy(merged, explicit);
+    }
+    const zoneGlobal = input.zones?.global?.[mode]
+      ? sanitizeTokenMap(input.zones.global[mode])
+      : undefined;
+    if (zoneGlobal) {
+      mirrorKfOverridesToLegacy(merged, zoneGlobal);
+    }
+    return merged;
   };
+  const tokens = {
+    light: buildModeTokens("light"),
+    dark: buildModeTokens("dark"),
+  };
+  const basePack = input.basePack
+    ? stylePackIdSchema.parse(input.basePack)
+    : undefined;
+  const surface = input.surface
+    ? appearanceThemeSurfaceSchema.parse(input.surface)
+    : undefined;
+  const zones = input.zones
+    ? appearanceThemeZonesSchema.parse(input.zones)
+    : undefined;
   const nextItem: UiThemeDefinition = {
     id,
     name,
-    tagline: input.tagline?.trim().slice(0, 32) || "自定义皮肤",
+    tagline: input.tagline?.trim().slice(0, 48) || "自定义皮肤",
+    ...(basePack ? { basePack } : {}),
+    ...(surface ? { surface } : {}),
+    ...(zones ? { zones } : {}),
+    ...(input.author?.trim()
+      ? { author: input.author.trim().slice(0, 48) }
+      : {}),
+    ...(input.version?.trim()
+      ? { version: input.version.trim().slice(0, 24) }
+      : {}),
     swatches,
     tokens,
     source: "custom",
@@ -464,6 +578,28 @@ export function saveCustomUiTheme(input: CustomThemeInput): UiThemeDefinition {
   writeCustomUiThemes([...existing, nextItem]);
   setActiveUiThemeId(nextItem.id);
   return nextItem;
+}
+
+/** 将工作台皮肤定义转换为标准的外观主题包结构（用于持久化到实例配置与画布联动）。 */
+export function toAppearanceCustomTheme(
+  theme: UiThemeDefinition,
+): AppearanceCustomTheme {
+  return appearanceCustomThemeSchema.parse({
+    schemaVersion: 1,
+    id: theme.id,
+    name: theme.name,
+    tagline: theme.tagline,
+    basePack: theme.basePack ?? DEFAULT_STYLE_PACK_ID,
+    ...(theme.surface ? { surface: theme.surface } : {}),
+    ...(theme.author ? { author: theme.author } : {}),
+    ...(theme.version ? { version: theme.version } : {}),
+    swatches: {
+      light: [...theme.swatches.light],
+      dark: [...theme.swatches.dark],
+    },
+    ...(theme.tokens ? { tokens: theme.tokens } : {}),
+    ...(theme.zones ? { zones: theme.zones } : {}),
+  });
 }
 
 export function deleteCustomUiTheme(id: string): void {
@@ -493,36 +629,64 @@ export function exportUiThemeJson(id: string): string {
       id: theme.source === "builtin" ? `${theme.id}-copy` : theme.id,
       name: theme.source === "builtin" ? `${theme.name} 副本` : theme.name,
       tagline: theme.tagline,
+      ...(theme.basePack ? { basePack: theme.basePack } : {}),
+      ...(theme.surface ? { surface: theme.surface } : {}),
+      ...(theme.author ? { author: theme.author } : {}),
+      ...(theme.version ? { version: theme.version } : {}),
       swatches: theme.swatches,
       ...(theme.tokens ? { tokens: theme.tokens } : {}),
+      ...(theme.zones ? { zones: theme.zones } : {}),
     },
     null,
     2,
   );
 }
 
-export function importUiThemeJson(rawJson: string): UiThemeDefinition {
+/** 解析标准主题包 JSON（兼容缺省 id 的历史简写），保留 basePack / surface / zones 全部字段。 */
+export function parseUiThemePackJson(rawJson: string): AppearanceCustomTheme {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);
   } catch {
     throw new Error("主题 JSON 格式无效，请检查内容后重试");
   }
-  if (!parsed || typeof parsed !== "object") {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("主题 JSON 必须为对象结构");
   }
-  const data = parsed as Partial<CustomThemeInput>;
+  const data = parsed as Record<string, unknown>;
   const rawId =
     typeof data.id === "string" && THEME_ID_PATTERN.test(data.id.trim())
       ? data.id.trim()
       : `custom-${Date.now().toString(36)}`;
   const safeId = BUILTIN_IDS.has(rawId) ? `${rawId}-custom` : rawId;
-  return saveCustomUiTheme({
+  const rawName =
+    typeof data.name === "string" && data.name.trim()
+      ? data.name.trim().slice(0, 32)
+      : safeId;
+  const candidate = {
+    ...data,
+    schemaVersion: 1 as const,
     id: safeId,
-    name: typeof data.name === "string" ? data.name : safeId,
-    ...(typeof data.tagline === "string" ? { tagline: data.tagline } : {}),
-    swatches: sanitizeSwatches(data.swatches),
-    ...(data.tokens ? { tokens: data.tokens } : {}),
+    name: rawName,
+    swatches:
+      data.swatches !== undefined ? data.swatches : sanitizeSwatches(undefined),
+  };
+  return appearanceCustomThemeSchema.parse(candidate);
+}
+
+export function importUiThemeJson(rawJson: string): UiThemeDefinition {
+  const pack = parseUiThemePackJson(rawJson);
+  return saveCustomUiTheme({
+    id: pack.id,
+    name: pack.name,
+    tagline: pack.tagline,
+    basePack: pack.basePack,
+    ...(pack.surface ? { surface: pack.surface } : {}),
+    ...(pack.zones ? { zones: pack.zones } : {}),
+    ...(pack.author ? { author: pack.author } : {}),
+    ...(pack.version ? { version: pack.version } : {}),
+    swatches: pack.swatches,
+    ...(pack.tokens ? { tokens: pack.tokens } : {}),
   });
 }
 
@@ -763,6 +927,7 @@ export function applyUiTheme(
   appliedDynamicTokenKeys = [];
 
   const resolved = getUiTheme(themeId);
+  root.removeAttribute("data-kf-surface");
   if (!resolved || resolved.id === DEFAULT_UI_THEME_ID) {
     root.removeAttribute("data-ui-theme");
     root.setAttribute("data-kf-pack", "zcode-classic");
@@ -770,15 +935,25 @@ export function applyUiTheme(
     root.setAttribute("data-ui-theme", resolved.id);
     if (KENFUT_BRIDGE_THEME_IDS.has(resolved.id)) {
       root.setAttribute("data-kf-pack", resolved.id);
+    } else if (resolved.basePack) {
+      root.setAttribute("data-kf-pack", resolved.basePack);
     } else {
       root.removeAttribute("data-kf-pack");
     }
-    const overrides = resolved.tokens?.[colorScheme];
-    if (overrides) {
-      for (const [key, value] of Object.entries(overrides)) {
-        root.style.setProperty(key, value);
-        appliedDynamicTokenKeys.push(key);
-      }
+    if (resolved.surface) {
+      root.setAttribute("data-kf-surface", resolved.surface);
+    }
+    const zoneGlobal = resolved.zones?.global?.[colorScheme];
+    const effectiveOverrides: Record<string, string> = {
+      ...(resolved.tokens?.[colorScheme] ?? {}),
+      ...(zoneGlobal ?? {}),
+    };
+    if (zoneGlobal) {
+      mirrorKfOverridesToLegacy(effectiveOverrides, zoneGlobal);
+    }
+    for (const [key, value] of Object.entries(effectiveOverrides)) {
+      root.style.setProperty(key, value);
+      appliedDynamicTokenKeys.push(key);
     }
   }
   applyUiFonts(readUiFontPreferences());
