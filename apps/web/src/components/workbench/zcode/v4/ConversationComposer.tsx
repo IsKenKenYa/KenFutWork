@@ -650,25 +650,6 @@ function ConversationComposerImpl({
     const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
     return match ? (match[1] ?? "") : null;
   }, [activeGroupChat, text]);
-  const handlePickGroupMention = useCallback(
-    (member: GroupMember) => {
-      setSelectedMentionRefs((prev) =>
-        prev.includes(member.agentRef) ? prev : [...prev, member.agentRef],
-      );
-      const nextText = text.replace(
-        /@([^\s@]*)$/u,
-        `@${member.displayName} `,
-      );
-      inputApiRef.current?.setText(nextText);
-      updateText(nextText);
-      updateComposerContent({ text: nextText });
-      inputApiRef.current?.focus();
-    },
-    [text, updateComposerContent, updateText],
-  );
-  const handleRemoveGroupMention = useCallback((agentRef: string) => {
-    setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
-  }, []);
   const executionModeController = useExecutionModeController({
     sessionId,
     planEnabled: draftConfig?.planEnabled ?? snapshot?.config.planEnabled,
@@ -753,6 +734,25 @@ function ConversationComposerImpl({
     },
     [onTextChange, workspaceIdentity, workspacePath],
   );
+  const handlePickGroupMention = useCallback(
+    (member: GroupMember) => {
+      setSelectedMentionRefs((prev) =>
+        prev.includes(member.agentRef) ? prev : [...prev, member.agentRef],
+      );
+      const nextText = text.replace(
+        /@([^\s@]*)$/u,
+        `@${member.displayName} `,
+      );
+      inputApiRef.current?.setText(nextText);
+      updateText(nextText);
+      updateComposerContent({ text: nextText });
+      inputApiRef.current?.focus();
+    },
+    [text, updateComposerContent, updateText],
+  );
+  const handleRemoveGroupMention = useCallback((agentRef: string) => {
+    setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
+  }, []);
 
   // ── 附件全链路（选择/粘贴/拖拽/画板/预传/门禁）──
   const attachmentsApi = useComposerAttachments({
@@ -2630,6 +2630,7 @@ function ConversationComposerImpl({
       sessionId,
       snapshot?.backgroundWorks,
       snapshot?.config.planEnabled,
+      snapshot?.rows.totalCount,
       workspaceIdentity,
       workspacePath,
     ],

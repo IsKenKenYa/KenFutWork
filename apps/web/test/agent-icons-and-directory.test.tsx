@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { AgentIcon, GroupChatBadge } from "@/components/workbench/agent-icons";
@@ -50,5 +52,24 @@ describe("agent-icons & agent-directory", () => {
     expect(filterMentionCandidates(members, "open")).toHaveLength(1);
     expect(filterMentionCandidates(members, "deep")[0]?.role).toBe("admin");
     expect(filterMentionCandidates(members, "")).toHaveLength(2);
+  });
+
+  it("ConversationComposer 中群聊 @ 回调在 updateText 与 inputApiRef 初始化后声明", () => {
+    const source = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/components/workbench/zcode/v4/ConversationComposer.tsx",
+      ),
+      "utf8",
+    );
+    const inputRefIndex = source.indexOf("const inputApiRef = useRef");
+    const updateTextIndex = source.indexOf("const updateText = useCallback");
+    const pickMentionIndex = source.indexOf(
+      "const handlePickGroupMention = useCallback",
+    );
+    expect(inputRefIndex).toBeGreaterThan(0);
+    expect(updateTextIndex).toBeGreaterThan(0);
+    expect(pickMentionIndex).toBeGreaterThan(inputRefIndex);
+    expect(pickMentionIndex).toBeGreaterThan(updateTextIndex);
   });
 });
