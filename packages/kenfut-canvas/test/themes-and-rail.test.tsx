@@ -7,7 +7,13 @@ import {
 import { KenFutCanvas } from "../src/engine/KenFutCanvas.js";
 import { createCanvasStore } from "../src/engine/store.js";
 import { ToolRail } from "../src/engine/ToolRail.js";
-import { getCanvasTheme, KFC_THEMES } from "../src/engine/themes.js";
+import {
+  canvasThemeTokensToCssVars,
+  getCanvasTheme,
+  type KenFutCanvasHostTheme,
+  KFC_THEMES,
+  resolveCanvasThemeState,
+} from "../src/engine/themes.js";
 
 function setup() {
   const registry = createDemoNodeRegistry();
@@ -80,6 +86,105 @@ describe("画布主题", () => {
     );
     fireEvent.click(within(picker).getByRole("radio", { name: /节点工坊/ }));
     expect(onThemeChange).toHaveBeenCalledWith("blender");
+  });
+
+  it("独立画布支持宿主联动令牌协议，并可在主题选择器中切换「跟随宿主主题」与独立预设", () => {
+    const { registry, store } = setup();
+    const onThemeChange = vi.fn();
+    const onFollowHostThemeChange = vi.fn();
+    const hostTheme: KenFutCanvasHostTheme = {
+      label: "液态玻璃",
+      scheme: "dark",
+      basePreset: "graphite",
+      surface: "liquid",
+      grid: "dots",
+      gridGap: 24,
+      swatch: ["#0c0f15", "#1a212e", "#f4f7fb", "#11151e", "#7fa7a0"],
+      tokens: {
+        bg: "var(--kf-bg)",
+        bgImage: "var(--kf-bg-gradient, none)",
+        accent: "#60a5fa",
+      },
+    };
+
+    expect(canvasThemeTokensToCssVars(hostTheme.tokens)).toEqual({
+      "--kfc-bg": "var(--kf-bg)",
+      "--kfc-bg-image": "var(--kf-bg-gradient, none)",
+      "--kfc-accent": "#60a5fa",
+    });
+
+    const linkedState = resolveCanvasThemeState({
+      theme: "blender",
+      hostTheme,
+      followHostTheme: true,
+    });
+    expect(linkedState.isHostLinked).toBe(true);
+    expect(linkedState.dataTheme).toBe("graphite");
+    expect(linkedState.surface).toBe("liquid");
+    expect(linkedState.cssVars["--kfc-bg"]).toBe("var(--kf-bg)");
+
+    const { rerender } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          theme="blender"
+          hostTheme={hostTheme}
+          followHostTheme={true}
+          onFollowHostThemeChange={onFollowHostThemeChange}
+          onThemeChange={onThemeChange}
+        />
+      </div>,
+    );
+
+    const root = screen.getByTestId("kenfut-canvas-root");
+    expect(root).toHaveAttribute("data-kfc-theme", "graphite");
+    expect(root).toHaveAttribute("data-kfc-host-linked", "true");
+    expect(root).toHaveAttribute("data-kfc-surface", "liquid");
+    expect(root.style.getPropertyValue("--kfc-bg")).toBe("var(--kf-bg)");
+    expect(root.style.getPropertyValue("--kfc-accent")).toBe("#60a5fa");
+
+    fireEvent.click(screen.getByRole("button", { name: "画布主题" }));
+    const picker = screen.getByRole("dialog", { name: "画布主题" });
+    const hostOption = within(picker).getByRole("radio", {
+      name: /跟随宿主主题 · 液态玻璃/,
+    });
+    expect(hostOption).toHaveAttribute("aria-checked", "true");
+    expect(
+      within(picker).getByRole("radio", { name: /节点工坊/ }),
+    ).toHaveAttribute("aria-checked", "false");
+
+    // 切选独立预设时同时通知关闭宿主联动并回调 onThemeChange
+    fireEvent.click(within(picker).getByRole("radio", { name: /节点工坊/ }));
+    expect(onFollowHostThemeChange).toHaveBeenCalledWith(false);
+    expect(onThemeChange).toHaveBeenCalledWith("blender");
+
+    // 切为独立态后清除宿主联动属性与内联令牌，再点「跟随宿主主题」恢复联动
+    rerender(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          theme="blender"
+          hostTheme={hostTheme}
+          followHostTheme={false}
+          onFollowHostThemeChange={onFollowHostThemeChange}
+          onThemeChange={onThemeChange}
+        />
+      </div>,
+    );
+    expect(root).toHaveAttribute("data-kfc-theme", "blender");
+    expect(root).not.toHaveAttribute("data-kfc-host-linked");
+    expect(root).not.toHaveAttribute("data-kfc-surface");
+    expect(root.style.getPropertyValue("--kfc-bg")).toBe("");
+
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "画布主题" })).getByRole(
+        "radio",
+        { name: /跟随宿主主题 · 液态玻璃/ },
+      ),
+    );
+    expect(onFollowHostThemeChange).toHaveBeenCalledWith(true);
   });
 });
 

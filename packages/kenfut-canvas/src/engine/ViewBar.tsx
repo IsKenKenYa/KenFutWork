@@ -17,7 +17,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { type KenFutCanvasThemeId, KFC_THEMES } from "./themes.js";
+import {
+  type KenFutCanvasHostTheme,
+  type KenFutCanvasThemeId,
+  KFC_THEMES,
+} from "./themes.js";
 
 export interface ViewBarProps {
   zoom: number;
@@ -28,6 +32,10 @@ export interface ViewBarProps {
   /** 当前主题；与 onThemeChange 同时提供时显示主题选择器 */
   theme?: KenFutCanvasThemeId | undefined;
   onThemeChange?: ((theme: KenFutCanvasThemeId) => void) | undefined;
+  /** 宿主联动主题信息（仅宿主接入联动时提供） */
+  hostTheme?: KenFutCanvasHostTheme | undefined;
+  followHostTheme?: boolean | undefined;
+  onFollowHostThemeChange?: ((follow: boolean) => void) | undefined;
 }
 
 interface ViewBarOffset {
@@ -86,7 +94,16 @@ export function ViewBar(props: ViewBarProps) {
     onToggleEdgesVisible,
     theme,
     onThemeChange,
+    hostTheme,
+    followHostTheme = false,
+    onFollowHostThemeChange,
   } = props;
+  const supportsHostLink = Boolean(hostTheme && onFollowHostThemeChange);
+  const hostSwatch: readonly [string, string, string, string, string] =
+    hostTheme?.swatch ??
+    (hostTheme?.scheme === "light"
+      ? ["#f7f8fa", "#ffffff", "#2e63fa", "#3f6f8f", "#b8572f"]
+      : ["#111317", "#1b2029", "#7ea2ff", "#7fa7a0", "#d9a15b"]);
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
   const [miniMapOpen, setMiniMapOpen] = useState(false);
   const [popover, setPopover] = useState<"help" | "theme" | null>(null);
@@ -243,31 +260,71 @@ export function ViewBar(props: ViewBarProps) {
         {popover === "theme" && onThemeChange ? (
           <div role="dialog" aria-label="画布主题" className="kfc-theme-picker">
             <div className="kfc-theme-picker__title">画布主题</div>
-            <div className="kfc-theme-picker__grid" role="radiogroup">
-              {KFC_THEMES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={item.id === theme}
-                  className="kfc-theme-option"
-                  onClick={() => onThemeChange(item.id)}
-                >
-                  <span className="kfc-theme-option__swatch" aria-hidden="true">
-                    {item.swatch.map((color, index) => (
-                      <span
-                        // biome-ignore lint/suspicious/noArrayIndexKey: 色样顺序固定
-                        key={index}
-                        style={{ background: color }}
-                      />
-                    ))}
-                  </span>
-                  <span className="kfc-theme-option__name">{item.label}</span>
-                  <span className="kfc-theme-option__desc">
-                    {item.description}
-                  </span>
-                </button>
-              ))}
+            <div role="radiogroup" aria-label="画布主题选项">
+              {supportsHostLink ? (
+                <>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={followHostTheme}
+                    className="kfc-theme-option kfc-theme-option--host"
+                    onClick={() => onFollowHostThemeChange?.(true)}
+                  >
+                    <span
+                      className="kfc-theme-option__swatch"
+                      aria-hidden="true"
+                    >
+                      {hostSwatch.map((color, index) => (
+                        <span
+                          // biome-ignore lint/suspicious/noArrayIndexKey: 色样顺序固定
+                          key={index}
+                          style={{ background: color }}
+                        />
+                      ))}
+                    </span>
+                    <span className="kfc-theme-option__name">
+                      跟随宿主主题
+                      {hostTheme?.label ? ` · ${hostTheme.label}` : ""}
+                    </span>
+                    <span className="kfc-theme-option__desc">
+                      自动同步外部工作台配色与表面材质
+                    </span>
+                  </button>
+                  <div className="kfc-theme-picker__section">独立画布预设</div>
+                </>
+              ) : null}
+              <div className="kfc-theme-picker__grid">
+                {KFC_THEMES.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={!followHostTheme && item.id === theme}
+                    className="kfc-theme-option"
+                    onClick={() => {
+                      if (followHostTheme) onFollowHostThemeChange?.(false);
+                      onThemeChange(item.id);
+                    }}
+                  >
+                    <span
+                      className="kfc-theme-option__swatch"
+                      aria-hidden="true"
+                    >
+                      {item.swatch.map((color, index) => (
+                        <span
+                          // biome-ignore lint/suspicious/noArrayIndexKey: 色样顺序固定
+                          key={index}
+                          style={{ background: color }}
+                        />
+                      ))}
+                    </span>
+                    <span className="kfc-theme-option__name">{item.label}</span>
+                    <span className="kfc-theme-option__desc">
+                      {item.description}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         ) : null}

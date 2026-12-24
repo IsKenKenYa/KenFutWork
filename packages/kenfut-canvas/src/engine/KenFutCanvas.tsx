@@ -24,6 +24,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -60,7 +61,11 @@ import {
   BUILTIN_CANVAS_TEMPLATES,
   instantiateCanvasTemplate,
 } from "./templates.js";
-import { getCanvasTheme, type KenFutCanvasThemeId } from "./themes.js";
+import {
+  type KenFutCanvasHostTheme,
+  type KenFutCanvasThemeId,
+  resolveCanvasThemeState,
+} from "./themes.js";
 import { ViewBar } from "./ViewBar.js";
 import {
   type ConnectableNodeType,
@@ -103,10 +108,19 @@ export interface KenFutCanvasProps {
   showFloatingDock?: boolean;
   className?: string;
   /**
-   * 画布主题。省略时不在根节点写 data-kfc-theme，继承祖先元素或默认主题。
+   * 画布独立主题预设。省略且未启用宿主联动时不在根节点写 data-kfc-theme，继承祖先元素或默认主题。
    */
   theme?: KenFutCanvasThemeId;
-  /** 提供后视图栏显示主题选择器，由宿主保存选择 */
+  /**
+   * 宿主传入的主题联动描述（纯数据令牌协议，不依赖任何宿主状态库）。
+   * 当 followHostTheme 为 true 时，画布整体配色、材质与网格随宿主实时同步。
+   */
+  hostTheme?: KenFutCanvasHostTheme | undefined;
+  /** 是否处于跟随宿主主题模式；为 true 且提供 hostTheme 时生效。 */
+  followHostTheme?: boolean | undefined;
+  /** 提供后画布主题选择器显示「跟随宿主主题」选项，允许一键恢复宿主联动。 */
+  onFollowHostThemeChange?: ((follow: boolean) => void) | undefined;
+  /** 提供后视图栏显示主题选择器，用户选择独立画布预设时回调（由宿主保存并切为独立覆写）。 */
   onThemeChange?: (theme: KenFutCanvasThemeId) => void;
   /** 由宿主接管快捷开局条与右键菜单的新建节点逻辑 */
   onAddNode?: (type: string, position?: CanvasPosition) => void;
@@ -238,13 +252,27 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     showFloatingDock = true,
     className,
     theme,
+    hostTheme,
+    followHostTheme,
+    onFollowHostThemeChange,
     onThemeChange,
     onAddNode,
     onSendToChat,
     onSelectionChange,
     children,
   } = props;
-  const themeMeta = getCanvasTheme(theme);
+  const resolvedTheme = useMemo(
+    () => resolveCanvasThemeState({ theme, hostTheme, followHostTheme }),
+    [theme, hostTheme, followHostTheme],
+  );
+  const rootThemeStyle = useMemo<CSSProperties | undefined>(
+    () =>
+      resolvedTheme.isHostLinked &&
+      Object.keys(resolvedTheme.cssVars).length > 0
+        ? (resolvedTheme.cssVars as CSSProperties)
+        : undefined,
+    [resolvedTheme],
+  );
 
   // 细粒度订阅 nodes、edges 与 viewport，纯平移/缩放时不重建 flowNodes、flowEdges 或未知节点类型映射。
   const nodes = useStore(store, (state) => state.document.nodes);
@@ -1084,7 +1112,16 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
       data-testid="kenfut-canvas-root"
       data-lod={lod}
       data-edges-hidden={!edgesVisible ? "true" : "false"}
-      {...(theme ? { "data-kfc-theme": theme } : {})}
+      {...(resolvedTheme.dataTheme
+        ? { "data-kfc-theme": resolvedTheme.dataTheme }
+        : {})}
+      {...(resolvedTheme.isHostLinked
+        ? { "data-kfc-host-linked": "true" }
+        : {})}
+      {...(resolvedTheme.surface
+        ? { "data-kfc-surface": resolvedTheme.surface }
+        : {})}
+      style={rootThemeStyle}
       className={className ? `kfc-canvas-root ${className}` : "kfc-canvas-root"}
       onKeyDown={onKeyDown}
     >
@@ -1121,11 +1158,11 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         {showBackground ? (
           <Background
             variant={
-              themeMeta?.grid === "lines"
+              resolvedTheme.grid === "lines"
                 ? BackgroundVariant.Lines
                 : BackgroundVariant.Dots
             }
-            gap={themeMeta?.gridGap ?? 24}
+            gap={resolvedTheme.gridGap}
             size={1.2}
             lineWidth={1}
             color="var(--kfc-grid)"
@@ -1137,8 +1174,11 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
             showMiniMap={showMiniMap}
             edgesVisible={edgesVisible}
             onToggleEdgesVisible={() => setEdgesVisible((visible) => !visible)}
-            theme={themeMeta?.id}
+            theme={resolvedTheme.dataTheme}
             onThemeChange={onThemeChange}
+            hostTheme={hostTheme}
+            followHostTheme={resolvedTheme.isHostLinked}
+            onFollowHostThemeChange={onFollowHostThemeChange}
           />
         ) : null}
         {children}

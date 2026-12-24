@@ -625,7 +625,8 @@
   width: 100%;
   height: 100%;
   min-height: 360px;
-  background: var(--kfc-bg);
+  background-color: var(--kfc-bg);
+  background-image: var(--kfc-bg-image, none);
   color: var(--kfc-text);
   outline: none;
   font-family: var(--kfc-font-ui);
@@ -2179,6 +2180,19 @@ span.kfc-edge-label {
   color: var(--kfc-text);
 }
 
+.kfc-theme-option--host {
+  width: 100%;
+  margin-bottom: 8px;
+  background: var(--kfc-field-bg);
+}
+
+.kfc-theme-picker__section {
+  margin: 0 2px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--kfc-text-muted);
+}
+
 .kfc-theme-picker__grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2445,6 +2459,89 @@ span.kfc-edge-label {
   .kfc-node__card {
   background: color-mix(in srgb, var(--kfc-card-tint) 26%, var(--kfc-surface));
   border-color: color-mix(in srgb, var(--kfc-card-tint) 48%, var(--kfc-border));
+}
+
+/* 宿主联动材质：毛玻璃 / 液态玻璃态下为画布浮层与节点卡片启用透明磨砂与镜面高光 */
+[data-kfc-host-linked="true"][data-kfc-surface="frosted"]
+  :is(
+    .kfc-viewbar__pill,
+    .kfc-viewbar__help-btn,
+    .kfc-theme-picker,
+    .kfc-shortcuts-popover,
+    .kfc-rail__capsule,
+    .kfc-rail__menu,
+    .kfc-floating-bar,
+    .kfc-inspector-dock,
+    .kfc-empty-quickbar,
+    .kfc-empty-templates,
+    .kfc-context-menu,
+    .kfc-connect-menu
+  ),
+[data-kfc-host-linked="true"][data-kfc-surface="liquid"]
+  :is(
+    .kfc-viewbar__pill,
+    .kfc-viewbar__help-btn,
+    .kfc-theme-picker,
+    .kfc-shortcuts-popover,
+    .kfc-rail__capsule,
+    .kfc-rail__menu,
+    .kfc-floating-bar,
+    .kfc-inspector-dock,
+    .kfc-empty-quickbar,
+    .kfc-empty-templates,
+    .kfc-context-menu,
+    .kfc-connect-menu
+  ) {
+  backdrop-filter: saturate(185%) blur(var(--kfc-blur, 18px));
+  -webkit-backdrop-filter: saturate(185%) blur(var(--kfc-blur, 18px));
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, white 32%, transparent),
+    var(--kfc-shadow-float);
+}
+
+[data-kfc-host-linked="true"][data-kfc-surface="frosted"] .kfc-node__card,
+[data-kfc-host-linked="true"][data-kfc-surface="liquid"] .kfc-node__card {
+  backdrop-filter: saturate(185%) blur(var(--kfc-blur, 18px));
+  -webkit-backdrop-filter: saturate(185%) blur(var(--kfc-blur, 18px));
+}
+
+[data-kfc-host-linked="true"][data-kfc-surface="frosted"]
+  .kfc-node:not(.kfc-node--selected):not([data-node-display-kind="running"])
+  .kfc-node__card {
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, white 28%, transparent),
+    var(--kfc-shadow);
+}
+
+[data-kfc-host-linked="true"][data-kfc-surface="liquid"]
+  .kfc-node:not(.kfc-node--selected):not([data-node-display-kind="running"])
+  .kfc-node__card {
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, white 38%, transparent),
+    inset 0 -1px 0 color-mix(in oklab, var(--kfc-border) 50%, transparent),
+    var(--kfc-shadow);
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  [data-kfc-host-linked="true"][data-kfc-surface]
+    :is(
+      .kfc-node__card,
+      .kfc-viewbar__pill,
+      .kfc-viewbar__help-btn,
+      .kfc-theme-picker,
+      .kfc-shortcuts-popover,
+      .kfc-rail__capsule,
+      .kfc-rail__menu,
+      .kfc-floating-bar,
+      .kfc-inspector-dock,
+      .kfc-empty-quickbar,
+      .kfc-empty-templates,
+      .kfc-context-menu,
+      .kfc-connect-menu
+    ) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 /* 顶部选中节点快捷操作条 */
