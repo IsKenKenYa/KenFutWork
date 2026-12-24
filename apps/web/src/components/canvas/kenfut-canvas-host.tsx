@@ -155,7 +155,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   } = props;
 
   const containerRef = useRef<HTMLElement>(null);
-  const [canvasTheme, setCanvasTheme] = useKenFutCanvasTheme();
+  const [canvasTheme, setCanvasTheme, followWorkbench] = useKenFutCanvasTheme();
   const [viewMode, setViewMode] = useState<CanvasViewMode>("canvas");
   const [timelineVisited, setTimelineVisited] = useState(false);
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false);
@@ -577,6 +577,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
       data-kfc-theme={canvasTheme}
+      data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
       style={hostCanvasLayoutStyle}
       className="relative h-full w-full overflow-hidden bg-background text-foreground"
       onDragOver={(event) => {

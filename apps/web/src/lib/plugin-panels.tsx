@@ -17,6 +17,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  buildPluginThemeMessage,
+  useHostAppearanceSnapshot,
+} from "@/components/workbench/zcode/host/hostTheme";
 import { isDesktopShell } from "@/lib/desktop-embed";
 import { openExternal } from "@/lib/desktop-system";
 import { getServerBaseUrl } from "@/lib/env";
@@ -247,9 +251,30 @@ export function PluginPanelOverlay({
   active?: boolean;
 }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const hostAppearance = useHostAppearanceSnapshot();
   /** 标题栏 chrome 态：normal 常规 / max 全屏。按钮同一条垂直中线、
    *  彼此只隔 4px（关闭 right-2 / 最大化 right-10 / 配置 right-18）。 */
   const [chrome, setChrome] = useState<"normal" | "max">("normal");
+
+  const syncThemeToFrame = useCallback(
+    (frame: HTMLIFrameElement | null) => {
+      if (!frame?.contentWindow) return;
+      try {
+        frame.contentWindow.postMessage(
+          buildPluginThemeMessage(hostAppearance),
+          "*",
+        );
+      } catch {
+        // 沙箱 iframe 尚未就绪时静默忽略，onLoad 时会补发。
+      }
+    },
+    [hostAppearance],
+  );
+
+  useEffect(() => {
+    if (!active || !panel) return;
+    syncThemeToFrame(frameRef.current);
+  }, [active, panel, syncThemeToFrame]);
   const centeredBtn =
     "absolute top-1/2 -translate-y-1/2 inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)] border border-transparent text-foreground transition-colors hover:bg-muted hover:text-foreground";
   const icon = "size-4";
@@ -375,7 +400,10 @@ export function PluginPanelOverlay({
               allow="fullscreen; autoplay"
               allowFullScreen
               className="min-h-0 flex-1 border-0"
-              onLoad={(event) => installPanelExternalLinks(event.currentTarget)}
+              onLoad={(event) => {
+                installPanelExternalLinks(event.currentTarget);
+                syncThemeToFrame(event.currentTarget);
+              }}
             />
           ) : null}
         </DialogContent>

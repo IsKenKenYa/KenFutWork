@@ -6,6 +6,7 @@ import {
   ToolRail,
   type ToolRailGroup,
 } from "@kenfut/canvas";
+import { useOptionalAppearance } from "@kenfutwork/ui";
 import {
   Box,
   Clapperboard,
@@ -24,13 +25,17 @@ const THEME_STORAGE_KEY = "kenfut-canvas:theme";
 const THEME_CHANGE_EVENT = "kenfut-canvas:theme-change";
 
 /**
- * 画布主题偏好：用户选过则使用保存值，否则跟随应用深浅色（石墨 / 纸面）。
+ * 画布主题偏好：
+ * - 在 AppearanceProvider 内时，默认跟随全局 KenFut Theme（canvasSync.followWorkbench）；
+ * - 用户在画布工具栏手动切换主题后，自动切为画布独立覆写并同步写入 AppearanceProvider 与本地缓存。
  */
 export function useKenFutCanvasTheme(): [
   KenFutCanvasThemeId,
   (theme: KenFutCanvasThemeId) => void,
+  boolean,
 ] {
   const { resolvedTheme } = useTheme();
+  const appearanceCtx = useOptionalAppearance();
   const [picked, setPicked] = useState<KenFutCanvasThemeId | null>(null);
 
   useEffect(() => {
@@ -63,15 +68,35 @@ export function useKenFutCanvasTheme(): [
     };
   }, []);
 
-  const choose = useCallback((theme: KenFutCanvasThemeId) => {
-    setPicked(theme);
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    window.dispatchEvent(
-      new CustomEvent(THEME_CHANGE_EVENT, { detail: theme }),
-    );
-  }, []);
+  const choose = useCallback(
+    (theme: KenFutCanvasThemeId) => {
+      setPicked(theme);
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+      window.dispatchEvent(
+        new CustomEvent(THEME_CHANGE_EVENT, { detail: theme }),
+      );
+      appearanceCtx?.updateAppearance({
+        canvasSync: {
+          followWorkbench: false,
+          overrideThemeId: theme,
+        },
+      });
+    },
+    [appearanceCtx],
+  );
 
-  return [picked ?? (resolvedTheme === "light" ? "paper" : "graphite"), choose];
+  const followWorkbench =
+    appearanceCtx?.settings.canvasSync.followWorkbench ?? picked === null;
+  const fromAppearance = appearanceCtx
+    ? getCanvasTheme(appearanceCtx.canvasThemeId)?.id
+    : undefined;
+  const activeTheme: KenFutCanvasThemeId = followWorkbench
+    ? (fromAppearance ?? (resolvedTheme === "light" ? "paper" : "graphite"))
+    : (fromAppearance ??
+      picked ??
+      (resolvedTheme === "light" ? "paper" : "graphite"));
+
+  return [activeTheme, choose, followWorkbench];
 }
 
 export interface KenFutCanvasToolbarProps {

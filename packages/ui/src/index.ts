@@ -148,6 +148,17 @@ export {
   TooltipTrigger,
 } from "./primitives/overlays.js";
 export {
+  type AppearanceContextValue,
+  AppearanceProvider,
+  type AppearanceProviderProps,
+  useAppearance,
+  useOptionalAppearance,
+} from "./theme/appearance-context.js";
+export {
+  AppearanceStudio,
+  type AppearanceStudioProps,
+} from "./theme/appearance-studio.js";
+export {
   type ContrastCheckItem,
   evaluatePaletteContrast,
   getContrastRatio,

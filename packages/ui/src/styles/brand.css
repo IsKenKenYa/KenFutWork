@@ -1,0 +1,12 @@
+/*
+ * KenFut DesignSystem — 轻量品牌基础令牌（供 apps/landing 共享，不含工作台壳层样式）
+ */
+:root {
+  --kf-brand: #2e63fa;
+  --kf-brand-hover: #214ada;
+  --kf-brand-ink: #171b23;
+  --kf-brand-muted: #5b6372;
+  --kf-brand-font-sans:
+    Inter, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --kf-brand-font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+}

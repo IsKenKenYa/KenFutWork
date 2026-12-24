@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
 
-import { InstanceThemeSync } from "../lib/instance-theme";
+import { AppearanceBridge, InstanceThemeSync } from "../lib/instance-theme";
 import {
   LocalInstanceBoundary,
   LocalInstanceProvider,
@@ -33,16 +33,18 @@ export function Providers({ children }: { children: ReactNode }) {
       // 切档瞬间禁用全局 transition，避免半套浅色/深色 token 交错闪一下。
       disableTransitionOnChange
     >
-      {isStandalonePreview ? (
-        <ToastProvider>{children}</ToastProvider>
-      ) : (
-        <LocalInstanceProvider>
-          <InstanceThemeSync />
-          <ToastProvider>
-            <LocalInstanceBoundary>{children}</LocalInstanceBoundary>
-          </ToastProvider>
-        </LocalInstanceProvider>
-      )}
+      <AppearanceBridge>
+        {isStandalonePreview ? (
+          <ToastProvider>{children}</ToastProvider>
+        ) : (
+          <LocalInstanceProvider>
+            <InstanceThemeSync />
+            <ToastProvider>
+              <LocalInstanceBoundary>{children}</LocalInstanceBoundary>
+            </ToastProvider>
+          </LocalInstanceProvider>
+        )}
+      </AppearanceBridge>
     </ThemeProvider>
   );
 }

@@ -6,13 +6,15 @@ import {
   type ThemePreference,
 } from "@kenfutwork/shared";
 import {
+  AppearanceProvider,
   applyAppearanceToDocument,
   readCachedAppearance,
   resolveColorScheme,
+  useOptionalAppearance,
   writeCachedAppearance,
 } from "@kenfutwork/ui";
 import { useTheme } from "next-themes";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocalInstance } from "./local-instance-context";
 import { fetchInstanceSettings, updateInstanceSettings } from "./server-api";
 
@@ -30,28 +32,50 @@ export function toNextTheme(
   return "system";
 }
 
-/** 实例主题为权威来源；localStorage 只保留首屏缓存。 */
+/** 将 next-themes 的解析明暗桥接到全局 AppearanceProvider，作为全站唯一外观真相源。 */
+export function AppearanceBridge({ children }: { children: ReactNode }) {
+  const { resolvedTheme } = useTheme();
+  const overrideScheme =
+    resolvedTheme === "dark"
+      ? "dark"
+      : resolvedTheme === "light"
+        ? "light"
+        : undefined;
+  return (
+    <AppearanceProvider overrideScheme={overrideScheme}>
+      {children}
+    </AppearanceProvider>
+  );
+}
+
+/** 实例主题与五维外观为权威来源；localStorage 只保留首屏缓存。 */
 export function InstanceThemeSync() {
   const { instance } = useLocalInstance();
   const { theme, setTheme } = useTheme();
+  const appearanceCtx = useOptionalAppearance();
   const [error, setError] = useState<string | null>(null);
   const [hydrationVersion, setHydrationVersion] = useState(0);
-  const [appearance, setAppearance] = useState<AppearanceSettings | null>(() =>
-    typeof window === "undefined"
-      ? null
-      : readCachedAppearance(window.localStorage),
-  );
+  const [fallbackAppearance, setFallbackAppearance] =
+    useState<AppearanceSettings | null>(() =>
+      typeof window === "undefined"
+        ? null
+        : readCachedAppearance(window.localStorage),
+    );
   const hydrated = useRef(false);
   const currentTheme = useRef(theme);
   const setThemeRef = useRef(setTheme);
+  const appearanceCtxRef = useRef(appearanceCtx);
   const persisted = useRef<ThemePreference | null>(null);
+  const persistedAppearance = useRef<string | null>(null);
   const writeVersion = useRef(0);
+  const appearanceWriteVersion = useRef(0);
   const writeQueue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     currentTheme.current = theme;
     setThemeRef.current = setTheme;
-  }, [theme, setTheme]);
+    appearanceCtxRef.current = appearanceCtx;
+  }, [theme, setTheme, appearanceCtx]);
 
   useEffect(() => {
     if (!instance) return;
@@ -65,10 +89,19 @@ export function InstanceThemeSync() {
         persisted.current = settings.theme;
         if ("appearance" in settings && settings.appearance) {
           const parsedAppearance = parseAppearanceSettings(settings.appearance);
-          setAppearance(parsedAppearance);
-          if (typeof window !== "undefined") {
-            writeCachedAppearance(window.localStorage, parsedAppearance);
+          persistedAppearance.current = JSON.stringify(parsedAppearance);
+          if (appearanceCtxRef.current) {
+            appearanceCtxRef.current.replaceAppearance(parsedAppearance);
+          } else {
+            setFallbackAppearance(parsedAppearance);
+            if (typeof window !== "undefined") {
+              writeCachedAppearance(window.localStorage, parsedAppearance);
+            }
           }
+        } else {
+          persistedAppearance.current = appearanceCtxRef.current
+            ? JSON.stringify(appearanceCtxRef.current.settings)
+            : null;
         }
         const next = toNextTheme(settings.theme);
         // 本机已显式选过 light/dark 时，以本机为准：实例设置只作为跨端同步目标，
@@ -95,6 +128,9 @@ export function InstanceThemeSync() {
         setHydrationVersion((version) => version + 1);
         // 读不到权威值时保留本机外观，但不在用户未操作时覆盖库里的未知值。
         persisted.current = toThemePreference(currentTheme.current);
+        persistedAppearance.current = appearanceCtxRef.current
+          ? JSON.stringify(appearanceCtxRef.current.settings)
+          : null;
         setError("主题读取失败");
       });
     return () => {
@@ -129,8 +165,41 @@ export function InstanceThemeSync() {
       });
   }, [instance, theme, hydrationVersion]);
 
+  const contextAppearance = appearanceCtx?.settings ?? null;
+
   useEffect(() => {
-    if (!appearance || typeof window === "undefined") return;
+    void hydrationVersion;
+    if (!instance || !hydrated.current || !contextAppearance) return;
+    const serialized = JSON.stringify(contextAppearance);
+    if (persistedAppearance.current === serialized) return;
+    if (contextAppearance.colorMode !== currentTheme.current) {
+      currentTheme.current = contextAppearance.colorMode;
+      setThemeRef.current(contextAppearance.colorMode);
+    }
+    const version = ++appearanceWriteVersion.current;
+    writeQueue.current = writeQueue.current
+      .catch(() => undefined)
+      .then(async () => {
+        await updateInstanceSettings(null, {
+          appearance: contextAppearance,
+        });
+        if (version === appearanceWriteVersion.current) {
+          persistedAppearance.current = serialized;
+          setError(null);
+        }
+      })
+      .catch(() => {
+        if (version === appearanceWriteVersion.current) {
+          persistedAppearance.current = null;
+          setError("外观保存失败");
+        }
+      });
+  }, [instance, contextAppearance, hydrationVersion]);
+
+  useEffect(() => {
+    if (appearanceCtx || !fallbackAppearance || typeof window === "undefined") {
+      return;
+    }
     const prefersDark =
       typeof window.matchMedia === "function"
         ? window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -140,10 +209,10 @@ export function InstanceThemeSync() {
         ? "dark"
         : theme === "light"
           ? "light"
-          : appearance.colorMode;
+          : fallbackAppearance.colorMode;
     const resolved = resolveColorScheme(mode, prefersDark);
-    applyAppearanceToDocument(appearance, resolved);
-  }, [appearance, theme]);
+    applyAppearanceToDocument(fallbackAppearance, resolved);
+  }, [appearanceCtx, fallbackAppearance, theme]);
 
   return error ? (
     <p

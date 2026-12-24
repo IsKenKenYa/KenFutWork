@@ -1,0 +1,34 @@
+/*
+ * KenFut DesignSystem — 跨包语义令牌桥接层
+ *
+ * 将根级 --kf-* 语义令牌自动映射到同仓共享 UI 子包：
+ * 1. @kenfutwork/context-insights-ui（--dsw-alias-*）
+ * 2. @kenfut/canvas 跟随工作台模式下的基础字体与品牌强调色
+ * 3. 通用品牌色 --brand 与 @kenfutwork/voice-ui 状态文本语义
+ */
+
+[data-kf-root] {
+  --brand: var(--kf-primary);
+
+  /* context-insights-ui 语义令牌自动跟随当前风格包 */
+  --dsw-alias-bg-layer-1: var(--kf-card);
+  --dsw-alias-bg-layer-2: var(--kf-bg-alt);
+  --dsw-alias-border-l1: var(--kf-border-strong);
+  --dsw-alias-border-l2: var(--kf-border);
+  --dsw-alias-border-l3: var(--kf-border);
+  --dsw-alias-border-l4: var(--kf-border-strong);
+  --dsw-alias-label-primary: var(--kf-fg);
+  --dsw-alias-label-secondary: var(--kf-fg-muted);
+  --dsw-alias-label-dimmed: var(--kf-fg-subtle);
+  --dsw-alias-interactive-bg-hover: var(--kf-surface-hover);
+  --dsw-alias-button-primary-fill: var(--kf-primary);
+  --dsw-alias-label-primary-foreground: var(--kf-primary-fg);
+  --dsw-alias-state-business-primary: var(--kf-primary);
+}
+
+/* 画布跟随工作台风格时统一字体与强调焦点环，同时保留画布节点专业预设底色 */
+[data-kf-root] [data-kfc-theme][data-kfc-follow-workbench="true"] {
+  --kfc-font-ui: var(--kf-font-sans);
+  --kfc-font-mono: var(--kf-font-mono);
+  --kfc-accent-ring: color-mix(in oklab, var(--kf-primary) 24%, transparent);
+}

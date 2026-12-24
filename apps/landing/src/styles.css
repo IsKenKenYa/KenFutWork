@@ -1,3 +1,5 @@
+@import "@kenfutwork/ui/styles/brand.css";
+
 @font-face {
   font-family: "Momo Trust Display";
   src: url("/fonts/momo-trust-display.woff2") format("woff2");
@@ -5,12 +7,12 @@
 }
 
 :root {
-  font-family: Inter, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: #171b23;
+  font-family: var(--kf-brand-font-sans);
+  color: var(--kf-brand-ink);
   background: #fff;
   font-synthesis: none;
-  --brand: #2e63fa;
-  --muted: #5b6372;
+  --brand: var(--kf-brand);
+  --muted: var(--kf-brand-muted);
 }
 
 * { box-sizing: border-box; }

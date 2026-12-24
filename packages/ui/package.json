@@ -13,7 +13,9 @@
     "./styles/tokens.css": "./src/styles/tokens.css",
     "./styles/themes.css": "./src/styles/themes.css",
     "./styles/variants.css": "./src/styles/variants.css",
-    "./styles/motion.css": "./src/styles/motion.css"
+    "./styles/motion.css": "./src/styles/motion.css",
+    "./styles/bridges.css": "./src/styles/bridges.css",
+    "./styles/brand.css": "./src/styles/brand.css"
   },
   "files": [
     "dist",
