@@ -2,9 +2,12 @@
 @import "tw-animate-css";
 @import "tailwind-scrollbar-hide/v4";
 @import "shadcn/tailwind.css";
+@import "@kenfutwork/ui/styles/index.css";
 @import "../components/workbench/zcode/ui-typography.css";
 @import "./code-shell.css";
 
+/* 扫描 KenFut DesignSystem（@kenfutwork/ui）源码，确保所有基础原语与组件 utility 类完整编译 */
+@source "../../../../packages/ui/src/**/*.{ts,tsx}";
 /* streamdown 的运行时类名不在本仓源码里，显式扫描防 Tailwind 漏编（照搬 zcode styles.css 的接法） */
 @source "../../node_modules/streamdown/dist/*.js";
 /* 共享语音包（@kenfutwork/voice-ui）的状态行在画布助手里渲染，显式补扫描面防漏编 */

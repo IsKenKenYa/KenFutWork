@@ -33,10 +33,14 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
-      lang="en"
+      lang="zh-CN"
+      data-kf-root="true"
       className={cn(geist.variable, "scroll-smooth")}
       suppressHydrationWarning
     >
+      <head>
+        <meta name="color-scheme" content="light dark" />
+      </head>
       <body className="min-h-screen bg-background font-sans antialiased">
         {/* 首帧主题：先落主题类与底色，避免持久化深色实例刷新时闪白（见 lib/theme-bootstrap）。 */}
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: 注入的是模块内固定常量 THEME_BOOTSTRAP_SCRIPT，不含用户输入。 */}

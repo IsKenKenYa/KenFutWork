@@ -1,0 +1,217 @@
+/*
+ * KenFut DesignSystem — Layer 1: 基础语义令牌、人体工学尺度与多设备多 DPI 规则
+ *
+ * 规则依据：
+ * 1. 所有透明度混色统一使用 color-mix(in oklab, ...)，避免 Chromium 中 in oklch
+ *    对低彩度中性灰产生 0deg 品红漂移。
+ * 2. 控件命中区桌面精细指针 >= 24px（WCAG 2.5.8），触屏粗指针自动扩至 44px（WCAG 2.5.5）。
+ * 3. 支持 Forced Colors Mode 高对比系统关键词回退。
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* ── 字体家族与多 DPI 排版 ── */
+  --kf-font-sans:
+    var(--kenfutwork-font-sans, var(--font-sans, "Inter")),
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC",
+    "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --kf-font-mono:
+    var(--kenfutwork-font-mono, "JetBrains Mono"), "SF Mono", ui-monospace,
+    SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --kf-font-size-base: var(--ui-font-size, 14px);
+  --kf-measure: 68ch;
+
+  /* ── 人体工学与指针感知命中尺度 ── */
+  --kf-target-min: 24px;
+  --kf-control-h-xs: 24px;
+  --kf-control-h-sm: 28px;
+  --kf-control-h-md: 32px;
+  --kf-control-h-lg: 38px;
+  --kf-space-unit: 4px;
+  --kf-panel-pad: 16px;
+  --kf-card-pad: 16px;
+  --kf-row-gap: 8px;
+  --kf-sidebar-width: 260px;
+
+  /* ── 安全区（移动 / 折叠屏 / 刘海屏） ── */
+  --kf-safe-top: env(safe-area-inset-top, 0px);
+  --kf-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --kf-safe-left: env(safe-area-inset-left, 0px);
+  --kf-safe-right: env(safe-area-inset-right, 0px);
+
+  /* ── 几何与圆角基线（由 variants.css 按 data-kf-radius 覆盖） ── */
+  --kf-radius-xs: 4px;
+  --kf-radius-sm: 6px;
+  --kf-radius-md: 8px;
+  --kf-radius-lg: 12px;
+  --kf-radius-xl: 16px;
+  --kf-radius-pill: 9999px;
+  --kf-border-width: 1px;
+  --kf-backdrop-blur: 0px;
+  --kf-surface-alpha: 100%;
+
+  /* ── 阴影阶梯（克制中性，不用发光霓虹） ── */
+  --kf-shadow-xs: 0 1px 2px rgba(15, 18, 26, 0.05);
+  --kf-shadow-sm:
+    0 1px 2px rgba(15, 18, 26, 0.05),
+    0 4px 12px rgba(15, 18, 26, 0.05);
+  --kf-shadow-md:
+    0 2px 4px rgba(15, 18, 26, 0.06),
+    0 12px 28px rgba(15, 18, 26, 0.09);
+  --kf-shadow-lg:
+    0 4px 8px rgba(15, 18, 26, 0.08),
+    0 20px 44px rgba(15, 18, 26, 0.14);
+
+  /* ── KenFut Studio（默认浅色）语义色板 ── */
+  --kf-bg: #f7f8fa;
+  --kf-bg-alt: #f0f2f6;
+  --kf-sidebar: #eff1f5;
+  --kf-panel: #ffffff;
+  --kf-card: #ffffff;
+  --kf-popover: #ffffff;
+  --kf-input: #ffffff;
+  --kf-surface: color-mix(in oklab, #111318 3.5%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #111318 6.5%, transparent);
+  --kf-selected: color-mix(in oklab, #2e63fa 10%, transparent);
+
+  --kf-fg: #111318;
+  --kf-fg-muted: #525866;
+  --kf-fg-subtle: #666d7d;
+  --kf-fg-inverse: #ffffff;
+
+  --kf-border: color-mix(in oklab, #111318 11%, transparent);
+  --kf-border-strong: color-mix(in oklab, #111318 22%, transparent);
+  --kf-input-border: #7e8696;
+
+  /* 单一主强调色：沿用 KenFut 应用图标钴蓝（浅底白字对比度 > 4.6:1） */
+  --kf-primary: #2e63fa;
+  --kf-primary-hover: #2151db;
+  --kf-primary-fg: #ffffff;
+  --kf-accent: #e8efff;
+  --kf-accent-fg: #1b3f9e;
+  --kf-focus-ring: #2e63fa;
+
+  /* 语义状态色（严格留给状态、告警、Diff，不作装饰） */
+  --kf-success: #16794b;
+  --kf-success-fg: #ffffff;
+  --kf-success-surface: #e8f6ee;
+  --kf-warning: #a15c07;
+  --kf-warning-fg: #ffffff;
+  --kf-warning-surface: #fdf4e3;
+  --kf-destructive: #c92a20;
+  --kf-destructive-fg: #ffffff;
+  --kf-destructive-surface: #fdeceb;
+  --kf-info: #0c63b8;
+  --kf-info-fg: #ffffff;
+  --kf-info-surface: #e8f3fd;
+
+  /* ── 统一桥接到 shadcn / Tailwind v4 语义变量 ── */
+  --background: var(--kf-bg);
+  --foreground: var(--kf-fg);
+  --card: var(--kf-card);
+  --card-foreground: var(--kf-fg);
+  --popover: var(--kf-popover);
+  --popover-foreground: var(--kf-fg);
+  --primary: var(--kf-primary);
+  --primary-foreground: var(--kf-primary-fg);
+  --secondary: var(--kf-bg-alt);
+  --secondary-foreground: var(--kf-fg);
+  --muted: var(--kf-bg-alt);
+  --muted-foreground: var(--kf-fg-muted);
+  --accent: var(--kf-accent);
+  --accent-foreground: var(--kf-accent-fg);
+  --destructive: var(--kf-destructive);
+  --destructive-foreground: var(--kf-destructive-fg);
+  --success: var(--kf-success);
+  --success-foreground: var(--kf-success-fg);
+  --warning: var(--kf-warning);
+  --warning-foreground: var(--kf-warning-fg);
+  --info: var(--kf-info);
+  --info-foreground: var(--kf-info-fg);
+  --border: var(--kf-border);
+  --border-light: var(--kf-border);
+  --input: var(--kf-input);
+  --input-border: var(--kf-input-border);
+  --ring: var(--kf-focus-ring);
+  --brand: var(--kf-primary);
+  --sidebar: var(--kf-sidebar);
+  --sidebar-foreground: var(--kf-fg);
+  --sidebar-primary: var(--kf-primary);
+  --sidebar-primary-foreground: var(--kf-primary-fg);
+  --sidebar-accent: var(--kf-surface-hover);
+  --sidebar-accent-foreground: var(--kf-fg);
+  --sidebar-border: var(--kf-border);
+  --sidebar-ring: var(--kf-focus-ring);
+  --radius: var(--kf-radius-md);
+}
+
+/* ── 触屏粗指针人体工学扩展（WCAG 2.5.5：最小 44×44px） ── */
+@media (pointer: coarse) {
+  :root {
+    --kf-target-min: 44px;
+    --kf-control-h-sm: 40px;
+    --kf-control-h-md: 44px;
+    --kf-control-h-lg: 48px;
+  }
+}
+
+/* ── 排版可读性工具与等宽数字 ── */
+.kf-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.kf-heading {
+  text-wrap: balance;
+}
+
+.kf-prose {
+  max-inline-size: var(--kf-measure);
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+/* ── 原生控件主题一致化（不动画 scrollbar-color 防 WebKit 闪烁） ── */
+:root {
+  accent-color: var(--kf-primary);
+  --kf-scrollbar-thumb: color-mix(in oklab, var(--kf-fg) 22%, transparent);
+  --kf-scrollbar-thumb-hover: color-mix(in oklab, var(--kf-fg) 36%, transparent);
+}
+
+:where(.kf-scroll, [data-kf-root]) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--kf-scrollbar-thumb) transparent;
+}
+
+@supports not (scrollbar-color: auto) {
+  :where(.kf-scroll, [data-kf-root]) {
+    scrollbar-width: auto;
+  }
+  :where(.kf-scroll, [data-kf-root])::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  :where(.kf-scroll, [data-kf-root])::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  :where(.kf-scroll, [data-kf-root])::-webkit-scrollbar-thumb {
+    background-color: var(--kf-scrollbar-thumb);
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-clip: content-box;
+  }
+  :where(.kf-scroll, [data-kf-root])::-webkit-scrollbar-thumb:hover {
+    background-color: var(--kf-scrollbar-thumb-hover);
+    background-clip: content-box;
+  }
+}
+
+/* ── Windows 高对比度模式（Forced Colors Mode）回退 ── */
+@media (forced-colors: active) {
+  :root {
+    --kf-border: ButtonBorder;
+    --kf-border-strong: CanvasText;
+    --kf-input-border: ButtonBorder;
+    --kf-focus-ring: Highlight;
+  }
+}

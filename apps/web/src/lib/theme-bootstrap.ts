@@ -1,3 +1,4 @@
+import { BUILTIN_STYLE_PACKS } from "@kenfutwork/ui";
 import {
   DEFAULT_UI_FONT_SIZE_PX,
   MAX_UI_FONT_SIZE_PX,
@@ -6,11 +7,11 @@ import {
 } from "../components/workbench/zcode/lib/uiFontSize";
 
 /**
- * 首屏主题引导：`next-themes` 的脚本与 CSS 之间仍有一帧浏览器默认白底，
- * 已持久化深色的实例刷新时会闪白。这里在 body 起始处同步执行一段内联脚本，
- * 先按本地缓存（next-themes 的 `theme`，回退 iframe 用的 `zcode-theme`）落主题类与底色。
+ * 首屏主题引导：在 body 起始处同步执行一段极简内联脚本，
+ * 优先读取新版五维外观快照（`kenfutwork-appearance`），兼容回退历史键，
+ * 在首帧渲染前写入 `dark`、`data-kf-*` 属性、`color-scheme` 与精确底色，消除闪白/闪黑。
  *
- * 主题权威来源仍是实例设置（`InstanceThemeSync`）；本模块只做首帧缓存解析。
+ * 权威真相源仍是服务端本地实例设置（`InstanceThemeSync`）。
  */
 export type BootTheme = "light" | "dark";
 
@@ -25,10 +26,6 @@ function normalizeThemePreference(
 
 /**
  * 解析首帧主题：**显式选择优先于 system**。
- *
- * next-themes 把 `system` 也写进 `theme`，旧实现 `n(t) || n(z)` 会被这个
- * truthy 的 "system" 短路，导致 iframe 里已存的 `zcode-theme=zai-dark` 被忽略，
- * 刷新首帧闪白并回到跟随系统。两份缓存只要有一份是明确的 light/dark，就以它为准。
  */
 export function resolveBootTheme(
   storedTheme: string | null,
@@ -48,42 +45,64 @@ export function resolveBootTheme(
   return prefersDark ? "dark" : "light";
 }
 
-/** 与 globals.css 的 --background 取值对应；只用于首帧，主题类就绪后由 token 接管。 */
-const BOOT_BACKGROUND: Record<BootTheme, string> = {
-  light: "#ffffff",
-  dark: "#0a0a0a",
-};
+/** 内置五套风格包首帧底色（来自 @kenfutwork/ui 唯一真相源）。 */
+const PACK_BOOT_BACKGROUND: Record<
+  string,
+  Record<BootTheme, string>
+> = Object.fromEntries(
+  BUILTIN_STYLE_PACKS.map((pack) => [
+    pack.id,
+    {
+      light: pack.palettes.light.background,
+      dark: pack.palettes.dark.background,
+    },
+  ]),
+);
 
-/** 内置皮肤首帧底色（与 code-shell.css 皮肤块一致，避免换肤后刷新首帧闪色）。 */
-const SKIN_BOOT_BACKGROUND: Record<string, Record<BootTheme, string>> = {
+/** 兼容历史皮肤键的首帧底色表。 */
+const LEGACY_SKIN_BOOT_BACKGROUND: Record<string, Record<BootTheme, string>> = {
+  ...PACK_BOOT_BACKGROUND,
   "deepseek-harness": { light: "#ffffff", dark: "#151517" },
-  "warm-paper": { light: "#f7f4ee", dark: "#171513" },
   "nordic-slate": { light: "#f4f6fa", dark: "#10151e" },
 };
 
 /**
- * 内联执行版本，逻辑与 `resolveBootTheme` 一致（首帧不能等待模块加载）。
- * 同时恢复已选视觉皮肤（data-ui-theme）与自定义字体变量。
+ * 内联首帧同步脚本：同时恢复新版 KenFut DesignSystem 五维属性与历史键回退。
  */
 export const THEME_BOOTSTRAP_SCRIPT = `(function(){try{
-var t=localStorage.getItem("theme"),z=localStorage.getItem("zcode-theme"),s=localStorage.getItem("kenfutwork-ui-theme"),f=localStorage.getItem("kenfutwork-ui-fonts"),l=localStorage.getItem("kenfutwork-ui-layout"),c=localStorage.getItem("kenfutwork-ui-custom-themes");
-function n(x){return x==="zai-dark"?"dark":x==="zai-light"?"light":x==="dark"||x==="light"||x==="system"?x:null}
-var a=n(t),b=n(z);
-var p=(a==="dark"||a==="light")?a:(b==="dark"||b==="light")?b:"system";
-var dark=p==="dark"||(p==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);
 var r=document.documentElement;
+var apRaw=localStorage.getItem("kenfutwork-appearance");
+var ap=null;try{if(apRaw)ap=JSON.parse(apRaw);}catch(e){}
+var t=localStorage.getItem("theme"),z=localStorage.getItem("zcode-theme");
+function n(x){return x==="zai-dark"?"dark":x==="zai-light"?"light":x==="dark"||x==="light"||x==="system"?x:null}
+var a=n(t),b=n(z),am=ap&&n(ap.colorMode);
+var p=(a==="dark"||a==="light")?a:(b==="dark"||b==="light")?b:(am==="dark"||am==="light")?am:"system";
+var dark=p==="dark"||(p==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);
+var mode=dark?"dark":"light";
+r.classList.toggle("dark",dark);
+r.style.colorScheme=mode;
+r.setAttribute("data-kf-root","true");
+var pb=${JSON.stringify(LEGACY_SKIN_BOOT_BACKGROUND)};
+var pack="kenfut-studio";
+var bg=dark?pb["kenfut-studio"].dark:pb["kenfut-studio"].light;
+if(ap&&typeof ap==="object"){
+var tid=dark?ap.darkThemeId:ap.lightThemeId;
+if(typeof tid==="string"&&pb[tid]){pack=tid;bg=dark?pb[tid].dark:pb[tid].light;}
+else if(typeof tid==="string"&&Array.isArray(ap.customThemes)){
+for(var i=0;i<ap.customThemes.length;i++){var ct=ap.customThemes[i];if(ct&&ct.id===tid){pack=ct.basePack||"kenfut-studio";if(ct.swatches&&ct.swatches[mode]&&ct.swatches[mode][0])bg=ct.swatches[mode][0];break;}}
+}
+if(ap.neutralPalette&&ap.neutralPalette!=="auto")r.setAttribute("data-kf-neutral",ap.neutralPalette);
+if(ap.geometry){if(ap.geometry.radius&&ap.geometry.radius!=="default")r.setAttribute("data-kf-radius",ap.geometry.radius);if(ap.geometry.borderStyle&&ap.geometry.borderStyle!=="hairline")r.setAttribute("data-kf-border",ap.geometry.borderStyle);if(ap.geometry.motion&&ap.geometry.motion!=="standard")r.setAttribute("data-kf-motion",ap.geometry.motion);}
+if(ap.layout){if(ap.layout.density&&ap.layout.density!=="default")r.setAttribute("data-kf-density",ap.layout.density);if(ap.layout.sidebar)r.setAttribute("data-kf-sidebar",ap.layout.sidebar);if(ap.layout.chatFlow)r.setAttribute("data-kf-chat",ap.layout.chatFlow);if(ap.layout.panelChrome)r.setAttribute("data-kf-chrome",ap.layout.panelChrome);}
+if(ap.typography){if(typeof ap.typography.baseFontSizePx==="number"){r.style.setProperty("--ui-font-size",Math.min(${MAX_UI_FONT_SIZE_PX},Math.max(${MIN_UI_FONT_SIZE_PX},Math.round(ap.typography.baseFontSizePx)))+"px");}if(ap.typography.textFontFamily)r.style.setProperty("--kenfutwork-font-sans",ap.typography.textFontFamily);if(ap.typography.codeFontFamily)r.style.setProperty("--kenfutwork-font-mono",ap.typography.codeFontFamily);}
+}else{
+var s=localStorage.getItem("kenfutwork-ui-theme"),f=localStorage.getItem("kenfutwork-ui-fonts"),l=localStorage.getItem("kenfutwork-ui-layout");
 var size=Number(localStorage.getItem(${JSON.stringify(UI_FONT_SIZE_STORAGE_KEY)})??NaN);
 r.style.setProperty("--ui-font-size",(Number.isFinite(size)?Math.min(${MAX_UI_FONT_SIZE_PX},Math.max(${MIN_UI_FONT_SIZE_PX},Math.round(size))):${DEFAULT_UI_FONT_SIZE_PX})+"px");
-r.classList.toggle("dark",dark);
-r.style.colorScheme=dark?"dark":"light";
-var sb=${JSON.stringify(SKIN_BOOT_BACKGROUND)};
-var bg=dark?"${BOOT_BACKGROUND.dark}":"${BOOT_BACKGROUND.light}";
-if(s&&s!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(s)){
-r.setAttribute("data-ui-theme",s);
-if(sb[s]){bg=dark?sb[s].dark:sb[s].light;}
-else if(c){var arr=JSON.parse(c);if(Array.isArray(arr)){for(var i=0;i<arr.length;i++){if(arr[i]&&arr[i].id===s&&arr[i].swatches){var sw=dark?arr[i].swatches.dark:arr[i].swatches.light;if(sw&&sw[0])bg=sw[0];break;}}}}
+if(s&&s!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(s)){r.setAttribute("data-ui-theme",s);if(pb[s]){bg=dark?pb[s].dark:pb[s].light;if(s==="warm-paper")pack="warm-paper";}}
+if(f){var fp=JSON.parse(f);if(fp&&fp.textFontFamily)r.style.setProperty("--kenfutwork-font-sans",fp.textFontFamily);if(fp&&fp.codeFontFamily)r.style.setProperty("--kenfutwork-font-mono",fp.codeFontFamily);}
+if(l){var lp=JSON.parse(l);if(lp&&lp.radius&&lp.radius!=="default"){r.setAttribute("data-ui-radius",lp.radius);r.setAttribute("data-kf-radius",lp.radius);}if(lp&&lp.density&&lp.density!=="default"){r.setAttribute("data-ui-density",lp.density);r.setAttribute("data-kf-density",lp.density);}}
 }
+r.setAttribute("data-kf-pack",pack);
 r.style.backgroundColor=bg;
-if(f){var fp=JSON.parse(f);if(fp&&typeof fp.textFontFamily==="string"&&fp.textFontFamily){r.style.setProperty("--kenfutwork-font-sans",fp.textFontFamily);}if(fp&&typeof fp.codeFontFamily==="string"&&fp.codeFontFamily){r.style.setProperty("--kenfutwork-font-mono",fp.codeFontFamily);}}
-if(l){var lp=JSON.parse(l);if(lp&&lp.radius&&lp.radius!=="default"){r.setAttribute("data-ui-radius",lp.radius);}if(lp&&lp.density&&lp.density!=="default"){r.setAttribute("data-ui-density",lp.density);}}
 }catch(e){}})();`;

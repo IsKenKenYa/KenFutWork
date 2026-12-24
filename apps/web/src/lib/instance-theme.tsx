@@ -1,6 +1,16 @@
 "use client";
 
-import type { ThemePreference } from "@kenfutwork/shared";
+import {
+  type AppearanceSettings,
+  parseAppearanceSettings,
+  type ThemePreference,
+} from "@kenfutwork/shared";
+import {
+  applyAppearanceToDocument,
+  readCachedAppearance,
+  resolveColorScheme,
+  writeCachedAppearance,
+} from "@kenfutwork/ui";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import { useLocalInstance } from "./local-instance-context";
@@ -26,6 +36,11 @@ export function InstanceThemeSync() {
   const { theme, setTheme } = useTheme();
   const [error, setError] = useState<string | null>(null);
   const [hydrationVersion, setHydrationVersion] = useState(0);
+  const [appearance, setAppearance] = useState<AppearanceSettings | null>(() =>
+    typeof window === "undefined"
+      ? null
+      : readCachedAppearance(window.localStorage),
+  );
   const hydrated = useRef(false);
   const currentTheme = useRef(theme);
   const setThemeRef = useRef(setTheme);
@@ -48,6 +63,13 @@ export function InstanceThemeSync() {
         hydrated.current = true;
         setHydrationVersion((version) => version + 1);
         persisted.current = settings.theme;
+        if ("appearance" in settings && settings.appearance) {
+          const parsedAppearance = parseAppearanceSettings(settings.appearance);
+          setAppearance(parsedAppearance);
+          if (typeof window !== "undefined") {
+            writeCachedAppearance(window.localStorage, parsedAppearance);
+          }
+        }
         const next = toNextTheme(settings.theme);
         // 本机已显式选过 light/dark 时，以本机为准：实例设置只作为跨端同步目标，
         // 不能用库里的 system/旧值把刷新后的用户选择覆盖掉（原「刷新就丢」根因）。
@@ -106,6 +128,22 @@ export function InstanceThemeSync() {
         }
       });
   }, [instance, theme, hydrationVersion]);
+
+  useEffect(() => {
+    if (!appearance || typeof window === "undefined") return;
+    const prefersDark =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        : false;
+    const mode =
+      theme === "dark"
+        ? "dark"
+        : theme === "light"
+          ? "light"
+          : appearance.colorMode;
+    const resolved = resolveColorScheme(mode, prefersDark);
+    applyAppearanceToDocument(appearance, resolved);
+  }, [appearance, theme]);
 
   return error ? (
     <p

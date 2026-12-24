@@ -1,0 +1,102 @@
+/*
+ * KenFut DesignSystem — Layer 3: 几何圆角、边框层次与 4 个结构级壳层变体
+ */
+
+/* ── 圆角刻度 ── */
+:root[data-kf-radius="sharp"],
+[data-kf-radius="sharp"] {
+  --kf-radius-xs: 0px;
+  --kf-radius-sm: 0px;
+  --kf-radius-md: 0px;
+  --kf-radius-lg: 0px;
+  --kf-radius-xl: 0px;
+}
+
+:root[data-kf-radius="compact"],
+[data-kf-radius="compact"] {
+  --kf-radius-xs: 3px;
+  --kf-radius-sm: 4px;
+  --kf-radius-md: 6px;
+  --kf-radius-lg: 8px;
+  --kf-radius-xl: 10px;
+}
+
+:root[data-kf-radius="soft"],
+[data-kf-radius="soft"] {
+  --kf-radius-xs: 6px;
+  --kf-radius-sm: 8px;
+  --kf-radius-md: 12px;
+  --kf-radius-lg: 16px;
+  --kf-radius-xl: 20px;
+}
+
+/* 渐进增强：柔和圆角在支持 corner-shape 的浏览器启用 squircle 连续曲率 */
+@supports (corner-shape: squircle) {
+  [data-kf-radius="soft"] :where(.kf-surface, [data-slot="card"], [data-slot="dialog-content"]) {
+    corner-shape: squircle;
+  }
+}
+
+/* ── 边框风格 ── */
+:root[data-kf-border="contrast"],
+[data-kf-border="contrast"] {
+  --kf-border: var(--kf-border-strong);
+}
+
+:root[data-kf-border="borderless"],
+[data-kf-border="borderless"] {
+  --kf-border: transparent;
+}
+
+/* ── 控件与信息密度（桌面精细指针生效；触屏粗指针仍维持 44px 命中底线） ── */
+@media (pointer: fine) {
+  :root[data-kf-density="compact"],
+  [data-kf-density="compact"] {
+    --kf-control-h-xs: 22px;
+    --kf-control-h-sm: 24px;
+    --kf-control-h-md: 28px;
+    --kf-control-h-lg: 34px;
+    --kf-panel-pad: 12px;
+    --kf-card-pad: 12px;
+    --kf-row-gap: 6px;
+  }
+
+  :root[data-kf-density="spacious"],
+  [data-kf-density="spacious"] {
+    --kf-control-h-xs: 28px;
+    --kf-control-h-sm: 32px;
+    --kf-control-h-md: 38px;
+    --kf-control-h-lg: 44px;
+    --kf-panel-pad: 22px;
+    --kf-card-pad: 20px;
+    --kf-row-gap: 12px;
+  }
+}
+
+/* ── 侧栏形态 ── */
+:root[data-kf-sidebar="rail"],
+[data-kf-sidebar="rail"] {
+  --kf-sidebar-width: 56px;
+}
+
+/* ── 面板分割层次 ── */
+:root[data-kf-chrome="tonal"],
+[data-kf-chrome="tonal"] {
+  --kf-panel-gap: 0px;
+  --kf-panel-radius: 0px;
+  --kf-panel-border-color: transparent;
+}
+
+:root[data-kf-chrome="floating"],
+[data-kf-chrome="floating"] {
+  --kf-panel-gap: 8px;
+  --kf-panel-radius: var(--kf-radius-lg);
+  --kf-panel-border-color: var(--kf-border);
+}
+
+/* ── 通透毛玻璃表面工具类 ── */
+.kf-glass-surface {
+  background-color: color-mix(in oklab, var(--kf-card) var(--kf-surface-alpha), transparent);
+  backdrop-filter: saturate(160%) blur(var(--kf-backdrop-blur));
+  -webkit-backdrop-filter: saturate(160%) blur(var(--kf-backdrop-blur));
+}

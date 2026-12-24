@@ -16,6 +16,7 @@
     "@kenfut/canvas": "workspace:*",
     "@kenfut/canvas-previs3d": "workspace:*",
     "@kenfutwork/shared": "workspace:*",
+    "@kenfutwork/ui": "workspace:*",
     "@kenfutwork/voice-ui": "workspace:*",
     "@lexical/react": "^0.42.0",
     "@lezer/highlight": "^1.2.5",
@@ -69,7 +70,6 @@
   "devDependencies": {
     "@kenfutwork/config": "workspace:*",
     "@kenfutwork/context-insights-ui": "workspace:*",
-    "@kenfutwork/ui": "workspace:*",
     "@tailwindcss/postcss": "^4.3.3",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",

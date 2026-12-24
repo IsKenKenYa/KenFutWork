@@ -56,7 +56,7 @@ describe("夜间模式视觉", () => {
     expect(THEME_BOOTSTRAP_SCRIPT).toContain(
       'localStorage.getItem("zcode-theme")',
     );
-    expect(THEME_BOOTSTRAP_SCRIPT).toContain("#0a0a0a");
+    expect(THEME_BOOTSTRAP_SCRIPT).toContain("#111317");
   });
 
   it("浅色回归：缓存浅色或系统浅色保持 light", () => {

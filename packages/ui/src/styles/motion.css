@@ -1,0 +1,102 @@
+/*
+ * KenFut DesignSystem — Layer 4: 合成层动效、无障碍焦点环与弹窗滚动隔离
+ */
+
+:root {
+  --kf-duration-fast: 120ms;
+  --kf-duration-base: 160ms;
+  --kf-duration-slow: 220ms;
+  --kf-ease-out: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ── 统一无障碍键盘焦点环（仅 :focus-visible 显示，对比度 >= 3:1） ── */
+:where(
+    [data-kf-root] a,
+    [data-kf-root] button,
+    [data-kf-root] input,
+    [data-kf-root] select,
+    [data-kf-root] textarea,
+    [data-kf-root] summary,
+    [data-kf-root] [role="button"],
+    [data-kf-root] [role="tab"],
+    [data-kf-root] [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
+  outline: 2px solid var(--kf-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :where(
+      [data-kf-root] a,
+      [data-kf-root] button,
+      [data-kf-root] input,
+      [data-kf-root] select,
+      [data-kf-root] textarea,
+      [data-kf-root] [tabindex]:not([tabindex="-1"])
+    ):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* ── 弹窗与抽屉阻止滚动穿透 ── */
+:where(
+    dialog:modal,
+    [data-slot="dialog-content"],
+    [data-slot="sheet-content"],
+    [data-slot="popover-content"]
+  ) {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* ── 悬停操作在键盘聚焦与无悬停触屏设备同样可达 ── */
+.kf-reveal-actions {
+  opacity: 0;
+  transition: opacity var(--kf-duration-fast) var(--kf-ease-out);
+}
+
+:where(.kf-reveal-host:hover, .kf-reveal-host:focus-within) .kf-reveal-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .kf-reveal-actions {
+    opacity: 1;
+  }
+}
+
+/* ── 降级与关闭动效 ── */
+:root[data-kf-motion="reduced"],
+[data-kf-motion="reduced"] {
+  --kf-duration-fast: 60ms;
+  --kf-duration-base: 80ms;
+  --kf-duration-slow: 100ms;
+}
+
+:root[data-kf-motion="none"],
+[data-kf-motion="none"] {
+  --kf-duration-fast: 0ms;
+  --kf-duration-base: 0ms;
+  --kf-duration-slow: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --kf-duration-fast: 0ms;
+    --kf-duration-base: 0ms;
+    --kf-duration-slow: 0ms;
+  }
+  [data-kf-root] *,
+  [data-kf-root] *::before,
+  [data-kf-root] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
