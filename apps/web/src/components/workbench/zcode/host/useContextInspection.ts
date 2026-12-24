@@ -16,9 +16,10 @@ import {
 } from "./contextInspectionReader";
 import { useContextRequestList } from "./useContextRequestList";
 
-interface InspectedContent extends InspectedRequest {
+export interface InspectedContent extends InspectedRequest {
   output: string;
 }
+
 async function loadRequest(
   call: InspectionCall,
   taskId: string,
@@ -61,16 +62,26 @@ export function useContextInspection(call: InspectionCall, taskId: string) {
   );
 
   const readSequence = useCallback(
-    async (targets: ContextRequestSummary[]) => {
+    async (
+      targets: ContextRequestSummary[],
+      options?: { silentAfterFirst?: boolean },
+    ) => {
       activeRead.current?.abort();
       const controller = new AbortController();
       activeRead.current = controller;
-      setReading(true);
+      const firstNeedsRead =
+        targets[0] !== undefined &&
+        scope.cache.get(targets[0].id)?.summary.status !== targets[0].status;
+      setReading(firstNeedsRead || !options?.silentAfterFirst);
       setError(null);
       try {
-        for (const target of targets) {
-          if (scope.cache.get(target.id)?.summary.status === target.status)
+        for (let i = 0; i < targets.length; i += 1) {
+          const target = targets[i];
+          if (!target) continue;
+          if (scope.cache.get(target.id)?.summary.status === target.status) {
+            if (i === 0 && options?.silentAfterFirst) setReading(false);
             continue;
+          }
           const value = await loadRequest(
             scope.call,
             scope.taskId,
@@ -80,6 +91,9 @@ export function useContextInspection(call: InspectionCall, taskId: string) {
           controller.signal.throwIfAborted();
           scope.cache.set(target.id, value);
           setLoaded({ scope, contents: new Map(scope.cache) });
+          if (i === 0 && options?.silentAfterFirst) {
+            setReading(false);
+          }
         }
       } catch (error) {
         const cancelled = controller.signal.aborted;
@@ -106,9 +120,21 @@ export function useContextInspection(call: InspectionCall, taskId: string) {
     }
     const index = stream.findIndex((r) => r.id === selected.id);
     const previous = index > 0 ? stream[index - 1] : undefined;
-    void readSequence([selected, ...(previous ? [previous] : [])]);
+    // 先加载当前选中项与上一条（支撑增量对比），随后静默预取列表其余请求以展示真实输入摘要与合并轨迹。
+    const seen = new Set<string>();
+    const ordered: ContextRequestSummary[] = [];
+    for (const candidate of [
+      selected,
+      ...(previous ? [previous] : []),
+      ...list.requests,
+    ]) {
+      if (seen.has(candidate.id)) continue;
+      seen.add(candidate.id);
+      ordered.push(candidate);
+    }
+    void readSequence(ordered, { silentAfterFirst: true });
     return () => activeRead.current?.abort();
-  }, [selected, stream, readSequence]);
+  }, [list.requests, selected, stream, readSequence]);
 
   const inspected = useMemo(
     () =>
@@ -118,6 +144,15 @@ export function useContextInspection(call: InspectionCall, taskId: string) {
       }),
     [stream, contents],
   );
+
+  const allLoaded = useMemo(() => {
+    const ordered = [...list.requests].sort((a, b) => a.sequence - b.sequence);
+    return ordered.flatMap((summary) => {
+      const item = contents?.get(summary.id);
+      return item ? [item] : [];
+    });
+  }, [list.requests, contents]);
+
   const content = selected ? (contents?.get(selected.id) ?? null) : null;
   return {
     ...list,
@@ -125,9 +160,11 @@ export function useContextInspection(call: InspectionCall, taskId: string) {
     error: list.error ?? error,
     reading,
     inspected,
+    contents: contents ?? new Map<string, InspectedContent>(),
+    allLoaded,
     content,
     outputPending: !!content && content.summary.status !== selected?.status,
-    readHistory: () => readSequence(stream),
+    readHistory: () => readSequence(list.requests),
     cancelRead: () => {
       activeRead.current?.abort();
       setReading(false);

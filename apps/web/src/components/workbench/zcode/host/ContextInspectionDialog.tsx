@@ -18,7 +18,10 @@ import {
 } from "./contextInspectionModel";
 import type { InspectionCall } from "./contextInspectionReader";
 import { ContextInspectionViews } from "./contextInspectionViews";
-import { useContextInspection } from "./useContextInspection";
+import {
+  type InspectedContent,
+  useContextInspection,
+} from "./useContextInspection";
 import "@kenfutwork/context-insights-ui/styles.css";
 import "./contextInspection.css";
 
@@ -42,6 +45,7 @@ interface TrajectoryStep {
   toolName?: string;
   toolError?: boolean;
   toolCalls: Array<{ id: string; name: string; args: string }>;
+  fingerprint: string;
 }
 
 function stringifyPayload(value: unknown): string {
@@ -72,6 +76,30 @@ function extractMessageText(content: unknown): string {
     return parts.join("\n").trim();
   }
   return stringifyPayload(content);
+}
+
+/** 从请求输入中提取最近一条真实用户输入，用于左侧列表与标题展示。 */
+export function extractRequestUserPreview(
+  input: ContextRequestInput | undefined,
+): string | null {
+  if (!input) return null;
+  let lastHumanText: string | null = null;
+  for (const batch of input.messages) {
+    for (const msg of batch) {
+      if (msg.type === "human") {
+        const text = extractMessageText(
+          (msg.data as Record<string, unknown>).content,
+        )
+          .replace(/\s+/gu, " ")
+          .trim();
+        if (text) lastHumanText = text;
+      }
+    }
+  }
+  if (!lastHumanText) return null;
+  return lastHumanText.length > 48
+    ? `${lastHumanText.slice(0, 48)}…`
+    : lastHumanText;
 }
 
 function buildTrajectorySteps(input: ContextRequestInput): TrajectoryStep[] {
@@ -126,14 +154,17 @@ function buildTrajectorySteps(input: ContextRequestInput): TrajectoryStep[] {
             ? data.tool_call_id
             : undefined;
       const toolError = data.status === "error";
+      const text = extractMessageText(data.content);
+      const fingerprint = `${role}|${toolName ?? ""}|${toolError ? "1" : "0"}|${text}|${toolCalls.map((c) => `${c.name}:${c.args}`).join(",")}`;
       steps.push({
         key: `${index}-${rawType}`,
         role,
         roleLabel,
-        text: extractMessageText(data.content),
+        text,
         ...(toolName ? { toolName } : {}),
         ...(toolError ? { toolError } : {}),
         toolCalls,
+        fingerprint,
       });
     }
   }
@@ -172,141 +203,294 @@ function parseOutputMessages(raw: string): TrajectoryStep[] | null {
   }
 }
 
-function ContextTrajectoryTimeline({
-  input,
+function TrajectoryStepItem({
+  step,
+  index,
+}: {
+  step: TrajectoryStep;
+  index: number;
+}) {
+  return (
+    <li className="context-inspection-traj-item" data-role={step.role}>
+      <div className="context-inspection-traj-meta">
+        <span className="context-inspection-traj-index">#{index}</span>
+        <span className="context-inspection-traj-role" data-role={step.role}>
+          {step.roleLabel}
+        </span>
+        {step.toolName ? (
+          <span className="context-inspection-traj-tool-badge">
+            {step.toolName}
+          </span>
+        ) : null}
+        {step.toolError ? (
+          <span className="context-inspection-traj-err">错误</span>
+        ) : null}
+      </div>
+      {step.role === "system" ? (
+        <details className="context-inspection-traj-fold">
+          <summary>
+            展开系统提示词（{step.text.length.toLocaleString("zh-CN")} 字符）
+          </summary>
+          <pre>{step.text}</pre>
+        </details>
+      ) : step.text ? (
+        <pre className="context-inspection-traj-text">{step.text}</pre>
+      ) : null}
+      {step.toolCalls.length > 0 ? (
+        <div className="context-inspection-traj-calls">
+          {step.toolCalls.map((toolCall) => (
+            <details key={toolCall.id} className="context-inspection-traj-call">
+              <summary>
+                <span className="context-inspection-traj-call-label">
+                  调用工具
+                </span>
+                <code>{toolCall.name}</code>
+              </summary>
+              <pre>{toolCall.args || "{}"}</pre>
+            </details>
+          ))}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+function TrajectoryOutputBlock({
   output,
   outputPending,
   status,
+  badgeLabel,
 }: {
-  input: ContextRequestInput;
   output: string;
   outputPending: boolean;
   status: ContextRequestSummary["status"];
+  badgeLabel?: string;
 }) {
-  const steps = useMemo(() => buildTrajectorySteps(input), [input]);
   const outputSteps = useMemo(() => parseOutputMessages(output), [output]);
   const formattedOutput = useMemo(
     () => (output && output !== "null" ? formatModelOutput(output) : ""),
     [output],
   );
   return (
+    <li
+      className="context-inspection-traj-item context-inspection-traj-output"
+      data-role="output"
+    >
+      <div className="context-inspection-traj-meta">
+        <span className="context-inspection-traj-role" data-role="output">
+          {badgeLabel ?? "本次模型输出"}
+        </span>
+        <span className="context-inspection-status-pill" data-status={status}>
+          {statusLabels[status]}
+        </span>
+      </div>
+      {outputPending ? (
+        <p className="context-inspection-empty-note">响应待重新读取</p>
+      ) : outputSteps ? (
+        outputSteps.map((step) => (
+          <div key={step.key} className="context-inspection-traj-calls">
+            {step.text ? (
+              <pre className="context-inspection-traj-text">{step.text}</pre>
+            ) : null}
+            {step.toolCalls.map((toolCall) => (
+              <details
+                key={toolCall.id}
+                className="context-inspection-traj-call"
+              >
+                <summary>
+                  <span className="context-inspection-traj-call-label">
+                    调用工具
+                  </span>
+                  <code>{toolCall.name}</code>
+                </summary>
+                <pre>{toolCall.args || "{}"}</pre>
+              </details>
+            ))}
+          </div>
+        ))
+      ) : !formattedOutput ? (
+        <p className="context-inspection-empty-note">
+          {status === "running" ? "等待模型响应" : "未记录响应"}
+        </p>
+      ) : (
+        <pre className="context-inspection-traj-text">{formattedOutput}</pre>
+      )}
+    </li>
+  );
+}
+
+interface MergedTrajectoryGroup {
+  request: InspectedContent;
+  addedSteps: TrajectoryStep[];
+  startIndex: number;
+}
+
+function buildMergedTrajectory(items: readonly InspectedContent[]): {
+  groups: MergedTrajectoryGroup[];
+  totalSteps: number;
+} {
+  let prevFingerprints: string[] = [];
+  let runningIndex = 0;
+  const groups: MergedTrajectoryGroup[] = [];
+
+  for (const item of items) {
+    const steps = buildTrajectorySteps(item.input);
+    let prefixLen = 0;
+    while (
+      prefixLen < prevFingerprints.length &&
+      prefixLen < steps.length &&
+      prevFingerprints[prefixLen] === steps[prefixLen]?.fingerprint
+    ) {
+      prefixLen += 1;
+    }
+    const addedSteps = steps.slice(prefixLen);
+    const startIndex = runningIndex + 1;
+    runningIndex += addedSteps.length;
+    groups.push({
+      request: item,
+      addedSteps,
+      startIndex,
+    });
+    prevFingerprints = steps.map((s) => s.fingerprint);
+  }
+
+  return { groups, totalSteps: runningIndex };
+}
+
+function ContextTrajectoryTimeline({
+  mode,
+  onModeChange,
+  input,
+  output,
+  outputPending,
+  status,
+  allLoaded,
+  selectedId,
+  onSelectRequest,
+}: {
+  mode: "request" | "merged";
+  onModeChange: (next: "request" | "merged") => void;
+  input: ContextRequestInput;
+  output: string;
+  outputPending: boolean;
+  status: ContextRequestSummary["status"];
+  allLoaded: readonly InspectedContent[];
+  selectedId: string;
+  onSelectRequest: (id: string) => void;
+}) {
+  const singleSteps = useMemo(() => buildTrajectorySteps(input), [input]);
+  const merged = useMemo(() => buildMergedTrajectory(allLoaded), [allLoaded]);
+
+  return (
     <section
       className="context-inspection-trajectory"
       aria-label="模型调用轨迹"
     >
       <div className="context-inspection-trajectory-head">
-        <h2>消息与工具调用轨迹</h2>
-        <span className="context-inspection-note">
-          共 {steps.length} 条输入消息
-        </span>
-      </div>
-      <ol className="context-inspection-trajectory-list">
-        {steps.map((step, idx) => (
-          <li
-            key={step.key}
-            className="context-inspection-traj-item"
-            data-role={step.role}
-          >
-            <div className="context-inspection-traj-meta">
-              <span className="context-inspection-traj-index">#{idx + 1}</span>
-              <span
-                className="context-inspection-traj-role"
-                data-role={step.role}
-              >
-                {step.roleLabel}
-              </span>
-              {step.toolName ? (
-                <span className="context-inspection-traj-tool-badge">
-                  {step.toolName}
-                </span>
-              ) : null}
-              {step.toolError ? (
-                <span className="context-inspection-traj-err">错误</span>
-              ) : null}
-            </div>
-            {step.role === "system" ? (
-              <details className="context-inspection-traj-fold">
-                <summary>
-                  展开系统提示词（{step.text.length.toLocaleString("zh-CN")}{" "}
-                  字符）
-                </summary>
-                <pre>{step.text}</pre>
-              </details>
-            ) : step.text ? (
-              <pre className="context-inspection-traj-text">{step.text}</pre>
-            ) : null}
-            {step.toolCalls.length > 0 ? (
-              <div className="context-inspection-traj-calls">
-                {step.toolCalls.map((toolCall) => (
-                  <details
-                    key={toolCall.id}
-                    className="context-inspection-traj-call"
-                  >
-                    <summary>
-                      <span className="context-inspection-traj-call-label">
-                        调用工具
-                      </span>
-                      <code>{toolCall.name}</code>
-                    </summary>
-                    <pre>{toolCall.args || "{}"}</pre>
-                  </details>
-                ))}
-              </div>
-            ) : null}
-          </li>
-        ))}
-        <li
-          className="context-inspection-traj-item context-inspection-traj-output"
-          data-role="output"
+        <div className="context-inspection-trajectory-title">
+          <h2>消息与工具调用轨迹</h2>
+          <span className="context-inspection-note">
+            {mode === "request"
+              ? `共 ${singleSteps.length} 条输入消息`
+              : `已合并 ${allLoaded.length} 次请求 · ${merged.totalSteps} 条去重消息`}
+          </span>
+        </div>
+        <div
+          className="context-inspection-subtabs"
+          role="group"
+          aria-label="轨迹展示方式"
         >
-          <div className="context-inspection-traj-meta">
-            <span className="context-inspection-traj-role" data-role="output">
-              本次模型输出
-            </span>
-            <span
-              className="context-inspection-status-pill"
-              data-status={status}
-            >
-              {statusLabels[status]}
-            </span>
-          </div>
-          {outputPending ? (
-            <p className="context-inspection-empty-note">响应待重新读取</p>
-          ) : outputSteps ? (
-            outputSteps.map((step) => (
-              <div key={step.key} className="context-inspection-traj-calls">
-                {step.text ? (
-                  <pre className="context-inspection-traj-text">
-                    {step.text}
-                  </pre>
-                ) : null}
-                {step.toolCalls.map((toolCall) => (
-                  <details
-                    key={toolCall.id}
-                    className="context-inspection-traj-call"
-                  >
-                    <summary>
-                      <span className="context-inspection-traj-call-label">
-                        调用工具
-                      </span>
-                      <code>{toolCall.name}</code>
-                    </summary>
-                    <pre>{toolCall.args || "{}"}</pre>
-                  </details>
-                ))}
+          <button
+            type="button"
+            aria-pressed={mode === "request"}
+            className={
+              mode === "request"
+                ? "context-inspection-subtab is-active"
+                : "context-inspection-subtab"
+            }
+            onClick={() => onModeChange("request")}
+          >
+            按请求
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === "merged"}
+            className={
+              mode === "merged"
+                ? "context-inspection-subtab is-active"
+                : "context-inspection-subtab"
+            }
+            onClick={() => onModeChange("merged")}
+          >
+            合并全部
+          </button>
+        </div>
+      </div>
+
+      {mode === "request" ? (
+        <ol className="context-inspection-trajectory-list">
+          {singleSteps.map((step, idx) => (
+            <TrajectoryStepItem key={step.key} step={step} index={idx + 1} />
+          ))}
+          <TrajectoryOutputBlock
+            output={output}
+            outputPending={outputPending}
+            status={status}
+          />
+        </ol>
+      ) : (
+        <div className="context-inspection-merged-groups">
+          {merged.groups.map(({ request, addedSteps, startIndex }) => {
+            const isSelected = request.summary.id === selectedId;
+            const preview = extractRequestUserPreview(request.input);
+            return (
+              <div
+                key={request.summary.id}
+                className="context-inspection-merged-group"
+                data-selected={isSelected ? "true" : "false"}
+              >
+                <button
+                  type="button"
+                  className="context-inspection-merged-head"
+                  onClick={() => onSelectRequest(request.summary.id)}
+                >
+                  <span className="context-inspection-merged-seq">
+                    #{request.summary.sequence}
+                  </span>
+                  <span className="context-inspection-merged-title">
+                    {preview ?? `请求 #${request.summary.sequence}`}
+                  </span>
+                  {request.summary.model ? (
+                    <span className="context-inspection-model-pill">
+                      {request.summary.model}
+                    </span>
+                  ) : null}
+                  <span className="context-inspection-note">
+                    输入 {formatTokenCount(request.summary.usage?.inputTokens)}{" "}
+                    · 输出{" "}
+                    {formatTokenCount(request.summary.usage?.outputTokens)}
+                  </span>
+                </button>
+                <ol className="context-inspection-trajectory-list">
+                  {addedSteps.map((step, offset) => (
+                    <TrajectoryStepItem
+                      key={`${request.summary.id}-${step.key}`}
+                      step={step}
+                      index={startIndex + offset}
+                    />
+                  ))}
+                  <TrajectoryOutputBlock
+                    output={request.output}
+                    outputPending={false}
+                    status={request.summary.status}
+                    badgeLabel={`#${request.summary.sequence} 模型输出`}
+                  />
+                </ol>
               </div>
-            ))
-          ) : !formattedOutput ? (
-            <p className="context-inspection-empty-note">
-              {status === "running" ? "等待模型响应" : "未记录响应"}
-            </p>
-          ) : (
-            <pre className="context-inspection-traj-text">
-              {formattedOutput}
-            </pre>
-          )}
-        </li>
-      </ol>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }
@@ -365,11 +549,27 @@ export default function ContextInspectionDialog({
   const [activeTab, setActiveTab] = useState<"context" | "trajectory">(
     "context",
   );
+  const [trajectoryMode, setTrajectoryMode] = useState<"request" | "merged">(
+    "request",
+  );
   const state = useContextInspection(call, taskId);
   const data = useMemo(
     () => buildContextTimeline(state.inspected),
     [state.inspected],
   );
+  const previewsById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [id, item] of state.contents) {
+      const preview = extractRequestUserPreview(item.input);
+      if (preview) map.set(id, preview);
+    }
+    return map;
+  }, [state.contents]);
+
+  const selectedPreview = state.selected
+    ? (previewsById.get(state.selected.id) ?? null)
+    : null;
+
   useLayoutEffect(() => {
     const element = background.current;
     const wasInert = element?.inert ?? false;
@@ -380,6 +580,7 @@ export default function ContextInspectionDialog({
       removeIcons();
     };
   }, [background]);
+
   return (
     <Modal
       headless
@@ -434,7 +635,9 @@ export default function ContextInspectionDialog({
           <div className="context-inspection-header-actions">
             <button
               type="button"
-              className="context-inspection-btn"
+              className="context-inspection-icon-btn"
+              aria-label="刷新"
+              title="刷新"
               aria-disabled={state.busy}
               onClick={() => {
                 if (!state.busy) void state.refresh();
@@ -448,16 +651,16 @@ export default function ContextInspectionDialog({
                 }
                 aria-hidden="true"
               />
-              刷新
             </button>
             <button
               type="button"
-              className="context-inspection-btn context-inspection-btn-close"
+              className="context-inspection-icon-btn"
+              aria-label="关闭"
+              title="关闭"
               data-modal-autofocus
               onClick={onClose}
             >
               <X className="context-inspection-btn-icon" aria-hidden="true" />
-              关闭
             </button>
           </div>
         </header>
@@ -479,41 +682,50 @@ export default function ContextInspectionDialog({
               <p className="context-inspection-sidebar-state">暂无请求记录</p>
             ) : null}
             <ol>
-              {state.requests.map((r) => (
-                <li key={r.id}>
-                  <button
-                    type="button"
-                    className="context-inspection-req-item"
-                    data-status={r.status}
-                    aria-current={
-                      r.id === state.selected?.id ? "true" : undefined
-                    }
-                    onClick={() => state.select(r.id)}
-                  >
-                    <div className="context-inspection-req-top">
-                      <span className="context-inspection-req-title">
-                        #{r.sequence} · {statusLabels[r.status]}
-                      </span>
-                      <time dateTime={r.startedAt}>
-                        {new Date(r.startedAt).toLocaleTimeString()}
-                      </time>
-                    </div>
-                    <div className="context-inspection-req-model">
-                      {r.model ?? "模型未知"}
-                    </div>
-                    <div className="context-inspection-req-meta">
-                      <span>{contextRequestPurposeLabels[r.purpose]}</span>
-                      <span>
-                        {r.agentName ??
-                          (r.agentCallId ? "子 Agent" : "主 Agent")}
-                      </span>
-                      {r.attempt && r.attempt.number > 1 ? (
-                        <span>第 {r.attempt.number} 次尝试</span>
-                      ) : null}
-                    </div>
-                  </button>
-                </li>
-              ))}
+              {state.requests.map((r) => {
+                const preview = previewsById.get(r.id);
+                return (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      className="context-inspection-req-item"
+                      data-status={r.status}
+                      aria-current={
+                        r.id === state.selected?.id ? "true" : undefined
+                      }
+                      onClick={() => state.select(r.id)}
+                    >
+                      <div className="context-inspection-req-top">
+                        <span className="context-inspection-req-title">
+                          {preview ?? `请求 #${r.sequence}`}
+                        </span>
+                        <time dateTime={r.startedAt}>
+                          {new Date(r.startedAt).toLocaleTimeString()}
+                        </time>
+                      </div>
+                      <div className="context-inspection-req-model">
+                        <span className="context-inspection-req-seq">
+                          #{r.sequence}
+                        </span>
+                        <span>·</span>
+                        <span>{r.model ?? "模型未知"}</span>
+                        <span>·</span>
+                        <span>{statusLabels[r.status]}</span>
+                      </div>
+                      <div className="context-inspection-req-meta">
+                        <span>{contextRequestPurposeLabels[r.purpose]}</span>
+                        <span>
+                          {r.agentName ??
+                            (r.agentCallId ? "子 Agent" : "主 Agent")}
+                        </span>
+                        {r.attempt && r.attempt.number > 1 ? (
+                          <span>第 {r.attempt.number} 次尝试</span>
+                        ) : null}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
             </ol>
             {state.nextBefore ? (
               <button
@@ -546,91 +758,93 @@ export default function ContextInspectionDialog({
             ) : null}
             {state.selected ? (
               <>
-                <section className="context-inspection-summary">
-                  <div className="context-inspection-summary-head">
-                    <div className="context-inspection-summary-title">
-                      <h2>请求 #{state.selected.sequence}</h2>
-                      {state.selected.model ? (
-                        <span className="context-inspection-model-pill">
-                          {state.selected.model}
+                {!(
+                  activeTab === "trajectory" && trajectoryMode === "merged"
+                ) ? (
+                  <section className="context-inspection-summary">
+                    <div className="context-inspection-summary-head">
+                      <div className="context-inspection-summary-title">
+                        <h2>
+                          {selectedPreview ??
+                            `请求 #${state.selected.sequence}`}
+                        </h2>
+                        <span className="context-inspection-seq-pill">
+                          #{state.selected.sequence}
                         </span>
+                        {state.selected.model ? (
+                          <span className="context-inspection-model-pill">
+                            {state.selected.model}
+                          </span>
+                        ) : null}
+                        <span
+                          className="context-inspection-status-pill"
+                          data-status={state.selected.status}
+                        >
+                          {statusLabels[state.selected.status]}
+                        </span>
+                      </div>
+                    </div>
+                    <dl className="context-inspection-kpis">
+                      {state.selected.attempt ? (
+                        <div className="context-inspection-kpi">
+                          <dt>调用尝试</dt>
+                          <dd>第 {state.selected.attempt.number} 次</dd>
+                        </div>
                       ) : null}
-                      <span
-                        className="context-inspection-status-pill"
-                        data-status={state.selected.status}
-                      >
-                        {statusLabels[state.selected.status]}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="context-inspection-btn"
-                      disabled={state.reading}
-                      onClick={() => void state.readHistory()}
-                    >
-                      读取历史上下文
-                    </button>
-                  </div>
-                  <dl className="context-inspection-kpis">
-                    {state.selected.attempt ? (
+                      {state.selected.httpStatus != null ? (
+                        <div className="context-inspection-kpi">
+                          <dt>供应商状态</dt>
+                          <dd>HTTP {state.selected.httpStatus}</dd>
+                        </div>
+                      ) : null}
                       <div className="context-inspection-kpi">
-                        <dt>调用尝试</dt>
-                        <dd>第 {state.selected.attempt.number} 次</dd>
+                        <dt>实际输入</dt>
+                        <dd>
+                          {formatTokenCount(state.selected.usage?.inputTokens)}
+                        </dd>
                       </div>
-                    ) : null}
-                    {state.selected.httpStatus != null ? (
                       <div className="context-inspection-kpi">
-                        <dt>供应商状态</dt>
-                        <dd>HTTP {state.selected.httpStatus}</dd>
+                        <dt>实际输出</dt>
+                        <dd>
+                          {formatTokenCount(state.selected.usage?.outputTokens)}
+                        </dd>
                       </div>
-                    ) : null}
-                    <div className="context-inspection-kpi">
-                      <dt>实际输入</dt>
-                      <dd>
-                        {formatTokenCount(state.selected.usage?.inputTokens)}
-                      </dd>
-                    </div>
-                    <div className="context-inspection-kpi">
-                      <dt>实际输出</dt>
-                      <dd>
-                        {formatTokenCount(state.selected.usage?.outputTokens)}
-                      </dd>
-                    </div>
-                    <div className="context-inspection-kpi">
-                      <dt>缓存输入</dt>
-                      <dd>
-                        {formatTokenCount(
-                          state.selected.usage?.cachedInputTokens,
-                        )}
-                      </dd>
-                    </div>
-                    <div className="context-inspection-kpi">
-                      <dt>工具定义</dt>
-                      <dd>{state.selected.toolCount ?? "未记录"}</dd>
-                    </div>
-                  </dl>
-                  <ContextAttemptLinks
-                    selected={state.selected}
-                    requests={state.requests}
-                    onSelect={state.select}
-                  />
-                </section>
+                      <div className="context-inspection-kpi">
+                        <dt>缓存输入</dt>
+                        <dd>
+                          {formatTokenCount(
+                            state.selected.usage?.cachedInputTokens,
+                          )}
+                        </dd>
+                      </div>
+                      <div className="context-inspection-kpi">
+                        <dt>工具定义</dt>
+                        <dd>{state.selected.toolCount ?? "未记录"}</dd>
+                      </div>
+                    </dl>
+                    <ContextAttemptLinks
+                      selected={state.selected}
+                      requests={state.requests}
+                      onSelect={state.select}
+                    />
+                  </section>
+                ) : null}
                 {state.content ? (
                   activeTab === "trajectory" ? (
                     <ContextTrajectoryTimeline
+                      mode={trajectoryMode}
+                      onModeChange={setTrajectoryMode}
                       input={state.content.input}
                       output={state.content.output}
                       outputPending={state.outputPending}
                       status={state.selected.status}
+                      allLoaded={state.allLoaded}
+                      selectedId={state.selected.id}
+                      onSelectRequest={state.select}
                     />
                   ) : (
                     <>
                       <ContextInspectionViews
-                        key={JSON.stringify([
-                          state.selected.runId,
-                          state.selected.agentCallId,
-                          state.selected.purpose,
-                        ])}
                         data={data}
                         requestId={state.selected.id}
                         onSelect={state.select}

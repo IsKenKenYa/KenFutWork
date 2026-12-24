@@ -1364,6 +1364,189 @@ body:not([data-ds-dark-theme]) .context-inspection .lc-card-title {
   font-size: 12px;
 }
 
+/* 顶栏纯图标按钮（刷新 / 关闭） */
+.context-inspection-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--context-inspection-label-secondary);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.context-inspection-icon-btn:hover {
+  background: var(--color-hover);
+  color: var(--color-foreground);
+}
+
+.context-inspection-icon-btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 请求序号小徽标与左侧列表内容预览 */
+.context-inspection-seq-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--context-inspection-surface);
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--context-inspection-label-secondary);
+  flex: none;
+}
+
+.context-inspection-req-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 158px;
+}
+
+.context-inspection-req-model {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-inspection-req-seq {
+  font-family: var(--ds-font-family-code);
+  font-weight: 600;
+  color: var(--context-inspection-label-secondary);
+}
+
+.context-inspection-summary-title h2 {
+  max-width: 440px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 隐藏「上下文浏览器」内部冗余的请求下拉选择框（左侧请求记录已承担选择）与重复标题 */
+.context-inspection .lc-br-ctl > :not(.lc-br-mode-ctl):not(.lc-br-base-ctl) {
+  display: none;
+}
+
+.context-inspection .lc-br-meta > b {
+  display: none;
+}
+
+.context-inspection-trend-card.is-single {
+  padding: 12px 14px;
+}
+
+.context-inspection-trend-card.is-single .context-inspection-card-head {
+  margin-bottom: 0;
+}
+
+/* 调用轨迹：按请求 / 合并全部 分段切换与合并组样式 */
+.context-inspection-trajectory-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.context-inspection-subtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--context-inspection-surface);
+  border: 1px solid var(--context-inspection-border-subtle);
+  flex: none;
+}
+
+.context-inspection-subtab {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--context-inspection-label-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.context-inspection-subtab:hover {
+  color: var(--color-foreground);
+}
+
+.context-inspection-subtab.is-active {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.context-inspection-merged-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.context-inspection-merged-group {
+  border: 1px solid var(--context-inspection-border-subtle);
+  border-radius: 10px;
+  background: var(--color-background);
+  padding: 10px 12px;
+}
+
+.context-inspection-merged-group[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--color-primary) 42%, var(--color-border));
+}
+
+.context-inspection-merged-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--context-inspection-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.context-inspection-merged-head:hover {
+  background: var(--color-hover);
+}
+
+.context-inspection-merged-seq {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-foreground);
+  flex: none;
+}
+
+.context-inspection-merged-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-foreground);
+}
+
 @media (max-width: 720px) {
   .context-inspection {
     width: 100%;

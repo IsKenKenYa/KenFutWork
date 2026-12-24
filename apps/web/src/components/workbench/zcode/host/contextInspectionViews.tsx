@@ -51,45 +51,67 @@ export function ContextInspectionViews({
     const id = value === null ? null : data.idBySeq.get(value);
     if (id) onSelect(id);
   };
+  const hasMultipleRequests = data.timeline.requests.length > 1;
   return (
     <>
-      <div className="lc-card context-inspection-trend-card">
+      <div className="lc-card context-inspection-detail-card">
+        <RequestDetail request={request} />
+      </div>
+      <Browser
+        locale="zh-CN"
+        data={data.timeline}
+        headers={data.headers}
+        convNodes={data.convNodes}
+        selection={{ seq, onChange: select }}
+        headerContent={data.headerContent}
+      />
+      <div
+        className={
+          hasMultipleRequests
+            ? "lc-card context-inspection-trend-card"
+            : "lc-card context-inspection-trend-card is-single"
+        }
+      >
         <div className="context-inspection-card-head">
           <div className="context-inspection-card-title">
             <h2>已读取请求趋势</h2>
             <span className="context-inspection-note">同类请求 · 组成估算</span>
           </div>
-          <button
-            type="button"
-            className={
-              delta
-                ? "context-inspection-toggle is-active"
-                : "context-inspection-toggle"
-            }
-            aria-pressed={delta}
-            onClick={() => setDelta(!delta)}
-          >
-            变化量
-          </button>
+          {hasMultipleRequests ? (
+            <button
+              type="button"
+              className={
+                delta
+                  ? "context-inspection-toggle is-active"
+                  : "context-inspection-toggle"
+              }
+              aria-pressed={delta}
+              onClick={() => setDelta(!delta)}
+            >
+              变化量
+            </button>
+          ) : null}
         </div>
-        <TrendChart
-          requests={data.timeline.requests}
-          markers={[]}
-          selectedSeq={seq}
-          hoveredSeq={hover}
-          activeTurn={null}
-          granularity="step"
-          mode={delta ? "delta" : "total"}
-          focusTurn={null}
-          focusSeq={null}
-          hoverCat={null}
-          onSelect={select}
-          onHover={setHover}
-          onHoverTurn={noop}
-          onPickTurn={noop}
-          onFocusTurnHandled={noop}
-          onFocusSeqHandled={noop}
-        />
+        {hasMultipleRequests ? (
+          <TrendChart
+            requests={data.timeline.requests}
+            markers={[]}
+            selectedSeq={seq}
+            hoveredSeq={hover}
+            activeTurn={null}
+            granularity="step"
+            mode={delta ? "delta" : "total"}
+            focusTurn={null}
+            focusSeq={null}
+            hoverCat={null}
+            onSelect={select}
+            onHover={setHover}
+            onHoverTurn={noop}
+            onPickTurn={noop}
+            onFocusTurnHandled={noop}
+            onFocusSeqHandled={noop}
+          />
+        ) : null}
         <details className="context-inspection-subdisclosure">
           <summary>查看趋势数据</summary>
           <div className="context-inspection-table-wrap">
@@ -117,17 +139,6 @@ export function ContextInspectionViews({
           </div>
         </details>
       </div>
-      <div className="lc-card context-inspection-detail-card">
-        <RequestDetail request={request} />
-      </div>
-      <Browser
-        locale="zh-CN"
-        data={data.timeline}
-        headers={data.headers}
-        convNodes={data.convNodes}
-        selection={{ seq, onChange: select }}
-        headerContent={data.headerContent}
-      />
     </>
   );
 }
