@@ -45,8 +45,8 @@ import { TaskTitleOverflowText } from "@zui/components/TaskTitleOverflowText.js"
 import { createTaskWorkbenchDragPreview } from "@zui/lib/taskWorkbenchDragPreview.js";
 import { runUserAction } from "@zui/lib/userActionTelemetry.js";
 import { TaskRowActionButton } from "@zui/workspace-grouped-tasks/task-row-action-button.js";
-import { AgentIcon } from "@/components/workbench/agent-icons";
-import { inferAgentIconKind } from "@/lib/agent-directory";
+import { inferAgentIconKind } from "@zui/lib/agentDirectory.js";
+import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { useConversationAgentRef } from "@zui/host/localAgentsPluginState.js";
 import { TaskWorkflowRunLines } from "@zui/components/workflow-run-line/TaskWorkflowRunLines.js";
 

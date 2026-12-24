@@ -3,9 +3,12 @@ import type {
   GroupMember,
   RegisteredHarnessProviderSummary,
 } from "@kenfutwork/shared";
+import {
+  createGroupChat,
+  inferAgentIconKind,
+} from "@zui/lib/agentDirectory.js";
+import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { useState } from "react";
-import { AgentIcon } from "@/components/workbench/agent-icons";
-import { createGroupChat, inferAgentIconKind } from "@/lib/agent-directory";
 import { notifyGroupChatsChanged } from "./localAgentsPluginState";
 
 export function GroupChatCreateDialog({

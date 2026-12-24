@@ -1,7 +1,6 @@
 import { LOCAL_AGENTS_PLUGIN_BUNDLE_NAME } from "@kenfutwork/shared";
+import { fetchAgentConversations } from "@zui/lib/agentDirectory.js";
 import { useEffect, useSyncExternalStore } from "react";
-import { fetchAgentConversations } from "@/lib/agent-directory";
-import { getServerBaseUrl } from "@/lib/env";
 import { PLUGIN_INVENTORY_CHANGED_EVENT_NAME } from "./hostBridge";
 import { getSurfaceApiBase, surfaceJson } from "./surfaceApi";
 import { readSharedBootstrapSlice } from "./workbenchBootstrapShared";
@@ -20,6 +19,7 @@ interface SharedPluginListEntry {
 }
 
 const GROUP_CHATS_CHANGED_EVENT = "kenfutwork:group-chats-changed";
+const AGENTS_CHANGED_EVENT = "kenfutwork:agents-changed";
 const CACHE_TTL_MS = 2_000;
 
 let pluginEnabledSnapshot = false;
@@ -33,6 +33,22 @@ let conversationAgentsSnapshot: ReadonlyMap<string, string> = new Map();
 let conversationAgentsFetchedAt = 0;
 let inflightAgentMap: Promise<void> | null = null;
 const agentMapListeners = new Set<() => void>();
+let pendingDraftAgentRef: string | null = null;
+
+/** 记录「从已有消息对话点击新建对话」时要预选到新草稿的 agentRef。 */
+export function setPendingDraftAgentRef(agentRef: string | null) {
+  pendingDraftAgentRef = agentRef;
+}
+
+/** 读取并消费待预选的草稿 agentRef（仅在进入草稿态时消费）。 */
+export function consumePendingDraftAgentRef(
+  sessionId: string | null,
+): string | null {
+  if (sessionId !== null || !pendingDraftAgentRef) return null;
+  const next = pendingDraftAgentRef;
+  pendingDraftAgentRef = null;
+  return next;
+}
 
 function publishPluginEnabled(next: boolean) {
   pluginEnabledSnapshot = next;
@@ -55,17 +71,23 @@ function ensureWindowListeners() {
     void refreshLocalAgentsPluginEnabled();
   });
   window.addEventListener("message", (event: MessageEvent) => {
+    const surfaceOrigin =
+      typeof getSurfaceApiBase === "function"
+        ? getSurfaceApiBase().replace(/\/$/u, "")
+        : "";
+    const envOrigin =
+      typeof process !== "undefined" && process.env?.NEXT_PUBLIC_SERVER_BASE_URL
+        ? process.env.NEXT_PUBLIC_SERVER_BASE_URL.trim().replace(/\/$/u, "")
+        : "";
     const allowedOrigins = new Set(
-      [
-        window.location.origin,
-        getSurfaceApiBase().replace(/\/$/u, ""),
-        getServerBaseUrl().replace(/\/$/u, ""),
-      ].filter(Boolean),
+      [window.location.origin, surfaceOrigin, envOrigin].filter(Boolean),
     );
     if (!allowedOrigins.has(event.origin)) return;
     const data = event.data as { type?: unknown } | null;
     if (data?.type === GROUP_CHATS_CHANGED_EVENT) {
       notifyGroupChatsChanged();
+    } else if (data?.type === AGENTS_CHANGED_EVENT) {
+      notifyAgentsChanged();
     }
   });
 }
@@ -86,6 +108,21 @@ export function subscribeGroupChatsChanged(listener: () => void): () => void {
   };
 }
 
+export function notifyAgentsChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(AGENTS_CHANGED_EVENT));
+  }
+}
+
+export function subscribeAgentsChanged(listener: () => void): () => void {
+  ensureWindowListeners();
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(AGENTS_CHANGED_EVENT, listener);
+  return () => {
+    window.removeEventListener(AGENTS_CHANGED_EVENT, listener);
+  };
+}
+
 async function readPlugins(): Promise<SharedPluginListEntry[]> {
   try {
     const primed = await readSharedBootstrapSlice("plugins");
@@ -94,12 +131,10 @@ async function readPlugins(): Promise<SharedPluginListEntry[]> {
     /* 回落直接请求 */
   }
   try {
-    const base = getSurfaceApiBase();
     const data = await surfaceJson<{ plugins?: SharedPluginListEntry[] }>(
       "/api/plugins",
     );
-    void base;
-    return Array.isArray(data.plugins) ? data.plugins : [];
+    return Array.isArray(data?.plugins) ? data.plugins : [];
   } catch {
     return [];
   }
@@ -153,27 +188,32 @@ export function useConversationAgentRef(taskId: string): string | null {
   const enabled = useLocalAgentsPluginEnabled();
   useEffect(() => {
     if (!enabled) return;
-    const isFresh = Date.now() - conversationAgentsFetchedAt < 5_000;
-    if (isFresh || inflightAgentMap) return;
-    const task = fetchAgentConversations()
-      .then((list) => {
-        const next = new Map<string, string>();
-        for (const item of list) {
-          if (
-            item.conversationKind === "single" &&
-            item.agentRef &&
-            item.agentRef !== "first-party"
-          ) {
-            next.set(item.id, item.agentRef);
+    const loadMap = (force: boolean) => {
+      const isFresh =
+        !force && Date.now() - conversationAgentsFetchedAt < 5_000;
+      if (isFresh || inflightAgentMap) return;
+      const task = fetchAgentConversations()
+        .then((list) => {
+          const next = new Map<string, string>();
+          for (const item of list) {
+            if (
+              item.conversationKind === "single" &&
+              item.agentRef &&
+              item.agentRef !== "first-party"
+            ) {
+              next.set(item.id, item.agentRef);
+            }
           }
-        }
-        publishAgentMap(next);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (inflightAgentMap === task) inflightAgentMap = null;
-      });
-    inflightAgentMap = task;
+          publishAgentMap(next);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (inflightAgentMap === task) inflightAgentMap = null;
+        });
+      inflightAgentMap = task;
+    };
+    loadMap(false);
+    return subscribeGroupChatsChanged(() => loadMap(true));
   }, [enabled]);
 
   const map = useSyncExternalStore(

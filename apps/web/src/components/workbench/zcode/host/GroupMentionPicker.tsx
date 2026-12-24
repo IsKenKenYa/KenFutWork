@@ -1,6 +1,6 @@
 import type { GroupMember } from "@kenfutwork/shared";
-import { AgentIcon } from "@/components/workbench/agent-icons";
-import { filterMentionCandidates } from "@/lib/agent-directory";
+import { filterMentionCandidates } from "@zui/lib/agentDirectory.js";
+import { AgentIcon } from "@zui/lib/agentIcons.js";
 
 /** 群聊输入框 `@成员名` 候选选择器与已选标签。 */
 export function GroupMentionPicker({

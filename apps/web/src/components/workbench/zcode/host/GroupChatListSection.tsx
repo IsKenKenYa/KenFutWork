@@ -11,16 +11,16 @@ import {
   CollapsibleTrigger,
 } from "@zui/components/ui/collapsible.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { formatTaskRelativeTime } from "@zui/lib/taskListItemPresentation.js";
-import { ChevronDown, ChevronRight, Plus, Trash2, Users } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { AgentIcon } from "@/components/workbench/agent-icons";
 import {
   deleteGroupChat,
   fetchAgentConversations,
   fetchAvailableAgents,
   inferAgentIconKind,
-} from "@/lib/agent-directory";
+} from "@zui/lib/agentDirectory.js";
+import { AgentIcon } from "@zui/lib/agentIcons.js";
+import { formatTaskRelativeTime } from "@zui/lib/taskListItemPresentation.js";
+import { ChevronDown, ChevronRight, Plus, Trash2, Users } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { GroupChatCreateDialog } from "./GroupChatCreateDialog";
 import {
   notifyGroupChatsChanged,

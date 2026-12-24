@@ -54,7 +54,7 @@ describe("agent-icons & agent-directory", () => {
     expect(filterMentionCandidates(members, "")).toHaveLength(2);
   });
 
-  it("ConversationComposer 中群聊 @ 回调在 updateText 与 inputApiRef 初始化后声明", () => {
+  it("ConversationComposer 已移除独立智能体选择框，并保持群聊 @ 回调声明顺序正确", () => {
     const source = readFileSync(
       resolve(
         process.cwd(),
@@ -62,6 +62,9 @@ describe("agent-icons & agent-directory", () => {
       ),
       "utf8",
     );
+    expect(source).not.toContain("ComposerAgentSelector");
+    expect(source).toContain("selectedAgentRef={selectedAgentRef}");
+    expect(source).toContain("onSelectAgentRef={handleSelectAgentRef}");
     const inputRefIndex = source.indexOf("const inputApiRef = useRef");
     const updateTextIndex = source.indexOf("const updateText = useCallback");
     const pickMentionIndex = source.indexOf(

@@ -1,4 +1,6 @@
-// 已修改（KenFutWork）：切换权限档时同步会话/草稿的审批模式，并在初始化与退出规划时与当前权限档保持一致。
+// 已修改（KenFutWork）：切换权限档时同步会话/草稿的审批模式，并在初始化与退出规划时与当前权限档保持一致；
+// 本机智能体插件启用时，在同一面板右侧并列展示第三列「智能体」，不再在输入工具条单独占位。
+import type { RegisteredHarnessProviderSummary } from "@kenfutwork/shared";
 import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_V4_COMPOSER_INPUT,
@@ -19,12 +21,23 @@ import {
   executionModeIcons,
 } from "@zui/host/ExecutionModeChip.js";
 import {
+  notifyGroupChatsChanged,
+  subscribeAgentsChanged,
+  useLocalAgentsPluginEnabled,
+} from "@zui/host/localAgentsPluginState.js";
+import {
   PERMISSION_MENU_TIERS,
   type PermissionTier,
   tierToCodeMode,
   usePermissionTier,
 } from "@zui/host/PermissionTierControl.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import {
+  fetchAvailableAgents,
+  inferAgentIconKind,
+  updateConversationAgent,
+} from "@zui/lib/agentDirectory.js";
+import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { isCoarseTouchDevice } from "@zui/lib/pickerFocus.js";
 import { useShortcutCommandLabel } from "@zui/shortcuts/useShortcutBindings.js";
 import {
@@ -56,6 +69,11 @@ function V4ComposerModeSwitchImpl({
   draftMode,
   draftModeSource,
   planEnabled,
+  hasMessages = false,
+  isGroupChat = false,
+  selectedAgentRef = "first-party",
+  onSelectAgentRef,
+  onRequestNewChatWithAgent,
 }: {
   disabled: boolean;
   activeConfigPicker: V4ComposerToolbarProps["activeConfigPicker"];
@@ -68,11 +86,23 @@ function V4ComposerModeSwitchImpl({
   draftMode?: string | undefined;
   draftModeSource?: "default" | "explicit" | undefined;
   planEnabled?: boolean | undefined;
+  hasMessages?: boolean | undefined;
+  isGroupChat?: boolean | undefined;
+  selectedAgentRef?: string | undefined;
+  onSelectAgentRef?: ((agentRef: string) => void) | undefined;
+  onRequestNewChatWithAgent?: ((agentRef: string) => void) | undefined;
 }) {
   const { intl } = useZCodeIntl();
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
   const { tier, save } = usePermissionTier();
   const [tierSaving, setTierSaving] = useState(false);
+  const pluginEnabled = useLocalAgentsPluginEnabled();
+  const [agents, setAgents] = useState<RegisteredHarnessProviderSummary[]>([]);
+  const [agentSaving, setAgentSaving] = useState(false);
+  const [agentBlockedTarget, setAgentBlockedTarget] = useState<string | null>(
+    null,
+  );
+  const [agentError, setAgentError] = useState<string | null>(null);
   const {
     mode: executionMode,
     modes,
@@ -92,6 +122,8 @@ function V4ComposerModeSwitchImpl({
     prevScopeKeyRef.current = scopeKey;
     tierChangedInPlanRef.current = false;
     prevExecutionModeRef.current = executionMode;
+    if (agentBlockedTarget !== null) setAgentBlockedTarget(null);
+    if (agentError !== null) setAgentError(null);
   }
 
   useEffect(() => {
@@ -144,6 +176,92 @@ function V4ComposerModeSwitchImpl({
     onSyncDefaultMode,
     tier,
   ]);
+
+  useEffect(() => {
+    if (!pluginEnabled) {
+      setAgents([]);
+      return;
+    }
+    let cancelled = false;
+    const loadAgents = () => {
+      void fetchAvailableAgents()
+        .then((list) => {
+          if (!cancelled) setAgents(list);
+        })
+        .catch(() => {});
+    };
+    loadAgents();
+    const unsubscribe = subscribeAgentsChanged(loadAgents);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [pluginEnabled]);
+
+  useEffect(() => {
+    if (activeConfigPicker !== "mode") {
+      setAgentBlockedTarget(null);
+      setAgentError(null);
+      return;
+    }
+    if (!pluginEnabled) return;
+    let cancelled = false;
+    void fetchAvailableAgents()
+      .then((list) => {
+        if (!cancelled) setAgents(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeConfigPicker, pluginEnabled]);
+
+  const effectiveAgentRef = selectedAgentRef || "first-party";
+  const availableAgents = useMemo(
+    () =>
+      agents.filter(
+        (entry) =>
+          entry.available !== false ||
+          (entry.agentRef ?? entry.id) === effectiveAgentRef,
+      ),
+    [agents, effectiveAgentRef],
+  );
+  const hasExternalBinding =
+    effectiveAgentRef !== "first-party" && effectiveAgentRef.length > 0;
+  const showAgentColumn =
+    !isGroupChat &&
+    (hasExternalBinding || (pluginEnabled && availableAgents.length > 1));
+
+  const handleSelectAgent = useCallback(
+    async (nextRef: string) => {
+      setAgentError(null);
+      if (nextRef === effectiveAgentRef) return;
+      if (hasMessages) {
+        setAgentBlockedTarget(nextRef);
+        return;
+      }
+      if (sessionId) {
+        setAgentSaving(true);
+        try {
+          const result = await updateConversationAgent(sessionId, nextRef);
+          if (!result.ok) {
+            if (result.status === 409) {
+              setAgentBlockedTarget(nextRef);
+              return;
+            }
+            setAgentError(result.message);
+            return;
+          }
+          notifyGroupChatsChanged();
+        } finally {
+          setAgentSaving(false);
+        }
+      }
+      setAgentBlockedTarget(null);
+      onSelectAgentRef?.(nextRef);
+    },
+    [effectiveAgentRef, hasMessages, onSelectAgentRef, sessionId],
+  );
 
   const permissions = PERMISSION_MENU_TIERS;
   const selected = permissions.find((mode) => mode.value === tier);
@@ -226,6 +344,7 @@ function V4ComposerModeSwitchImpl({
               data-testid={TID_CHAT_MODE_SELECT_TRIGGER}
               data-composer-collapse-priority="1"
               data-execution-mode={executionMode}
+              data-agent-ref={effectiveAgentRef}
               aria-label={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
               className={cn(
                 "group/mode h-7 gap-1 rounded-lg px-2 text-ui-base",
@@ -250,7 +369,7 @@ function V4ComposerModeSwitchImpl({
         <DropdownMenuContent
           side="top"
           sideOffset={4}
-          className="w-64"
+          className={cn(showAgentColumn ? "w-[27rem]" : "w-64")}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!isCoarseTouchDevice())
@@ -261,8 +380,7 @@ function V4ComposerModeSwitchImpl({
                 ?.focus();
           }}
         >
-          {/* 两组并排（用户口径）：左列执行方式、右列权限，中间一条竖分隔线。
-              这一版是用户确认过的形态，不要再改成下拉。 */}
+          {/* 并列面板：左列执行方式、中列权限，本机智能体插件启用时右侧并列第三列智能体。 */}
           <div className="flex items-stretch gap-1 p-1">
             <div className="min-w-0 flex-1">
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
@@ -316,6 +434,84 @@ function V4ComposerModeSwitchImpl({
                 ))}
               </DropdownMenuRadioGroup>
             </div>
+            {showAgentColumn ? (
+              <>
+                <div
+                  className="my-1 w-px self-stretch bg-border"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
+                    智能体
+                  </div>
+                  <div className="max-h-60 overflow-y-auto">
+                    <DropdownMenuRadioGroup
+                      value={effectiveAgentRef}
+                      onValueChange={(next) => {
+                        void handleSelectAgent(next);
+                      }}
+                      aria-label="智能体"
+                    >
+                      {availableAgents.map((agent) => {
+                        const ref = agent.agentRef ?? agent.id;
+                        const iconKind =
+                          agent.iconKind ?? inferAgentIconKind(ref);
+                        return (
+                          <DropdownMenuRadioItem
+                            key={ref}
+                            value={ref}
+                            disabled={disabled || agentSaving}
+                            className="min-h-9 px-2"
+                            onSelect={(event) => {
+                              if (hasMessages && ref !== effectiveAgentRef) {
+                                event.preventDefault();
+                                setAgentBlockedTarget(ref);
+                              }
+                            }}
+                          >
+                            <AgentIcon
+                              iconKind={iconKind}
+                              size="xs"
+                              decorative
+                            />
+                            <span className="min-w-0 truncate">
+                              {agent.displayName}
+                            </span>
+                          </DropdownMenuRadioItem>
+                        );
+                      })}
+                    </DropdownMenuRadioGroup>
+                  </div>
+                  {agentBlockedTarget ? (
+                    <div className="mt-1 flex items-center justify-between gap-1 rounded-md bg-muted px-2 py-1 text-[11px] text-foreground">
+                      <span>已有消息</span>
+                      {onRequestNewChatWithAgent ? (
+                        <button
+                          type="button"
+                          className="font-medium underline"
+                          onClick={() => {
+                            const target = agentBlockedTarget;
+                            setAgentBlockedTarget(null);
+                            onConfigPickerOpenChange("mode", false);
+                            onRequestNewChatWithAgent(target);
+                          }}
+                        >
+                          新建对话
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {agentError ? (
+                    <div
+                      role="alert"
+                      className="mt-1 px-2 text-[11px] text-destructive"
+                    >
+                      {agentError}
+                    </div>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
           </div>
         </DropdownMenuContent>
       </DropdownMenu>
