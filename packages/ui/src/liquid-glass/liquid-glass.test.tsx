@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  computeAdaptiveGlassDpr,
   GlassBadge,
   GlassButton,
   GlassButtonGroup,
@@ -14,6 +15,7 @@ import {
   GlassSurfaceProvider,
   GlassSwitch,
   GlassTabs,
+  MAX_GLASS_VIEW_PIXELS,
   useGlassSurface,
 } from "./index";
 
@@ -139,5 +141,20 @@ describe("@kenfutwork/ui/liquid-glass 可选液态玻璃光学组件", () => {
     rerender(<GlassBadge speed={0.4}>PLAYING</GlassBadge>);
     expect(fallbacks[0]?.className).toContain("flex");
     expect(fallbacks[1]?.className).toContain("hidden");
+  });
+
+  it("大屏自适应 DPR 像素预算保护：中小控件保持 2x 锐度，巨型浮层平滑降采样且不低于 1x", () => {
+    expect(computeAdaptiveGlassDpr(220, 40, 2)).toBe(2);
+    expect(computeAdaptiveGlassDpr(320, 120, 2)).toBe(2);
+    expect(computeAdaptiveGlassDpr(220, 40, 3)).toBe(2);
+
+    const largeDialogDpr = computeAdaptiveGlassDpr(1020, 840, 2);
+    expect(largeDialogDpr).toBeLessThan(1.5);
+    expect(largeDialogDpr).toBeGreaterThanOrEqual(1);
+    expect(
+      Math.round(1020 * largeDialogDpr) * Math.round(840 * largeDialogDpr),
+    ).toBeLessThanOrEqual(MAX_GLASS_VIEW_PIXELS * 1.02);
+
+    expect(computeAdaptiveGlassDpr(1600, 1200, 2)).toBe(1);
   });
 });

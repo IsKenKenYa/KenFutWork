@@ -7,7 +7,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Checkbox as RealLiquidGlassCheckbox } from "../liquid-glass/controls/Checkbox.js";
 import { Switch as RealLiquidGlassSwitch } from "../liquid-glass/controls/Switch.js";
 import { applyAppearanceToDocument } from "../theme/engine.js";
-import { ActionIcon, Button, SegmentedControl } from "./actions.js";
+import {
+  ActionIcon,
+  Button,
+  GlassGroup,
+  GlassGroupDivider,
+  SegmentedControl,
+} from "./actions.js";
 import {
   Table,
   TableBody,
@@ -386,7 +392,12 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
             { value: "b", label: "乙" },
           ]}
         />
-        <Surface padding="sm">表面内容</Surface>
+        <Surface padding="sm" data-testid="content-surface">
+          内容层默认磨砂表面
+        </Surface>
+        <Surface variant="glass" padding="sm" data-testid="optical-surface">
+          悬浮光学表面
+        </Surface>
         <Switch aria-label="光学开关" checked />
       </div>,
     );
@@ -405,6 +416,12 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
       expect(
         document.querySelectorAll("[data-glass-host]").length,
       ).toBeGreaterThanOrEqual(4);
+      expect(
+        screen.getByTestId("content-surface").hasAttribute("data-glass-host"),
+      ).toBe(false);
+      expect(
+        screen.getByTestId("optical-surface").hasAttribute("data-glass-host"),
+      ).toBe(true);
       expect(
         screen
           .getByRole("switch", { name: "光学开关" })
@@ -427,7 +444,12 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
             { value: "b", label: "乙" },
           ]}
         />
-        <Surface padding="sm">表面内容</Surface>
+        <Surface padding="sm" data-testid="content-surface">
+          内容层默认磨砂表面
+        </Surface>
+        <Surface variant="glass" padding="sm" data-testid="optical-surface">
+          悬浮光学表面
+        </Surface>
         <Switch aria-label="光学开关" checked />
       </div>,
     );
@@ -865,6 +887,200 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     expect(subMenu.className).toContain("overflow-visible");
     // 子菜单通过 Portal 挂载，不嵌套在父菜单的 overflow-y-auto 容器内
     expect(parentMenuScroll?.contains(subMenu)).toBe(false);
+
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+  });
+
+  it("遵循 macOS 大屏液态玻璃层级与形态规范：GlassGroup 共享单画布、微型按钮与内容卡片零 WebGL2、桌面常规控件保留圆角矩形", async () => {
+    registerLiquidGlassLoader(() => import("../liquid-glass/index.js"));
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+
+    render(
+      <div>
+        <GlassGroup data-testid="toolbar-glass-group">
+          <Button variant="outline" size="sm" data-testid="grouped-btn-a">
+            重置
+          </Button>
+          <GlassGroupDivider />
+          <Button variant="default" size="sm" data-testid="grouped-btn-b">
+            应用
+          </Button>
+        </GlassGroup>
+
+        <Button size="xs" data-testid="micro-btn">
+          行内微按钮
+        </Button>
+        <Button size="default" data-testid="desktop-md-btn">
+          标准桌面按钮
+        </Button>
+        <Button size="lg" data-testid="desktop-lg-btn">
+          主胶囊按钮
+        </Button>
+        <ActionIcon
+          label="图标操作"
+          variant="outline"
+          size="md"
+          data-testid="desktop-icon-btn"
+          icon={<SettingsIcon />}
+        />
+
+        <Input aria-label="常规表单输入" data-testid="regular-desktop-input" />
+        <Input
+          type="search"
+          aria-label="Spotlight 搜索框"
+          data-testid="search-capsule-input"
+        />
+
+        <Select defaultValue="a">
+          <SelectTrigger
+            aria-label="桌面下拉触发器"
+            data-testid="desktop-select-trigger"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="a">选项</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen
+          .getByTestId("toolbar-glass-group")
+          .hasAttribute("data-glass-host"),
+      ).toBe(true);
+    });
+
+    // 1. GlassGroup 仅在容器挂 1 枚共享玻璃宿主，子按钮不重复创建独立 WebGL2 画布
+    expect(
+      screen.getByTestId("grouped-btn-a").hasAttribute("data-glass-host"),
+    ).toBe(false);
+    expect(
+      screen.getByTestId("grouped-btn-b").hasAttribute("data-glass-host"),
+    ).toBe(false);
+    expect(screen.getByTestId("grouped-btn-a").className).toContain(
+      "hover:border-transparent",
+    );
+
+    // 1b. GlassGroup 支持垂直分隔线、destructive/warning 可读对比度，且非液态玻璃主题下隐藏分隔线保持 gap-2
+    cleanup();
+    const { container: groupContainer } = render(
+      <GlassGroup orientation="vertical" data-testid="vertical-glass-group">
+        <Button variant="destructive" size="sm" data-testid="grouped-danger">
+          删除
+        </Button>
+        <GlassGroupDivider />
+        <Button variant="warning" size="sm" data-testid="grouped-warn">
+          警告
+        </Button>
+      </GlassGroup>,
+    );
+    expect(
+      groupContainer.querySelector('[data-slot="glass-group-divider"]')
+        ?.className,
+    ).toContain("h-px w-4");
+    expect(screen.getByTestId("grouped-danger").className).toContain(
+      "hover:bg-[var(--kf-destructive)]",
+    );
+    expect(screen.getByTestId("grouped-warn").className).toContain(
+      "text-[var(--kf-warning)]",
+    );
+
+    cleanup();
+    document.documentElement.setAttribute("data-kf-pack", "kenfut-studio");
+    const { container: nonGlassGroupContainer } = render(
+      <GlassGroup data-testid="non-glass-group">
+        <Button variant="outline" size="sm">
+          重置
+        </Button>
+        <GlassGroupDivider />
+        <Button variant="outline" size="sm">
+          返回
+        </Button>
+      </GlassGroup>,
+    );
+    expect(screen.getByTestId("non-glass-group").className).toContain("gap-2");
+    expect(
+      nonGlassGroupContainer.querySelector('[data-slot="glass-group-divider"]'),
+    ).toBeNull();
+
+    // 重新切回液态玻璃验证其余控件
+    cleanup();
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    render(
+      <div>
+        <Button size="xs" data-testid="micro-btn">
+          行内微按钮
+        </Button>
+        <Button size="default" data-testid="desktop-md-btn">
+          标准桌面按钮
+        </Button>
+        <Button size="lg" data-testid="desktop-lg-btn">
+          主胶囊按钮
+        </Button>
+        <ActionIcon
+          label="图标操作"
+          variant="outline"
+          size="md"
+          data-testid="desktop-icon-btn"
+          icon={<SettingsIcon />}
+        />
+        <Input aria-label="常规表单输入" data-testid="regular-desktop-input" />
+        <Input
+          type="search"
+          aria-label="Spotlight 搜索框"
+          data-testid="search-capsule-input"
+        />
+        <Select defaultValue="a">
+          <SelectTrigger
+            aria-label="桌面下拉触发器"
+            data-testid="desktop-select-trigger"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="a">选项</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>,
+    );
+
+    // 2. 密集列表微型 xs 按钮跳过 WebGL2 宿主，常规与大按钮保留 WebGL2 宿主
+    expect(
+      screen.getByTestId("micro-btn").hasAttribute("data-glass-host"),
+    ).toBe(false);
+    expect(
+      screen.getByTestId("desktop-md-btn").hasAttribute("data-glass-host"),
+    ).toBe(true);
+    expect(
+      screen.getByTestId("desktop-lg-btn").hasAttribute("data-glass-host"),
+    ).toBe(true);
+
+    // 3. macOS 大屏形状纪律：大按钮、图标按钮、搜索框为胶囊形；常规桌面按钮、输入与下拉保持连续圆角矩形
+    expect(screen.getByTestId("desktop-lg-btn").className).toContain(
+      "rounded-full",
+    );
+    expect(screen.getByTestId("desktop-icon-btn").className).toContain(
+      "rounded-full",
+    );
+    expect(screen.getByTestId("desktop-md-btn").className).not.toContain(
+      "rounded-full",
+    );
+
+    const regularShell = screen
+      .getByTestId("regular-desktop-input")
+      .closest('[data-slot="input-glass-shell"]');
+    const searchShell = screen
+      .getByTestId("search-capsule-input")
+      .closest('[data-slot="input-glass-shell"]');
+    expect(regularShell?.className).not.toContain("rounded-full");
+    expect(searchShell?.className).toContain("rounded-full");
+    expect(
+      screen.getByTestId("desktop-select-trigger").className,
+    ).not.toContain("rounded-full");
 
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");

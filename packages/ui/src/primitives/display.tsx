@@ -8,7 +8,10 @@ import {
 } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
-import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
+import {
+  LIQUID_GLASS_OVERLAY_OPTICS,
+  useLiquidGlassRuntime,
+} from "./liquid-glass-bridge.js";
 
 export const surfaceVariants = cva(
   "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-card)] text-[var(--kf-fg)]",
@@ -41,21 +44,29 @@ export function Surface({
   className,
   variant = "default",
   padding = "none",
+  glass,
   asChild = false,
   children,
   ...props
 }: React.ComponentProps<"div"> &
   VariantProps<typeof surfaceVariants> & {
     asChild?: boolean;
+    /**
+     * 遵循 macOS Liquid Glass 内容层/控制层分离原则：
+     * - material（内容卡片默认）：零 WebGL2 画布，使用轻量合成层半透明材质保持内容安静与高帧率；
+     * - optical（悬浮玻璃展示表面，variant="glass" 默认开启）：挂载 WebGL2 光学折射层。
+     */
+    glass?: "material" | "optical";
   }) {
   const liquidGlass = useLiquidGlassRuntime();
   const blocksGlassLayer =
     typeof className === "string" && SURFACE_CLIPPING_RE.test(className);
+  const resolvedGlass = glass ?? (variant === "glass" ? "optical" : "material");
   const enableGlass =
     liquidGlass.active &&
     !asChild &&
     !blocksGlassLayer &&
-    (variant === "default" || variant === "elevated" || variant === "glass");
+    resolvedGlass === "optical";
   const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
 
   if (asChild) {
@@ -88,8 +99,9 @@ export function Surface({
       {GlassLayer ? (
         <GlassLayer
           surface="hybrid"
-          floating={variant === "elevated"}
+          floating={variant === "elevated" || variant === "glass"}
           swell={false}
+          optics={LIQUID_GLASS_OVERLAY_OPTICS}
         />
       ) : null}
       {children}

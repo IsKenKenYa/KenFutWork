@@ -218,8 +218,15 @@ export function applyAppearanceToDocument(
     localWallpaperDataUrl,
   );
   if (wallpaperActive) {
+    const wallpaperId =
+      settings.wallpaper.kind === "preset"
+        ? `preset:${settings.wallpaper.presetId}`
+        : settings.wallpaper.hasLocalImage
+          ? `local:${localWallpaperDataUrl?.length ?? 0}`
+          : `url:${settings.wallpaper.customUrl ?? ""}`;
     root.setAttribute("data-kf-wallpaper", "active");
     root.setAttribute("data-kf-wallpaper-kind", settings.wallpaper.kind);
+    root.setAttribute("data-kf-wallpaper-id", wallpaperId);
     root.style.setProperty(
       "--kf-wallpaper-opacity",
       String(settings.wallpaper.opacity / 100),
@@ -232,6 +239,7 @@ export function applyAppearanceToDocument(
   } else {
     root.removeAttribute("data-kf-wallpaper");
     root.removeAttribute("data-kf-wallpaper-kind");
+    root.removeAttribute("data-kf-wallpaper-id");
   }
 
   const dynamicTokens: Record<string, string> = {};

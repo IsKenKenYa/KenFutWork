@@ -301,12 +301,23 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
     applyAppearanceToDocument(withWallpaper, "dark", root);
     expect(root.getAttribute("data-kf-wallpaper")).toBe("active");
     expect(root.getAttribute("data-kf-wallpaper-kind")).toBe("preset");
+    expect(root.getAttribute("data-kf-wallpaper-id")).toBe("preset:prism-silk");
     expect(root.style.getPropertyValue("--kf-wallpaper-opacity")).toBe("0.75");
     expect(root.style.getPropertyValue("--kf-wallpaper-blur")).toBe("8px");
+
+    // 切换不同预设（同强度/同模糊）时变更 data-kf-wallpaper-id，驱动 WebGL2 引擎立即刷新折射纹理
+    const switchedPreset = mergeAppearanceSettings(withWallpaper, {
+      wallpaper: { presetId: "aurora-mist" },
+    });
+    applyAppearanceToDocument(switchedPreset, "dark", root);
+    expect(root.getAttribute("data-kf-wallpaper-id")).toBe(
+      "preset:aurora-mist",
+    );
 
     applyAppearanceToDocument(DEFAULT_APPEARANCE_SETTINGS, "dark", root);
     expect(root.getAttribute("data-kf-wallpaper")).toBeNull();
     expect(root.getAttribute("data-kf-wallpaper-kind")).toBeNull();
+    expect(root.getAttribute("data-kf-wallpaper-id")).toBeNull();
     expect(root.style.getPropertyValue("--kf-wallpaper-opacity")).toBe("");
     expect(root.style.getPropertyValue("--kf-wallpaper-blur")).toBe("");
   });

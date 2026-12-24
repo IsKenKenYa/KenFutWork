@@ -10,7 +10,10 @@ import {
 import * as React from "react";
 import { cn } from "../lib/cn.js";
 import { Button } from "./actions.js";
-import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
+import {
+  LIQUID_GLASS_OVERLAY_OPTICS,
+  useLiquidGlassRuntime,
+} from "./liquid-glass-bridge.js";
 
 export type DialogSize = "sm" | "md" | "lg" | "xl" | "auto";
 
@@ -221,7 +224,12 @@ export function DialogContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="hybrid" floating swell={false} />
+          <GlassLayer
+            surface="hybrid"
+            floating
+            swell={false}
+            optics={LIQUID_GLASS_OVERLAY_OPTICS}
+          />
         ) : null}
         {children}
         {showCloseButton ? (
@@ -443,7 +451,12 @@ export function SheetContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="hybrid" floating swell={false} />
+          <GlassLayer
+            surface="hybrid"
+            floating
+            swell={false}
+            optics={LIQUID_GLASS_OVERLAY_OPTICS}
+          />
         ) : null}
         {enableGlass ? (
           <div
@@ -528,7 +541,12 @@ export function PopoverContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="hybrid" floating swell={false} />
+          <GlassLayer
+            surface="hybrid"
+            floating
+            swell={false}
+            optics={LIQUID_GLASS_OVERLAY_OPTICS}
+          />
         ) : null}
         {children}
       </PopoverPrimitive.Content>
@@ -616,7 +634,12 @@ export function ContextMenuContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="hybrid" floating swell={false} />
+          <GlassLayer
+            surface="hybrid"
+            floating
+            swell={false}
+            optics={LIQUID_GLASS_OVERLAY_OPTICS}
+          />
         ) : null}
         {liquidGlass.active ? (
           <div
@@ -725,7 +748,12 @@ export function ContextMenuSubContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="hybrid" floating swell={false} />
+          <GlassLayer
+            surface="hybrid"
+            floating
+            swell={false}
+            optics={LIQUID_GLASS_OVERLAY_OPTICS}
+          />
         ) : null}
         {liquidGlass.active ? (
           <div

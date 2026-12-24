@@ -9,7 +9,10 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
+import {
+  LIQUID_GLASS_FIELD_OPTICS,
+  useLiquidGlassRuntime,
+} from "./liquid-glass-bridge.js";
 
 export const inputVariants = cva(
   "box-border w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] outline-none transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] focus-visible:bg-[var(--kf-card)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
@@ -43,17 +46,6 @@ const INPUT_GLASS_SKIP_TYPES = new Set([
 ]);
 const INPUT_GLASS_SKIP_CLASS_RE =
   /\b(?:bg-transparent|border-0|border-none|sr-only|hidden)\b/;
-const INPUT_GLASS_OPTICS = {
-  outlineAlpha: 0.12,
-  outlineWidth: 0.85,
-  inner: 0.22,
-  reflection: 0.25,
-  caustic: 0.22,
-  rim: 0.72,
-  mirror: 0.22,
-  saturation: 1.85,
-  shadowFlush: true,
-};
 
 function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null): void {
   if (typeof ref === "function") {
@@ -84,6 +76,7 @@ export function Input({
     props["aria-invalid"] === true || props["aria-invalid"] === "true";
 
   if (GlassLayer) {
+    const isSearchField = type === "search";
     return (
       <span
         data-slot="input-glass-shell"
@@ -105,7 +98,8 @@ export function Input({
         }}
         className={cn(
           inputVariants({ size }),
-          "relative isolate inline-flex items-center overflow-visible rounded-full focus-within:border-[var(--kf-focus-ring)] focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-[var(--kf-focus-ring)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[invalid]:border-[var(--kf-destructive)] data-[invalid]:outline-2 data-[invalid]:outline-offset-0 data-[invalid]:outline-[var(--kf-destructive)]",
+          "relative isolate inline-flex items-center overflow-visible focus-within:border-[var(--kf-focus-ring)] focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-[var(--kf-focus-ring)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[invalid]:border-[var(--kf-destructive)] data-[invalid]:outline-2 data-[invalid]:outline-offset-0 data-[invalid]:outline-[var(--kf-destructive)]",
+          isSearchField && "rounded-full",
           className,
         )}
       >
@@ -116,7 +110,7 @@ export function Input({
           disabled={Boolean(props.disabled)}
           tint={0.72}
           blur={3.5}
-          optics={INPUT_GLASS_OPTICS}
+          optics={LIQUID_GLASS_FIELD_OPTICS}
         />
         <input
           ref={(node) => {

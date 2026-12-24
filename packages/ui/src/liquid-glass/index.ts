@@ -16,7 +16,11 @@ export {
   Switch as GlassSwitch,
   type SwitchProps as GlassSwitchProps,
 } from "./controls/Switch";
-export type { GlassTempo } from "./engine";
+export {
+  computeAdaptiveGlassDpr,
+  type GlassTempo,
+  MAX_GLASS_VIEW_PIXELS,
+} from "./engine";
 export { GlassBadge, type GlassBadgeProps } from "./glass-badge";
 export {
   GlassButton,

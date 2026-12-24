@@ -51,6 +51,9 @@ export {
   Button,
   type ButtonProps,
   buttonVariants,
+  GlassGroup,
+  GlassGroupDivider,
+  type GlassGroupProps,
   SegmentedControl,
   type SegmentedControlOption,
   type SegmentedControlProps,
@@ -93,6 +96,11 @@ export {
 } from "./primitives/fields.js";
 export {
   isLiquidGlassDocumentActive,
+  LIQUID_GLASS_BUTTON_CLEAR_OPTICS,
+  LIQUID_GLASS_FIELD_OPTICS,
+  LIQUID_GLASS_OVERLAY_OPTICS,
+  LIQUID_GLASS_TRACK_OPTICS,
+  type LiquidGlassCheckboxAdapterProps,
   type LiquidGlassLayerAdapterProps,
   type LiquidGlassLensAdapterProps,
   LiquidGlassLensOverlay,

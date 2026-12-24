@@ -14,6 +14,41 @@ export interface LiquidGlassLayerAdapterProps {
   optics?: Record<string, unknown>;
 }
 
+/**
+ * 面向 macOS 大屏高性能调优的统一液态玻璃光学预设（禁止业务散写魔法数）：
+ * - OVERLAY：浮层弹窗/抽屉/菜单/输入托盘，固定演播室光影 + 关闭二次周界反射遍历（省 50% DOM 快照与全部鼠标空闲重绘）。
+ * - TRACK：分段器/标签栏/共享 GlassGroup 轨道，关闭悬停光标重绘、点击高亮与二次周界反射。
+ * - FIELD：桌面端表单输入框与下拉触发器，克制边缘描边与折射，关闭空闲光标重绘与二次周界反射。
+ * - BUTTON_CLEAR：次级描边交互按钮，保留微光与弹性按压反馈，跳过冗余周界二次 DOM 扫描。
+ */
+export const LIQUID_GLASS_OVERLAY_OPTICS = Object.freeze({
+  cursorLight: false,
+  mirror: 0,
+});
+
+export const LIQUID_GLASS_TRACK_OPTICS = Object.freeze({
+  pointerLight: false,
+  cursorLight: false,
+  mirror: 0,
+});
+
+export const LIQUID_GLASS_FIELD_OPTICS = Object.freeze({
+  cursorLight: false,
+  mirror: 0,
+  outlineAlpha: 0.12,
+  outlineWidth: 0.85,
+  inner: 0.22,
+  reflection: 0.25,
+  caustic: 0.22,
+  rim: 0.72,
+  saturation: 1.85,
+  shadowFlush: true,
+});
+
+export const LIQUID_GLASS_BUTTON_CLEAR_OPTICS = Object.freeze({
+  mirror: 0,
+});
+
 export interface LiquidGlassLensAdapterProps {
   value: string | number | null;
   orientation?: "horizontal" | "vertical";

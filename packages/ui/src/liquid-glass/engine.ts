@@ -1,6 +1,23 @@
 export type Rgb = [number, number, number];
 export type Rgba = [number, number, number, number];
 
+/** 大屏高 DPI 单视图设备像素预算上限（约 950×950 物理像素），避免巨型弹窗/抽屉占用过多 GPU 填充率与显存。 */
+export const MAX_GLASS_VIEW_PIXELS = 900_000;
+
+/** 根据视图尺寸与屏幕 DPR 计算自适应采样倍率：中小交互控件保持原生最高 2x 锐度，大面积浮层平滑降采样且不低于 1x。 */
+export function computeAdaptiveGlassDpr(
+  width: number,
+  height: number,
+  devicePixelRatio = 1,
+): number {
+  const baseDpr = Math.min(Math.max(1, devicePixelRatio || 1), 2);
+  const cssArea = Math.max(1, width * height);
+  if (cssArea * baseDpr * baseDpr <= MAX_GLASS_VIEW_PIXELS) {
+    return baseDpr;
+  }
+  return Math.max(1, Math.sqrt(MAX_GLASS_VIEW_PIXELS / cssArea));
+}
+
 /** One frame of one glass shape. Lengths in CSS px; origin = the canvas's top-left. */
 /**
  * A frosted face, in place of the kit's own light, rim and shadow (GlassLens.face; its numbers and
@@ -343,6 +360,13 @@ export type GlassView = {
    * never writes `host.style.scale` itself.
    */
   grow?: number;
+  /**
+   * `true` (default): rim highlight tracks mouse movement across the window;
+   * `false`: fixed studio lighting so static overlays/fields never wake RAF on idle pointermove.
+   */
+  cursorLight?: boolean;
+  /** 全局主题、壁纸或前后台切换后强制在下一次重绘刷新折射背景快照（绕过单视图 120ms 节流与 slack 缓存）。 */
+  backdropStale?: boolean;
   /**
    * `true`: this glass is a button (see "The light of a press", above GLOW). A press on it lets
    * light in where it lands (GLOW), on top of the light every glass takes under a press (LIGHT).
@@ -3729,7 +3753,11 @@ function createEngine(): GlassEngine | null {
       st.width = `${m.width}px`;
       st.height = `${m.height}px`;
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = computeAdaptiveGlassDpr(
+      m.width,
+      m.height,
+      window.devicePixelRatio || 1,
+    );
     const devW = Math.max(2, Math.round(m.width * dpr));
     const devH = Math.max(2, Math.round(m.height * dpr));
     if (v.canvas.width !== devW || v.canvas.height !== devH) {
@@ -4484,21 +4512,40 @@ function createEngine(): GlassEngine | null {
     requestAnimationFrame(coast);
   };
 
+  const hasVisibleCursorLightView = () => {
+    for (const v of views) {
+      if (v.visible && v.cursorLight !== false) return true;
+    }
+    return false;
+  };
+
+  let beamMoved = false;
   let raf = 0;
   let last = 0;
   const frame = (now: number) => {
     raf = 0;
     if (dead) return;
+    if (typeof document !== "undefined" && document.hidden) {
+      last = 0;
+      return;
+    }
     const dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60;
     last = now;
     const still = reduced.matches;
-    const target = pointer.active && !still ? 1 : 0;
+    const beamRelight = beamMoved;
+    beamMoved = false;
+    const anyCursorLight = hasVisibleCursorLightView();
+    const target = pointer.active && !still && anyCursorLight ? 1 : 0;
     const before = pointer.mix;
-    pointer.mix += (target - pointer.mix) * Math.min(1, dt * 6);
-    if (Math.abs(pointer.mix - target) < 0.002) pointer.mix = target;
-    const relight = pointer.moved || pointer.mix !== before;
+    if (anyCursorLight) {
+      pointer.mix += (target - pointer.mix) * Math.min(1, dt * 6);
+      if (Math.abs(pointer.mix - target) < 0.002) pointer.mix = target;
+    } else {
+      pointer.mix = 0;
+    }
+    const relight = anyCursorLight && (pointer.moved || pointer.mix !== before);
     pointer.moved = false;
-    let running = pointer.mix !== target;
+    let running = anyCursorLight && pointer.mix !== target;
     busy = ranLast || running;
     // Motion from outside the engine first: the glass it moves is measured and drawn after it, on this frame.
     if (stepDrivers(dt)) running = busy = true;
@@ -4555,9 +4602,10 @@ function createEngine(): GlassEngine | null {
           if (a) walked = fading = a.due = true;
         }
       }
-      if (moving || glowing || v.dirty || again || relight || fading) {
+      const wantsRelight = (relight && v.cursorLight !== false) || beamRelight;
+      if (moving || glowing || v.dirty || again || wantsRelight || fading) {
         // Nothing but that fade: the page's picture is not read again for it.
-        const kept = !(moving || glowing || v.dirty || again || relight);
+        const kept = !(moving || glowing || v.dirty || again || wantsRelight);
         const refresh = v.dirty;
         v.dirty = false;
         v.repaint = false;
@@ -4632,11 +4680,15 @@ function createEngine(): GlassEngine | null {
     if (turning.size || waiting) wake();
   };
   const wake = () => {
+    if (typeof document !== "undefined" && document.hidden) return;
     if (!raf && !dead && (views.size > 0 || turning.size > 0))
       raf = requestAnimationFrame(frame);
   };
   const invalidateAll = () => {
-    for (const v of views) v.dirty = true;
+    for (const v of views) {
+      v.dirty = true;
+      v.backdropStale = true;
+    }
     wake();
   };
 
@@ -4720,14 +4772,15 @@ function createEngine(): GlassEngine | null {
       pointer.y = e.clientY;
       pointer.active = true;
       pointer.moved = true;
-      wake();
+      if (hasVisibleCursorLightView()) wake();
     },
     { passive: true },
   );
   document.documentElement.addEventListener("pointerleave", () => {
     pointer.active = false;
     pointer.moved = true;
-    wake();
+    if (hasVisibleCursorLightView()) wake();
+    else pointer.mix = 0;
   });
   // Pull (PULL): a press holds the innermost glass under it that asks to be pulled, and it is
   // followed over the whole window until it lets go.
@@ -4815,7 +4868,7 @@ function createEngine(): GlassEngine | null {
   // Pointer light (LIGHT): where the lighting pointer is, what it is over and whether it is held.
   // Which glass that lights is decided when each glass is drawn, so every change asks for a frame.
   const lightMoved = () => {
-    pointer.moved = true;
+    beamMoved = true;
     wake();
   };
   window.addEventListener(
@@ -5008,10 +5061,21 @@ function createEngine(): GlassEngine | null {
     },
     true,
   );
-  // Theme switches (class="dark", data-theme, color-scheme) re-read every colour.
+  // Theme & wallpaper switches re-read every colour and refraction backdrop.
   new MutationObserver(invalidateAll).observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["class", "data-theme", "style"],
+    attributeFilter: [
+      "class",
+      "data-theme",
+      "data-kf-pack",
+      "data-kf-surface",
+      "data-kf-wallpaper",
+      "data-kf-wallpaper-id",
+      "style",
+    ],
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !dead && views.size > 0) invalidateAll();
   });
   new MutationObserver(invalidateAll).observe(document.body, {
     attributes: true,

@@ -973,6 +973,7 @@ export function GlassLayer({
       // What this glass is, for the light of a press (see GLOW in engine.ts): one that swells is a
       // button and takes the flash of a press; one that holds still (a card) is a surface.
       button: swell,
+      cursorLight: tuneRef.current.optics?.cursorLight ?? true,
       flash,
       // A button is pulled after the pointer that holds it (PULL); glass that holds still (a card) is not.
       pull: pull && swell,
@@ -1414,6 +1415,9 @@ export function GlassLayer({
                 tuneRef.current.amount,
               )
             : undefined;
+        if (face && (tuned?.cursorLight ?? true) === false) {
+          face.follow = undefined;
+        }
         if (face && tuneRef.current.squircle) {
           face.squircle = true;
           face.tint = dyed;
@@ -1560,6 +1564,8 @@ export function GlassLayer({
                 },
               ];
             });
+        const wantsCursorLight = o?.cursorLight ?? true;
+        view.cursorLight = wantsCursorLight;
         return {
           // The canvas is placed against the padding box; the glass is measured on the border box.
           left: -padX - host.clientLeft,
@@ -1626,37 +1632,39 @@ export function GlassLayer({
               : undefined,
           surface,
           edgeClear: 0.2,
-          cursorLight: o?.cursorLight ?? true,
+          cursorLight: wantsCursorLight,
           pointerLight: o?.pointerLight ?? true,
-          // What the rim of clear glass mirrors: the page around it. Tinted glass mirrors nothing.
-          reflection: !clear
-            ? undefined
-            : {
-                height: sh,
-                live,
-                paint: (around, reach) => {
-                  const r = host.getBoundingClientRect();
-                  const box = {
-                    left: r.left + (r.width - w) / 2 - padX,
-                    top: r.top + (r.height - h) / 2 - padTop,
-                    width: w + 2 * padX + spare,
-                    height: h + padTop + padBottom,
-                  };
-                  drawAround(
-                    around,
-                    (backdrop ? host.closest(backdrop) : null) ?? document.body,
-                    box,
-                    reach,
-                    {
-                      skip: (el) =>
-                        el === host ||
-                        el.hasAttribute("data-glass-skip") ||
-                        (!!except && el.matches(except)),
-                      onStale: dirty,
-                    },
-                  );
+          // What the rim of clear glass mirrors: the page around it. Tinted glass or mirror:0 skips the second DOM walk.
+          reflection:
+            !clear || (o?.mirror ?? 1) <= 0
+              ? undefined
+              : {
+                  height: sh,
+                  live,
+                  paint: (around, reach) => {
+                    const r = host.getBoundingClientRect();
+                    const box = {
+                      left: r.left + (r.width - w) / 2 - padX,
+                      top: r.top + (r.height - h) / 2 - padTop,
+                      width: w + 2 * padX + spare,
+                      height: h + padTop + padBottom,
+                    };
+                    drawAround(
+                      around,
+                      (backdrop ? host.closest(backdrop) : null) ??
+                        document.body,
+                      box,
+                      reach,
+                      {
+                        skip: (el) =>
+                          el === host ||
+                          el.hasAttribute("data-glass-skip") ||
+                          (!!except && el.matches(except)),
+                        onStale: dirty,
+                      },
+                    );
+                  },
                 },
-              },
           refraction: clear
             ? {
                 paint: (back) => {
@@ -1746,6 +1754,10 @@ export function GlassLayer({
                   const byScroll = page.scrolled;
                   page.scrolled = false;
                   // Glass this one melts into (COHESION) is the same body now: the picture leaves it out.
+                  if (view.backdropStale) {
+                    view.backdropStale = false;
+                    page.stale = true;
+                  }
                   if (page.near !== view.near) {
                     page.near = view.near;
                     page.stale = true;

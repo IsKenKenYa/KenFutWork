@@ -2,9 +2,13 @@
 
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
-import type * as React from "react";
+import * as React from "react";
 import { cn } from "../lib/cn.js";
-import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
+import {
+  LIQUID_GLASS_BUTTON_CLEAR_OPTICS,
+  LIQUID_GLASS_TRACK_OPTICS,
+  useLiquidGlassRuntime,
+} from "./liquid-glass-bridge.js";
 
 /**
  * 全站唯一 Button 原语：
@@ -59,7 +63,124 @@ export type ButtonProps = React.ComponentProps<"button"> &
     asChild?: boolean;
   };
 
-const SEGMENTED_TRACK_OPTICS = { pointerLight: false } as const;
+interface GlassGroupContextValue {
+  active: boolean;
+  orientation: "horizontal" | "vertical";
+}
+
+const GlassGroupContext = React.createContext<GlassGroupContextValue>({
+  active: false,
+  orientation: "horizontal",
+});
+
+function resolveGlassGroupButtonClass(variant: ButtonProps["variant"]): string {
+  const base =
+    "relative z-10 rounded-full border-transparent bg-transparent shadow-none hover:border-transparent hover:bg-[var(--kf-surface-hover)]";
+  if (variant === "default") {
+    return cn(
+      base,
+      "bg-[var(--kf-primary)] text-[var(--kf-primary-fg)] hover:bg-[var(--kf-primary-hover)]",
+    );
+  }
+  if (variant === "destructive") {
+    return cn(
+      base,
+      "text-[var(--kf-destructive)] hover:bg-[var(--kf-destructive)] hover:text-[var(--kf-destructive-fg)]",
+    );
+  }
+  if (variant === "warning") {
+    return cn(
+      base,
+      "text-[var(--kf-warning)] hover:bg-[var(--kf-warning)] hover:text-[var(--kf-warning-fg)]",
+    );
+  }
+  return base;
+}
+
+export interface GlassGroupProps extends React.ComponentProps<"div"> {
+  /** 排列方向，默认水平工具栏分组。 */
+  orientation?: "horizontal" | "vertical";
+}
+
+/**
+ * macOS Liquid Glass 工具栏共享玻璃分组容器（对标 SwiftUI GlassEffectContainer）：
+ * 将相邻操作按钮收束到同一枚 WebGL2 共享玻璃胶囊中，避免并排按钮各自创建独立 GPU 画布，
+ * 同时保持紧凑大屏工具栏的视觉统一。
+ */
+export function GlassGroup({
+  className,
+  orientation = "horizontal",
+  children,
+  ...props
+}: GlassGroupProps) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassLayer = liquidGlass.active
+    ? liquidGlass.kit?.GlassLayer
+    : undefined;
+  const ctxValue = React.useMemo<GlassGroupContextValue>(
+    () => ({ active: liquidGlass.active, orientation }),
+    [liquidGlass.active, orientation],
+  );
+
+  return (
+    <GlassGroupContext.Provider value={ctxValue}>
+      <div
+        role="group"
+        data-slot="glass-group"
+        data-orientation={orientation}
+        data-glass-host={liquidGlass.active ? "" : undefined}
+        className={cn(
+          "inline-flex items-center",
+          liquidGlass.active ? "gap-1" : "gap-2",
+          orientation === "vertical" && "flex-col",
+          liquidGlass.active &&
+            "relative isolate rounded-full border border-[var(--kf-border)] bg-white/55 p-1 backdrop-blur-md dark:bg-white/10",
+          className,
+        )}
+        {...props}
+      >
+        {GlassLayer ? (
+          <GlassLayer
+            surface="hybrid"
+            swell={false}
+            pull={false}
+            optics={LIQUID_GLASS_TRACK_OPTICS}
+          />
+        ) : null}
+        {children}
+      </div>
+    </GlassGroupContext.Provider>
+  );
+}
+
+/** macOS 工具栏分组内发丝分隔线（对标 ToolbarSpacer 固定间隔语义，非液态玻璃主题下自动隐藏避免多余竖线）。 */
+export function GlassGroupDivider({
+  className,
+  ...props
+}: React.ComponentProps<"span">) {
+  const { active, orientation } = React.useContext(GlassGroupContext);
+  if (!active) return null;
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="glass-group-divider"
+      className={cn(
+        "shrink-0 bg-[var(--kf-border-strong)]/70",
+        orientation === "vertical" ? "my-0.5 h-px w-4" : "mx-0.5 h-4 w-px",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+const CAPSULE_BUTTON_SIZES = new Set([
+  "lg",
+  "icon",
+  "icon-sm",
+  "icon-md",
+  "icon-lg",
+]);
 
 export function Button({
   className,
@@ -71,11 +192,25 @@ export function Button({
   ...props
 }: ButtonProps) {
   const liquidGlass = useLiquidGlassRuntime();
+  const { active: inGlassGroup } = React.useContext(GlassGroupContext);
+  // 遵循 Apple macOS Liquid Glass 规范：
+  // 1. 列表/树/消息行内密集微型按钮（xs/icon-xs）与已位于 GlassGroup 共享胶囊内的按钮不重复挂载独立 WebGL2 画布；
+  // 2. 大按钮与图标按钮用胶囊形，常规桌面 sm/default 按钮保留连续圆角矩形维持高密度排版秩序。
+  const isDenseMicroSize = size === "xs" || size === "icon-xs";
   const enableGlass =
-    liquidGlass.active && !asChild && variant !== "link" && variant !== "ghost";
+    liquidGlass.active &&
+    !asChild &&
+    !inGlassGroup &&
+    !isDenseMicroSize &&
+    variant !== "link" &&
+    variant !== "ghost";
   const isTintedGlass =
     variant === "default" || variant === "destructive" || variant === "warning";
+  const useCapsuleShape = size != null && CAPSULE_BUTTON_SIZES.has(size);
   const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
+  const groupedButtonClass = inGlassGroup
+    ? resolveGlassGroupButtonClass(variant)
+    : "";
 
   if (asChild) {
     return (
@@ -83,7 +218,11 @@ export function Button({
         data-slot="button"
         data-variant={variant}
         data-size={size}
-        className={cn(buttonVariants({ variant, size, className }))}
+        className={cn(
+          buttonVariants({ variant, size }),
+          groupedButtonClass,
+          className,
+        )}
         {...props}
       >
         {children}
@@ -100,7 +239,14 @@ export function Button({
       type={type ?? "button"}
       className={cn(
         buttonVariants({ variant, size }),
-        enableGlass && "rounded-full active:scale-100",
+        groupedButtonClass,
+        enableGlass && (useCapsuleShape ? "rounded-full" : ""),
+        enableGlass && "active:scale-100",
+        liquidGlass.active &&
+          isDenseMicroSize &&
+          variant !== "link" &&
+          variant !== "ghost" &&
+          "backdrop-blur-xs",
         className,
       )}
       {...props}
@@ -111,6 +257,9 @@ export function Button({
           surface={isTintedGlass ? "liquid" : "hybrid"}
           swell={!props.disabled}
           pull={!props.disabled}
+          {...(isTintedGlass
+            ? {}
+            : { optics: LIQUID_GLASS_BUTTON_CLEAR_OPTICS })}
         />
       ) : null}
       {children}
@@ -216,7 +365,7 @@ export function SegmentedControl<T extends string = string>({
         <GlassLayer
           surface="hybrid"
           swell={false}
-          optics={SEGMENTED_TRACK_OPTICS}
+          optics={LIQUID_GLASS_TRACK_OPTICS}
         />
       ) : null}
       {GlassLens ? <GlassLens value={value} surface="hybrid" /> : null}

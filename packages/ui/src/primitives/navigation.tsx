@@ -14,9 +14,12 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
-
-const TABS_TRACK_OPTICS = { pointerLight: false } as const;
+import {
+  LIQUID_GLASS_FIELD_OPTICS,
+  LIQUID_GLASS_OVERLAY_OPTICS,
+  LIQUID_GLASS_TRACK_OPTICS,
+  useLiquidGlassRuntime,
+} from "./liquid-glass-bridge.js";
 
 interface TabsValueContextValue {
   value: string | null;
@@ -141,7 +144,7 @@ export function TabsList({
           <GlassLayer
             surface="hybrid"
             swell={false}
-            optics={TABS_TRACK_OPTICS}
+            optics={LIQUID_GLASS_TRACK_OPTICS}
           />
         ) : null}
         {GlassLens ? (
@@ -420,7 +423,7 @@ export function SelectTrigger({
       {...(asChild !== undefined ? { asChild } : {})}
       className={cn(
         selectTriggerVariants({ variant, size }),
-        enableGlass && "relative isolate overflow-visible rounded-full",
+        enableGlass && "relative isolate overflow-visible",
         className,
       )}
       {...props}
@@ -431,6 +434,7 @@ export function SelectTrigger({
           material={variant === "default" ? "tinted" : "clear"}
           swell={false}
           pull={false}
+          optics={LIQUID_GLASS_FIELD_OPTICS}
         />
       ) : null}
       {children}
@@ -547,7 +551,12 @@ export function SelectContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="hybrid" floating swell={false} />
+          <GlassLayer
+            surface="hybrid"
+            floating
+            swell={false}
+            optics={LIQUID_GLASS_OVERLAY_OPTICS}
+          />
         ) : null}
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
@@ -691,7 +700,12 @@ export function DropdownMenuContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="hybrid" floating swell={false} />
+          <GlassLayer
+            surface="hybrid"
+            floating
+            swell={false}
+            optics={LIQUID_GLASS_OVERLAY_OPTICS}
+          />
         ) : null}
         {liquidGlass.active ? (
           <div
@@ -835,7 +849,12 @@ export function DropdownMenuSubContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="hybrid" floating swell={false} />
+          <GlassLayer
+            surface="hybrid"
+            floating
+            swell={false}
+            optics={LIQUID_GLASS_OVERLAY_OPTICS}
+          />
         ) : null}
         {liquidGlass.active ? (
           <div
