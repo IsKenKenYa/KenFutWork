@@ -79,6 +79,54 @@
   --kf-sidebar-width: 56px;
 }
 
+[data-kf-sidebar="rail"] [data-slot="conversation-item"] {
+  justify-content: center;
+  padding-inline: 6px;
+}
+
+[data-kf-sidebar="rail"] [data-slot="conversation-item-text"],
+[data-kf-sidebar="rail"] [data-slot="conversation-item-meta"],
+[data-kf-sidebar="rail"] [data-slot="conversation-item-actions"] {
+  display: none;
+}
+
+/* ── 对话流结构变体（文档流 / 卡片气泡） ── */
+[data-slot="message-item"] {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--kf-border);
+}
+
+[data-slot="message-item"]:last-child {
+  border-bottom: 0;
+}
+
+[data-slot="message-item"][data-role="user"] {
+  padding-inline: 12px;
+  border-radius: var(--kf-radius-md);
+  background-color: var(--kf-bg-alt);
+  border-bottom: 0;
+}
+
+[data-kf-chat="cards"] [data-slot="message-item"] {
+  padding: 12px 14px;
+  border: 1px solid var(--kf-border);
+  border-radius: var(--kf-radius-lg);
+  background-color: var(--kf-card);
+}
+
+[data-kf-chat="cards"] [data-slot="message-item"][data-role="user"] {
+  align-self: flex-end;
+  max-width: min(85%, var(--kf-measure));
+  border-color: color-mix(in oklab, var(--kf-primary) 26%, transparent);
+  background-color: var(--kf-accent);
+  color: var(--kf-fg);
+}
+
+[data-kf-chat="cards"] [data-slot="message-item"][data-role="assistant"] {
+  align-self: flex-start;
+  max-width: min(92%, var(--kf-measure));
+}
+
 /* ── 面板分割层次 ── */
 :root[data-kf-chrome="tonal"],
 [data-kf-chrome="tonal"] {
