@@ -322,7 +322,7 @@ export interface SegmentedControlProps<T extends string = string> {
   onValueChange: (value: T) => void;
   ariaLabel: string;
   size?: "sm" | "default";
-  className?: string;
+  className?: string | undefined;
 }
 
 export function SegmentedControl<T extends string = string>({
@@ -346,7 +346,7 @@ export function SegmentedControl<T extends string = string>({
       data-size={size}
       data-glass-host={useGlassLens ? "" : undefined}
       className={cn(
-        "inline-flex flex-wrap items-center gap-0.5 rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5",
+        "inline-flex shrink-0 flex-nowrap items-center gap-0.5 rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5",
         useGlassLens &&
           "relative isolate gap-1 rounded-full border-transparent bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70",
         className,
@@ -376,8 +376,12 @@ export function SegmentedControl<T extends string = string>({
             className={cn(
               "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--kf-radius-sm)] font-medium whitespace-nowrap transition-[background-color,color] duration-[var(--kf-duration-fast)] select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
               size === "sm"
-                ? "min-h-[var(--kf-control-h-xs)] px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3"
-                : "min-h-[var(--kf-control-h-sm)] px-3 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+                ? useGlassLens
+                  ? "h-7 min-h-[var(--kf-control-h-sm)] px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3.5"
+                  : "min-h-[var(--kf-control-h-xs)] px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3"
+                : useGlassLens
+                  ? "h-8 min-h-8 px-3 text-xs [&_svg:not([class*='size-'])]:size-3.5"
+                  : "min-h-[var(--kf-control-h-sm)] px-3 text-xs [&_svg:not([class*='size-'])]:size-3.5",
               useGlassLens
                 ? "rounded-full [[data-glass-moving]_&]:transition-none"
                 : "",

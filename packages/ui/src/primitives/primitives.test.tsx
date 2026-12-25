@@ -1174,4 +1174,51 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");
   });
+
+  it("SegmentedControl 强制单行 flex-nowrap，避免窄工具栏下换行撑破光学透镜胶囊", () => {
+    render(
+      <SegmentedControl
+        ariaLabel="画布视图切换"
+        size="sm"
+        value="canvas"
+        onValueChange={() => {}}
+        options={[
+          { value: "canvas", label: "画布" },
+          { value: "list", label: "列表" },
+          { value: "timeline", label: "剪辑" },
+        ]}
+      />,
+    );
+
+    const tablist = screen.getByRole("tablist", { name: "画布视图切换" });
+    expect(tablist.className).toContain("flex-nowrap");
+    expect(tablist.className).toContain("shrink-0");
+    expect(tablist.className).not.toContain("flex-wrap");
+
+    cleanup();
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    document.documentElement.setAttribute("data-kf-surface", "liquid");
+    render(
+      <SegmentedControl
+        ariaLabel="液态画布视图切换"
+        size="sm"
+        value="canvas"
+        onValueChange={() => {}}
+        options={[
+          { value: "canvas", label: "画布" },
+          { value: "list", label: "列表" },
+          { value: "timeline", label: "剪辑" },
+        ]}
+      />,
+    );
+    const glassTablist = screen.getByRole("tablist", {
+      name: "液态画布视图切换",
+    });
+    expect(glassTablist.hasAttribute("data-glass-host")).toBe(true);
+    expect(glassTablist.className).toContain("flex-nowrap");
+    expect(glassTablist.className).not.toContain("flex-wrap");
+
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+  });
 });
