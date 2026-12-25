@@ -104,6 +104,8 @@ fn desktop_runtime_env(data_dir: &Path, port: u16) -> Vec<(String, String)> {
         ("KENFUTWORK_SERVER_PORT".into(), port.to_string()),
         ("KENFUTWORK_CHECKPOINT_ROOT".into(), data_dir.join("checkpoints").to_string_lossy().to_string()),
         ("KENFUTWORK_SANDBOX_ROOT".into(), data_dir.join("sandbox").to_string_lossy().to_string()),
+        // 启用 Node 原生 V8 字节码编译缓存，大幅降低打包态与二次启动服务端模块解析耗时。
+        ("NODE_COMPILE_CACHE".into(), data_dir.join("cache").join("node-compile").to_string_lossy().to_string()),
     ]
 }
 
@@ -648,6 +650,10 @@ mod desktop_env_tests {
             get("KENFUTWORK_SANDBOX_ROOT"),
             data_dir.join("sandbox").to_string_lossy().to_string()
         );
+        assert_eq!(
+            get("NODE_COMPILE_CACHE"),
+            data_dir.join("cache").join("node-compile").to_string_lossy().to_string()
+        );
         // 基线不变
         assert_eq!(get("KENFUTWORK_SERVER_PORT"), "3002");
         assert_eq!(get("KENFUTWORK_EMBEDDED_PG"), "1");
@@ -672,7 +678,10 @@ mod desktop_env_tests {
             .iter()
             .any(|(k, v)| k == "KENFUTWORK_SANDBOX_ROOT" && v.ends_with("sandbox")));
         assert!(env.iter().all(|(k, _)| k != "KENFUTWORK_AUTH_DRIVER"));
-        assert_eq!(env.len(), 7);
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "NODE_COMPILE_CACHE" && v.ends_with("node-compile")));
+        assert_eq!(env.len(), 8);
     }
 
     /** OpenDesign 承载文件注入（§205）：白名单两键进 env，其余一律不进。 */
