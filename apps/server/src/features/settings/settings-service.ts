@@ -217,6 +217,55 @@ export function createSettingsService(options: {
   const governanceEnv = options.governanceEnv ?? {};
   const { repository } = options;
   const listeners = new Set<Parameters<SettingsService["onUpdated"]>[0]>();
+  // 单行短缓存（2s TTL + 写穿透失效）：启动突发期与并发驱动探测复用同一次主键查询，避免重复打库。
+  const ROW_CACHE_TTL_MS = 2_000;
+  const rowCache = new Map<
+    string,
+    {
+      expiresAt: number;
+      row: Awaited<ReturnType<NonNullable<typeof repository.findRow>>>;
+    }
+  >();
+  const rowInFlight = new Map<
+    string,
+    Promise<Awaited<ReturnType<NonNullable<typeof repository.findRow>>>>
+  >();
+  const rowVersion = new Map<string, number>();
+
+  const invalidateRowCache = (instanceId: string) => {
+    rowVersion.set(instanceId, (rowVersion.get(instanceId) ?? 0) + 1);
+    rowCache.delete(instanceId);
+    rowInFlight.delete(instanceId);
+  };
+
+  const readCachedRow = async (instanceId: string) => {
+    if (!repository.findRow) return undefined;
+    const cached = rowCache.get(instanceId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.row;
+    }
+    const existing = rowInFlight.get(instanceId);
+    if (existing) return existing;
+    const versionBeforeRead = rowVersion.get(instanceId) ?? 0;
+    const task = repository
+      .findRow(instanceId)
+      .then((row) => {
+        if ((rowVersion.get(instanceId) ?? 0) === versionBeforeRead) {
+          rowCache.set(instanceId, {
+            expiresAt: Date.now() + ROW_CACHE_TTL_MS,
+            row,
+          });
+        }
+        return row;
+      })
+      .finally(() => {
+        if (rowInFlight.get(instanceId) === task) {
+          rowInFlight.delete(instanceId);
+        }
+      });
+    rowInFlight.set(instanceId, task);
+    return task;
+  };
 
   async function requireInstance(
     actor: LocalActor,
@@ -237,9 +286,21 @@ export function createSettingsService(options: {
     instanceId: string,
   ) => {
     await requireInstance(actor, instanceId);
+    const cachedRow = repository.findRow
+      ? await readCachedRow(instanceId).catch(() => {
+          throw new SettingsServiceError(
+            "settings_read_failed",
+            "无法读取本地实例设置。",
+            500,
+          );
+        })
+      : undefined;
+    const storedDelay = repository.findRow
+      ? (cachedRow?.code_ui_reconnect_delay_ms ?? null)
+      : await repository.findCodeUiReconnectDelayMs(instanceId);
     return {
       reconnectDelayMs: clampCodeUiReconnectDelayMs(
-        (await repository.findCodeUiReconnectDelayMs(instanceId)) ??
+        storedDelay ??
           governanceEnv.codeUiReconnectDelayMs ??
           AGENT_GOVERNANCE_DEFAULTS.codeUiReconnectDelayMs,
       ),
@@ -251,57 +312,124 @@ export function createSettingsService(options: {
     instanceId: string,
   ): Promise<InstanceSettings> => {
     await requireInstance(actor, instanceId);
-    const [
-      storedModelDefaults,
-      storedModel,
-      storedRetries,
-      storedShell,
-      storedIndexEnabled,
-      storedIndexAutoNewFolder,
-      storedAutoCompact,
-      storedCodeAutoCommit,
-      storedRules,
-      storedCommands,
-      storedHooks,
-      storedSubagentMaxDepth,
-      storedSubagentMaxConcurrency,
-      storedSubagentMaxContinuations,
-      storedLlmRequestMaxRetries,
-      storedLlmInfiniteRetry,
-      storedExecuteTimeoutMs,
-      storedRuntimeGovernance,
-      storedTheme,
-      storedAppearance,
-      storedSubagentModelOverrides,
-    ] = await Promise.all([
-      repository.findModelDefaults(instanceId),
-      repository.findDefaultModel(instanceId),
-      repository.findAgentMaxRetries(instanceId),
-      repository.findTerminalShell(instanceId),
-      repository.findCodeIndexEnabled(instanceId),
-      repository.findCodeIndexAutoNewFolder(instanceId),
-      repository.findAutoCompactEnabled(instanceId),
-      repository.findCodeAutoCommitEnabled(instanceId),
-      repository.findUserRules(instanceId),
-      repository.findCommands(instanceId),
-      repository.findHooks(instanceId),
-      repository.findSubagentMaxDepth(instanceId),
-      repository.findSubagentMaxConcurrency(instanceId),
-      repository.findSubagentMaxContinuations(instanceId),
-      repository.findLlmRequestMaxRetries(instanceId),
-      repository.findLlmInfiniteRetry(instanceId),
-      repository.findExecuteTimeoutMs(instanceId),
-      repository.findRuntimeGovernance(instanceId),
-      repository.findTheme(instanceId),
-      repository.findAppearance(instanceId),
-      repository.findSubagentModelOverrides(instanceId),
-    ]).catch(() => {
-      throw new SettingsServiceError(
-        "settings_read_failed",
-        "无法读取本地实例设置。",
-        500,
-      );
-    });
+    let storedModelDefaults: unknown;
+    let storedModel: string | null;
+    let storedRetries: number | null;
+    let storedShell: InstanceSettings["terminalShell"] | null;
+    let storedIndexEnabled: boolean | null;
+    let storedIndexAutoNewFolder: boolean | null;
+    let storedAutoCompact: boolean | null;
+    let storedCodeAutoCommit: boolean | null;
+    let storedRules: { userRules: string; ruleEntries: string[] } | null;
+    let storedCommands: unknown;
+    let storedHooks: unknown;
+    let storedSubagentMaxDepth: number | null;
+    let storedSubagentMaxConcurrency: number | null;
+    let storedSubagentMaxContinuations: number | null;
+    let storedLlmRequestMaxRetries: number | null;
+    let storedLlmInfiniteRetry: boolean | null;
+    let storedExecuteTimeoutMs: number | null;
+    let storedRuntimeGovernance: unknown;
+    let storedTheme: InstanceSettings["theme"] | null;
+    let storedAppearance: unknown;
+    let storedSubagentModelOverrides: unknown;
+    let storedReconnectDelayMs: number | null;
+
+    if (repository.findRow) {
+      const row = await readCachedRow(instanceId).catch(() => {
+        throw new SettingsServiceError(
+          "settings_read_failed",
+          "无法读取本地实例设置。",
+          500,
+        );
+      });
+      storedModelDefaults = row?.model_defaults ?? null;
+      storedModel = row?.default_model ?? null;
+      storedRetries = row?.agent_max_retries ?? null;
+      storedShell = row?.terminal_shell ?? null;
+      storedIndexEnabled = row?.code_index_enabled ?? null;
+      storedIndexAutoNewFolder = row?.code_index_auto_new_folder ?? null;
+      storedAutoCompact = row?.auto_compact_enabled ?? null;
+      storedCodeAutoCommit = row?.code_auto_commit_enabled ?? null;
+      storedRules = row
+        ? {
+            userRules: row.user_rules ?? "",
+            ruleEntries: Array.isArray(row.rule_entries)
+              ? row.rule_entries.filter(
+                  (item): item is string =>
+                    typeof item === "string" && item.length > 0,
+                )
+              : [],
+          }
+        : null;
+      storedCommands = row?.commands ?? null;
+      storedHooks = row?.hooks ?? null;
+      storedSubagentMaxDepth = row?.subagent_max_depth ?? null;
+      storedSubagentMaxConcurrency = row?.subagent_max_concurrency ?? null;
+      storedSubagentMaxContinuations = row?.subagent_max_continuations ?? null;
+      storedLlmRequestMaxRetries = row?.llm_request_max_retries ?? null;
+      storedLlmInfiniteRetry = row?.llm_infinite_retry ?? null;
+      storedExecuteTimeoutMs = row?.execute_timeout_ms ?? null;
+      storedRuntimeGovernance = row?.runtime_governance ?? {};
+      storedTheme = row?.theme ?? null;
+      storedAppearance = row?.appearance ?? null;
+      storedSubagentModelOverrides = row?.subagent_model_overrides ?? {};
+      storedReconnectDelayMs = row?.code_ui_reconnect_delay_ms ?? null;
+    } else {
+      [
+        storedModelDefaults,
+        storedModel,
+        storedRetries,
+        storedShell,
+        storedIndexEnabled,
+        storedIndexAutoNewFolder,
+        storedAutoCompact,
+        storedCodeAutoCommit,
+        storedRules,
+        storedCommands,
+        storedHooks,
+        storedSubagentMaxDepth,
+        storedSubagentMaxConcurrency,
+        storedSubagentMaxContinuations,
+        storedLlmRequestMaxRetries,
+        storedLlmInfiniteRetry,
+        storedExecuteTimeoutMs,
+        storedRuntimeGovernance,
+        storedTheme,
+        storedAppearance,
+        storedSubagentModelOverrides,
+        storedReconnectDelayMs,
+      ] = await Promise.all([
+        repository.findModelDefaults(instanceId),
+        repository.findDefaultModel(instanceId),
+        repository.findAgentMaxRetries(instanceId),
+        repository.findTerminalShell(instanceId),
+        repository.findCodeIndexEnabled(instanceId),
+        repository.findCodeIndexAutoNewFolder(instanceId),
+        repository.findAutoCompactEnabled(instanceId),
+        repository.findCodeAutoCommitEnabled(instanceId),
+        repository.findUserRules(instanceId),
+        repository.findCommands(instanceId),
+        repository.findHooks(instanceId),
+        repository.findSubagentMaxDepth(instanceId),
+        repository.findSubagentMaxConcurrency(instanceId),
+        repository.findSubagentMaxContinuations(instanceId),
+        repository.findLlmRequestMaxRetries(instanceId),
+        repository.findLlmInfiniteRetry(instanceId),
+        repository.findExecuteTimeoutMs(instanceId),
+        repository.findRuntimeGovernance(instanceId),
+        repository.findTheme(instanceId),
+        repository.findAppearance(instanceId),
+        repository.findSubagentModelOverrides(instanceId),
+        repository.findCodeUiReconnectDelayMs(instanceId),
+      ]).catch(() => {
+        throw new SettingsServiceError(
+          "settings_read_failed",
+          "无法读取本地实例设置。",
+          500,
+        );
+      });
+    }
 
     // 只在无库值时问目录：已显式设置过的实例不额外付一次目录读
     const resolvedFallback =
@@ -368,9 +496,11 @@ export function createSettingsService(options: {
           : undefined,
         governanceEnv,
       ),
-      codeUiReconnectDelayMs: (
-        await getCodeUiTransportSettings(actor, instanceId)
-      ).reconnectDelayMs,
+      codeUiReconnectDelayMs: clampCodeUiReconnectDelayMs(
+        storedReconnectDelayMs ??
+          governanceEnv.codeUiReconnectDelayMs ??
+          AGENT_GOVERNANCE_DEFAULTS.codeUiReconnectDelayMs,
+      ),
       agentMaxRetries: clampMaxRunRetries(
         storedRetries ?? DEFAULT_MAX_RUN_RETRIES,
       ),
@@ -527,7 +657,8 @@ export function createSettingsService(options: {
           );
         });
 
-      // 回读真值：客户端拿到的是库里现在的事实，不是「我以为写成了什么」
+      // 写穿透立即递增版本并清除缓存与在途旧读，随后回读库中最新事实。
+      invalidateRowCache(instanceId);
       const result = await getSettings(actor, instanceId);
       const changedKeys = (
         Object.keys(patch) as Array<keyof InstanceSettingsPatch>

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import {
   type ApplicationErrorCode,
@@ -611,8 +612,17 @@ export async function registerPluginRoutes(
       if (!asset) {
         return sendError(reply, "plugin_asset_not_found", "资源不存在。", 404);
       }
+      const etag = `W/"${asset.content.byteLength}-${createHash("sha1").update(asset.content).digest("hex").slice(0, 16)}"`;
+      if (request.headers["if-none-match"] === etag) {
+        return reply
+          .code(304)
+          .header("etag", etag)
+          .header("cache-control", "no-cache")
+          .send();
+      }
       return reply
         .code(200)
+        .header("etag", etag)
         .header("cache-control", "no-cache")
         .type(asset.contentType)
         .send(asset.content);

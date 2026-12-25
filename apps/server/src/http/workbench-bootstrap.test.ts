@@ -85,4 +85,52 @@ describe("GET /api/workbench/bootstrap", () => {
     expect(body.voiceSettings).toBeNull();
     expect(body.workspaces).toBeNull();
   });
+
+  it("注入领域服务时直调进程内实现，不触发对应路由的 app.inject", async () => {
+    const app = Fastify();
+    const actor = {
+      instanceId: "11111111-1111-4111-8111-111111111111",
+      accessClientId: "desktop",
+    };
+    let injectHits = 0;
+    for (const path of [
+      "/api/instance",
+      "/api/instance/settings",
+      "/api/plugins",
+      "/api/code-ui/workspaces",
+    ]) {
+      app.get(path, async () => {
+        injectHits += 1;
+        return {};
+      });
+    }
+    await registerWorkbenchBootstrapRoutes(app, {
+      localAccess: { authenticate: async () => actor },
+      direct: {
+        localInstance: {
+          resolve: async () => ({
+            instanceId: actor.instanceId,
+            mode: "desktop" as const,
+            dataDir: "/kfw-direct-test",
+            listenAddress: "127.0.0.1:3001",
+          }),
+        } as never,
+        codeUi: {
+          listWorkspaces: async () => [],
+        } as never,
+      },
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/workbench/bootstrap",
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.instance.dataDir).toBe("/kfw-direct-test");
+    expect(body.workspaces).toEqual([]);
+    // instance 与 workspaces 走直调，只有未注入的 settings/plugins 才走回退路由
+    expect(injectHits).toBe(2);
+    await app.close();
+  });
 });

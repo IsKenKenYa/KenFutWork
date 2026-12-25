@@ -1071,4 +1071,46 @@ describe("实例归属与本机访问治理", () => {
       "https://skills.example.com/market.json",
     ]);
   });
+
+  it("真实仓储读取全量设置仅执行 1 条 SQL，命中短缓存零查询且更新后立即写穿透失效", async () => {
+    let defaultModel = "gpt-4.1";
+    const { calls, runner } = createRunner((text) => {
+      if (text.includes("from public.instance_settings")) {
+        return {
+          rowCount: 1,
+          rows: [{ default_model: defaultModel, theme: "dark" }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    });
+    const service = createSettingsService({
+      localInstance,
+      repository: createSettingsRepository(createPersistenceFromRunner(runner)),
+    });
+
+    const first = await service.getInstanceSettings(ACTOR, INSTANCE_ID);
+    expect(first.defaultModel).toBe("gpt-4.1");
+    expect(first.theme).toBe("dark");
+    const selectCountAfterFirst = calls.filter((c) =>
+      c.text.toLowerCase().includes("select"),
+    ).length;
+    expect(selectCountAfterFirst).toBe(1);
+
+    // 紧接着二次读取与读取传输设置均命中缓存，零新增 SQL。
+    await service.getInstanceSettings(ACTOR, INSTANCE_ID);
+    await service.getCodeUiTransportSettings(ACTOR, INSTANCE_ID);
+    expect(
+      calls.filter((c) => c.text.toLowerCase().includes("select")).length,
+    ).toBe(1);
+
+    // 更新后立即失效缓存并回读新值。
+    defaultModel = "claude-sonnet-4";
+    const updated = await service.updateInstanceSettings(ACTOR, INSTANCE_ID, {
+      defaultModel: "claude-sonnet-4",
+    });
+    expect(updated.defaultModel).toBe("claude-sonnet-4");
+    expect(
+      calls.filter((c) => c.text.toLowerCase().includes("select")).length,
+    ).toBe(2);
+  });
 });

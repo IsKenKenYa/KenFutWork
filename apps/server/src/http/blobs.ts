@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import { extname } from "node:path";
 
 import type { FastifyInstance } from "fastify";
@@ -116,7 +117,13 @@ export async function registerBlobRoutes(
 
     try {
       const info = await stat(absolute);
+      if (!info.isFile()) {
+        return reply.code(404).send({ error: "Object not found." });
+      }
       const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+      const contentType =
+        CONTENT_TYPES[extname(absolute).toLowerCase()] ??
+        "application/octet-stream";
       if (ifNoneMatch === etag) {
         return reply
           .code(304)
@@ -124,16 +131,75 @@ export async function registerBlobRoutes(
           .header("cache-control", cacheControl)
           .send();
       }
-      const body = await readFile(absolute);
+      const rangeHeader = request.headers.range;
+      // 弱 ETag 不满足 RFC 9110 §13.1.5 的 If-Range 强验证条件；带 If-Range 时回落完整 200。
+      if (
+        !request.headers["if-range"] &&
+        typeof rangeHeader === "string" &&
+        rangeHeader.startsWith("bytes=")
+      ) {
+        const match = /^bytes=(\d*)-(\d*)$/u.exec(rangeHeader.trim());
+        // 多段区间（逗号分隔）或不支持的语法按 RFC 9110 §14.1.2 忽略 Range 回落完整 200。
+        if (match) {
+          const rawStart = match[1] ?? "";
+          const rawEnd = match[2] ?? "";
+          if (rawStart !== "" || rawEnd !== "") {
+            let start: number;
+            let end: number;
+            if (rawStart === "") {
+              const suffixLength = Number.parseInt(rawEnd, 10);
+              if (
+                !Number.isFinite(suffixLength) ||
+                suffixLength <= 0 ||
+                info.size === 0
+              ) {
+                return reply
+                  .code(416)
+                  .header("content-range", `bytes */${info.size}`)
+                  .send();
+              }
+              start = Math.max(0, info.size - suffixLength);
+              end = info.size - 1;
+            } else {
+              start = Number.parseInt(rawStart, 10);
+              end =
+                rawEnd === ""
+                  ? info.size - 1
+                  : Math.min(Number.parseInt(rawEnd, 10), info.size - 1);
+            }
+            if (
+              !Number.isFinite(start) ||
+              !Number.isFinite(end) ||
+              start < 0 ||
+              start >= info.size ||
+              end < start
+            ) {
+              return reply
+                .code(416)
+                .header("content-range", `bytes */${info.size}`)
+                .send();
+            }
+            const chunkLength = end - start + 1;
+            return reply
+              .code(206)
+              .header("content-type", contentType)
+              .header("accept-ranges", "bytes")
+              .header("content-range", `bytes ${start}-${end}/${info.size}`)
+              .header("content-length", String(chunkLength))
+              .header("etag", etag)
+              .header("cache-control", cacheControl)
+              .send(createReadStream(absolute, { start, end }));
+          }
+        }
+      }
+
       return reply
-        .header(
-          "content-type",
-          CONTENT_TYPES[extname(absolute).toLowerCase()] ??
-            "application/octet-stream",
-        )
+        .header("content-type", contentType)
+        .header("accept-ranges", "bytes")
+        .header("content-length", String(info.size))
         .header("etag", etag)
         .header("cache-control", cacheControl)
-        .send(body);
+        .send(createReadStream(absolute));
     } catch {
       return reply.code(404).send({ error: "Object not found." });
     }

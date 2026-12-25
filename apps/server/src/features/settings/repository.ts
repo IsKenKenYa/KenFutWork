@@ -8,11 +8,39 @@ import type {
 
 import type { PersistenceService } from "../persistence/types.js";
 
+export type InstanceSettingsRow = {
+  model_defaults: unknown;
+  default_model: string | null;
+  agent_max_retries: number | null;
+  terminal_shell: TerminalShellId | null;
+  code_index_enabled: boolean | null;
+  code_index_auto_new_folder: boolean | null;
+  auto_compact_enabled: boolean | null;
+  code_auto_commit_enabled: boolean | null;
+  user_rules: string | null;
+  rule_entries: unknown;
+  commands: unknown;
+  hooks: unknown;
+  subagent_max_depth: number | null;
+  subagent_max_concurrency: number | null;
+  subagent_max_continuations: number | null;
+  llm_request_max_retries: number | null;
+  llm_infinite_retry: boolean | null;
+  execute_timeout_ms: number | null;
+  runtime_governance: unknown;
+  theme: ThemePreference | null;
+  appearance: unknown;
+  subagent_model_overrides: unknown;
+  code_ui_reconnect_delay_ms: number | null;
+};
+
 /**
  * settings 聚合的数据访问（`instance_settings`）。
  * 表以 `instance_id` 为主键，故 upsert 天然是「一实例一行」。
  */
 export interface SettingsOperations {
+  /** 单次主键查询读取整行设置，避免读全量设置时触发 22 条 SQL 挤爆连接池。 */
+  findRow?(instanceId: string): Promise<InstanceSettingsRow | null>;
   findModelDefaults(instanceId: string): Promise<unknown>;
   upsertModelDefaults(instanceId: string, value: ModelDefaults): Promise<void>;
   findSubagentModelOverrides(instanceId: string): Promise<unknown>;
@@ -141,6 +169,36 @@ function createSettingsOperations(
   persistence: Pick<PersistenceService, "forInstance">,
 ): SettingsOperations {
   return {
+    async findRow(instanceId) {
+      return persistence.forInstance(instanceId).queryOne<InstanceSettingsRow>(
+        `select
+           model_defaults,
+           default_model,
+           agent_max_retries,
+           terminal_shell,
+           code_index_enabled,
+           code_index_auto_new_folder,
+           auto_compact_enabled,
+           code_auto_commit_enabled,
+           user_rules,
+           rule_entries,
+           commands,
+           hooks,
+           subagent_max_depth,
+           subagent_max_concurrency,
+           subagent_max_continuations,
+           llm_request_max_retries,
+           llm_infinite_retry,
+           execute_timeout_ms,
+           runtime_governance,
+           theme,
+           appearance,
+           subagent_model_overrides,
+           code_ui_reconnect_delay_ms
+         from public.instance_settings
+         where instance_id = :instance`,
+      );
+    },
     async findModelDefaults(instanceId) {
       const row = await persistence
         .forInstance(instanceId)

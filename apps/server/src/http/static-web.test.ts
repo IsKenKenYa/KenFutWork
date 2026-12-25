@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { registerStaticWebRoutes } from "./static-web.js";
@@ -134,6 +135,53 @@ describe("静态 UI 托管：缓存头", () => {
       url: "/../secret.txt",
     });
     expect(traversal.statusCode).toBe(404);
+
+    // 可压缩文本静态分片支持 br/gzip 协商、Vary 与压缩态 ETag/304
+    const bigChunk = `export const payload = "${"a".repeat(4096)}";\n`;
+    await writeFile(
+      join(dir, "_next", "static", "chunks", "big-chunk.js"),
+      bigChunk,
+    );
+    const brRes = await app.inject({
+      method: "GET",
+      url: "/_next/static/chunks/big-chunk.js",
+      headers: { "accept-encoding": "gzip, br" },
+    });
+    expect(brRes.statusCode).toBe(200);
+    expect(brRes.headers["content-encoding"]).toBe("br");
+    expect(brRes.headers.vary).toBe("Accept-Encoding");
+    expect(brRes.rawPayload.byteLength).toBeLessThan(bigChunk.length / 4);
+    expect(brotliDecompressSync(brRes.rawPayload).toString("utf8")).toBe(
+      bigChunk,
+    );
+
+    const br304 = await app.inject({
+      method: "GET",
+      url: "/_next/static/chunks/big-chunk.js",
+      headers: {
+        "accept-encoding": "br",
+        "if-none-match": String(brRes.headers.etag),
+      },
+    });
+    expect(br304.statusCode).toBe(304);
+
+    const gzRes = await app.inject({
+      method: "GET",
+      url: "/_next/static/chunks/big-chunk.js",
+      headers: { "accept-encoding": "br;q=0, gzip;q=0.8" },
+    });
+    expect(gzRes.statusCode).toBe(200);
+    expect(gzRes.headers["content-encoding"]).toBe("gzip");
+    expect(gunzipSync(gzRes.rawPayload).toString("utf8")).toBe(bigChunk);
+
+    const rejectedRes = await app.inject({
+      method: "GET",
+      url: "/_next/static/chunks/big-chunk.js",
+      headers: { "accept-encoding": "br;q=0, gzip;q=0" },
+    });
+    expect(rejectedRes.statusCode).toBe(200);
+    expect(rejectedRes.headers["content-encoding"]).toBeUndefined();
+    expect(rejectedRes.body).toBe(bigChunk);
 
     await app.close();
   });

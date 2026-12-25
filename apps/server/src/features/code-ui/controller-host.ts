@@ -56,19 +56,34 @@ export function createCodeUiWindowController(options: {
     return { records, sources };
   };
   const readRecords = async (source: CodeUiControllerSource) => {
-    const { sources, records } = await readSources();
-    if (!sources.has(source.workspaceIdentity))
+    // 仅查询目标 projectId 的根会话，避免每次刷新单项目任务列表都全表扫描所有项目的 state JSONB。
+    const [projects, records] = await Promise.all([
+      options.listWorkspaces(),
+      options.repository.list(options.instanceId, source.projectId),
+    ]);
+    const activeProject = projects.find(
+      (project) => project.projectId === source.projectId,
+    );
+    if (!activeProject) {
       throw new CodeUiRepositoryError(
         "not_found",
         "Controller来源已经移除或归档。",
       );
-    return records.filter(
+    }
+    const matching = records.filter(
       (record) =>
         record.project_id === source.projectId &&
         record.root_directory === source.rootDirectory &&
         !record.deleted_at &&
         !record.parent_session_id,
     );
+    if (activeProject.path !== source.rootDirectory && matching.length === 0) {
+      throw new CodeUiRepositoryError(
+        "not_found",
+        "Controller来源已经移除或归档。",
+      );
+    }
+    return matching;
   };
   const taskMeta = (
     source: CodeUiControllerSource,

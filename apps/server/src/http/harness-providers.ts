@@ -31,28 +31,27 @@ export function registerHarnessProviderRoutes(
     if (refresh === "1" || refresh === "true") {
       clearCliProbeCache();
     }
-    const providers = [];
-    for (const provider of deps.list()) {
-      if (provider.listAgents) {
-        let agents: Awaited<
-          ReturnType<NonNullable<RegisteredHarnessProvider["listAgents"]>>
-        >;
-        try {
-          agents = await provider.listAgents({
-            instanceId: actor.instanceId,
-          });
-        } catch (error) {
-          request.log.warn(
-            {
-              providerId: provider.id,
-              err: error instanceof Error ? error.message : String(error),
-            },
-            "探测外部 Harness 驱动失败，已跳过该来源。",
-          );
-          continue;
-        }
-        for (const agent of agents) {
-          providers.push(
+    const providerGroups = await Promise.all(
+      deps.list().map(async (provider) => {
+        if (provider.listAgents) {
+          let agents: Awaited<
+            ReturnType<NonNullable<RegisteredHarnessProvider["listAgents"]>>
+          >;
+          try {
+            agents = await provider.listAgents({
+              instanceId: actor.instanceId,
+            });
+          } catch (error) {
+            request.log.warn(
+              {
+                providerId: provider.id,
+                err: error instanceof Error ? error.message : String(error),
+              },
+              "探测外部 Harness 驱动失败，已跳过该来源。",
+            );
+            return [];
+          }
+          return agents.map((agent) =>
             registeredHarnessProviderSummarySchema.parse({
               id: agent.agentRef,
               agentRef: agent.agentRef,
@@ -79,27 +78,29 @@ export function registerHarnessProviderRoutes(
             }),
           );
         }
-        continue;
-      }
-      providers.push(
-        registeredHarnessProviderSummarySchema.parse({
-          id: provider.id,
-          agentRef: provider.id,
-          providerId: provider.id,
-          displayName: provider.displayName,
-          capabilities: provider.capabilities,
-          iconKind:
-            provider.iconKind ??
-            (provider.id === "first-party"
-              ? "first-party"
-              : provider.id === "pi-rpc"
-                ? "pi"
-                : "generic"),
-          ...(provider.authModes ? { authModes: [...provider.authModes] } : {}),
-          available: true,
-        }),
-      );
-    }
+        return [
+          registeredHarnessProviderSummarySchema.parse({
+            id: provider.id,
+            agentRef: provider.id,
+            providerId: provider.id,
+            displayName: provider.displayName,
+            capabilities: provider.capabilities,
+            iconKind:
+              provider.iconKind ??
+              (provider.id === "first-party"
+                ? "first-party"
+                : provider.id === "pi-rpc"
+                  ? "pi"
+                  : "generic"),
+            ...(provider.authModes
+              ? { authModes: [...provider.authModes] }
+              : {}),
+            available: true,
+          }),
+        ];
+      }),
+    );
+    const providers = providerGroups.flat();
     return harnessProviderListResponseSchema.parse({ providers });
   });
 }

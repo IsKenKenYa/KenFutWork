@@ -473,7 +473,10 @@ export function createCodeUiPlugin(): PluginDefinition {
           ),
         });
         await ctx.get("codeUi").initialize();
-        await autoArchiveTasks();
+        // 自动归档属于后台维护扫描，放后台执行不阻塞端口监听与首屏响应。
+        void autoArchiveTasks().catch((error: unknown) => {
+          console.warn("[code-ui] 启动期自动归档扫描失败：", error);
+        });
       });
       const permissions = ctx.get("permissions");
       const userInputs = ctx.get("codeUi").userInputs;

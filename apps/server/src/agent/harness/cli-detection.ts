@@ -31,9 +31,25 @@ interface CacheEntry {
 }
 
 const probeCache = new Map<string, CacheEntry>();
+const inFlightProbes = new Map<string, Promise<DetectedCli | null>>();
+const SEARCH_DIRS_CACHE_TTL_MS = 30_000;
+let cacheGeneration = 0;
+let searchDirsCache: {
+  key: string;
+  expiresAt: number;
+  dirs: string[];
+} | null = null;
+let searchDirsInFlight: {
+  key: string;
+  promise: Promise<string[]>;
+} | null = null;
 
 export function clearCliProbeCache(): void {
+  cacheGeneration += 1;
   probeCache.clear();
+  inFlightProbes.clear();
+  searchDirsCache = null;
+  searchDirsInFlight = null;
 }
 
 /** 从 nvm-windows / POSIX nvm 目录枚举所有已安装 Node 版本的 bin 目录（新版本优先）。 */
@@ -87,36 +103,79 @@ function compareVersionNames(left: string, right: string): number {
   return 0;
 }
 
-/** 构造包含 PATH、常见本机安装目录与 nvm 各版本的搜索目录清单。 */
+/** 构造包含 PATH、常见本机安装目录与 nvm 各版本的搜索目录清单（默认进程环境 30s 复用）。 */
 export async function buildCliSearchDirs(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string[]> {
-  const home = env.USERPROFILE || env.HOME || homedir();
-  const raw = [
-    ...(env.PATH || env.Path || "").split(delimiter),
-    join(home, ".local", "bin"),
-    join(home, "bin"),
-    join(home, ".bun", "bin"),
-    join(home, ".cargo", "bin"),
-    ...(process.platform === "win32"
-      ? [
-          join(env.APPDATA ?? join(home, "AppData", "Roaming"), "npm"),
-          join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Programs"),
-        ]
-      : ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]),
-    ...(await listNvmBinDirs(env)),
-  ];
-  const deduped: string[] = [];
-  const seen = new Set<string>();
-  for (const item of raw) {
-    const trimmed = item.trim();
-    if (!trimmed) continue;
-    const key = process.platform === "win32" ? trimmed.toLowerCase() : trimmed;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    deduped.push(trimmed);
+  const isDefaultEnv = env === process.env;
+  const cacheKey = isDefaultEnv
+    ? `${env.PATH ?? env.Path ?? ""}\0${env.NVM_DIR ?? ""}\0${env.NVM_HOME ?? ""}`
+    : "";
+  if (
+    isDefaultEnv &&
+    searchDirsCache &&
+    searchDirsCache.key === cacheKey &&
+    searchDirsCache.expiresAt > Date.now()
+  ) {
+    return searchDirsCache.dirs;
   }
-  return deduped;
+  if (isDefaultEnv && searchDirsInFlight?.key === cacheKey) {
+    return searchDirsInFlight.promise;
+  }
+
+  const generation = cacheGeneration;
+  const compute = async (): Promise<string[]> => {
+    const home = env.USERPROFILE || env.HOME || homedir();
+    const raw = [
+      ...(env.PATH || env.Path || "").split(delimiter),
+      join(home, ".local", "bin"),
+      join(home, "bin"),
+      join(home, ".bun", "bin"),
+      join(home, ".cargo", "bin"),
+      ...(process.platform === "win32"
+        ? [
+            join(env.APPDATA ?? join(home, "AppData", "Roaming"), "npm"),
+            join(
+              env.LOCALAPPDATA ?? join(home, "AppData", "Local"),
+              "Programs",
+            ),
+          ]
+        : ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]),
+      ...(await listNvmBinDirs(env)),
+    ];
+    const deduped: string[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      const key =
+        process.platform === "win32" ? trimmed.toLowerCase() : trimmed;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!isDefaultEnv || existsSync(trimmed)) {
+        deduped.push(trimmed);
+      }
+    }
+    if (isDefaultEnv && generation === cacheGeneration) {
+      searchDirsCache = {
+        key: cacheKey,
+        expiresAt: Date.now() + SEARCH_DIRS_CACHE_TTL_MS,
+        dirs: deduped,
+      };
+    }
+    return deduped;
+  };
+
+  if (!isDefaultEnv) {
+    return compute();
+  }
+  const promise = compute().finally(() => {
+    if (searchDirsInFlight?.promise === promise) {
+      searchDirsInFlight = null;
+    }
+  });
+  searchDirsInFlight = { key: cacheKey, promise };
+  return promise;
 }
 
 async function isExecutableFile(filePath: string): Promise<boolean> {
@@ -223,7 +282,7 @@ function candidateNames(name: string): string[] {
 export async function probeCliVersion(
   launch: Pick<DetectedCli, "command" | "prefixArgs" | "extraEnv">,
   versionArgs: readonly string[] = ["--version"],
-  timeoutMs = 5_000,
+  timeoutMs = 2_500,
 ): Promise<string | undefined> {
   return new Promise((resolveVersion) => {
     execFile(
@@ -273,67 +332,87 @@ export async function findLocalCli(
   const cached = probeCache.get(cacheKey);
   if (ttl > 0 && cached && cached.expiresAt > Date.now()) return cached.result;
 
-  let foundPath: string | null = null;
-  let searchNames: readonly string[] = options.names;
-  if (options.explicitPath?.trim()) {
-    const candidate = options.explicitPath.trim();
-    if (await isExecutableFile(candidate)) {
-      foundPath = candidate;
-    } else if (!isAbsolute(candidate)) {
-      searchNames = [candidate, ...options.names];
-    }
+  const useSingleFlight = ttl > 0 && env === process.env;
+  if (useSingleFlight) {
+    const existing = inFlightProbes.get(cacheKey);
+    if (existing) return existing;
   }
 
-  if (!foundPath) {
-    const searchDirs = await buildCliSearchDirs(env);
-    outer: for (const rawName of searchNames) {
-      if (isAbsolute(rawName)) {
-        if (await isExecutableFile(rawName)) {
-          if (
-            !options.requireCompiledOutsideApp ||
-            (await isCompiledProgramOutsideApp(rawName))
-          ) {
-            foundPath = rawName;
-            break;
-          }
-        }
-        continue;
-      }
-      const variants = candidateNames(rawName);
-      for (const dir of searchDirs) {
-        for (const variant of variants) {
-          const candidate = join(dir, variant);
-          if (!(await isExecutableFile(candidate))) continue;
-          if (
-            options.requireCompiledOutsideApp &&
-            !(await isCompiledProgramOutsideApp(candidate))
-          ) {
-            continue;
-          }
-          foundPath = candidate;
-          break outer;
-        }
+  const generation = cacheGeneration;
+  const runProbe = async (): Promise<DetectedCli | null> => {
+    let foundPath: string | null = null;
+    let searchNames: readonly string[] = options.names;
+    if (options.explicitPath?.trim()) {
+      const candidate = options.explicitPath.trim();
+      if (await isExecutableFile(candidate)) {
+        foundPath = candidate;
+      } else if (!isAbsolute(candidate)) {
+        searchNames = [candidate, ...options.names];
       }
     }
-  }
 
-  let result: DetectedCli | null = null;
-  if (foundPath) {
-    const launch = await resolveWindowsShimLaunch(foundPath);
-    const version = options.probeVersion
-      ? await probeCliVersion(launch)
-      : undefined;
-    result = {
-      binaryPath: foundPath,
-      command: launch.command,
-      prefixArgs: launch.prefixArgs,
-      ...(launch.extraEnv ? { extraEnv: launch.extraEnv } : {}),
-      ...(version ? { version } : {}),
-    };
-  }
+    if (!foundPath) {
+      const searchDirs = await buildCliSearchDirs(env);
+      outer: for (const rawName of searchNames) {
+        if (isAbsolute(rawName)) {
+          if (await isExecutableFile(rawName)) {
+            if (
+              !options.requireCompiledOutsideApp ||
+              (await isCompiledProgramOutsideApp(rawName))
+            ) {
+              foundPath = rawName;
+              break;
+            }
+          }
+          continue;
+        }
+        const variants = candidateNames(rawName);
+        for (const dir of searchDirs) {
+          for (const variant of variants) {
+            const candidate = join(dir, variant);
+            if (!(await isExecutableFile(candidate))) continue;
+            if (
+              options.requireCompiledOutsideApp &&
+              !(await isCompiledProgramOutsideApp(candidate))
+            ) {
+              continue;
+            }
+            foundPath = candidate;
+            break outer;
+          }
+        }
+      }
+    }
 
-  if (ttl > 0) {
-    probeCache.set(cacheKey, { expiresAt: Date.now() + ttl, result });
+    let result: DetectedCli | null = null;
+    if (foundPath) {
+      const launch = await resolveWindowsShimLaunch(foundPath);
+      const version = options.probeVersion
+        ? await probeCliVersion(launch)
+        : undefined;
+      result = {
+        binaryPath: foundPath,
+        command: launch.command,
+        prefixArgs: launch.prefixArgs,
+        ...(launch.extraEnv ? { extraEnv: launch.extraEnv } : {}),
+        ...(version ? { version } : {}),
+      };
+    }
+
+    if (ttl > 0 && generation === cacheGeneration) {
+      probeCache.set(cacheKey, { expiresAt: Date.now() + ttl, result });
+    }
+    return result;
+  };
+
+  if (!useSingleFlight) {
+    return runProbe();
   }
-  return result;
+  const task = runProbe().finally(() => {
+    if (inFlightProbes.get(cacheKey) === task) {
+      inFlightProbes.delete(cacheKey);
+    }
+  });
+  inFlightProbes.set(cacheKey, task);
+  return task;
 }
