@@ -4,6 +4,7 @@ import {
   createDemoCanvasDocument,
   createDemoNodeRegistry,
 } from "../src/demo/KenFutCanvasDemo.js";
+import { resolveCanvasHdScale } from "../src/engine/context.js";
 import { KenFutCanvas } from "../src/engine/KenFutCanvas.js";
 import { createCanvasStore } from "../src/engine/store.js";
 import { ToolRail } from "../src/engine/ToolRail.js";
@@ -428,5 +429,88 @@ describe("左侧工具栏", () => {
       store.getState().document.nodes.find((n) => n.id === textNode.id)?.data
         .params?.textType,
     ).toBe("script");
+  });
+
+  it("高倍缩放分档重采样具备滞回边界，且停稳后激活节点高清占位并在回落至 1× 时恢复自然流", () => {
+    // 纯函数分档与滞回验证
+    expect(resolveCanvasHdScale(0, 1)).toBe(1);
+    expect(resolveCanvasHdScale(Number.NaN, 2)).toBe(1);
+    expect(resolveCanvasHdScale(1.0, 1)).toBe(1);
+    expect(resolveCanvasHdScale(1.15, 1)).toBe(1);
+    expect(resolveCanvasHdScale(1.2, 1)).toBe(2);
+    expect(resolveCanvasHdScale(1.1, 2)).toBe(2);
+    expect(resolveCanvasHdScale(1.05, 2)).toBe(1);
+    expect(resolveCanvasHdScale(2.0, 2)).toBe(2);
+    expect(resolveCanvasHdScale(2.1, 2)).toBe(2.5);
+    expect(resolveCanvasHdScale(2.0, 2.5)).toBe(2.5);
+    expect(resolveCanvasHdScale(1.9, 2.5)).toBe(2);
+    expect(resolveCanvasHdScale(1.0, 2.5)).toBe(1);
+
+    vi.useFakeTimers();
+    const { registry, store } = setup();
+    const textNode = store
+      .getState()
+      .document.nodes.find((n) => n.type === "text");
+    if (!textNode) throw new Error("demo 文档缺少 text 节点");
+
+    const offsetHeightSpy = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("kfc-node__surface") ? 208 : 0;
+      });
+    try {
+      render(
+        <div style={{ width: 960, height: 600 }}>
+          <KenFutCanvas store={store} registry={registry} />
+        </div>,
+      );
+
+      const canvasRoot = screen.getByTestId("kenfut-canvas-root");
+      const nodeEl = screen.getByTestId(`kenfut-node-${textNode.id}`);
+      expect(canvasRoot.getAttribute("data-hd-scale")).toBeNull();
+      expect(nodeEl.classList.contains("kfc-node--hd")).toBe(false);
+      expect(nodeEl.style.height).toBe("");
+
+      // 缩放至 250%：手势期间不立刻切档，停稳 120ms 后切换至 2.5× 高清档位并锁定外层 1× 高度
+      act(() => {
+        store.getState().setViewport({ x: 40, y: 40, zoom: 2.5 });
+      });
+      expect(canvasRoot.getAttribute("data-hd-scale")).toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(140);
+      });
+      expect(canvasRoot.getAttribute("data-hd-scale")).toBe("2.5");
+      expect(nodeEl.getAttribute("data-hd-scale")).toBe("2.5");
+      expect(nodeEl.classList.contains("kfc-node--hd")).toBe(true);
+      expect(nodeEl.style.height).toBe("208px");
+      expect(nodeEl.style.getPropertyValue("--kfc-hd-scale")).toBe("2.5");
+
+      // 缩放至 150%：停稳后切换至 2× 档位
+      act(() => {
+        store.getState().setViewport({ x: 40, y: 40, zoom: 1.5 });
+      });
+      act(() => {
+        vi.advanceTimersByTime(140);
+      });
+      expect(canvasRoot.getAttribute("data-hd-scale")).toBe("2");
+      expect(nodeEl.getAttribute("data-hd-scale")).toBe("2");
+      expect(nodeEl.classList.contains("kfc-node--hd")).toBe(true);
+
+      // 回到 100%：恢复自然流布局，移除高清类与内联高度
+      act(() => {
+        store.getState().setViewport({ x: 0, y: 0, zoom: 1.0 });
+      });
+      act(() => {
+        vi.advanceTimersByTime(140);
+      });
+      expect(canvasRoot.getAttribute("data-hd-scale")).toBeNull();
+      expect(nodeEl.getAttribute("data-hd-scale")).toBeNull();
+      expect(nodeEl.classList.contains("kfc-node--hd")).toBe(false);
+      expect(nodeEl.style.height).toBe("");
+    } finally {
+      offsetHeightSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

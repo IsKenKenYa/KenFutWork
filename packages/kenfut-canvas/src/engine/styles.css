@@ -388,6 +388,34 @@
   overflow: visible;
 }
 
+.kfc-node__surface {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+@supports (zoom: 2) {
+  .kfc-node--hd > .kfc-node__surface {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+  }
+
+  .kfc-node--hd[data-hd-scale="2"] > .kfc-node__surface {
+    width: 200%;
+    zoom: 2;
+    transform: scale(0.5);
+  }
+
+  .kfc-node--hd[data-hd-scale="2.5"] > .kfc-node__surface {
+    width: 250%;
+    zoom: 2.5;
+    transform: scale(0.4);
+  }
+}
+
 .kfc-node[data-category="input"] {
   --kfc-cat: var(--kfc-cat-input);
 }
@@ -2667,8 +2695,10 @@ span.kfc-edge-label {
 
 [data-kfc-host-linked="true"][data-kfc-surface="frosted"] .kfc-node__card,
 [data-kfc-host-linked="true"][data-kfc-surface="liquid"] .kfc-node__card {
-  backdrop-filter: saturate(185%) blur(var(--kfc-blur, 18px));
-  -webkit-backdrop-filter: saturate(185%) blur(var(--kfc-blur, 18px));
+  backdrop-filter: saturate(185%)
+    blur(calc(var(--kfc-blur, 18px) / var(--kfc-hd-scale, 1)));
+  -webkit-backdrop-filter: saturate(185%)
+    blur(calc(var(--kfc-blur, 18px) / var(--kfc-hd-scale, 1)));
 }
 
 [data-kfc-host-linked="true"][data-kfc-surface="frosted"]

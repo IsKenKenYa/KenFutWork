@@ -45,6 +45,39 @@ export interface CanvasEngineContextValue {
   renderSelect?: CanvasSelectRenderer;
 }
 
+export type CanvasHdScale = 1 | 2 | 2.5;
+
+/**
+ * 画布高倍缩放分档重采样倍率（带滞回区间，防止缩放边界抖动）：
+ * - <= 1.15× 维持 1× 零额外开销；
+ * - > 1.15× 升至 2×；> 2.05× 升至 2.5×，让 WebKit / Blink 按放大后的真实密度矢量重绘节点 DOM。
+ */
+export function resolveCanvasHdScale(
+  zoom: number,
+  current: CanvasHdScale,
+): CanvasHdScale {
+  if (!Number.isFinite(zoom) || zoom <= 0) return 1;
+  if (current === 1) {
+    if (zoom > 2.05) return 2.5;
+    if (zoom > 1.15) return 2;
+    return 1;
+  }
+  if (current === 2) {
+    if (zoom > 2.05) return 2.5;
+    if (zoom < 1.07) return 1;
+    return 2;
+  }
+  if (zoom < 1.07) return 1;
+  if (zoom < 1.97) return 2;
+  return 2.5;
+}
+
+export const CanvasHdScaleContext = createContext<CanvasHdScale>(1);
+
+export function useCanvasHdScale(): CanvasHdScale {
+  return useContext(CanvasHdScaleContext);
+}
+
 export const CanvasEngineContext =
   createContext<CanvasEngineContextValue | null>(null);
 

@@ -49,7 +49,10 @@ import { ConnectMenu } from "./ConnectMenu.js";
 import {
   CanvasEngineContext,
   type CanvasGlassChromeRenderer,
+  type CanvasHdScale,
+  CanvasHdScaleContext,
   type CanvasSelectRenderer,
+  resolveCanvasHdScale,
 } from "./context.js";
 import { DefaultCanvasNode } from "./DefaultCanvasNode.js";
 import { KenFutEdge, type KenFutFlowEdge } from "./KenFutEdge.js";
@@ -295,6 +298,18 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   const canRedo = useStore(store, (state) => state.future.length > 0);
   const zoom = viewport.zoom;
   const lod = zoom < 0.45 ? "far" : zoom < 0.75 ? "mid" : "near";
+  const [hdScale, setHdScale] = useState<CanvasHdScale>(() =>
+    resolveCanvasHdScale(viewport.zoom, 1),
+  );
+  // 缩放手势进行中不切换重采样档位，避免 60/120fps 缩放时产生重排；停稳 120ms 后再切换清晰档位。
+  useEffect(() => {
+    const target = resolveCanvasHdScale(zoom, hdScale);
+    if (target === hdScale) return;
+    const timer = window.setTimeout(() => {
+      setHdScale((prev) => resolveCanvasHdScale(zoom, prev));
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [zoom, hdScale]);
   const {
     fitView,
     screenToFlowPosition,
@@ -1123,6 +1138,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
       aria-label="KenFutCanvas"
       data-testid="kenfut-canvas-root"
       data-lod={lod}
+      data-hd-scale={hdScale > 1 ? String(hdScale) : undefined}
       data-edges-hidden={!edgesVisible ? "true" : "false"}
       {...(resolvedTheme.dataTheme
         ? { "data-kfc-theme": resolvedTheme.dataTheme }
@@ -1137,68 +1153,72 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
       className={className ? `kfc-canvas-root ${className}` : "kfc-canvas-root"}
       onKeyDown={onKeyDown}
     >
-      <ReactFlow
-        nodes={flowNodes}
-        edges={flowEdges}
-        nodeTypes={mergedNodeTypes}
-        edgeTypes={mergedEdgeTypes}
-        defaultViewport={initialViewportRef.current}
-        onViewportChange={handleViewportChange}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onNodeClick={(_event, node) => {
-          setContextMenu(null);
-          store.getState().setFocusedNode(node.id);
-        }}
-        onPaneClick={() => {
-          setMenu(null);
-          setContextMenu(null);
-          store.getState().setFocusedNode(null);
-          rootRef.current?.focus({ preventScroll: true });
-        }}
-        onPaneContextMenu={handlePaneContextMenu}
-        onConnect={onConnect}
-        onConnectEnd={onConnectEnd}
-        isValidConnection={isValidConnection}
-        onlyRenderVisibleElements={
-          onlyRenderVisibleElements ??
-          (typeof navigator === "undefined" ||
-            !/jsdom/i.test(navigator.userAgent))
-        }
-        deleteKeyCode={null}
-        fitView={false}
-        proOptions={{ hideAttribution: true }}
-        minZoom={0.1}
-        maxZoom={2.5}
-      >
-        {showBackground ? (
-          <Background
-            variant={
-              resolvedTheme.grid === "lines"
-                ? BackgroundVariant.Lines
-                : BackgroundVariant.Dots
-            }
-            gap={resolvedTheme.gridGap}
-            size={1.2}
-            lineWidth={1}
-            color="var(--kfc-grid)"
-          />
-        ) : null}
-        {showControls ? (
-          <ViewBar
-            zoom={zoom}
-            showMiniMap={showMiniMap}
-            edgesVisible={edgesVisible}
-            onToggleEdgesVisible={() => setEdgesVisible((visible) => !visible)}
-            theme={resolvedTheme.dataTheme}
-            onThemeChange={onThemeChange}
-            hostTheme={hostTheme}
-            followHostTheme={resolvedTheme.isHostLinked}
-            onFollowHostThemeChange={onFollowHostThemeChange}
-          />
-        ) : null}
-        {children}
-      </ReactFlow>
+      <CanvasHdScaleContext.Provider value={hdScale}>
+        <ReactFlow
+          nodes={flowNodes}
+          edges={flowEdges}
+          nodeTypes={mergedNodeTypes}
+          edgeTypes={mergedEdgeTypes}
+          defaultViewport={initialViewportRef.current}
+          onViewportChange={handleViewportChange}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onNodeClick={(_event, node) => {
+            setContextMenu(null);
+            store.getState().setFocusedNode(node.id);
+          }}
+          onPaneClick={() => {
+            setMenu(null);
+            setContextMenu(null);
+            store.getState().setFocusedNode(null);
+            rootRef.current?.focus({ preventScroll: true });
+          }}
+          onPaneContextMenu={handlePaneContextMenu}
+          onConnect={onConnect}
+          onConnectEnd={onConnectEnd}
+          isValidConnection={isValidConnection}
+          onlyRenderVisibleElements={
+            onlyRenderVisibleElements ??
+            (typeof navigator === "undefined" ||
+              !/jsdom/i.test(navigator.userAgent))
+          }
+          deleteKeyCode={null}
+          fitView={false}
+          proOptions={{ hideAttribution: true }}
+          minZoom={0.1}
+          maxZoom={2.5}
+        >
+          {showBackground ? (
+            <Background
+              variant={
+                resolvedTheme.grid === "lines"
+                  ? BackgroundVariant.Lines
+                  : BackgroundVariant.Dots
+              }
+              gap={resolvedTheme.gridGap}
+              size={1.2}
+              lineWidth={1}
+              color="var(--kfc-grid)"
+            />
+          ) : null}
+          {showControls ? (
+            <ViewBar
+              zoom={zoom}
+              showMiniMap={showMiniMap}
+              edgesVisible={edgesVisible}
+              onToggleEdgesVisible={() =>
+                setEdgesVisible((visible) => !visible)
+              }
+              theme={resolvedTheme.dataTheme}
+              onThemeChange={onThemeChange}
+              hostTheme={hostTheme}
+              followHostTheme={resolvedTheme.isHostLinked}
+              onFollowHostThemeChange={onFollowHostThemeChange}
+            />
+          ) : null}
+          {children}
+        </ReactFlow>
+      </CanvasHdScaleContext.Provider>
       {nodes.length === 0 ? (
         <div className="kfc-empty-starter nodrag nopan nowheel">
           <fieldset
