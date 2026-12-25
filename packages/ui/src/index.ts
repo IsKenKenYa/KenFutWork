@@ -288,6 +288,7 @@ export {
   resolveCanvasThemeId,
   resolveColorScheme,
   sanitizeFontFamily,
+  unregisterPluginTheme,
   writeCachedAppearance,
 } from "./theme/engine.js";
 export {

@@ -90,6 +90,18 @@ dialog::backdrop {
   --kf-duration-slow: 0ms;
 }
 
+:root[data-kf-motion="none"] *,
+:root[data-kf-motion="none"] *::before,
+:root[data-kf-motion="none"] *::after,
+[data-kf-motion="none"] *,
+[data-kf-motion="none"] *::before,
+[data-kf-motion="none"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --kf-duration-fast: 0ms;

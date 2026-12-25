@@ -99,6 +99,10 @@ export function registerPluginTheme(
   };
 }
 
+export function unregisterPluginTheme(id: string): boolean {
+  return pluginThemes.delete(id);
+}
+
 export function listPluginThemes(): PluginThemeDefinition[] {
   return [...pluginThemes.values()];
 }

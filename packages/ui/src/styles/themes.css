@@ -1,11 +1,24 @@
 /*
- * KenFut DesignSystem — Layer 2: 五套内置风格包（浅色 + 深色）与中性灰阶覆写
+ * KenFut DesignSystem — Layer 2: 六套内置风格包（浅色 + 深色）与中性灰阶覆写
  *
  * 所有色板均通过 packages/ui/src/theme/theme.test.ts 的 WCAG 相对亮度门禁：
  *   - 正文文本 vs 背景/卡片/侧栏 >= 4.5:1
  *   - 按钮前景 vs 按钮背景 >= 4.5:1
  *   - 输入控件描边 / 强调色 vs 背景 >= 3.0:1
  */
+
+/* 全部局部暗色预览域共享暗色语义状态色，防止非默认风格包暗色预览继承浅色状态令牌 */
+[data-kf-scope="dark"] {
+  --kf-success: #4ade80;
+  --kf-success-surface: rgba(74, 222, 128, 0.14);
+  --kf-warning: #fbbf24;
+  --kf-warning-surface: rgba(251, 191, 36, 0.14);
+  --kf-destructive: #f87171;
+  --kf-destructive-fg: #180808;
+  --kf-destructive-surface: rgba(248, 113, 113, 0.14);
+  --kf-info: #60a5fa;
+  --kf-info-surface: rgba(96, 165, 250, 0.14);
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    1. KenFut Studio（默认 — 精密创作工坊）
@@ -374,9 +387,15 @@
   :where(
     [data-slot="surface"],
     [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="sheet-content"],
     [data-slot="popover-content"],
+    [data-slot="hover-card-content"],
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="context-menu-sub-content"],
     [data-slot="settings-group"]
   ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]) {
   background-color: color-mix(
@@ -545,8 +564,10 @@
   :where(
     [data-slot="surface"],
     [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
     [data-slot="sheet-content"],
     [data-slot="popover-content"],
+    [data-slot="hover-card-content"],
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
     [data-slot="dropdown-menu-sub-content"],
@@ -764,9 +785,15 @@
   :where(
     [data-slot="surface"],
     [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="sheet-content"],
     [data-slot="popover-content"],
+    [data-slot="hover-card-content"],
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="context-menu-sub-content"],
     [data-slot="settings-group"]
   ):not([data-glass-frameless]) {
   background-color: var(--kf-card);
@@ -885,18 +912,30 @@
   :where(
     [data-slot="surface"],
     [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="sheet-content"],
     [data-slot="popover-content"],
+    [data-slot="hover-card-content"],
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="context-menu-sub-content"],
     [data-slot="settings-group"]
   ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]),
 [data-kf-surface="liquid"]
   :where(
     [data-slot="surface"],
     [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="sheet-content"],
     [data-slot="popover-content"],
+    [data-slot="hover-card-content"],
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="context-menu-sub-content"],
     [data-slot="settings-group"]
   ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]) {
   background-color: color-mix(
