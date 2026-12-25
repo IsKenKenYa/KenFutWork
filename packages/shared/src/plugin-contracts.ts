@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { appearanceCustomThemeSchema } from "./appearance-contracts.js";
 import {
   codeWorkDirectoryTargetSchema,
   visualWorkDirectoryTargetSchema,
@@ -40,6 +41,8 @@ export const CANONICAL_CAPABILITIES = [
   "routes",
   /** 本项目扩展：插件贡献 UI 面板入口（侧栏条目 + 面板渲染其 URL）。 */
   "ui",
+  /** 本项目扩展：插件贡献主题包（符合 KenFut DesignSystem appearanceCustomThemeSchema 规范）。 */
+  "themes",
   /**
    * 本项目扩展：插件键值存储（按工作区隔离、值加密落库）。
    *
@@ -222,6 +225,8 @@ export const pluginBundleManifestSchema = z.object({
   ui: z.array(pluginUiEntrySchema).default([]),
   /** 声明式卡片（`kenfutwork.cards`）：只允许纯数据，命中工具名后在工具卡位置显示。 */
   cards: z.array(pluginCardDeclarationSchema).default([]),
+  /** 主题包声明（`kenfutwork.themes`）：按 KenFut DesignSystem 规范校验后的主题包列表。 */
+  themes: z.array(appearanceCustomThemeSchema).default([]),
   /** 安装期会执行的包生命周期脚本（危险面） */
   lifecycleScripts: z.array(z.string()).default([]),
   /** 依赖的 in-box dsh bundle（`@deepseek-ai/dsh-*`），需要 dsh 运行时 */
@@ -378,8 +383,24 @@ export const pluginMarketEntrySchema = z.object({
     .default([]),
   /** 插件声明式卡片（仅已安装且启用时非空；键值行按治理上限截断）。 */
   cards: z.array(pluginCardDeclarationSchema).default([]),
+  themes: z.array(appearanceCustomThemeSchema).default([]),
 });
 export type PluginMarketEntry = z.infer<typeof pluginMarketEntrySchema>;
+
+export const pluginThemeContributionSchema = appearanceCustomThemeSchema.extend(
+  {
+    pluginId: z.string().min(1),
+    pluginName: z.string().min(1),
+  },
+);
+export type PluginThemeContribution = z.infer<
+  typeof pluginThemeContributionSchema
+>;
+
+export const pluginThemesResponseSchema = z.object({
+  themes: z.array(pluginThemeContributionSchema),
+});
+export type PluginThemesResponse = z.infer<typeof pluginThemesResponseSchema>;
 
 export interface PluginPanelEntry {
   id: string;

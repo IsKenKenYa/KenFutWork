@@ -990,6 +990,26 @@ export const instanceSettingsResponseSchema = z.object({
   settings: instanceSettingsSchema,
 });
 
+export const appearanceWallpaperUploadRequestSchema = z.object({
+  dataUrl: z
+    .string()
+    .trim()
+    .min(32)
+    .max(12 * 1024 * 1024),
+});
+export type AppearanceWallpaperUploadRequest = z.infer<
+  typeof appearanceWallpaperUploadRequestSchema
+>;
+
+export const appearanceWallpaperUploadResponseSchema = z.object({
+  url: z.string().min(1),
+  contentType: z.string().min(1),
+  bytes: z.number().int().nonnegative(),
+});
+export type AppearanceWallpaperUploadResponse = z.infer<
+  typeof appearanceWallpaperUploadResponseSchema
+>;
+
 /**
  * 去掉字段上的 `.default(...)`。
  *
