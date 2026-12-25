@@ -1588,7 +1588,7 @@ span.kfc-edge-label {
 
 .kfc-select-popover {
   position: fixed;
-  z-index: 10000;
+  z-index: 130;
   box-sizing: border-box;
   border: var(--kfc-border-width) solid var(--kfc-border);
   border-radius: var(--kfc-radius);
@@ -1596,7 +1596,6 @@ span.kfc-edge-label {
   color: var(--kfc-text);
   box-shadow: var(--kfc-shadow-float);
   padding: 4px;
-  backdrop-filter: blur(18px);
 }
 
 .kfc-select-popover[data-glass-host] {
@@ -1604,6 +1603,7 @@ span.kfc-edge-label {
   padding: 6px;
   border-color: color-mix(in srgb, var(--kfc-border) 60%, transparent);
   background: color-mix(in srgb, var(--kfc-surface) 78%, transparent);
+  backdrop-filter: blur(18px);
   overflow: visible;
 }
 
