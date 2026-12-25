@@ -242,6 +242,10 @@ describe("左侧工具栏", () => {
             <span
               data-testid="mock-glass-layer"
               data-surface={opts?.surface ?? "hybrid"}
+              data-swell={String(opts?.swell ?? false)}
+              data-rest-height={
+                opts?.restHeight !== undefined ? String(opts.restHeight) : ""
+              }
             />
           )}
         >
@@ -268,8 +272,24 @@ describe("左侧工具栏", () => {
     const closedMenu = screen.getByRole("menu", { hidden: true });
 
     expect(railToolbar).toHaveAttribute("data-glass-host", "");
+    expect(within(railToolbar).getByTestId("mock-glass-layer")).toHaveAttribute(
+      "data-swell",
+      "false",
+    );
+    expect(within(railToolbar).getByTestId("mock-glass-layer")).toHaveAttribute(
+      "data-rest-height",
+      "42",
+    );
     expect(viewbar).toHaveAttribute("data-glass-host", "");
+    expect(within(viewbar).getByTestId("mock-glass-layer")).toHaveAttribute(
+      "data-swell",
+      "false",
+    );
     expect(themeBtn).toHaveAttribute("data-glass-host", "");
+    expect(within(themeBtn).getByTestId("mock-glass-layer")).toHaveAttribute(
+      "data-swell",
+      "true",
+    );
     expect(helpBtn).toHaveAttribute("data-glass-host", "");
     expect(closedMenu).not.toHaveAttribute("data-glass-host");
     expect(within(closedMenu).queryByTestId("mock-glass-layer")).toBeNull();

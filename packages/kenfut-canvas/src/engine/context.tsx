@@ -7,7 +7,9 @@ export interface CanvasGlassChromeOptions {
   surface?: "hybrid" | "frosted" | "liquid";
   floating?: boolean;
   swell?: boolean;
+  flash?: number;
   pull?: boolean;
+  restHeight?: number;
 }
 
 /** 宿主可选注入的液态玻璃光学折射层渲染函数，保持画布引擎对外部 UI 库零依赖。 */

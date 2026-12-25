@@ -97,7 +97,8 @@ export function NodeFloatingBar(props: NodeFloatingBarProps) {
       {renderGlassChrome?.({
         surface: "hybrid",
         floating: true,
-        swell: true,
+        swell: false,
+        flash: 0.75,
         pull: false,
       })}
       <div className="kfc-floating-bar__content">
