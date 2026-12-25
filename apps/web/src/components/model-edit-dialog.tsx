@@ -2,6 +2,7 @@
 
 import type { ProviderInstanceModel } from "@kenfutwork/shared";
 import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
+import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 
 /**
@@ -127,12 +128,16 @@ function Chip({
           : "text-muted-foreground"
       } ${locked ? "opacity-70" : ""}`}
     >
-      <input
-        type="checkbox"
-        checked={checked}
-        readOnly
-        className="pointer-events-none"
-      />
+      <span
+        aria-hidden="true"
+        className={`flex size-3.5 shrink-0 items-center justify-center rounded-[4px] border ${
+          checked
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-input-border bg-input"
+        }`}
+      >
+        {checked ? <CheckIcon className="size-2.5" /> : null}
+      </span>
       {label}
       {locked ? "🔒" : null}
     </button>

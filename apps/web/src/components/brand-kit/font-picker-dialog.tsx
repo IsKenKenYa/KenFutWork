@@ -115,23 +115,24 @@ export function FontPickerDialog({
 
   return (
     <div
-      aria-hidden="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45"
       onClick={onClose}
     >
       <div
-        role="none"
-        className="w-[420px] max-h-[520px] bg-popover rounded-xl shadow-lg border flex flex-col"
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择字体"
+        className="w-[420px] max-h-[520px] bg-popover text-foreground rounded-xl shadow-lg border border-border flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search */}
-        <div className="p-3 border-b">
+        <div className="p-3 border-b border-border">
           <input
             type="text"
             placeholder="搜索字体..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full px-3 py-1.5 text-sm border rounded-lg outline-none focus:ring-1 focus:ring-black/10"
+            className="w-full px-3 py-1.5 text-sm border border-input-border bg-input text-foreground rounded-lg outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           />
         </div>
 

@@ -104,13 +104,9 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
     expect(screen.getByText("按需加载 · 0 KB 首屏占用")).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "演示多层搜索" })).toBeTruthy();
     expect(screen.getByRole("slider", { name: "折射与采样精度" })).toBeTruthy();
-    expect(
-      screen.getByText("22 组多主题基础原语已全部接入同一设计系统。"),
-    ).toBeTruthy();
+    expect(screen.getByText("22 组多主题基础原语")).toBeTruthy();
     await user.click(screen.getByRole("tab", { name: "动效" }));
-    expect(
-      screen.getByText("液态玻璃下切换明暗模式可体验全屏光带扫屏转场。"),
-    ).toBeTruthy();
+    expect(screen.getByText("明暗切换光带扫屏转场")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "AlertDialog" }));
     expect(screen.getByText("应用主题更改？")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "取消" }));

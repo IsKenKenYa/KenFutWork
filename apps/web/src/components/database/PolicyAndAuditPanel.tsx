@@ -14,7 +14,13 @@ import {
   type DatabasePermissionPolicy,
   type DatabasePolicyPreset,
 } from "@kenfutwork/shared";
-import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
+import {
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Switch,
+} from "@kenfutwork/ui";
 import {
   Bot,
   Check,
@@ -148,23 +154,12 @@ function ToggleSwitch({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <button
+    <Switch
       id={id}
-      type="button"
-      role="switch"
-      aria-checked={checked}
+      checked={checked}
       aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${
-        checked ? "bg-foreground" : "bg-muted-foreground/25"
-      }`}
-    >
-      <span
-        className={`block size-4 rounded-full bg-background shadow-xs transition-transform ${
-          checked ? "translate-x-4" : "translate-x-0"
-        }`}
-      />
-    </button>
+      onCheckedChange={onChange}
+    />
   );
 }
 
@@ -849,12 +844,14 @@ export function AuditLogPanel({
           </SelectContent>
         </Select>
         {connectionId ? (
-          <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 px-1 text-muted-foreground select-none">
-            <input
-              type="checkbox"
+          <label
+            htmlFor="db-audit-only-current"
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 px-1 text-muted-foreground select-none"
+          >
+            <Checkbox
+              id="db-audit-only-current"
               checked={onlyCurrent}
-              onChange={(e) => setOnlyCurrent(e.target.checked)}
-              className="m-0 size-3.5 shrink-0"
+              onCheckedChange={(v) => setOnlyCurrent(v === true)}
             />
             <span className="leading-none">仅看当前连接</span>
           </label>

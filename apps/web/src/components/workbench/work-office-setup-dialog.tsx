@@ -11,6 +11,7 @@ import {
   workHostEditorsResponseSchema,
   workOfficeToolsResponseSchema,
 } from "@kenfutwork/shared";
+import { Checkbox } from "@kenfutwork/ui";
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -383,21 +384,22 @@ export function WorkOfficeSetupDialog({ enabled }: { enabled: boolean }) {
                       return (
                         <label
                           key={editor.id}
+                          htmlFor={`work-office-editor-${editor.id}`}
                           className={`flex items-center gap-2.5 rounded-lg border border-border p-3 ${
                             disabled ? "cursor-not-allowed opacity-50" : ""
                           }`}
                         >
-                          <input
-                            type="checkbox"
+                          <Checkbox
+                            id={`work-office-editor-${editor.id}`}
                             checked={
                               editor.installed ||
                               Boolean(selectedEditors[editor.id])
                             }
                             disabled={disabled}
-                            onChange={(event) =>
+                            onCheckedChange={(v) =>
                               setSelectedEditors((current) => ({
                                 ...current,
-                                [editor.id]: event.target.checked,
+                                [editor.id]: v === true,
                               }))
                             }
                           />
@@ -425,18 +427,19 @@ export function WorkOfficeSetupDialog({ enabled }: { enabled: boolean }) {
                   return (
                     <label
                       key={id}
+                      htmlFor={`work-office-tool-${id}`}
                       className={`flex items-center gap-2.5 rounded-lg border border-border p-3 ${
                         disabled ? "cursor-not-allowed opacity-50" : ""
                       }`}
                     >
-                      <input
-                        type="checkbox"
+                      <Checkbox
+                        id={`work-office-tool-${id}`}
                         checked={tool.installed || Boolean(selected[id])}
                         disabled={disabled}
-                        onChange={(event) =>
+                        onCheckedChange={(v) =>
                           setSelected((current) => ({
                             ...current,
-                            [id]: event.target.checked,
+                            [id]: v === true,
                           }))
                         }
                       />

@@ -1,5 +1,6 @@
 "use client";
 
+import { Switch } from "@kenfutwork/ui";
 import { SETTINGS_ROW_MIN_HEIGHT } from "@/lib/settings-layout";
 
 /**
@@ -7,9 +8,6 @@ import { SETTINGS_ROW_MIN_HEIGHT } from "@/lib/settings-layout";
  *
  * **没有副标题**——复述标签的副标题按 2026-09-27 口径一律不写；时机这类一句话事实
  * 走操作回执（调用方自己显示），不常驻在行里。
- *
- * 提取动机：浏览器页与本机偏好页都要它，第二处使用就该共用一份（行高与开关样式
- * 各写一遍必然漂移）。
  */
 export function SettingsToggle({
   label,
@@ -23,8 +21,8 @@ export function SettingsToggle({
   disabled?: boolean;
 }) {
   return (
-    <label
-      className={`flex cursor-pointer items-center justify-between gap-4 px-3 py-2 ${SETTINGS_ROW_MIN_HEIGHT}`}
+    <div
+      className={`flex items-center justify-between gap-4 px-3 py-2 ${SETTINGS_ROW_MIN_HEIGHT}`}
     >
       <span className="text-sm">
         {label}
@@ -34,23 +32,12 @@ export function SettingsToggle({
           </span>
         ) : null}
       </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
+      <Switch
+        checked={checked}
         disabled={disabled}
-        onClick={() => onChange?.(!checked)}
-        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-          checked ? "bg-primary" : "bg-muted-foreground/30"
-        } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
-      >
-        <span
-          className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-background transition-transform ${
-            checked ? "translate-x-4" : ""
-          }`}
-        />
-      </button>
-    </label>
+        aria-label={label}
+        onCheckedChange={(next) => onChange?.(next)}
+      />
+    </div>
   );
 }

@@ -271,11 +271,11 @@ describe("语音设置页", () => {
 
   it("完整回路模式才出现「朗读回复」开关（只转文本时不给无用开关）", async () => {
     await mount();
-    expect(screen.queryByRole("checkbox", { name: "朗读回复" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "朗读回复" })).toBeNull();
 
     cleanup();
     await mount({ settings: { ...SETTINGS, mode: "loop" } });
-    expect(screen.getByRole("checkbox", { name: "朗读回复" })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "朗读回复" })).toBeTruthy();
   });
 
   it("点「下载」打到**带 /download 后缀**的端点（真机踩过：漏后缀 404，按钮看着能点其实没成）", async () => {

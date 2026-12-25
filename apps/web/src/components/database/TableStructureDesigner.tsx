@@ -4,7 +4,7 @@ import type {
   DatabaseConnectionSummary,
   DatabaseTableDetailResponse,
 } from "@kenfutwork/shared";
-import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
+import { Checkbox, Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
 import {
   Check,
   Code2,
@@ -788,17 +788,15 @@ export function TableStructureDesigner({
                           />
                         </td>
                         <td className="px-2 py-1.5 text-center">
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             disabled={isDeleted || col.isPrimaryKey}
                             aria-label={`列 ${col.name || index + 1} 可空`}
                             checked={col.nullable}
-                            onChange={(e) =>
+                            onCheckedChange={(v) =>
                               updateColumn(col.id, {
-                                nullable: e.target.checked,
+                                nullable: v === true,
                               })
                             }
-                            className="size-3.5 accent-primary"
                           />
                         </td>
                         <td className="px-2 py-1">
@@ -971,17 +969,15 @@ export function TableStructureDesigner({
                             )}
                           </td>
                           <td className="px-2 py-1.5 text-center">
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               disabled={isPrimary || isDeleted}
                               aria-label={`索引 ${idx.name || i + 1} 唯一`}
                               checked={idx.unique}
-                              onChange={(e) =>
+                              onCheckedChange={(v) =>
                                 updateIndex(idx.id, {
-                                  unique: e.target.checked,
+                                  unique: v === true,
                                 })
                               }
-                              className="size-3.5 accent-primary"
                             />
                           </td>
                           <td className="px-2 py-1 text-right">

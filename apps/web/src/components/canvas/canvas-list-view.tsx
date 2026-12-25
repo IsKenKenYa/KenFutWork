@@ -637,21 +637,19 @@ export function CanvasListView(props: CanvasListViewProps) {
                         </div>
                       )}
 
-                      <label
+                      <span
                         className={
                           checked
-                            ? "absolute top-2.5 left-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border/60 bg-background/90 opacity-100 shadow-xs backdrop-blur-sm transition-opacity"
-                            : "absolute top-2.5 left-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border/50 bg-background/75 opacity-60 backdrop-blur-sm transition-opacity group-hover:opacity-100"
+                            ? "absolute top-2.5 left-2.5 inline-flex h-6 w-6 items-center justify-center rounded-md border border-border/60 bg-background/90 opacity-100 shadow-xs transition-opacity"
+                            : "absolute top-2.5 left-2.5 inline-flex h-6 w-6 items-center justify-center rounded-md border border-border/50 bg-background/75 opacity-60 transition-opacity group-hover:opacity-100"
                         }
                       >
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={checked}
-                          onChange={() => toggleSelect(node.id)}
+                          onCheckedChange={() => toggleSelect(node.id)}
                           aria-label={`选择节点 ${title}`}
-                          className="h-3.5 w-3.5 cursor-pointer accent-primary"
                         />
-                      </label>
+                      </span>
 
                       <span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-background/85 px-2 py-0.5 text-[11px] font-medium backdrop-blur-sm">
                         <span

@@ -228,12 +228,14 @@ describe("WorkOfficeSetupDialog", () => {
     const radio = (name: RegExp) =>
       within(dialog).getByRole("radio", { name }) as HTMLInputElement;
     const check = (name: RegExp) =>
-      within(dialog).getByRole("checkbox", { name }) as HTMLInputElement;
+      within(dialog).getByRole("checkbox", { name });
     expect(radio(/内置 LibreOffice/u).checked).toBe(true);
     expect(radio(/使用已安装的 LibreOffice/u).checked).toBe(false);
     expect(radio(/内置 Office 编辑器/u).checked).toBe(false);
     for (const name of ["qpdf", "Pandoc", "Poppler"])
-      expect(check(new RegExp(name, "u")).checked).toBe(true);
+      expect(check(new RegExp(name, "u")).getAttribute("aria-checked")).toBe(
+        "true",
+      );
     expect(within(dialog).getByText("下载 359 MB")).toBeTruthy();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "安装所选" }));
@@ -390,12 +392,12 @@ describe("WorkOfficeSetupDialog", () => {
     );
     for (const name of ["表格GridCraft", "文档WordCraft", "演示DeckCraft"])
       expect(
-        (
-          within(dialog).getByRole("checkbox", {
+        within(dialog)
+          .getByRole("checkbox", {
             name: new RegExp(name, "u"),
-          }) as HTMLInputElement
-        ).checked,
-      ).toBe(true);
+          })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
     // 取消勾选演示
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /演示/u }));
     fireEvent.click(within(dialog).getByRole("button", { name: "安装所选" }));

@@ -5,7 +5,7 @@ import type {
   DatabaseRedisKeyDetailResponse,
   DatabaseRedisKeyEntry,
 } from "@kenfutwork/shared";
-import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
+import { Checkbox, Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
 import {
   ChevronDown,
   ChevronRight,
@@ -622,11 +622,14 @@ export function RedisBrowserPanel({
                 </span>
                 <div className="flex items-center gap-2">
                   {detail.type === "string" ? (
-                    <label className="flex items-center gap-1">
-                      <input
-                        type="checkbox"
+                    <label
+                      htmlFor="redis-pretty-json"
+                      className="flex cursor-pointer items-center gap-1.5"
+                    >
+                      <Checkbox
+                        id="redis-pretty-json"
                         checked={prettyJson}
-                        onChange={(e) => setPrettyJson(e.target.checked)}
+                        onCheckedChange={(v) => setPrettyJson(v === true)}
                       />
                       JSON 格式化预览
                     </label>

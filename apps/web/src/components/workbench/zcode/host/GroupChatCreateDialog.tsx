@@ -3,7 +3,7 @@ import type {
   GroupMember,
   RegisteredHarnessProviderSummary,
 } from "@kenfutwork/shared";
-import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
+import { Checkbox, Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
 import {
   createGroupChat,
   inferAgentIconKind,
@@ -162,12 +162,14 @@ export function GroupChatCreateDialog({
                     key={ref}
                     className="flex items-center justify-between gap-2 px-3 py-2 transition-colors hover:bg-muted/60"
                   >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-xs text-foreground">
-                      <input
-                        type="checkbox"
+                    <label
+                      htmlFor={`group-chat-member-${ref}`}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-xs text-foreground"
+                    >
+                      <Checkbox
+                        id={`group-chat-member-${ref}`}
                         checked={checked}
-                        onChange={() => toggleMember(ref)}
-                        className="size-3.5 accent-foreground"
+                        onCheckedChange={() => toggleMember(ref)}
                       />
                       <AgentIcon
                         iconKind={agent.iconKind ?? inferAgentIconKind(ref)}

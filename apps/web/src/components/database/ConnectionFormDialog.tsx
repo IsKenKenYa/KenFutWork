@@ -11,6 +11,7 @@ import {
   type DatabaseEnvironment,
 } from "@kenfutwork/shared";
 import {
+  Checkbox,
   Dialog,
   DialogContent,
   DialogTitle,
@@ -962,22 +963,28 @@ export function ConnectionFormDialog({
               </button>
               {showSsl ? (
                 <div className="space-y-2 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
+                  <label
+                    htmlFor="db-conn-ssl-enabled"
+                    className="flex cursor-pointer items-center gap-2"
+                  >
+                    <Checkbox
+                      id="db-conn-ssl-enabled"
                       checked={sslEnabled}
-                      onChange={(e) => setSslEnabled(e.target.checked)}
+                      onCheckedChange={(v) => setSslEnabled(v === true)}
                     />
                     启用 SSL/TLS 连接
                   </label>
                   {sslEnabled ? (
                     <>
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
+                      <label
+                        htmlFor="db-conn-ssl-reject"
+                        className="flex cursor-pointer items-center gap-2"
+                      >
+                        <Checkbox
+                          id="db-conn-ssl-reject"
                           checked={sslRejectUnauthorized}
-                          onChange={(e) =>
-                            setSslRejectUnauthorized(e.target.checked)
+                          onCheckedChange={(v) =>
+                            setSslRejectUnauthorized(v === true)
                           }
                         />
                         严格校验服务端证书 (rejectUnauthorized)
@@ -1018,11 +1025,14 @@ export function ConnectionFormDialog({
               </button>
               {showSsh ? (
                 <div className="space-y-2.5 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
+                  <label
+                    htmlFor="db-conn-ssh-enabled"
+                    className="flex cursor-pointer items-center gap-2"
+                  >
+                    <Checkbox
+                      id="db-conn-ssh-enabled"
                       checked={sshEnabled}
-                      onChange={(e) => setSshEnabled(e.target.checked)}
+                      onCheckedChange={(v) => setSshEnabled(v === true)}
                     />
                     通过 SSH 跳板机转发连接目标数据库
                   </label>

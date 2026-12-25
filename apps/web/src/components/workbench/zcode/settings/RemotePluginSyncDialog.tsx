@@ -21,6 +21,7 @@ import type {
   ZCodePluginsOverviewResult,
 } from "@zcode/shared";
 import type { IPluginSyncService, IZCodeAgentService } from "@zcode/services";
+import { Checkbox } from "@kenfutwork/ui";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
@@ -1103,11 +1104,9 @@ function RemotePluginSyncExistingFilterCheckbox({
 
   return (
     <label className="inline-flex h-6 cursor-pointer items-center gap-2 rounded-md px-1 text-ui-base text-foreground-subtle hover:text-foreground">
-      <input
-        type="checkbox"
-        className="size-4"
+      <Checkbox
         checked={checked}
-        onChange={(event) => onCheckedChange(event.currentTarget.checked)}
+        onCheckedChange={(v) => onCheckedChange(v === true)}
       />
       <span>{intl.formatMessage({ id: "settings.plugins.remoteSync.showExisting" })}</span>
     </label>
@@ -1156,16 +1155,9 @@ function RemotePluginSyncBulkSelectionCheckbox({
   onClearAll: () => void;
 }) {
   const { intl } = useZCodeIntl();
-  const inputRef = useRef<HTMLInputElement>(null);
   const disabled = totalSelectable === 0;
   const checked = totalSelectable > 0 && selectedCount >= totalSelectable;
   const indeterminate = totalSelectable > 0 && selectedCount > 0 && selectedCount < totalSelectable;
-
-  useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.indeterminate = indeterminate;
-    }
-  }, [indeterminate]);
 
   return (
     <label
@@ -1173,15 +1165,11 @@ function RemotePluginSyncBulkSelectionCheckbox({
         disabled ? "opacity-50" : "cursor-pointer hover:text-foreground"
       }`}
     >
-      <input
-        ref={inputRef}
-        type="checkbox"
-        className="size-4"
-        checked={checked}
+      <Checkbox
+        checked={indeterminate ? "indeterminate" : checked}
         disabled={disabled}
-        aria-checked={indeterminate ? "mixed" : checked ? "true" : "false"}
-        onChange={(event) => {
-          if (event.currentTarget.checked) {
+        onCheckedChange={(next) => {
+          if (next === true) {
             onSelectAll();
           } else {
             onClearAll();
@@ -1231,14 +1219,13 @@ function RemotePluginSyncSelectionList({
                 : "cursor-pointer hover:border-border-hover hover:bg-surface-hover"
             }`}
           >
-            <input
+            <Checkbox
               id={checkboxId}
-              type="checkbox"
               aria-labelledby={labelId}
-              className="mt-1 size-4"
+              className="mt-1"
               checked={selected}
               disabled={row.exists}
-              onChange={(event) => onToggle(row.candidate.id, event.currentTarget.checked)}
+              onCheckedChange={(v) => onToggle(row.candidate.id, v === true)}
             />
             <span
               className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border border-border text-foreground-subtle"

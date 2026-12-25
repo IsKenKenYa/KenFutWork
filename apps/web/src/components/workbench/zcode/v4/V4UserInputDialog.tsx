@@ -43,10 +43,14 @@ export function V4UserInputDialog({ model, onSubmit }: V4UserInputDialogProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4"
       data-testid={TID_V4_USER_INPUT_DIALOG}
     >
-      <div className="w-full max-w-lg rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-lg">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-lg rounded-xl border border-border bg-popover p-4 text-foreground shadow-lg"
+      >
         <p className="mb-3 text-ui-base text-[var(--color-foreground)]">{model.prompt}</p>
         {model.options.length > 0 ? (
           <div className="mb-3 flex flex-col gap-2">

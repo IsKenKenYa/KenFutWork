@@ -1,6 +1,7 @@
 /* oxlint-disable eslint(max-lines) -- 确认、发布进度和结构化失败详情必须共享同一 dock 状态与操作上下文。 */
 import { memo, useRef } from "react";
 import { Circle, CircleAlert, CircleCheck, CircleX, LoaderCircle, ShieldCheck } from "lucide-react";
+import { Checkbox } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@zui/components/ui/popover.js";
@@ -87,7 +88,7 @@ function ConversationShareConfirmationDockImpl({
   const { intl, locale } = useZCodeIntl();
   const errorDetailsLabel = intl.formatMessage({ id: "conversationShare.issue.details" });
   const disclosureRef = useRef<HTMLElement>(null);
-  const checkboxRef = useRef<HTMLInputElement>(null);
+  const checkboxRef = useRef<HTMLButtonElement>(null);
   const reviewAnimationRef = useRef<Animation | null>(null);
   const handleConfirm = () => {
     if (!error && !disclosureAccepted) {
@@ -370,17 +371,16 @@ function ConversationShareConfirmationDockImpl({
                     data-testid="conversation-share-disclosure-content-row"
                     className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
                   >
-                    <label className="flex min-w-0 items-start gap-2">
-                      <input
+                    <label className="flex min-w-0 cursor-pointer items-start gap-2">
+                      <Checkbox
                         ref={checkboxRef}
-                        type="checkbox"
                         data-testid="conversation-share-disclosure-checkbox"
                         checked={disclosureAccepted}
-                        onChange={(event) => {
+                        onCheckedChange={(v) => {
                           reviewAnimationRef.current?.cancel();
-                          onDisclosureAcceptedChange(event.currentTarget.checked);
+                          onDisclosureAcceptedChange(v === true);
                         }}
-                        className="mt-0.5 size-4 shrink-0 accent-primary"
+                        className="mt-0.5 shrink-0"
                       />
                       <span className="font-medium leading-5">
                         {intl.formatMessage({ id: "conversationShare.disclosure.checkbox" })}
