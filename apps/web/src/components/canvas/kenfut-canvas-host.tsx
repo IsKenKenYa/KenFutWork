@@ -586,6 +586,10 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
               floating={opts?.floating ?? true}
               swell={opts?.swell ?? false}
               pull={opts?.pull ?? false}
+              {...(opts?.flash !== undefined ? { flash: opts.flash } : {})}
+              {...(opts?.restHeight !== undefined
+                ? { restHeight: opts.restHeight }
+                : {})}
             />
           )
         : undefined,
