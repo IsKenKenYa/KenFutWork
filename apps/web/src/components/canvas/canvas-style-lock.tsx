@@ -9,7 +9,17 @@ import type {
 import { Lock, Palette, Unlock, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
-import { Badge, Button, Input, Surface } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Surface,
+} from "@/components/ui";
 import { resolveImageRefPort } from "./canvas-storyboard-studio";
 
 export interface BuiltinStylePreset {
@@ -330,21 +340,25 @@ export function CanvasStyleLockPanel(props: CanvasStyleLockPanelProps) {
             >
               关联参考图
             </label>
-            <select
-              id="canvas-style-lock-ref"
-              value={referenceNodeId}
-              onChange={(event) => setReferenceNodeId(event.target.value)}
-              aria-label="关联参考图节点"
-              data-testid="style-lock-ref-select"
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
-            >
-              <option value="">未关联参考图</option>
-              {referenceNodes.map((node) => (
-                <option key={node.id} value={node.id}>
-                  {getNodeDisplayLabel(node)}
-                </option>
-              ))}
-            </select>
+            <Select value={referenceNodeId} onValueChange={setReferenceNodeId}>
+              <SelectTrigger
+                id="canvas-style-lock-ref"
+                size="sm"
+                aria-label="关联参考图节点"
+                data-testid="style-lock-ref-select"
+                className="w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">未关联参考图</SelectItem>
+                {referenceNodes.map((node) => (
+                  <SelectItem key={node.id} value={node.id}>
+                    {getNodeDisplayLabel(node)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 

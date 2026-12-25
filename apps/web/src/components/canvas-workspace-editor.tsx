@@ -708,31 +708,52 @@ export function CanvasWorkspaceEditor({
         className="pointer-events-none absolute inset-x-3 top-2.5 z-20 flex flex-wrap items-center justify-between gap-2"
       >
         <div className="pointer-events-auto order-1 flex min-w-0 max-w-full shrink items-center gap-2">
-          <GlassGroup
-            aria-label="画布文档"
-            className={
-              liquidGlassActive
-                ? "h-9 min-w-0 shrink gap-0.5 px-1"
-                : "h-8 min-w-0 shrink gap-0.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 shadow-[var(--kfc-shadow-float)]"
-            }
-          >
-            <CanvasLogoMenu
-              accessToken={accessToken}
-              canvasId={canvasData.id}
-              onCanvasSync={handleCanvasSync}
-              prepareCanvas={prepareCanvasAssetOperation}
-              onNewCanvas={handleNewCanvas}
-              onDeleteCanvas={handleDeleteCanvas}
-              projectName={projectName}
-              hostActions={hostActions}
-              grouped
-            />
-            <EditableCanvasName
-              accessToken={accessToken}
-              canvas={canvasData}
-              onRenamed={handleCanvasRenamed}
-            />
-          </GlassGroup>
+          {liquidGlassActive ? (
+            <>
+              <CanvasLogoMenu
+                accessToken={accessToken}
+                canvasId={canvasData.id}
+                onCanvasSync={handleCanvasSync}
+                prepareCanvas={prepareCanvasAssetOperation}
+                onNewCanvas={handleNewCanvas}
+                onDeleteCanvas={handleDeleteCanvas}
+                projectName={projectName}
+                hostActions={hostActions}
+              />
+              <GlassGroup
+                aria-label="画布名称"
+                className="h-9 min-w-0 shrink px-1"
+              >
+                <EditableCanvasName
+                  accessToken={accessToken}
+                  canvas={canvasData}
+                  onRenamed={handleCanvasRenamed}
+                />
+              </GlassGroup>
+            </>
+          ) : (
+            <GlassGroup
+              aria-label="画布文档"
+              className="h-8 min-w-0 shrink gap-0.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 shadow-[var(--kfc-shadow-float)]"
+            >
+              <CanvasLogoMenu
+                accessToken={accessToken}
+                canvasId={canvasData.id}
+                onCanvasSync={handleCanvasSync}
+                prepareCanvas={prepareCanvasAssetOperation}
+                onNewCanvas={handleNewCanvas}
+                onDeleteCanvas={handleDeleteCanvas}
+                projectName={projectName}
+                hostActions={hostActions}
+                grouped
+              />
+              <EditableCanvasName
+                accessToken={accessToken}
+                canvas={canvasData}
+                onRenamed={handleCanvasRenamed}
+              />
+            </GlassGroup>
+          )}
           <BrandKitSelector
             accessToken={accessToken}
             projectId={canvasData.projectId}

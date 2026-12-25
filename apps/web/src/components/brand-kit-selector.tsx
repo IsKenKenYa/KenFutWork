@@ -8,6 +8,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   useLiquidGlassRuntime,
@@ -95,7 +96,7 @@ export function BrandKitSelector({
   }, [onManage]);
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu glassBehavior="grow" open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -115,7 +116,7 @@ export function BrandKitSelector({
 
       <DropdownMenuContent
         align="start"
-        sideOffset={6}
+        sideOffset={8}
         className="min-w-[180px]"
       >
         <DropdownMenuItem onSelect={() => void handleSelect(null)}>
@@ -140,9 +141,7 @@ export function BrandKitSelector({
         ))}
 
         {kits.length === 0 ? (
-          <p className="px-2.5 py-1.5 text-xs text-muted-foreground">
-            暂无品牌套件
-          </p>
+          <DropdownMenuLabel>暂无品牌套件</DropdownMenuLabel>
         ) : null}
 
         <DropdownMenuSeparator />

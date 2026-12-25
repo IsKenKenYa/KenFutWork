@@ -19,7 +19,17 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
-import { Badge, Button, Input, Surface } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Surface,
+} from "@/components/ui";
 
 export type CanvasAssetCategory = "role" | "scene" | "item" | "style" | "media";
 
@@ -578,24 +588,31 @@ function CanvasAssetLibraryPanel(props: Omit<CanvasAssetLibraryProps, "open">) {
                         <span className="text-[11px] text-muted-foreground">
                           分类
                         </span>
-                        <select
+                        <Select
                           value={item.category}
-                          onChange={(event) =>
+                          onValueChange={(value) =>
                             handleCategoryChange(
                               item.nodeId as string,
-                              event.target.value as CanvasAssetCategory,
+                              value as CanvasAssetCategory,
                             )
                           }
-                          aria-label={`设置 ${item.label} 分类`}
-                          data-testid={`asset-category-select-${item.nodeId}`}
-                          className="h-6 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                         >
-                          {CATEGORY_ORDER.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {ASSET_CATEGORY_LABELS[cat]}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger
+                            size="xs"
+                            aria-label={`设置 ${item.label} 分类`}
+                            data-testid={`asset-category-select-${item.nodeId}`}
+                            className="min-w-[72px]"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {CATEGORY_ORDER.map((cat) => (
+                              <SelectItem key={cat} value={cat}>
+                                {ASSET_CATEGORY_LABELS[cat]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
                     )}
                     <div className="flex flex-wrap items-center gap-1 pt-0.5">

@@ -196,6 +196,20 @@ function createWsStub(): WebSocketHandle & {
 describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
   beforeEach(() => {
     vi.stubGlobal("indexedDB", new IDBFactory());
+    if (typeof Element !== "undefined") {
+      if (typeof Element.prototype.hasPointerCapture !== "function") {
+        Element.prototype.hasPointerCapture = () => false;
+      }
+      if (typeof Element.prototype.setPointerCapture !== "function") {
+        Element.prototype.setPointerCapture = () => {};
+      }
+      if (typeof Element.prototype.releasePointerCapture !== "function") {
+        Element.prototype.releasePointerCapture = () => {};
+      }
+      if (typeof Element.prototype.scrollIntoView !== "function") {
+        Element.prototype.scrollIntoView = () => {};
+      }
+    }
     vi.clearAllMocks();
     mocks.fetchMediaProcessCapabilities.mockResolvedValue({
       available: true,
@@ -2683,7 +2697,8 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     const heroCategorySelect = screen.getByTestId(
       "asset-category-select-node-hero",
     );
-    fireEvent.change(heroCategorySelect, { target: { value: "role" } });
+    fireEvent.keyDown(heroCategorySelect, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("option", { name: "角色" }));
     await waitFor(() => {
       const heroNode = storeHolder.current
         ?.getState()
@@ -3731,9 +3746,10 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     // 选择预设并关联画风参考图保存
     fireEvent.click(screen.getByTestId("style-preset-cyber-neon-cinema"));
-    fireEvent.change(screen.getByTestId("style-lock-ref-select"), {
-      target: { value: "style-ref-1" },
+    fireEvent.keyDown(screen.getByTestId("style-lock-ref-select"), {
+      key: "Enter",
     });
+    fireEvent.click(await screen.findByRole("option", { name: "画风参考板" }));
     fireEvent.click(screen.getByTestId("style-lock-save"));
 
     await waitFor(() => {

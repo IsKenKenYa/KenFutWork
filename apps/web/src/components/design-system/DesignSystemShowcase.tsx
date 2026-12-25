@@ -1184,7 +1184,7 @@ export function DesignSystemShowcase() {
                     </PopoverContent>
                   </Popover>
 
-                  <DropdownMenu>
+                  <DropdownMenu glassBehavior="grow">
                     <DropdownMenuTrigger asChild>
                       <Button variant="outline" size="sm">
                         <MoreHorizontalIcon

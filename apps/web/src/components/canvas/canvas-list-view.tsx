@@ -27,7 +27,17 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
-import { Badge, Button, Input, Surface } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Surface,
+} from "@/components/ui";
 
 export interface CanvasListViewProps {
   store: CanvasStoreApi;
@@ -404,16 +414,23 @@ export function CanvasListView(props: CanvasListViewProps) {
                 className="h-8 pr-2.5 pl-8 text-xs"
               />
             </div>
-            <select
+            <Select
               value={sortMode}
-              onChange={(event) => setSortMode(event.target.value as SortMode)}
-              aria-label="排序方式"
-              className="h-8 rounded-lg border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              onValueChange={(value) => setSortMode(value as SortMode)}
             >
-              <option value="default">默认顺序</option>
-              <option value="name">名称</option>
-              <option value="type">类型</option>
-            </select>
+              <SelectTrigger
+                size="sm"
+                aria-label="排序方式"
+                className="h-8 min-w-[104px]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">默认顺序</SelectItem>
+                <SelectItem value="name">名称</SelectItem>
+                <SelectItem value="type">类型</SelectItem>
+              </SelectContent>
+            </Select>
             <Surface
               variant="muted"
               padding="none"

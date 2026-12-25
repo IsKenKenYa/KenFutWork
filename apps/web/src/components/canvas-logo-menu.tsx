@@ -133,6 +133,7 @@ export function CanvasLogoMenu({
   return (
     <>
       <DropdownMenu
+        glassBehavior={grouped ? "surface" : "grow"}
         open={menuOpen}
         onOpenChange={(open) => {
           setMenuOpen(open);
@@ -159,7 +160,7 @@ export function CanvasLogoMenu({
           </Button>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent align="start" sideOffset={6} className="w-56">
+        <DropdownMenuContent align="start" sideOffset={8} className="min-w-56">
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={onNewCanvas}>
               <Plus className="size-4" />
