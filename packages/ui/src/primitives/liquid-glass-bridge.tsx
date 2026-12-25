@@ -15,7 +15,9 @@ export interface LiquidGlassLayerAdapterProps {
   look?: LiquidGlassLookOptions;
   floating?: boolean;
   swell?: boolean;
+  flash?: number;
   pull?: boolean;
+  restHeight?: number;
   disabled?: boolean;
   live?: boolean;
   tint?: number;

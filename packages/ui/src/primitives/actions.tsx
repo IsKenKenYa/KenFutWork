@@ -53,8 +53,9 @@ function LiquidGlassGroupLayer({
       surface="hybrid"
       swell={swell}
       pull={pull}
+      {...(!swell ? { flash: 0.75 } : {})}
       {...(orientation === "vertical"
-        ? { optics: VERTICAL_GLASS_GROUP_OPTICS }
+        ? { restHeight: 40, optics: VERTICAL_GLASS_GROUP_OPTICS }
         : {})}
     />
   );
@@ -172,11 +173,14 @@ export interface GlassGroupProps extends React.ComponentProps<"div"> {
 export function GlassGroup({
   className,
   orientation = "horizontal",
-  swell = true,
-  pull = true,
+  swell,
+  pull,
   children,
   ...props
 }: GlassGroupProps) {
+  // 纵向长条（h 远大于 48px）关闭悬停微胀，避免上游按 h * 0.08 计算时横向大幅膨胀。
+  const resolvedSwell = swell ?? orientation === "horizontal";
+  const resolvedPull = pull ?? orientation === "horizontal";
   const liquidGlass = useLiquidGlassRuntime();
   const activeGlassKit = liquidGlass.active ? liquidGlass.kit : null;
   const ctxValue = React.useMemo<GlassGroupContextValue>(
@@ -205,8 +209,8 @@ export function GlassGroup({
           <LiquidGlassGroupLayer
             kit={activeGlassKit}
             orientation={orientation}
-            swell={swell}
-            pull={pull}
+            swell={resolvedSwell}
+            pull={resolvedPull}
           />
         ) : null}
         {children}
