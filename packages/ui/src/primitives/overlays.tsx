@@ -507,9 +507,38 @@ export function PopoverContent({
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   const liquidGlass = useLiquidGlassRuntime();
+  const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
+  const surfaceCard = liquidGlass.active
+    ? liquidGlass.kit?.SURFACE_CARD
+    : undefined;
   const GlassLayer = liquidGlass.active
     ? liquidGlass.kit?.GlassLayer
     : undefined;
+
+  if (liquidGlass.active && GlassCard && surfaceCard) {
+    return (
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          asChild
+          data-slot="popover-content"
+          align={align}
+          sideOffset={sideOffset}
+          {...props}
+        >
+          <GlassCard
+            {...surfaceCard}
+            className={cn(
+              "group/glass z-[60] w-72 origin-(--radix-popover-content-transform-origin) rounded-[26px] p-4 text-sm text-neutral-900 outline-none duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
+              className,
+              "overflow-visible!",
+            )}
+          >
+            {children}
+          </GlassCard>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    );
+  }
 
   return (
     <PopoverPrimitive.Portal>
@@ -519,10 +548,10 @@ export function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-[60] w-72 origin-(--radix-popover-content-transform-origin) rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-4 text-sm text-[var(--kf-fg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] w-72 origin-(--radix-popover-content-transform-origin) p-4 text-sm duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           liquidGlass.active
-            ? "overflow-visible shadow-[var(--kf-shadow-md)]"
-            : "!shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
+            ? "overflow-visible rounded-[26px] border border-black/10 bg-white/80 text-neutral-900 shadow-[var(--kf-shadow-md)] dark:border-white/15 dark:bg-neutral-900/80 dark:text-white"
+            : "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
         )}
         {...props}
@@ -596,9 +625,41 @@ export function ContextMenuContent({
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
   const liquidGlass = useLiquidGlassRuntime();
+  const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
+  const surfaceCard = liquidGlass.active
+    ? liquidGlass.kit?.SURFACE_CARD
+    : undefined;
   const GlassLayer = liquidGlass.active
     ? liquidGlass.kit?.GlassLayer
     : undefined;
+
+  if (liquidGlass.active && GlassCard && surfaceCard) {
+    return (
+      <ContextMenuPrimitive.Portal>
+        <ContextMenuPrimitive.Content
+          asChild
+          data-slot="context-menu-content"
+          {...props}
+        >
+          <GlassCard
+            {...surfaceCard}
+            className={cn(
+              "group/glass z-[60] flex max-h-[80dvh] min-w-44 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 rounded-3xl p-1.5 text-sm text-neutral-900 outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
+              className,
+              "overflow-visible!",
+            )}
+          >
+            <div
+              data-slot="context-menu-scroll"
+              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
+            >
+              {children}
+            </div>
+          </GlassCard>
+        </ContextMenuPrimitive.Content>
+      </ContextMenuPrimitive.Portal>
+    );
+  }
 
   return (
     <ContextMenuPrimitive.Portal>
@@ -606,10 +667,10 @@ export function ContextMenuContent({
         data-slot="context-menu-content"
         data-glass-host={liquidGlass.active ? "" : undefined}
         className={cn(
-          "z-[60] flex max-h-[80dvh] min-w-44 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] flex max-h-[80dvh] min-w-44 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           liquidGlass.active
-            ? "shadow-[var(--kf-shadow-md)]"
-            : "overflow-hidden !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
+            ? "rounded-3xl border border-black/10 bg-white/80 p-1.5 text-neutral-900 shadow-[var(--kf-shadow-md)] dark:border-white/15 dark:bg-neutral-900/80 dark:text-white"
+            : "overflow-hidden rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
           liquidGlass.active && "overflow-visible",
         )}
@@ -642,13 +703,17 @@ export function ContextMenuItem({
   inset?: boolean;
   variant?: "default" | "destructive";
 }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <ContextMenuPrimitive.Item
       data-slot="context-menu-item"
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "group/context-menu-item relative flex min-h-7 cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] px-2 py-1 text-sm text-[var(--kf-fg)] outline-hidden select-none data-[highlighted]:bg-[var(--kf-accent)] data-[highlighted]:text-[var(--kf-accent-fg)] data-inset:pl-7 data-[variant=destructive]:text-[var(--kf-destructive)] data-[variant=destructive]:data-[highlighted]:bg-[var(--kf-destructive-surface)] data-[variant=destructive]:data-[highlighted]:text-[var(--kf-destructive)] data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/context-menu-item relative flex min-h-7 cursor-pointer items-center gap-2 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        liquidGlassActive
+          ? "rounded-2xl px-3 py-1.5 font-medium data-[highlighted]:bg-current/10 data-[highlighted]:text-current data-inset:pl-8 data-[variant=destructive]:text-red-600 group-data-[glass-tone=dark]/glass:data-[variant=destructive]:text-red-400 data-[variant=destructive]:data-[highlighted]:bg-red-500/15 data-[variant=destructive]:data-[highlighted]:text-red-600 group-data-[glass-tone=dark]/glass:data-[variant=destructive]:data-[highlighted]:text-red-400"
+          : "rounded-[var(--kf-radius-sm)] px-2 py-1 text-[var(--kf-fg)] data-[highlighted]:bg-[var(--kf-accent)] data-[highlighted]:text-[var(--kf-accent-fg)] data-inset:pl-7 data-[variant=destructive]:text-[var(--kf-destructive)] data-[variant=destructive]:data-[highlighted]:bg-[var(--kf-destructive-surface)] data-[variant=destructive]:data-[highlighted]:text-[var(--kf-destructive)]",
         className,
       )}
       {...props}
@@ -660,10 +725,17 @@ export function ContextMenuSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Separator>) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <ContextMenuPrimitive.Separator
       data-slot="context-menu-separator"
-      className={cn("-mx-1 my-1 h-px bg-[var(--kf-border)]", className)}
+      className={cn(
+        "h-px",
+        liquidGlassActive
+          ? "mx-3 my-1 bg-current/15"
+          : "-mx-1 my-1 bg-[var(--kf-border)]",
+        className,
+      )}
       {...props}
     />
   );
@@ -683,12 +755,16 @@ export function ContextMenuSubTrigger({
 }: React.ComponentProps<typeof ContextMenuPrimitive.SubTrigger> & {
   inset?: boolean;
 }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <ContextMenuPrimitive.SubTrigger
       data-slot="context-menu-sub-trigger"
       data-inset={inset}
       className={cn(
-        "flex min-h-7 cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] px-2 py-1 text-sm text-[var(--kf-fg)] outline-hidden select-none data-[highlighted]:bg-[var(--kf-accent)] data-[highlighted]:text-[var(--kf-accent-fg)] data-inset:pl-7 data-[state=open]:bg-[var(--kf-accent)] data-[state=open]:text-[var(--kf-accent-fg)] data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex min-h-7 cursor-pointer items-center gap-2 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        liquidGlassActive
+          ? "rounded-2xl px-3 py-1.5 font-medium data-[highlighted]:bg-current/10 data-[highlighted]:text-current data-inset:pl-8 data-[state=open]:bg-current/10 data-[state=open]:text-current"
+          : "rounded-[var(--kf-radius-sm)] px-2 py-1 text-[var(--kf-fg)] data-[highlighted]:bg-[var(--kf-accent)] data-[highlighted]:text-[var(--kf-accent-fg)] data-inset:pl-7 data-[state=open]:bg-[var(--kf-accent)] data-[state=open]:text-[var(--kf-accent-fg)]",
         className,
       )}
       {...props}
@@ -705,9 +781,41 @@ export function ContextMenuSubContent({
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.SubContent>) {
   const liquidGlass = useLiquidGlassRuntime();
+  const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
+  const surfaceCard = liquidGlass.active
+    ? liquidGlass.kit?.SURFACE_CARD
+    : undefined;
   const GlassLayer = liquidGlass.active
     ? liquidGlass.kit?.GlassLayer
     : undefined;
+
+  if (liquidGlass.active && GlassCard && surfaceCard) {
+    return (
+      <ContextMenuPrimitive.Portal>
+        <ContextMenuPrimitive.SubContent
+          asChild
+          data-slot="context-menu-sub-content"
+          {...props}
+        >
+          <GlassCard
+            {...surfaceCard}
+            className={cn(
+              "group/glass z-[60] flex max-h-[80dvh] min-w-44 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 rounded-3xl p-1.5 text-sm text-neutral-900 outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
+              className,
+              "overflow-visible!",
+            )}
+          >
+            <div
+              data-slot="context-menu-sub-scroll"
+              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
+            >
+              {children}
+            </div>
+          </GlassCard>
+        </ContextMenuPrimitive.SubContent>
+      </ContextMenuPrimitive.Portal>
+    );
+  }
 
   return (
     <ContextMenuPrimitive.Portal>
@@ -715,10 +823,10 @@ export function ContextMenuSubContent({
         data-slot="context-menu-sub-content"
         data-glass-host={liquidGlass.active ? "" : undefined}
         className={cn(
-          "z-[60] flex max-h-[80dvh] min-w-32 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] flex max-h-[80dvh] min-w-32 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           liquidGlass.active
-            ? "shadow-[var(--kf-shadow-md)]"
-            : "overflow-hidden !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
+            ? "rounded-3xl border border-black/10 bg-white/80 p-1.5 text-neutral-900 shadow-[var(--kf-shadow-md)] dark:border-white/15 dark:bg-neutral-900/80 dark:text-white"
+            : "overflow-hidden rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
           liquidGlass.active && "overflow-visible",
         )}

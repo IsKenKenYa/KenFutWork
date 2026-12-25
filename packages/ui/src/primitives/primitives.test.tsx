@@ -1,5 +1,11 @@
 import { DEFAULT_APPEARANCE_SETTINGS } from "@kenfutwork/shared";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsIcon } from "lucide-react";
 import { useState } from "react";
@@ -37,8 +43,15 @@ import {
 } from "./liquid-glass-bridge.js";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -87,6 +100,12 @@ beforeAll(() => {
     }
     if (typeof Element.prototype.releasePointerCapture !== "function") {
       Element.prototype.releasePointerCapture = () => {};
+    }
+    if (typeof Element.prototype.scrollIntoView !== "function") {
+      Element.prototype.scrollIntoView = () => {};
+    }
+    if (typeof Element.prototype.getAnimations !== "function") {
+      Element.prototype.getAnimations = () => [];
     }
   }
 });
@@ -1217,6 +1236,301 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     expect(glassTablist.hasAttribute("data-glass-host")).toBe(true);
     expect(glassTablist.className).toContain("flex-nowrap");
     expect(glassTablist.className).not.toContain("flex-wrap");
+
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+  });
+
+  it("DropdownMenu(glassBehavior='grow') 仅在液态玻璃下委托上游原版 GlassMenu，非玻璃主题保持多主题 Radix 且 onClick/onSelect 不重复触发", async () => {
+    const user = userEvent.setup();
+    const clickSpy = vi.fn();
+    const selectSpy = vi.fn();
+    const deleteSpy = vi.fn();
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
+
+    function MenuHarness() {
+      const [confirmDelete, setConfirmDelete] = useState(false);
+      const [pinned, setPinned] = useState(false);
+      const [view, setView] = useState("grid");
+      return (
+        <DropdownMenu glassBehavior="grow">
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" data-testid="grow-menu-trigger">
+              更多操作
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuLabel>顶层标题</DropdownMenuLabel>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>画布</DropdownMenuLabel>
+              <DropdownMenuItem onClick={clickSpy}>
+                导出
+                <DropdownMenuShortcut>⌘E</DropdownMenuShortcut>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={selectSpy}>复制</DropdownMenuItem>
+              <DropdownMenuCheckboxItem
+                checked={pinned}
+                onCheckedChange={(checked) => setPinned(checked === true)}
+              >
+                置顶
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuRadioGroup value={view} onValueChange={setView}>
+                <DropdownMenuRadioItem value="grid">网格</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="list">列表</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>更多</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem>归档</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem
+              variant="destructive"
+              closeOnClick={false}
+              onClick={() => {
+                if (!confirmDelete) {
+                  setConfirmDelete(true);
+                  return;
+                }
+                deleteSpy();
+              }}
+            >
+              {confirmDelete ? "确认删除?" : "删除画布"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      );
+    }
+
+    // 1. 非液态玻璃主题：保持原生 Radix 多主题菜单，不出现上游 GlassMenu 标记
+    document.documentElement.setAttribute("data-kf-pack", "kenfut-studio");
+    render(<MenuHarness />);
+    await user.click(screen.getByTestId("grow-menu-trigger"));
+    const radixMenu = await screen.findByRole("menu");
+    expect(radixMenu.getAttribute("data-slot")).toBe("dropdown-menu-content");
+    expect(radixMenu.hasAttribute("data-glass-popup")).toBe(false);
+    expect(radixMenu.className).toContain("rounded-[var(--kf-radius-lg)]");
+    await user.click(screen.getByRole("menuitem", { name: /导出/ }));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    // 2. 切换至液态玻璃主题：触发按钮挂 GlassPopupAnchor，菜单委托原版 GlassMenu
+    cleanup();
+    clickSpy.mockClear();
+    selectSpy.mockClear();
+    deleteSpy.mockClear();
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    document.documentElement.setAttribute("data-kf-surface", "liquid");
+
+    render(<MenuHarness />);
+    await waitFor(() => {
+      const liveTrigger = screen.getByTestId("grow-menu-trigger");
+      expect(liveTrigger.querySelector("canvas")).toBeTruthy();
+    });
+
+    const getLiveTrigger = () => screen.getByTestId("grow-menu-trigger");
+    await user.click(getLiveTrigger());
+    // JSDOM 30 包含 [popover]:not(:popover-open) 默认样式但未实现 showPopover，故按 DOM 语义与 data-open 核验
+    const glassMenu = await screen.findByRole("menu", { hidden: true });
+    expect(glassMenu.hasAttribute("data-open")).toBe(true);
+    expect(glassMenu.hasAttribute("data-glass-popup")).toBe(true);
+    expect(glassMenu.className).toContain("rounded-3xl");
+    expect(glassMenu.querySelector("[data-glass-list]")).toBeTruthy();
+
+    // closeOnClick=false 两步确认不提前关闭菜单，且 variant="destructive" 标记 data-destructive
+    const deleteItem = screen.getByRole("menuitem", {
+      name: "删除画布",
+      hidden: true,
+    });
+    expect(deleteItem.hasAttribute("data-destructive")).toBe(true);
+    fireEvent.click(deleteItem);
+    expect(deleteSpy).not.toHaveBeenCalled();
+    const confirmItem = screen.getByRole("menuitem", {
+      name: "确认删除?",
+      hidden: true,
+    });
+    fireEvent.click(confirmItem);
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+    // closeOnClick=false 仍保持菜单开启，直接点击普通项验证 onClick 只触发一次并关闭菜单
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: /导出/, hidden: true }),
+    );
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("menu", { hidden: true })).toBeNull();
+    });
+    fireEvent.click(getLiveTrigger());
+    await screen.findByRole("menu", { hidden: true });
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "复制", hidden: true }),
+    );
+    expect(selectSpy).toHaveBeenCalledTimes(1);
+
+    // 3. GlassGroup 作为 GlassMenu 锚点时仅在外层分组挂单个画布，不嵌套玻璃
+    cleanup();
+    render(
+      <DropdownMenu glassBehavior="grow">
+        <GlassGroup data-testid="menu-anchor-group">
+          <Button variant="outline" size="sm">
+            左侧动作
+          </Button>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" data-testid="group-menu-btn">
+              菜单
+            </Button>
+          </DropdownMenuTrigger>
+        </GlassGroup>
+        <DropdownMenuContent>
+          <DropdownMenuItem>分组项</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+    const group = screen.getByTestId("menu-anchor-group");
+    await waitFor(() => {
+      expect(group.querySelectorAll("canvas").length).toBe(1);
+    });
+    expect(
+      screen.getByTestId("group-menu-btn").hasAttribute("data-glass-host"),
+    ).toBe(false);
+
+    // 4. 边界保护：ghost Button / 原生 <button> 仍挂 GlassPopupAnchor；嵌套在外层 GlassGroup 内的菜单自动回退 surface 模式
+    cleanup();
+    render(
+      <div>
+        <DropdownMenu glassBehavior="grow">
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="xs" data-testid="ghost-grow-trigger">
+              幽灵触发
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuLabel>顶层无分组标题</DropdownMenuLabel>
+            <DropdownMenuItem>幽灵项</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu glassBehavior="grow">
+          <DropdownMenuTrigger asChild>
+            <button type="button" data-testid="raw-grow-trigger">
+              原生按钮
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>原生项</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <GlassGroup data-testid="outer-host-group">
+          <DropdownMenu glassBehavior="grow" open>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="nested-grow-trigger"
+              >
+                嵌套触发
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem>回退表面项</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </GlassGroup>
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("ghost-grow-trigger").querySelector("canvas"),
+      ).toBeTruthy();
+      expect(
+        screen.getByTestId("raw-grow-trigger").querySelector("canvas"),
+      ).toBeTruthy();
+    });
+    expect(
+      screen.getByTestId("ghost-grow-trigger").hasAttribute("data-glass-host"),
+    ).toBe(true);
+    expect(
+      screen.getByTestId("raw-grow-trigger").hasAttribute("data-glass-host"),
+    ).toBe(true);
+    // 嵌套在 GlassGroup 内的 DropdownMenu 不启用 GlassPopup，自动落回 Radix SURFACE_CARD 浮层
+    const fallbackMenu = document.querySelector(
+      '[data-slot="dropdown-menu-content"]',
+    );
+    expect(fallbackMenu?.hasAttribute("data-glass-popup")).toBe(false);
+    expect(fallbackMenu?.hasAttribute("data-glass-host")).toBe(true);
+
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+  });
+
+  it("液态玻璃下默认 DropdownMenu、Select 与 Popover 使用原版 SURFACE_CARD 玻璃圆角，非玻璃主题保持多主题令牌", async () => {
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
+
+    function PopupsHarness() {
+      return (
+        <div>
+          <DropdownMenu open>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="xs">
+                行菜单
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem>重命名</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Select open defaultValue="a">
+            <SelectTrigger aria-label="选择模型">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="a">选项一</SelectItem>
+            </SelectContent>
+          </Select>
+          <Popover open>
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm">
+                参数
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent>参数内容</PopoverContent>
+          </Popover>
+        </div>
+      );
+    }
+
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    document.documentElement.setAttribute("data-kf-surface", "liquid");
+    render(<PopupsHarness />);
+
+    await waitFor(() => {
+      const menuEl = document.querySelector(
+        '[data-slot="dropdown-menu-content"]',
+      );
+      const selectEl = document.querySelector('[data-slot="select-content"]');
+      const popoverEl = document.querySelector('[data-slot="popover-content"]');
+      expect(menuEl?.hasAttribute("data-glass-host")).toBe(true);
+      expect(menuEl?.className).toContain("rounded-3xl");
+      expect(selectEl?.hasAttribute("data-glass-host")).toBe(true);
+      expect(selectEl?.className).toContain("rounded-3xl");
+      expect(popoverEl?.hasAttribute("data-glass-host")).toBe(true);
+      expect(popoverEl?.className).toContain("rounded-[26px]");
+    });
+
+    cleanup();
+    document.documentElement.setAttribute("data-kf-pack", "kenfut-studio");
+    document.documentElement.removeAttribute("data-kf-surface");
+    render(<PopupsHarness />);
+    const studioMenu = document.querySelector(
+      '[data-slot="dropdown-menu-content"]',
+    );
+    const studioPopover = document.querySelector(
+      '[data-slot="popover-content"]',
+    );
+    expect(studioMenu?.hasAttribute("data-glass-host")).toBe(false);
+    expect(studioMenu?.className).toContain("rounded-[var(--kf-radius-lg)]");
+    expect(studioPopover?.className).toContain("rounded-[var(--kf-radius-lg)]");
 
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");

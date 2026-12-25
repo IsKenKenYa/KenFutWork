@@ -14,7 +14,14 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
+import { useInGlassGroup } from "./actions.js";
+import {
+  type LiquidGlassPopupHandle,
+  useLiquidGlassRuntime,
+} from "./liquid-glass-bridge.js";
+
+const EMPTY_GLASS_POPUP_CONTEXT =
+  React.createContext<LiquidGlassPopupHandle | null>(null);
 
 /** 与上游 GlassTabs 轨道保持一致：按压光效留给滑块透镜，轨道本身不抢镜。 */
 const GLASS_TRACK_OPTICS = Object.freeze({ pointerLight: false });
@@ -523,9 +530,58 @@ export function SelectContent({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const liquidGlass = useLiquidGlassRuntime();
+  const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
+  const surfaceCard = liquidGlass.active
+    ? liquidGlass.kit?.SURFACE_CARD
+    : undefined;
   const GlassLayer = liquidGlass.active
     ? liquidGlass.kit?.GlassLayer
     : undefined;
+
+  const viewport = (
+    <>
+      <SelectScrollUpButton />
+      <SelectPrimitive.Viewport
+        data-position={position}
+        className={cn(
+          "flex flex-col gap-0.5 data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)",
+          liquidGlass.active && "min-h-0 flex-1 overflow-y-auto",
+        )}
+      >
+        {children}
+      </SelectPrimitive.Viewport>
+      <SelectScrollDownButton />
+    </>
+  );
+
+  if (liquidGlass.active && GlassCard && surfaceCard) {
+    return (
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content
+          asChild
+          data-slot="select-content"
+          data-align-trigger={position === "item-aligned"}
+          position={position}
+          align={align}
+          alignOffset={alignOffset}
+          side={side}
+          sideOffset={sideOffset}
+          {...props}
+        >
+          <GlassCard
+            {...surfaceCard}
+            className={cn(
+              "group/glass relative z-[60] flex max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) flex-col rounded-3xl p-1.5 text-sm text-neutral-900 outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag] dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
+              className,
+              "overflow-visible!",
+            )}
+          >
+            {viewport}
+          </GlassCard>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    );
+  }
 
   return (
     <SelectPrimitive.Portal>
@@ -539,10 +595,10 @@ export function SelectContent({
         side={side}
         sideOffset={sideOffset}
         className={cn(
-          "relative z-[60] flex max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) flex-col rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
+          "relative z-[60] flex max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) flex-col duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
           liquidGlass.active
-            ? "overflow-visible shadow-[var(--kf-shadow-md)]"
-            : "overflow-x-hidden overflow-y-auto !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
+            ? "overflow-visible rounded-3xl border border-black/10 bg-white/80 p-1.5 text-neutral-900 shadow-[var(--kf-shadow-md)] dark:border-white/15 dark:bg-neutral-900/80 dark:text-white"
+            : "overflow-x-hidden overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
         )}
         {...props}
@@ -550,17 +606,7 @@ export function SelectContent({
         {GlassLayer ? (
           <GlassLayer surface="frosted" floating swell={false} />
         ) : null}
-        <SelectScrollUpButton />
-        <SelectPrimitive.Viewport
-          data-position={position}
-          className={cn(
-            "flex flex-col gap-0.5 data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)",
-            liquidGlass.active && "min-h-0 flex-1 overflow-y-auto",
-          )}
-        >
-          {children}
-        </SelectPrimitive.Viewport>
-        <SelectScrollDownButton />
+        {viewport}
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   );
@@ -575,12 +621,16 @@ export function SelectItem({
 }: React.ComponentProps<typeof SelectPrimitive.Item> & {
   trailing?: React.ReactNode;
 }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
       value={value === "" ? EMPTY_SELECT_VALUE : value}
       className={cn(
-        "relative flex w-full cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] py-1.5 pr-8 pl-2.5 text-sm outline-none select-none data-[highlighted]:bg-[var(--kf-accent)] data-[highlighted]:text-[var(--kf-accent-fg)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex w-full cursor-pointer items-center gap-2 text-sm outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        liquidGlassActive
+          ? "rounded-2xl py-1.5 pr-8 pl-3 font-medium data-[highlighted]:bg-current/10 data-[highlighted]:text-current"
+          : "rounded-[var(--kf-radius-sm)] py-1.5 pr-8 pl-2.5 data-[highlighted]:bg-[var(--kf-accent)] data-[highlighted]:text-[var(--kf-accent-fg)]",
         className,
       )}
       {...props}
@@ -604,11 +654,14 @@ export function SelectLabel({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Label>) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
       className={cn(
-        "px-2.5 py-1.5 text-xs text-[var(--kf-fg-muted)]",
+        liquidGlassActive
+          ? "px-3 py-1.5 text-xs font-medium opacity-55"
+          : "px-2.5 py-1.5 text-xs text-[var(--kf-fg-muted)]",
         className,
       )}
       {...props}
@@ -620,11 +673,15 @@ export function SelectSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Separator>) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
       className={cn(
-        "pointer-events-none -mx-1 my-1 h-px bg-[var(--kf-border)]",
+        "pointer-events-none h-px",
+        liquidGlassActive
+          ? "mx-3 my-1 bg-current/15"
+          : "-mx-1 my-1 bg-[var(--kf-border)]",
         className,
       )}
       {...props}
@@ -633,28 +690,151 @@ export function SelectSeparator({
 }
 
 /* ── 下拉菜单（DropdownMenu） ── */
-export function DropdownMenu(
-  props: React.ComponentProps<typeof DropdownMenuPrimitive.Root>,
-) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
-}
+type DropdownMenuMode = "radix" | "glass-menu";
 
-export function DropdownMenuPortal(
-  props: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>,
-) {
+const DropdownMenuModeContext = React.createContext<DropdownMenuMode>("radix");
+const DropdownMenuInGroupContext = React.createContext(false);
+
+export type DropdownMenuProps = React.ComponentProps<
+  typeof DropdownMenuPrimitive.Root
+> & {
+  /**
+   * 液态玻璃主题下的菜单弹出形态：
+   * - `"surface"`（默认）：沿用 Radix 菜单并以原版 `SURFACE_CARD` 渲染浮层玻璃，兼容全部存量列表行与图标按钮调用；
+   * - `"grow"`：委托上游原版 `GlassMenu`，由触发按钮的液态玻璃本体弹簧生长出菜单并收回。
+   */
+  glassBehavior?: "surface" | "grow" | undefined;
+};
+
+export function DropdownMenu({
+  glassBehavior = "surface",
+  children,
+  open,
+  defaultOpen,
+  onOpenChange,
+  modal,
+  ...props
+}: DropdownMenuProps) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const inGlassGroup = useInGlassGroup();
+  const GlassMenu =
+    liquidGlass.active && glassBehavior === "grow" && !inGlassGroup
+      ? liquidGlass.kit?.GlassMenu
+      : undefined;
+
+  if (GlassMenu) {
+    return (
+      <DropdownMenuModeContext.Provider value="glass-menu">
+        <GlassMenu
+          {...(open !== undefined ? { open } : {})}
+          {...(defaultOpen !== undefined ? { defaultOpen } : {})}
+          {...(onOpenChange !== undefined ? { onOpenChange } : {})}
+          {...(modal !== undefined ? { modal } : {})}
+        >
+          {children}
+        </GlassMenu>
+      </DropdownMenuModeContext.Provider>
+    );
+  }
+
   return (
-    <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />
+    <DropdownMenuModeContext.Provider value="radix">
+      <DropdownMenuPrimitive.Root
+        data-slot="dropdown-menu"
+        {...(open !== undefined ? { open } : {})}
+        {...(defaultOpen !== undefined ? { defaultOpen } : {})}
+        {...(onOpenChange !== undefined ? { onOpenChange } : {})}
+        {...(modal !== undefined ? { modal } : {})}
+        {...props}
+      >
+        {children}
+      </DropdownMenuPrimitive.Root>
+    </DropdownMenuModeContext.Provider>
   );
 }
 
-export function DropdownMenuTrigger(
-  props: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>,
-) {
+export function DropdownMenuPortal({
+  children,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  if (mode === "glass-menu") {
+    return <>{children}</>;
+  }
+  return (
+    <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props}>
+      {children}
+    </DropdownMenuPrimitive.Portal>
+  );
+}
+
+export function DropdownMenuTrigger({
+  asChild,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const inGlassGroup = useInGlassGroup();
+  const liquidGlass = useLiquidGlassRuntime();
+  const popup = React.useContext(
+    liquidGlass.kit?.GlassPopupContext ?? EMPTY_GLASS_POPUP_CONTEXT,
+  );
+  const GlassMenuTrigger =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuTrigger : undefined;
+  const GlassPopupAnchor = liquidGlass.kit?.GlassPopupAnchor;
+
+  if (GlassMenuTrigger) {
+    // 原生宿主元素（如 <button>）经 asChild 传入时补挂 GlassPopupAnchor，避免缺失触发画布导致弹窗透明卡住。
+    if (
+      asChild &&
+      !inGlassGroup &&
+      popup &&
+      GlassPopupAnchor &&
+      React.isValidElement<{
+        children?: React.ReactNode;
+        "data-glass-host"?: string;
+      }>(children) &&
+      typeof children.type === "string"
+    ) {
+      const anchored = React.cloneElement(children, {
+        "data-glass-host": "",
+        children: (
+          <>
+            <GlassPopupAnchor popup={popup} />
+            <span className="inline-flex min-w-0 items-center justify-center gap-[inherit]">
+              {children.props.children}
+            </span>
+          </>
+        ),
+      });
+      return (
+        <GlassMenuTrigger asChild {...(props as Record<string, unknown>)}>
+          {anchored}
+        </GlassMenuTrigger>
+      );
+    }
+
+    return (
+      <GlassMenuTrigger
+        {...(asChild !== undefined ? { asChild } : {})}
+        {...(className !== undefined ? { className } : {})}
+        {...(props as Record<string, unknown>)}
+      >
+        {children}
+      </GlassMenuTrigger>
+    );
+  }
+
   return (
     <DropdownMenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
+      {...(asChild !== undefined ? { asChild } : {})}
+      {...(className !== undefined ? { className } : {})}
       {...props}
-    />
+    >
+      {children}
+    </DropdownMenuPrimitive.Trigger>
   );
 }
 
@@ -662,15 +842,89 @@ export function DropdownMenuContent({
   align = "start",
   alignOffset = 0,
   side = "bottom",
-  sideOffset = 4,
+  sideOffset,
   className,
   children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuContent =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuContent : undefined;
+
+  if (GlassMenuContent) {
+    const {
+      asChild: _asChild,
+      onCloseAutoFocus: _onCloseAutoFocus,
+      onEscapeKeyDown: _onEscapeKeyDown,
+      onPointerDownOutside: _onPointerDownOutside,
+      onFocusOutside: _onFocusOutside,
+      onInteractOutside: _onInteractOutside,
+      forceMount: _forceMount,
+      avoidCollisions: _avoidCollisions,
+      collisionBoundary: _collisionBoundary,
+      collisionPadding,
+      sticky: _sticky,
+      hideWhenDetached: _hideWhenDetached,
+      loop: _loop,
+      updatePositionStrategy: _updatePositionStrategy,
+      ...glassRest
+    } = props;
+    return (
+      <GlassMenuContent
+        align={align}
+        alignOffset={alignOffset}
+        side={side}
+        sideOffset={sideOffset ?? 8}
+        {...(typeof collisionPadding === "number" ? { collisionPadding } : {})}
+        className={cn("z-[60]", className)}
+        {...(glassRest as Record<string, unknown>)}
+      >
+        {children}
+      </GlassMenuContent>
+    );
+  }
+
+  const resolvedSideOffset = sideOffset ?? 4;
+  const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
+  const surfaceCard = liquidGlass.active
+    ? liquidGlass.kit?.SURFACE_CARD
+    : undefined;
   const GlassLayer = liquidGlass.active
     ? liquidGlass.kit?.GlassLayer
     : undefined;
+
+  if (liquidGlass.active && GlassCard && surfaceCard) {
+    return (
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.Content
+          asChild
+          data-slot="dropdown-menu-content"
+          align={align}
+          alignOffset={alignOffset}
+          side={side}
+          sideOffset={resolvedSideOffset}
+          {...props}
+        >
+          <GlassCard
+            {...surfaceCard}
+            className={cn(
+              "group/glass z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) min-w-44 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-3xl p-1.5 text-sm text-neutral-900 outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
+              className,
+              "overflow-visible!",
+            )}
+          >
+            <div
+              data-slot="dropdown-menu-scroll"
+              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
+            >
+              {children}
+            </div>
+          </GlassCard>
+        </DropdownMenuPrimitive.Content>
+      </DropdownMenuPrimitive.Portal>
+    );
+  }
 
   return (
     <DropdownMenuPrimitive.Portal>
@@ -680,12 +934,12 @@ export function DropdownMenuContent({
         align={align}
         alignOffset={alignOffset}
         side={side}
-        sideOffset={sideOffset}
+        sideOffset={resolvedSideOffset}
         className={cn(
-          "z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) min-w-36 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) min-w-36 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           liquidGlass.active
-            ? "shadow-[var(--kf-shadow-md)]"
-            : "overflow-x-hidden overflow-y-auto !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
+            ? "rounded-3xl border border-black/10 bg-white/80 p-1.5 text-neutral-900 shadow-[var(--kf-shadow-md)] dark:border-white/15 dark:bg-neutral-900/80 dark:text-white"
+            : "overflow-x-hidden overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
           liquidGlass.active && "overflow-visible",
         )}
@@ -711,34 +965,89 @@ export function DropdownMenuContent({
 
 export function DropdownMenuGroup({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Group>) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuGroup =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuGroup : undefined;
+
+  if (GlassMenuGroup) {
+    return (
+      <DropdownMenuInGroupContext.Provider value={true}>
+        <GlassMenuGroup {...(className !== undefined ? { className } : {})}>
+          {children}
+        </GlassMenuGroup>
+      </DropdownMenuInGroupContext.Provider>
+    );
+  }
+
   return (
-    <DropdownMenuPrimitive.Group
-      data-slot="dropdown-menu-group"
-      className={cn("flex flex-col gap-0.5", className)}
-      {...props}
-    />
+    <DropdownMenuInGroupContext.Provider value={true}>
+      <DropdownMenuPrimitive.Group
+        data-slot="dropdown-menu-group"
+        className={cn("flex flex-col gap-0.5", className)}
+        {...props}
+      >
+        {children}
+      </DropdownMenuPrimitive.Group>
+    </DropdownMenuInGroupContext.Provider>
   );
 }
 
 export function DropdownMenuLabel({
   className,
   inset,
+  children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
   inset?: boolean;
 }) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const inGroup = React.useContext(DropdownMenuInGroupContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuLabel =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuLabel : undefined;
+
+  if (mode === "glass-menu") {
+    // @ui-sdk MenuGroupLabel 仅允许位于 MenuGroup / MenuRadioGroup 内；顶层标签用同等样式的只读标题节点承接。
+    if (inGroup && GlassMenuLabel) {
+      return (
+        <GlassMenuLabel className={cn(inset && "pl-8", className)}>
+          {children}
+        </GlassMenuLabel>
+      );
+    }
+    return (
+      <div
+        role="presentation"
+        data-slot="dropdown-menu-label"
+        className={cn(
+          "px-3.5 pt-2 pb-1 text-xs font-medium opacity-55 select-none",
+          inset && "pl-8",
+          className,
+        )}
+      >
+        {children}
+      </div>
+    );
+  }
+
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
-        "px-2 py-1 text-xs font-medium text-[var(--kf-fg-muted)] data-inset:pl-7",
+        liquidGlass.active
+          ? "px-3 pt-1.5 pb-1 text-xs font-medium opacity-55 data-inset:pl-8"
+          : "px-2 py-1 text-xs font-medium text-[var(--kf-fg-muted)] data-inset:pl-7",
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </DropdownMenuPrimitive.Label>
   );
 }
 
@@ -748,23 +1057,56 @@ export function DropdownMenuItem({
   variant = "default",
   closeOnClick = true,
   onSelect,
+  onClick,
+  disabled,
+  textValue,
+  asChild,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
   inset?: boolean;
   variant?: "default" | "destructive";
   closeOnClick?: boolean;
 }) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuItem =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuItem : undefined;
+
+  if (GlassMenuItem) {
+    return (
+      <GlassMenuItem
+        destructive={variant === "destructive"}
+        closeOnSelect={closeOnClick}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(textValue !== undefined ? { label: textValue } : {})}
+        onSelect={(event) => {
+          onClick?.(event as unknown as React.MouseEvent<HTMLDivElement>);
+          onSelect?.(event);
+        }}
+        className={cn(inset && "pl-8", className)}
+        {...(props as Record<string, unknown>)}
+      />
+    );
+  }
+
   return (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       data-inset={inset}
       data-variant={variant}
+      {...(asChild !== undefined ? { asChild } : {})}
+      {...(disabled !== undefined ? { disabled } : {})}
+      {...(textValue !== undefined ? { textValue } : {})}
+      {...(onClick !== undefined ? { onClick } : {})}
       onSelect={(event) => {
         if (!closeOnClick) event.preventDefault();
         onSelect?.(event);
       }}
       className={cn(
-        "group/dropdown-menu-item relative flex cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] px-2 py-1.5 text-sm outline-hidden select-none focus:bg-[var(--kf-accent)] focus:text-[var(--kf-accent-fg)] data-inset:pl-7 data-[variant=destructive]:text-[var(--kf-destructive)] data-[variant=destructive]:focus:bg-[var(--kf-destructive-surface)] data-[variant=destructive]:focus:text-[var(--kf-destructive)] data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/dropdown-menu-item relative flex cursor-pointer items-center gap-2 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        liquidGlass.active
+          ? "rounded-2xl px-3 py-1.5 font-medium focus:bg-current/10 focus:text-current data-[highlighted]:bg-current/10 data-[highlighted]:text-current data-inset:pl-8 data-[variant=destructive]:text-red-600 group-data-[glass-tone=dark]/glass:data-[variant=destructive]:text-red-400 data-[variant=destructive]:focus:bg-red-500/15 data-[variant=destructive]:focus:text-red-600 group-data-[glass-tone=dark]/glass:data-[variant=destructive]:focus:text-red-400"
+          : "rounded-[var(--kf-radius-sm)] px-2 py-1.5 focus:bg-[var(--kf-accent)] focus:text-[var(--kf-accent-fg)] data-inset:pl-7 data-[variant=destructive]:text-[var(--kf-destructive)] data-[variant=destructive]:focus:bg-[var(--kf-destructive-surface)] data-[variant=destructive]:focus:text-[var(--kf-destructive)]",
         className,
       )}
       {...props}
@@ -772,10 +1114,41 @@ export function DropdownMenuItem({
   );
 }
 
-export function DropdownMenuSub(
-  props: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>,
-) {
-  return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />;
+export function DropdownMenuSub({
+  open,
+  defaultOpen,
+  onOpenChange,
+  children,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuSub =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuSub : undefined;
+
+  if (GlassMenuSub) {
+    return (
+      <GlassMenuSub
+        {...(open !== undefined ? { open } : {})}
+        {...(defaultOpen !== undefined ? { defaultOpen } : {})}
+        {...(onOpenChange !== undefined ? { onOpenChange } : {})}
+      >
+        {children}
+      </GlassMenuSub>
+    );
+  }
+
+  return (
+    <DropdownMenuPrimitive.Sub
+      data-slot="dropdown-menu-sub"
+      {...(open !== undefined ? { open } : {})}
+      {...(defaultOpen !== undefined ? { defaultOpen } : {})}
+      {...(onOpenChange !== undefined ? { onOpenChange } : {})}
+      {...props}
+    >
+      {children}
+    </DropdownMenuPrimitive.Sub>
+  );
 }
 
 export function DropdownMenuSubTrigger({
@@ -783,17 +1156,43 @@ export function DropdownMenuSubTrigger({
   inset,
   children,
   indicator,
+  disabled,
+  textValue,
+  asChild,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
   inset?: boolean;
   indicator?: React.ReactNode;
 }) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuSubTrigger =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuSubTrigger : undefined;
+
+  if (GlassMenuSubTrigger) {
+    return (
+      <GlassMenuSubTrigger
+        {...(disabled !== undefined ? { disabled } : {})}
+        className={cn(inset && "pl-8", className)}
+        {...(props as Record<string, unknown>)}
+      >
+        {children}
+      </GlassMenuSubTrigger>
+    );
+  }
+
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
+      {...(asChild !== undefined ? { asChild } : {})}
+      {...(disabled !== undefined ? { disabled } : {})}
+      {...(textValue !== undefined ? { textValue } : {})}
       className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] px-2 py-1.5 text-sm outline-hidden select-none focus:bg-[var(--kf-accent)] focus:text-[var(--kf-accent-fg)] data-inset:pl-7 data-open:bg-[var(--kf-accent)] data-open:text-[var(--kf-accent-fg)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex cursor-pointer items-center gap-2 text-sm outline-hidden select-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        liquidGlass.active
+          ? "rounded-2xl px-3 py-1.5 font-medium focus:bg-current/10 focus:text-current data-[highlighted]:bg-current/10 data-[highlighted]:text-current data-inset:pl-8 data-open:bg-current/10 data-open:text-current"
+          : "rounded-[var(--kf-radius-sm)] px-2 py-1.5 focus:bg-[var(--kf-accent)] focus:text-[var(--kf-accent-fg)] data-inset:pl-7 data-open:bg-[var(--kf-accent)] data-open:text-[var(--kf-accent-fg)]",
         className,
       )}
       {...props}
@@ -807,16 +1206,86 @@ export function DropdownMenuSubTrigger({
 }
 
 export function DropdownMenuSubContent({
-  alignOffset = -3,
-  sideOffset = 4,
+  alignOffset,
+  sideOffset,
   className,
   children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuSubContent =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuSubContent : undefined;
+
+  if (GlassMenuSubContent) {
+    const {
+      asChild: _asChild,
+      onEscapeKeyDown: _onEscapeKeyDown,
+      onPointerDownOutside: _onPointerDownOutside,
+      onFocusOutside: _onFocusOutside,
+      onInteractOutside: _onInteractOutside,
+      forceMount: _forceMount,
+      avoidCollisions: _avoidCollisions,
+      collisionBoundary: _collisionBoundary,
+      collisionPadding,
+      sticky: _sticky,
+      hideWhenDetached: _hideWhenDetached,
+      loop: _loop,
+      updatePositionStrategy: _updatePositionStrategy,
+      ...glassRest
+    } = props;
+    return (
+      <GlassMenuSubContent
+        {...(alignOffset !== undefined ? { alignOffset } : {})}
+        {...(sideOffset !== undefined ? { sideOffset } : {})}
+        {...(typeof collisionPadding === "number" ? { collisionPadding } : {})}
+        className={cn("z-[60]", className)}
+        {...(glassRest as Record<string, unknown>)}
+      >
+        {children}
+      </GlassMenuSubContent>
+    );
+  }
+
+  const resolvedAlignOffset = alignOffset ?? -3;
+  const resolvedSideOffset = sideOffset ?? 4;
+  const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
+  const surfaceCard = liquidGlass.active
+    ? liquidGlass.kit?.SURFACE_CARD
+    : undefined;
   const GlassLayer = liquidGlass.active
     ? liquidGlass.kit?.GlassLayer
     : undefined;
+
+  if (liquidGlass.active && GlassCard && surfaceCard) {
+    return (
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.SubContent
+          asChild
+          data-slot="dropdown-menu-sub-content"
+          alignOffset={resolvedAlignOffset}
+          sideOffset={resolvedSideOffset}
+          {...props}
+        >
+          <GlassCard
+            {...surfaceCard}
+            className={cn(
+              "group/glass z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) w-auto min-w-44 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-3xl p-1.5 text-sm text-neutral-900 outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
+              className,
+              "overflow-visible!",
+            )}
+          >
+            <div
+              data-slot="dropdown-menu-sub-scroll"
+              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
+            >
+              {children}
+            </div>
+          </GlassCard>
+        </DropdownMenuPrimitive.SubContent>
+      </DropdownMenuPrimitive.Portal>
+    );
+  }
 
   return (
     <DropdownMenuPrimitive.Portal>
@@ -824,15 +1293,15 @@ export function DropdownMenuSubContent({
         data-slot="dropdown-menu-sub-content"
         data-glass-host={liquidGlass.active ? "" : undefined}
         className={cn(
-          "z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) w-auto min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) w-auto min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           liquidGlass.active
-            ? "shadow-[var(--kf-shadow-md)]"
-            : "overflow-x-hidden overflow-y-auto !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
+            ? "rounded-3xl border border-black/10 bg-white/80 p-1.5 text-neutral-900 shadow-[var(--kf-shadow-md)] dark:border-white/15 dark:bg-neutral-900/80 dark:text-white"
+            : "overflow-x-hidden overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
           liquidGlass.active && "overflow-visible",
         )}
-        alignOffset={alignOffset}
-        sideOffset={sideOffset}
+        alignOffset={resolvedAlignOffset}
+        sideOffset={resolvedSideOffset}
         {...props}
       >
         {GlassLayer ? (
@@ -857,20 +1326,55 @@ export function DropdownMenuCheckboxItem({
   className,
   children,
   checked,
+  onCheckedChange,
+  disabled,
+  textValue,
+  asChild,
+  onSelect,
   inset,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem> & {
   inset?: boolean;
 }) {
+  const fallbackValue = React.useId();
+  const mode = React.useContext(DropdownMenuModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuCheckboxItem =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuCheckboxItem : undefined;
+
+  if (GlassMenuCheckboxItem) {
+    return (
+      <GlassMenuCheckboxItem
+        value={textValue ?? fallbackValue}
+        {...(checked !== undefined ? { checked: checked === true } : {})}
+        {...(onCheckedChange !== undefined ? { onCheckedChange } : {})}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(textValue !== undefined ? { label: textValue } : {})}
+        className={cn(inset && "pl-8", className)}
+        {...(props as Record<string, unknown>)}
+      >
+        {children}
+      </GlassMenuCheckboxItem>
+    );
+  }
+
   return (
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
       data-inset={inset}
       className={cn(
-        "relative flex cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] py-1.5 pr-8 pl-2 text-sm outline-hidden select-none focus:bg-[var(--kf-accent)] focus:text-[var(--kf-accent-fg)] data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50",
+        "relative flex cursor-pointer items-center gap-2 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50",
+        liquidGlass.active
+          ? "rounded-2xl py-1.5 pr-8 pl-3 font-medium focus:bg-current/10 focus:text-current data-[highlighted]:bg-current/10 data-[highlighted]:text-current data-inset:pl-8"
+          : "rounded-[var(--kf-radius-sm)] py-1.5 pr-8 pl-2 focus:bg-[var(--kf-accent)] focus:text-[var(--kf-accent-fg)] data-inset:pl-7",
         className,
       )}
+      {...(asChild !== undefined ? { asChild } : {})}
       {...(checked !== undefined ? { checked } : {})}
+      {...(onCheckedChange !== undefined ? { onCheckedChange } : {})}
+      {...(onSelect !== undefined ? { onSelect } : {})}
+      {...(disabled !== undefined ? { disabled } : {})}
+      {...(textValue !== undefined ? { textValue } : {})}
       {...props}
     >
       <span className="pointer-events-none absolute right-2 flex items-center justify-center">
@@ -885,31 +1389,91 @@ export function DropdownMenuCheckboxItem({
 
 export function DropdownMenuRadioGroup({
   className,
+  value,
+  onValueChange,
+  children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuRadioGroup =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuRadioGroup : undefined;
+
+  if (GlassMenuRadioGroup) {
+    return (
+      <DropdownMenuInGroupContext.Provider value={true}>
+        <GlassMenuRadioGroup
+          {...(value !== undefined ? { value } : {})}
+          {...(onValueChange !== undefined ? { onValueChange } : {})}
+          {...(className !== undefined ? { className } : {})}
+        >
+          {children}
+        </GlassMenuRadioGroup>
+      </DropdownMenuInGroupContext.Provider>
+    );
+  }
+
   return (
-    <DropdownMenuPrimitive.RadioGroup
-      data-slot="dropdown-menu-radio-group"
-      className={cn("flex flex-col gap-0.5", className)}
-      {...props}
-    />
+    <DropdownMenuInGroupContext.Provider value={true}>
+      <DropdownMenuPrimitive.RadioGroup
+        data-slot="dropdown-menu-radio-group"
+        className={cn("flex flex-col gap-0.5", className)}
+        {...(value !== undefined ? { value } : {})}
+        {...(onValueChange !== undefined ? { onValueChange } : {})}
+        {...props}
+      >
+        {children}
+      </DropdownMenuPrimitive.RadioGroup>
+    </DropdownMenuInGroupContext.Provider>
   );
 }
 
 export function DropdownMenuRadioItem({
   className,
   children,
+  value,
+  disabled,
+  textValue,
+  asChild,
+  onSelect,
   inset,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
   inset?: boolean;
 }) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuRadioItem =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuRadioItem : undefined;
+
+  if (GlassMenuRadioItem) {
+    return (
+      <GlassMenuRadioItem
+        value={value}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(textValue !== undefined ? { label: textValue } : {})}
+        className={cn(inset && "pl-8", className)}
+        {...(props as Record<string, unknown>)}
+      >
+        {children}
+      </GlassMenuRadioItem>
+    );
+  }
+
   return (
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
       data-inset={inset}
+      value={value}
+      {...(asChild !== undefined ? { asChild } : {})}
+      {...(onSelect !== undefined ? { onSelect } : {})}
+      {...(disabled !== undefined ? { disabled } : {})}
+      {...(textValue !== undefined ? { textValue } : {})}
       className={cn(
-        "relative flex cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] py-1.5 pr-8 pl-2 text-sm outline-hidden select-none focus:bg-[var(--kf-accent)] focus:text-[var(--kf-accent-fg)] data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50",
+        "relative flex cursor-pointer items-center gap-2 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50",
+        liquidGlass.active
+          ? "rounded-2xl py-1.5 pr-8 pl-3 font-medium focus:bg-current/10 focus:text-current data-[highlighted]:bg-current/10 data-[highlighted]:text-current data-inset:pl-8"
+          : "rounded-[var(--kf-radius-sm)] py-1.5 pr-8 pl-2 focus:bg-[var(--kf-accent)] focus:text-[var(--kf-accent-fg)] data-inset:pl-7",
         className,
       )}
       {...props}
@@ -928,10 +1492,27 @@ export function DropdownMenuSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuSeparator =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuSeparator : undefined;
+
+  if (GlassMenuSeparator) {
+    return (
+      <GlassMenuSeparator {...(className !== undefined ? { className } : {})} />
+    );
+  }
+
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
-      className={cn("-mx-1 my-1 h-px bg-[var(--kf-border)]", className)}
+      className={cn(
+        "h-px",
+        liquidGlass.active
+          ? "mx-3 my-1 bg-current/15"
+          : "-mx-1 my-1 bg-[var(--kf-border)]",
+        className,
+      )}
       {...props}
     />
   );
@@ -939,16 +1520,34 @@ export function DropdownMenuSeparator({
 
 export function DropdownMenuShortcut({
   className,
+  children,
   ...props
 }: React.ComponentProps<"span">) {
+  const mode = React.useContext(DropdownMenuModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassMenuShortcut =
+    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuShortcut : undefined;
+
+  if (GlassMenuShortcut) {
+    return (
+      <GlassMenuShortcut {...(className !== undefined ? { className } : {})}>
+        {children}
+      </GlassMenuShortcut>
+    );
+  }
+
   return (
     <span
       data-slot="dropdown-menu-shortcut"
       className={cn(
-        "ml-auto font-mono text-xs tracking-wider text-[var(--kf-fg-muted)]",
+        liquidGlass.active
+          ? "ml-auto pl-4 font-mono text-xs tracking-wider opacity-50"
+          : "ml-auto font-mono text-xs tracking-wider text-[var(--kf-fg-muted)]",
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </span>
   );
 }

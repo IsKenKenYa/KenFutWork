@@ -552,7 +552,7 @@
     [data-slot="context-menu-content"],
     [data-slot="context-menu-sub-content"],
     [data-slot="settings-group"]
-  ) {
+  ):not([data-glass-popup]):not([data-glass-ready]) {
   background-color: color-mix(
     in oklab,
     var(--kf-card) var(--kf-surface-alpha),

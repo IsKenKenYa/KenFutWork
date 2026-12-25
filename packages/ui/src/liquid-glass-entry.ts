@@ -38,6 +38,37 @@ export {
 } from "./liquid-glass/glass-layer";
 export { GlassLens, type GlassLensProps } from "./liquid-glass/glass-lens";
 export {
+  GlassMenu,
+  GlassMenuCheckboxItem,
+  type GlassMenuCheckboxItemProps,
+  GlassMenuContent,
+  type GlassMenuContentProps,
+  GlassMenuGroup,
+  GlassMenuItem,
+  type GlassMenuItemProps,
+  GlassMenuLabel,
+  type GlassMenuProps,
+  GlassMenuRadioGroup,
+  GlassMenuRadioItem,
+  type GlassMenuRadioItemProps,
+  GlassMenuSeparator,
+  GlassMenuShortcut,
+  GlassMenuSub,
+  GlassMenuSubContent,
+  GlassMenuSubTrigger,
+  type GlassMenuSubTriggerProps,
+  GlassMenuTrigger,
+  type GlassMenuTriggerProps,
+} from "./liquid-glass/glass-menu";
+export {
+  type GlassPopup,
+  GlassPopupAnchor,
+  GlassPopupContext,
+  GlassPopupSurface,
+  SURFACE_CARD,
+  useGlassPopup,
+} from "./liquid-glass/glass-popup";
+export {
   DEFAULT_SURFACE,
   type GlassLook,
   type GlassSurface,

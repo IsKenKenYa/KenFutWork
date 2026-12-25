@@ -4,7 +4,28 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
+import {
+  type LiquidGlassPopupHandle,
+  type LiquidGlassRuntimeKit,
+  useLiquidGlassRuntime,
+} from "./liquid-glass-bridge.js";
+
+/** 空上下文兜底，确保所有 Hook 在液态玻璃模块加载前后均无条件执行。 */
+const EMPTY_GLASS_POPUP_CONTEXT =
+  React.createContext<LiquidGlassPopupHandle | null>(null);
+
+/** 当组件位于上游 GlassMenu 触发器树内时，改挂 GlassPopupAnchor 由同一体液态玻璃直接生长出菜单。 */
+function LiquidGlassGroupLayer({ kit }: { kit: LiquidGlassRuntimeKit }) {
+  const popup = React.useContext(
+    kit.GlassPopupContext ?? EMPTY_GLASS_POPUP_CONTEXT,
+  );
+  const GlassPopupAnchor = kit.GlassPopupAnchor;
+  if (popup && GlassPopupAnchor) {
+    return <GlassPopupAnchor popup={popup} />;
+  }
+  const GlassLayer = kit.GlassLayer;
+  return <GlassLayer surface="hybrid" swell={false} pull={false} />;
+}
 
 /** 与上游 GlassTabs 轨道保持一致：按压光效留给滑块透镜，轨道本身不抢镜。 */
 const GLASS_TRACK_OPTICS = Object.freeze({ pointerLight: false });
@@ -72,6 +93,11 @@ const GlassGroupContext = React.createContext<GlassGroupContextValue>({
   orientation: "horizontal",
 });
 
+/** 供同包浮层原语判断自身是否位于外层 GlassGroup 内部，避免嵌套玻璃与丢失弹窗锚点。 */
+export function useInGlassGroup(): boolean {
+  return React.useContext(GlassGroupContext).active;
+}
+
 function resolveGlassGroupButtonClass(variant: ButtonProps["variant"]): string {
   const base =
     "relative z-10 rounded-full border-transparent bg-transparent shadow-none hover:border-transparent hover:bg-[var(--kf-surface-hover)]";
@@ -113,9 +139,7 @@ export function GlassGroup({
   ...props
 }: GlassGroupProps) {
   const liquidGlass = useLiquidGlassRuntime();
-  const GlassLayer = liquidGlass.active
-    ? liquidGlass.kit?.GlassLayer
-    : undefined;
+  const activeGlassKit = liquidGlass.active ? liquidGlass.kit : null;
   const ctxValue = React.useMemo<GlassGroupContextValue>(
     () => ({ active: liquidGlass.active, orientation }),
     [liquidGlass.active, orientation],
@@ -138,9 +162,7 @@ export function GlassGroup({
         )}
         {...props}
       >
-        {GlassLayer ? (
-          <GlassLayer surface="hybrid" swell={false} pull={false} />
-        ) : null}
+        {activeGlassKit ? <LiquidGlassGroupLayer kit={activeGlassKit} /> : null}
         {children}
       </div>
     </GlassGroupContext.Provider>
@@ -187,21 +209,37 @@ export function Button({
 }: ButtonProps) {
   const liquidGlass = useLiquidGlassRuntime();
   const { active: inGlassGroup } = React.useContext(GlassGroupContext);
+  const activeGlassPopup = React.useContext(
+    liquidGlass.kit?.GlassPopupContext ?? EMPTY_GLASS_POPUP_CONTEXT,
+  );
+  const GlassPopupAnchor = liquidGlass.kit?.GlassPopupAnchor;
+  const isGlassPopupAnchor = Boolean(
+    liquidGlass.active &&
+      !asChild &&
+      !inGlassGroup &&
+      activeGlassPopup &&
+      GlassPopupAnchor,
+  );
   // 遵循 Apple macOS Liquid Glass 规范：
   // 1. 列表/树/消息行内密集微型按钮（xs/icon-xs）与已位于 GlassGroup 共享胶囊内的按钮不重复挂载独立 WebGL2 画布；
-  // 2. 大按钮与图标按钮用胶囊形，常规桌面 sm/default 按钮保留连续圆角矩形维持高密度排版秩序。
+  // 2. 当按钮作为 GlassMenu(grow) 的独立触发锚点时必须挂载 GlassPopupAnchor，确保弹窗弹簧生长具备有效宿主；
+  // 3. 大按钮与图标按钮用胶囊形，常规桌面 sm/default 按钮保留连续圆角矩形维持高密度排版秩序。
   const isDenseMicroSize = size === "xs" || size === "icon-xs";
   const enableGlass =
-    liquidGlass.active &&
-    !asChild &&
-    !inGlassGroup &&
-    !isDenseMicroSize &&
-    variant !== "link" &&
-    variant !== "ghost";
+    isGlassPopupAnchor ||
+    (liquidGlass.active &&
+      !asChild &&
+      !inGlassGroup &&
+      !isDenseMicroSize &&
+      variant !== "link" &&
+      variant !== "ghost");
   const isTintedGlass =
     variant === "default" || variant === "destructive" || variant === "warning";
   const useCapsuleShape = size != null && CAPSULE_BUTTON_SIZES.has(size);
-  const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
+  const GlassLayer =
+    enableGlass && !isGlassPopupAnchor
+      ? liquidGlass.kit?.GlassLayer
+      : undefined;
   const groupedButtonClass = inGlassGroup
     ? resolveGlassGroupButtonClass(variant)
     : "";
@@ -238,6 +276,7 @@ export function Button({
         enableGlass && "active:scale-100",
         liquidGlass.active &&
           isDenseMicroSize &&
+          !isGlassPopupAnchor &&
           variant !== "link" &&
           variant !== "ghost" &&
           "backdrop-blur-xs",
@@ -245,15 +284,27 @@ export function Button({
       )}
       {...props}
     >
-      {GlassLayer ? (
-        <GlassLayer
-          material={isTintedGlass ? "tinted" : "clear"}
-          surface="hybrid"
-          swell={!props.disabled}
-          pull={!props.disabled}
-        />
-      ) : null}
-      {children}
+      {isGlassPopupAnchor && activeGlassPopup && GlassPopupAnchor ? (
+        <>
+          <GlassPopupAnchor popup={activeGlassPopup} />
+          {/* 将图标与文本包裹为单子节点，菜单展开时随上游 GlassPopup 规则整体柔化淡出与回归。 */}
+          <span className="inline-flex min-w-0 items-center justify-center gap-[inherit]">
+            {children}
+          </span>
+        </>
+      ) : (
+        <>
+          {GlassLayer ? (
+            <GlassLayer
+              material={isTintedGlass ? "tinted" : "clear"}
+              surface="hybrid"
+              swell={!props.disabled}
+              pull={!props.disabled}
+            />
+          ) : null}
+          {children}
+        </>
+      )}
     </button>
   );
 }

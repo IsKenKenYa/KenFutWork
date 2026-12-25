@@ -75,6 +75,111 @@ export interface LiquidGlassCheckboxAdapterProps {
   swell?: number;
 }
 
+export interface LiquidGlassSurfaceCardPreset {
+  surface: "liquid" | "frosted" | "hybrid";
+  tint: number;
+  blur: number;
+  optics: Record<string, unknown>;
+}
+
+export interface LiquidGlassPopupHandle {
+  setTrigger: (canvas: HTMLCanvasElement | null) => () => void;
+  setPanel: (
+    canvas: HTMLCanvasElement | null,
+    hold: HTMLElement | null,
+    cardShadow: HTMLElement | null,
+  ) => () => void;
+  setTempo: (next: "default" | "quick" | undefined) => void;
+  setSurface: (next: "liquid" | "frosted" | "hybrid") => void;
+}
+
+export interface LiquidGlassMenuAdapterProps {
+  children?: React.ReactNode;
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  modal?: boolean | "pointer";
+  loop?: boolean;
+  tempo?: "default" | "quick";
+  surface?: "liquid" | "frosted" | "hybrid";
+}
+
+export interface LiquidGlassMenuTriggerAdapterProps {
+  children?: React.ReactNode;
+  asChild?: boolean;
+  className?: string;
+  disabled?: boolean;
+  [key: string]: unknown;
+}
+
+export interface LiquidGlassMenuContentAdapterProps {
+  children?: React.ReactNode;
+  className?: string;
+  side?: "top" | "right" | "bottom" | "left";
+  align?: "start" | "center" | "end";
+  sideOffset?: number;
+  alignOffset?: number;
+  collisionPadding?: number;
+  [key: string]: unknown;
+}
+
+export interface LiquidGlassMenuItemAdapterProps {
+  children?: React.ReactNode;
+  className?: string;
+  label?: string;
+  disabled?: boolean;
+  destructive?: boolean;
+  closeOnSelect?: boolean;
+  onSelect?: (event: Event) => void;
+  [key: string]: unknown;
+}
+
+export interface LiquidGlassMenuCheckboxItemAdapterProps {
+  children?: React.ReactNode;
+  className?: string;
+  value: string;
+  label?: string;
+  disabled?: boolean;
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  closeOnSelect?: boolean;
+  [key: string]: unknown;
+}
+
+export interface LiquidGlassMenuRadioGroupAdapterProps {
+  children?: React.ReactNode;
+  className?: string;
+  value?: string;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
+  [key: string]: unknown;
+}
+
+export interface LiquidGlassMenuRadioItemAdapterProps {
+  children?: React.ReactNode;
+  className?: string;
+  value: string;
+  label?: string;
+  disabled?: boolean;
+  closeOnSelect?: boolean;
+  [key: string]: unknown;
+}
+
+export interface LiquidGlassMenuSubAdapterProps {
+  children?: React.ReactNode;
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
+
+export interface LiquidGlassMenuSubTriggerAdapterProps {
+  children?: React.ReactNode;
+  className?: string;
+  disabled?: boolean;
+  [key: string]: unknown;
+}
+
 export interface LiquidGlassRuntimeKit {
   GlassLayer: React.ComponentType<LiquidGlassLayerAdapterProps>;
   GlassLens: React.ComponentType<LiquidGlassLensAdapterProps>;
@@ -82,6 +187,32 @@ export interface LiquidGlassRuntimeKit {
   GlassSwitch: React.ComponentType<LiquidGlassSwitchAdapterProps>;
   GlassCheckbox?: React.ComponentType<LiquidGlassCheckboxAdapterProps>;
   GlassStyles?: React.ComponentType;
+  SURFACE_CARD?: LiquidGlassSurfaceCardPreset;
+  GlassPopupContext?: React.Context<LiquidGlassPopupHandle | null>;
+  GlassPopupAnchor?: React.ComponentType<{ popup: LiquidGlassPopupHandle }>;
+  GlassMenu?: React.ComponentType<LiquidGlassMenuAdapterProps>;
+  GlassMenuTrigger?: React.ComponentType<LiquidGlassMenuTriggerAdapterProps>;
+  GlassMenuContent?: React.ComponentType<LiquidGlassMenuContentAdapterProps>;
+  GlassMenuItem?: React.ComponentType<LiquidGlassMenuItemAdapterProps>;
+  GlassMenuCheckboxItem?: React.ComponentType<LiquidGlassMenuCheckboxItemAdapterProps>;
+  GlassMenuRadioGroup?: React.ComponentType<LiquidGlassMenuRadioGroupAdapterProps>;
+  GlassMenuRadioItem?: React.ComponentType<LiquidGlassMenuRadioItemAdapterProps>;
+  GlassMenuGroup?: React.ComponentType<{
+    children?: React.ReactNode;
+    className?: string;
+  }>;
+  GlassMenuLabel?: React.ComponentType<{
+    children?: React.ReactNode;
+    className?: string;
+  }>;
+  GlassMenuSeparator?: React.ComponentType<{ className?: string }>;
+  GlassMenuShortcut?: React.ComponentType<{
+    children?: React.ReactNode;
+    className?: string;
+  }>;
+  GlassMenuSub?: React.ComponentType<LiquidGlassMenuSubAdapterProps>;
+  GlassMenuSubTrigger?: React.ComponentType<LiquidGlassMenuSubTriggerAdapterProps>;
+  GlassMenuSubContent?: React.ComponentType<LiquidGlassMenuContentAdapterProps>;
 }
 
 type LiquidGlassLoader = () => Promise<LiquidGlassRuntimeKit>;
