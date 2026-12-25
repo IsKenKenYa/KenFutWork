@@ -1193,6 +1193,7 @@ export function AnimatedSidePanePanel({
               >
                 <TabsList
                   disableGlass
+                  data-workspace-side-tablist="true"
                   style={captionControlsStyle}
                   className={cn(
                     "flex justify-start w-full rounded-none p-0 border-0 border-b border-border/50 bg-transparent shadow-none !h-12",
@@ -1639,6 +1640,7 @@ export function AnimatedSidePanePanel({
         <div
           ref={panelElementRef}
           aria-hidden={!isVisible}
+          data-workspace-side-fallback="true"
           className={cn(
             "h-full w-full min-w-0 border-l border-border bg-background transition-opacity duration-200 ease-out",
             isVisible || isScreenshotSurfaceActive

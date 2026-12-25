@@ -680,7 +680,10 @@ export function DataGridPanel({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div
+      data-workspace-pane-surface="true"
+      className="flex h-full min-h-0 flex-col bg-background"
+    >
       {/* 顶部工具条：始终保持单行 40px 与左侧「连接」齐平，空间不足时折叠进「···」菜单 */}
       {showToolbar ? (
         <div

@@ -509,7 +509,10 @@ export function CanvasDocumentView(props: DocumentPaneRendererProps) {
         </div>
       ) : (
         // 列表在途、或已落定但默认画布还没接上：留白，不抢一帧空态。
-        <div className="min-h-0 flex-1 bg-background" />
+        <div
+          data-workspace-canvas-surface="true"
+          className="min-h-0 flex-1 bg-background"
+        />
       )}
     </div>
   );

@@ -373,9 +373,10 @@ export function CanvasListView(props: CanvasListViewProps) {
   return (
     <div
       data-testid="canvas-list-view"
+      data-workspace-canvas-surface="true"
       className="flex h-full w-full flex-col bg-background pt-[var(--kfc-floating-bar-top,56px)] text-foreground"
     >
-      <div className="flex flex-col gap-2 border-b border-border/60 bg-background/80 px-4 py-2 backdrop-blur-sm">
+      <div className="flex flex-col gap-2 border-b border-border/60 bg-background/55 px-4 py-2 backdrop-blur-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             {CATEGORY_OPTIONS.map((option) => {

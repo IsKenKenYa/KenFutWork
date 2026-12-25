@@ -948,53 +948,401 @@
   --radius-2xl: var(--kf-radius-xl);
 }
 
-:root[data-ui-theme="liquid-glass"] [data-desktop-window-frame="true"],
-:root[data-kf-pack="liquid-glass"] [data-desktop-window-frame="true"],
-:root[data-kf-surface="liquid"] [data-desktop-window-frame="true"],
-:root[data-ui-theme="liquid-glass"] .kenfutwork-code-shell,
-:root[data-kf-pack="liquid-glass"] .kenfutwork-code-shell,
-:root[data-kf-surface="liquid"] .kenfutwork-code-shell {
+/* ── 统一三栏通透表面材质（毛玻璃 / 液态玻璃 / 桌面原生材质 / 全局壁纸） ──
+   全部主题/材质条件使用 :where(...) 零优先级包裹，严格按源码顺序级联：
+   Web 毛玻璃/液态玻璃 < 桌面原生材质 < 全局壁纸 < forced-colors 高对比模式；
+   自定义主题声明 data-kf-surface 时以显式 surface 为唯一真相，彻底隔绝 basePack 与旧 data-ui-theme 串扰。
+   由 [data-workspace-shell="true"] 统一承载唯一一层半透明面纱，左中右三栏、终端与分割缝共享同一底图。 */
+
+:root:where(
+  [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+  [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+  [data-kf-surface="frosted"]
+) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 52%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 8%, transparent);
+}
+
+:root.dark:where(
+  [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+  [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+  [data-kf-surface="frosted"]
+) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 56%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 10%, transparent);
+}
+
+:root:where(
+  [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+  [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+  [data-kf-surface="liquid"]
+) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 42%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 8%, transparent);
+}
+
+:root.dark:where(
+  [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+  [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+  [data-kf-surface="liquid"]
+) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 46%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 10%, transparent);
+}
+
+:root:where(
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"]
+  )
+  :where([data-desktop-window-frame="true"], .kenfutwork-code-shell) {
   background-color: var(--kf-bg);
   background-image: var(--kf-bg-gradient);
   background-attachment: fixed;
 }
 
-/* 启用壁纸时建立 body 隔离层叠上下文，让 -z-10 壁纸垫底且不遮挡静态流/固定定位路由，同时保持 ManagementDocumentHost 覆盖不透穿 */
-:root[data-kf-wallpaper="active"] body {
-  position: relative;
-  isolation: isolate;
-  background-color: transparent;
+/* 桌面端启用 macOS NSGlassEffectView / Sidebar Vibrancy 且未铺设应用内壁纸时，透出系统原生 120Hz 窗口材质 */
+:root:where(
+  [data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 56%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 8%, transparent);
 }
 
-:root[data-kf-wallpaper="active"] [data-desktop-window-frame="true"],
-:root[data-kf-wallpaper="active"] .kenfutwork-code-shell:not(.fixed) {
+:root.dark:where(
+  [data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 60%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 10%, transparent);
+}
+
+:root:where(
+  [data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"])
+) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 46%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 8%, transparent);
+}
+
+:root.dark:where(
+  [data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"])
+) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 50%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 10%, transparent);
+}
+
+:root[data-kf-root]:where(
+  [data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]),
+  [data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+),
+:root:where(
+  [data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]),
+  [data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+),
+:root[data-kf-root]:where(
+    [data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]),
+    [data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  )
+  body,
+:root:where(
+    [data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]),
+    [data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  )
+  body {
   background-color: transparent;
   background-image: none;
 }
 
-:root[data-kf-wallpaper="active"] .kenfutwork-code-shell.fixed {
+:root:where(
+    [data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]),
+    [data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  )
+  :where([data-desktop-window-frame="true"], .kenfutwork-code-shell:not(.fixed)) {
+  background-color: transparent;
+  background-image: none;
+}
+
+:root:where(
+    [data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]),
+    [data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  )
+  .kenfutwork-code-shell.fixed {
   background-color: var(--kf-bg);
+  background-image: none;
 }
 
-:root[data-kf-wallpaper="active"] .kenfutwork-code-shell:not(.fixed) .bg-sidebar {
-  background-color: color-mix(in oklab, var(--kf-sidebar) 62%, transparent);
-  backdrop-filter: saturate(185%) blur(16px);
-  -webkit-backdrop-filter: saturate(185%) blur(16px);
+/* 启用壁纸时建立 body 隔离层叠上下文，让 -z-10 壁纸垫底且不遮挡静态流/固定定位路由，同时保持 ManagementDocumentHost 覆盖不透穿 */
+:root:where([data-kf-wallpaper="active"]) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 50%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 8%, transparent);
 }
 
-:root[data-kf-wallpaper="active"]
+:root.dark:where([data-kf-wallpaper="active"]) {
+  --kf-shell-pane-bg: color-mix(in oklab, var(--kf-bg) 54%, transparent);
+  --kf-shell-pane-divider: color-mix(in oklab, var(--kf-fg) 10%, transparent);
+}
+
+:root[data-kf-root]:where([data-kf-wallpaper="active"]),
+:root:where([data-kf-wallpaper="active"]),
+:root[data-kf-root]:where([data-kf-wallpaper="active"]) body,
+:root:where([data-kf-wallpaper="active"]) body {
+  background-color: transparent;
+  background-image: none;
+}
+
+:root:where([data-kf-wallpaper="active"]) body {
+  position: relative;
+  isolation: isolate;
+}
+
+:root:where([data-kf-wallpaper="active"])
+  :where([data-desktop-window-frame="true"], .kenfutwork-code-shell:not(.fixed)) {
+  background-color: transparent;
+  background-image: none;
+}
+
+:root:where([data-kf-wallpaper="active"]) .kenfutwork-code-shell.fixed {
+  background-color: var(--kf-bg);
+  background-image: none;
+}
+
+/* 统一三栏工作台面纱：左栏、中栏、终端、右栏与拖拽缝共享同一层 --kf-shell-pane-bg，消除双边缝隙与透明度断层 */
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
   .kenfutwork-code-shell:not(.fixed)
-  [data-workspace-conversation-frame="true"] {
-  background-color: color-mix(in oklab, var(--kf-bg) 48%, transparent);
+  [data-workspace-shell="true"] {
+  background-color: var(--kf-shell-pane-bg);
 }
 
-:root[data-kf-wallpaper="active"] .kenfutwork-code-shell:not(.fixed) .bg-card {
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-shell="true"]
+  > #content {
+  padding-inline: 0;
+  padding-bottom: 0;
+}
+
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-sidebar-panel="true"] {
+  background-color: transparent;
+  border-right: 1px solid var(--kf-shell-pane-divider);
+}
+
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  .kenfutwork-code-shell:not(.fixed)
+  :is(
+    [data-workspace-conversation-frame="true"],
+    [data-workspace-terminal-frame="true"],
+    [data-workspace-side-frame="true"],
+    [data-workspace-side-fallback="true"]
+  ) {
+  background-color: transparent;
+  border-width: 0;
+  border-radius: 0;
+}
+
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-terminal-frame="true"] {
+  border-top: 1px solid var(--kf-shell-pane-divider);
+}
+
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  .kenfutwork-code-shell:not(.fixed)
+  :is(
+    #browser:not([data-conversation-collapsed="true"])
+      [data-workspace-side-frame="true"],
+    [data-workspace-side-fallback="true"]
+  ) {
+  border-left: 1px solid var(--kf-shell-pane-divider);
+}
+
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-side-tablist="true"] {
+  border-bottom-color: var(--kf-shell-pane-divider);
+}
+
+/* 独立 /canvas 路由启用壁纸或桌面原生材质时，由外层画布宿主承载唯一一层通透面纱，覆盖画布、列表与多轨剪辑视图 */
+:root:where(
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  [data-kfc-follow-workbench="true"][data-workspace-canvas-surface="true"] {
+  background-color: var(--kf-shell-pane-bg);
+}
+
+:root:where(
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  [data-kfc-follow-workbench="true"]
+  :is(
+    [data-workspace-canvas-surface="true"],
+    .kfc-canvas-root[data-kfc-host-linked="true"]
+  ) {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* 去除中栏、终端与右栏内部结构容器的不透明叠底，避免右栏标签页/列表/终端/数据库/画布遮挡统一通透底面，且不误伤独立画布预设与内层控件 */
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  .kenfutwork-code-shell:not(.fixed)
+  :is(
+    [data-workspace-conversation-frame="true"]
+      > [data-workspace-main-view]
+      > main.bg-background,
+    [data-workspace-conversation-frame="true"]
+      > [data-workspace-main-view]
+      > [data-workspace-embedded-surface]
+      > .bg-background,
+    [data-workspace-conversation-frame="true"]
+      [data-workspace-pane-surface="true"],
+    [data-workspace-terminal-frame="true"] [data-workspace-pane-surface="true"],
+    [data-workspace-side-frame="true"] [data-slot="tabs-content"].bg-background,
+    [data-workspace-side-frame="true"]
+      [data-slot="tabs-content"]
+      > .bg-background,
+    [data-workspace-side-frame="true"] .side-pane-open-tab-shell.bg-background,
+    [data-workspace-side-frame="true"] [data-workspace-pane-surface="true"],
+    [data-workspace-side-frame="true"] [data-workspace-canvas-surface="true"]
+  ) {
+  background-color: transparent;
+}
+
+/* 跟随工作台主题的画布嵌入右栏时直接承接共享通透底面，不再重绘不透明底色或第二套高饱和渐变；独立预设不受影响 */
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"],
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-side-frame="true"]
+  [data-kfc-follow-workbench="true"]
+  .kfc-canvas-root[data-kfc-host-linked="true"] {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* 非工作台独立路由侧栏延续同色阶通透面纱 */
+:root:where(
+    [data-kf-wallpaper="active"],
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"]
+  )
+  .kenfutwork-code-shell:not(.fixed)
+  .bg-sidebar {
+  background-color: var(--kf-shell-pane-bg);
+  box-shadow: inset -1px 0 0 var(--kf-shell-pane-divider);
+}
+
+:root:where([data-kf-wallpaper="active"])
+  .kenfutwork-code-shell:not(.fixed)
+  .bg-card {
   background-color: color-mix(in oklab, var(--kf-card) 78%, transparent);
   backdrop-filter: saturate(175%) blur(14px);
   -webkit-backdrop-filter: saturate(175%) blur(14px);
 }
 
-:root[data-ui-theme="liquid-glass"]
+:root:where(
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"]
+  )
   :where(
     [data-slot="card"],
     [data-slot="surface"],
@@ -1006,8 +1354,22 @@
     [data-slot="context-menu-content"],
     [data-slot="context-menu-sub-content"],
     [data-slot="select-content"]
-  ),
-:root[data-kf-pack="liquid-glass"]
+  ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]) {
+  background-color: color-mix(
+    in oklab,
+    var(--kf-card) var(--kf-surface-alpha),
+    transparent
+  );
+  backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
+  -webkit-backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
+  box-shadow: var(--kf-shadow-sm);
+}
+
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"]
+  )
   :where(
     [data-slot="card"],
     [data-slot="surface"],
@@ -1019,7 +1381,7 @@
     [data-slot="context-menu-content"],
     [data-slot="context-menu-sub-content"],
     [data-slot="select-content"]
-  ) {
+  ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]) {
   background-color: color-mix(
     in oklab,
     var(--kf-card) var(--kf-surface-alpha),
@@ -1030,40 +1392,30 @@
   box-shadow: var(--kf-shadow-sm);
 }
 
-:root[data-ui-theme="liquid-glass"] .bg-sidebar,
-:root[data-kf-pack="liquid-glass"] .bg-sidebar,
-:root[data-kf-surface="liquid"] .bg-sidebar {
-  background-color: color-mix(in oklab, var(--kf-sidebar) 54%, transparent);
-  backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
-  -webkit-backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
-  box-shadow: inset -1px 0 0 color-mix(in oklab, var(--kf-fg) 8%, transparent);
-}
-
 /* macOS 大屏渐进式顶部滚动边缘（scrollEdgeEffectStyle(.soft) 语义）：仅作用于任务态顶栏，保留草稿无接缝透明顶栏与报错横幅 */
-:root[data-ui-theme="liquid-glass"]
-  [data-workspace-conversation-frame="true"]
-  > header[data-workspace-header-variant="task"],
-:root[data-kf-pack="liquid-glass"]
-  [data-workspace-conversation-frame="true"]
-  > header[data-workspace-header-variant="task"],
-:root[data-kf-surface="liquid"]
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"]
+  )
   [data-workspace-conversation-frame="true"]
   > header[data-workspace-header-variant="task"] {
   position: relative;
   z-index: 10;
-  background-color: color-mix(in oklab, var(--kf-panel) 58%, transparent);
-  backdrop-filter: saturate(190%) blur(20px);
-  -webkit-backdrop-filter: saturate(190%) blur(20px);
-  border-bottom-color: color-mix(in oklab, var(--kf-border) 64%, transparent);
+  background-color: color-mix(in oklab, var(--kf-panel) 36%, transparent);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  border-bottom-color: var(--kf-shell-pane-divider);
 }
 
-:root[data-ui-theme="liquid-glass"]
-  [data-workspace-conversation-frame="true"]
-  > header[data-workspace-header-variant="task"]::after,
-:root[data-kf-pack="liquid-glass"]
-  [data-workspace-conversation-frame="true"]
-  > header[data-workspace-header-variant="task"]::after,
-:root[data-kf-surface="liquid"]
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"]
+  )
   [data-workspace-conversation-frame="true"]
   > header[data-workspace-header-variant="task"]::after {
   content: "";
@@ -1076,7 +1428,7 @@
   z-index: 10;
   background: linear-gradient(
     to bottom,
-    color-mix(in oklab, var(--kf-bg) 42%, transparent),
+    color-mix(in oklab, var(--kf-bg) 32%, transparent),
     transparent
   );
   backdrop-filter: blur(8px);
@@ -1085,138 +1437,59 @@
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
 }
 
-/* 桌面端启用 macOS NSGlassEffectView / Sidebar Vibrancy 且未铺设应用内壁纸时，透出系统原生 120Hz 窗口材质 */
-:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]),
-:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]) body,
-:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"]),
-:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"]) body {
-  background: transparent;
-}
-
-:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"])
-  [data-desktop-window-frame="true"],
-:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"])
-  .kenfutwork-code-shell:not(.fixed),
-:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
-  [data-desktop-window-frame="true"],
-:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
-  .kenfutwork-code-shell:not(.fixed) {
-  background-color: transparent;
-  background-image: none;
-}
-
-:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"])
-  .kenfutwork-code-shell.fixed,
-:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
-  .kenfutwork-code-shell.fixed {
-  background-color: var(--kf-bg);
-}
-
-:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
-  .kenfutwork-code-shell:not(.fixed)
-  .bg-sidebar {
-  background-color: color-mix(in oklab, var(--kf-sidebar) 64%, transparent);
-}
-
-:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
-  .kenfutwork-code-shell:not(.fixed)
-  [data-workspace-conversation-frame="true"] {
-  background-color: color-mix(in oklab, var(--kf-bg) 56%, transparent);
-}
-
-:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
-  [data-workspace-conversation-frame="true"]
-  > [data-workspace-main-view]
-  > main.bg-background {
-  background-color: transparent;
-}
-
-:root[data-ui-theme="liquid-glass"]
-  .kenfutwork-code-shell:not(.fixed)
-  [data-workspace-conversation-frame="true"],
-:root[data-kf-pack="liquid-glass"]
-  .kenfutwork-code-shell:not(.fixed)
-  [data-workspace-conversation-frame="true"],
-:root[data-kf-surface="liquid"]
-  .kenfutwork-code-shell:not(.fixed)
-  [data-workspace-conversation-frame="true"] {
-  background-color: color-mix(in oklab, var(--kf-bg) 42%, transparent);
-}
-
-/* 仅对会话主区内的次级主视图容器去叠底，避免误伤按钮选中态、粘性表头与错误遮罩 */
-:root[data-ui-theme="liquid-glass"]
-  [data-workspace-conversation-frame="true"]
-  > [data-workspace-main-view]
-  > main.bg-background,
-:root[data-kf-pack="liquid-glass"]
-  [data-workspace-conversation-frame="true"]
-  > [data-workspace-main-view]
-  > main.bg-background,
-:root[data-kf-surface="liquid"]
-  [data-workspace-conversation-frame="true"]
-  > [data-workspace-main-view]
-  > main.bg-background,
-:root[data-kf-wallpaper="active"]
-  [data-workspace-conversation-frame="true"]
-  > [data-workspace-main-view]
-  > main.bg-background {
-  background-color: transparent;
-}
-
-:root[data-ui-theme="liquid-glass"] .kenfutwork-code-shell .bg-card,
-:root[data-kf-pack="liquid-glass"] .kenfutwork-code-shell .bg-card,
-:root[data-kf-surface="liquid"] .kenfutwork-code-shell .bg-card {
+:root:where(
+    [data-ui-theme="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-pack="liquid-glass"]:not([data-kf-surface]),
+    [data-kf-surface="liquid"],
+    [data-ui-theme="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-pack="frosted-glass"]:not([data-kf-surface]),
+    [data-kf-surface="frosted"]
+  )
+  .kenfutwork-code-shell
+  .bg-card {
   background-color: color-mix(
     in oklab,
     var(--kf-card) var(--kf-surface-alpha),
     transparent
   );
-  backdrop-filter: saturate(195%) blur(var(--kf-backdrop-blur));
-  -webkit-backdrop-filter: saturate(195%) blur(var(--kf-backdrop-blur));
-  box-shadow: var(--kf-shadow-sm);
-}
-
-:root[data-ui-theme="frosted-glass"]
-  :where(
-    [data-slot="card"],
-    [data-slot="surface"],
-    [data-slot="dialog-content"],
-    [data-slot="popover-content"],
-    [data-slot="dropdown-menu-content"],
-    [data-slot="select-content"]
-  ) {
-  background-color: color-mix(
-    in oklab,
-    var(--kf-card) var(--kf-surface-alpha),
-    transparent
-  );
-  backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
-  -webkit-backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
+  backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
+  -webkit-backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
   box-shadow: var(--kf-shadow-sm);
 }
 
 @media (forced-colors: active) {
-  :root[data-ui-theme="liquid-glass"]
+  :root,
+  :root.dark {
+    --kf-shell-pane-bg: Canvas;
+    --kf-shell-pane-divider: CanvasText;
+  }
+
+  :root:where(
+      [data-ui-theme="liquid-glass"],
+      [data-kf-pack="liquid-glass"],
+      [data-kf-surface="liquid"],
+      [data-ui-theme="frosted-glass"],
+      [data-kf-pack="frosted-glass"],
+      [data-kf-surface="frosted"],
+      [data-kf-wallpaper="active"]
+    )
     :where(
       [data-slot="card"],
       [data-slot="surface"],
       [data-slot="dialog-content"],
+      [data-slot="sheet-content"],
       [data-slot="popover-content"],
       [data-slot="dropdown-menu-content"],
-      [data-slot="select-content"]
-    ),
-  :root[data-ui-theme="frosted-glass"]
-    :where(
-      [data-slot="card"],
-      [data-slot="surface"],
-      [data-slot="dialog-content"],
-      [data-slot="popover-content"],
-      [data-slot="dropdown-menu-content"]
+      [data-slot="dropdown-menu-sub-content"],
+      [data-slot="context-menu-content"],
+      [data-slot="context-menu-sub-content"],
+      [data-slot="select-content"],
+      .kenfutwork-code-shell .bg-card
     ) {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    background-color: Canvas;
-    box-shadow: none;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: Canvas !important;
+    box-shadow: none !important;
   }
 }
 

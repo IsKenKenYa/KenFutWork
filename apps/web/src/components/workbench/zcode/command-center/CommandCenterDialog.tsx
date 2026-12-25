@@ -1218,12 +1218,13 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
           disableGlass
           showCloseButton={false}
           aria-describedby={undefined}
+          overlayClassName="bg-transparent"
           onEscapeKeyDown={(event) => {
             if (glassQueryRef.current.trim().length > 0 || glassLayerRef.current !== null) {
               event.preventDefault();
             }
           }}
-          className="top-[14vh] w-full max-w-xl translate-y-0 overflow-visible border-0 bg-transparent p-0 shadow-none ring-0 sm:max-w-xl"
+          className="top-[14vh] w-full max-w-xl translate-y-0 animate-none overflow-visible border-0 bg-transparent p-0 shadow-none ring-0 duration-0 data-open:animate-none data-closed:animate-none sm:max-w-xl"
         >
           <DialogTitle className="sr-only">
             {intl.formatMessage({ id: "quickPick.title" })}

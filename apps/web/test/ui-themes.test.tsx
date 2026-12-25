@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { AppearanceSettings } from "@kenfutwork/shared";
 import { AppearanceProvider, useAppearance } from "@kenfutwork/ui";
 import {
@@ -806,6 +808,618 @@ describe("ui-themes extensible skin system", () => {
         tauriWindow.__TAURI_INTERNALS__ = prevInternals;
       }
       delete document.documentElement.dataset.kfNativeVibrancy;
+    }
+  });
+
+  it("三栏通透表面在真实 CSS 优先级与级联顺序下严格满足 Web 玻璃 < 原生材质 < 壁纸 < 高对比且左中右透明度一致", () => {
+    const webRoot = resolve(import.meta.dirname, "..");
+    const repoRoot = resolve(webRoot, "../..");
+    const codeShellCss = readFileSync(
+      resolve(webRoot, "src/app/code-shell.css"),
+      "utf8",
+    );
+    const tokensCss = readFileSync(
+      resolve(repoRoot, "packages/ui/src/styles/tokens.css"),
+      "utf8",
+    );
+    const themesCss = readFileSync(
+      resolve(repoRoot, "packages/ui/src/styles/themes.css"),
+      "utf8",
+    );
+    const bridgesCss = readFileSync(
+      resolve(repoRoot, "packages/ui/src/styles/bridges.css"),
+      "utf8",
+    );
+
+    type Specificity = [number, number, number];
+    interface ParsedDecl {
+      value: string;
+      important: boolean;
+    }
+    interface ParsedCssRule {
+      selectors: string[];
+      declarations: Record<string, ParsedDecl>;
+      media: string | null;
+      order: number;
+    }
+
+    const splitTopLevel = (input: string, sep: string): string[] => {
+      const parts: string[] = [];
+      let depth = 0;
+      let inQuotes: string | null = null;
+      let start = 0;
+      for (let i = 0; i < input.length; i++) {
+        const ch = input[i];
+        if (inQuotes) {
+          if (ch === inQuotes && input[i - 1] !== "\\") inQuotes = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          inQuotes = ch;
+        } else if (ch === "(" || ch === "[") {
+          depth++;
+        } else if (ch === ")" || ch === "]") {
+          depth = Math.max(0, depth - 1);
+        } else if (depth === 0 && ch === sep) {
+          parts.push(input.slice(start, i).trim());
+          start = i + 1;
+        }
+      }
+      const tail = input.slice(start).trim();
+      if (tail) parts.push(tail);
+      return parts;
+    };
+
+    const parseRulesFromCss = (source: string): ParsedCssRule[] => {
+      const cleaned = source.replace(/\/\*[\s\S]*?\*\//g, "");
+      const rules: ParsedCssRule[] = [];
+      let order = 0;
+      const walk = (chunk: string, media: string | null) => {
+        let i = 0;
+        while (i < chunk.length) {
+          while (i < chunk.length && /\s/.test(chunk[i] ?? "")) i++;
+          if (i >= chunk.length) break;
+          let headerEnd = i;
+          while (
+            headerEnd < chunk.length &&
+            chunk[headerEnd] !== "{" &&
+            chunk[headerEnd] !== ";"
+          ) {
+            headerEnd++;
+          }
+          if (chunk[headerEnd] === ";") {
+            i = headerEnd + 1;
+            continue;
+          }
+          if (headerEnd >= chunk.length) break;
+          const prelude = chunk.slice(i, headerEnd).trim();
+          let depth = 1;
+          let bodyEnd = headerEnd + 1;
+          while (bodyEnd < chunk.length && depth > 0) {
+            if (chunk[bodyEnd] === "{") depth++;
+            else if (chunk[bodyEnd] === "}") depth--;
+            bodyEnd++;
+          }
+          const body = chunk.slice(headerEnd + 1, bodyEnd - 1);
+          i = bodyEnd;
+          if (prelude.startsWith("@media")) {
+            walk(body, prelude.slice("@media".length).trim());
+          } else if (prelude.startsWith("@")) {
+            // 跳过 @theme / @keyframes / @layer 等非顶层样式规则
+          } else {
+            const declarations: Record<string, ParsedDecl> = {};
+            for (const decl of splitTopLevel(body, ";")) {
+              const colon = decl.indexOf(":");
+              if (colon === -1) continue;
+              const prop = decl.slice(0, colon).trim().toLowerCase();
+              const rawVal = decl
+                .slice(colon + 1)
+                .trim()
+                .replace(/\s+/g, " ");
+              const important = /\s*!important$/i.test(rawVal);
+              const value = rawVal.replace(/\s*!important$/i, "").trim();
+              if (prop) declarations[prop] = { value, important };
+            }
+            rules.push({
+              selectors: splitTopLevel(prelude, ","),
+              declarations,
+              media,
+              order: order++,
+            });
+          }
+        }
+      };
+      walk(cleaned, null);
+      return rules;
+    };
+
+    const compareSpec = (a: Specificity, b: Specificity): number => {
+      if (a[0] !== b[0]) return a[0] - b[0];
+      if (a[1] !== b[1]) return a[1] - b[1];
+      return a[2] - b[2];
+    };
+
+    // 严格按 W3C Selectors Level 4 计算选择器优先级（:where()=0，:is()/:not() 取参数最大优先级）
+    const computeSpecificity = (selector: string): Specificity => {
+      let a = 0;
+      let b = 0;
+      let c = 0;
+      let i = 0;
+      while (i < selector.length) {
+        const ch = selector[i];
+        if (ch === "[") {
+          b++;
+          while (i < selector.length && selector[i] !== "]") i++;
+          i++;
+        } else if (ch === "#") {
+          a++;
+          i++;
+          while (i < selector.length && /[\w-]/.test(selector[i] ?? "")) i++;
+        } else if (ch === ".") {
+          b++;
+          i++;
+          while (i < selector.length && /[\w-]/.test(selector[i] ?? "")) i++;
+        } else if (ch === ":") {
+          const isPseudoElement = selector[i + 1] === ":";
+          i += isPseudoElement ? 2 : 1;
+          const start = i;
+          while (i < selector.length && /[\w-]/.test(selector[i] ?? "")) i++;
+          const name = selector.slice(start, i).toLowerCase();
+          if (selector[i] === "(") {
+            let depth = 1;
+            const argStart = i + 1;
+            i++;
+            while (i < selector.length && depth > 0) {
+              if (selector[i] === "(") depth++;
+              else if (selector[i] === ")") depth--;
+              i++;
+            }
+            const arg = selector.slice(argStart, i - 1);
+            if (name === "where") {
+              // :where() 恒定零优先级
+            } else if (name === "is" || name === "not" || name === "has") {
+              let maxArg: Specificity = [0, 0, 0];
+              for (const part of splitTopLevel(arg, ",")) {
+                const s = computeSpecificity(part);
+                if (compareSpec(s, maxArg) > 0) maxArg = s;
+              }
+              a += maxArg[0];
+              b += maxArg[1];
+              c += maxArg[2];
+            } else {
+              b++;
+            }
+          } else if (isPseudoElement) {
+            c++;
+          } else {
+            b++;
+          }
+        } else if (/[a-zA-Z]/.test(ch ?? "")) {
+          c++;
+          while (i < selector.length && /[\w-]/.test(selector[i] ?? "")) i++;
+        } else {
+          i++;
+        }
+      }
+      return [a, b, c];
+    };
+
+    const shellSectionStart = codeShellCss.indexOf(
+      "/* ── 统一三栏通透表面材质",
+    );
+    expect(shellSectionStart).toBeGreaterThan(-1);
+    const shellSectionEnd = codeShellCss.indexOf(
+      "/* 可选圆角风格与界面密度",
+      shellSectionStart,
+    );
+    expect(shellSectionEnd).toBeGreaterThan(shellSectionStart);
+    let globalOrder = 0;
+    const appendParsedRules = (source: string) =>
+      parseRulesFromCss(source).map((rule) => ({
+        ...rule,
+        order: globalOrder++,
+      }));
+    const rules = [
+      ...appendParsedRules(tokensCss),
+      ...appendParsedRules(themesCss),
+      ...appendParsedRules(bridgesCss),
+      ...appendParsedRules(
+        codeShellCss.slice(shellSectionStart, shellSectionEnd),
+      ),
+    ];
+
+    const resolveWinningProp = (
+      el: Element,
+      prop: string,
+      options: { forcedColors?: boolean } = {},
+    ): string | undefined => {
+      let best: {
+        important: boolean;
+        spec: Specificity;
+        order: number;
+        value: string;
+      } | null = null;
+      for (const rule of rules) {
+        if (rule.media) {
+          const isForcedColors = rule.media.includes("forced-colors: active");
+          if (!isForcedColors || !options.forcedColors) continue;
+        }
+        const decl = rule.declarations[prop];
+        if (decl === undefined) continue;
+        for (const selector of rule.selectors) {
+          if (selector.includes("::after") || selector.includes("::before")) {
+            continue;
+          }
+          // 用真实 DOM matches() 检验每个复杂选择器在给定根属性与 DOM 层级下是否命中
+          if (!el.matches(selector)) continue;
+          const spec = computeSpecificity(selector);
+          const wins =
+            !best ||
+            (decl.important && !best.important) ||
+            (decl.important === best.important &&
+              (compareSpec(spec, best.spec) > 0 ||
+                (compareSpec(spec, best.spec) === 0 &&
+                  rule.order >= best.order)));
+          if (wins) {
+            best = {
+              important: decl.important,
+              spec,
+              order: rule.order,
+              value: decl.value,
+            };
+          }
+        }
+      }
+      return best?.value;
+    };
+
+    // 构建真实三栏工作台 DOM 树（含固定定位 Settings 覆盖层、底部终端、独立/跟随画布与独立 /canvas 路由）
+    const mountShellDom = () => {
+      const container = document.createElement("div");
+      container.innerHTML = `
+        <div class="kenfutwork-code-shell">
+          <div data-desktop-window-frame="true">
+            <div data-workspace-shell="true">
+              <div data-workspace-sidebar-panel="true" id="sidebar"></div>
+              <div id="content">
+                <section data-workspace-conversation-frame="true">
+                  <div data-workspace-main-view="chat">
+                    <main class="bg-background"></main>
+                  </div>
+                </section>
+                <div data-workspace-terminal-frame="true">
+                  <section data-testid="terminal" data-workspace-pane-surface="true" class="bg-background"></section>
+                </div>
+                <div id="browser">
+                  <div data-workspace-side-frame="true">
+                    <div data-workspace-side-tablist="true"></div>
+                    <div class="side-pane-open-tab-shell bg-background"></div>
+                    <div data-slot="tabs-content" class="bg-background">
+                      <div data-workspace-canvas-surface="true" data-kfc-follow-workbench="true" class="bg-background">
+                        <section data-testid="kenfut-canvas-host" data-workspace-canvas-surface="true" data-kfc-follow-workbench="true" class="bg-background">
+                          <div class="kfc-canvas-root" data-kfc-host-linked="true" data-kfc-theme="paper"></div>
+                          <div data-testid="canvas-list-view" data-workspace-canvas-surface="true" class="bg-background"></div>
+                        </section>
+                      </div>
+                      <div data-testid="override-canvas-wrapper">
+                        <div class="kfc-canvas-root" data-kfc-theme="darkroom"></div>
+                      </div>
+                      <section data-testid="background-bash-details" data-workspace-pane-surface="true" class="bg-panel"></section>
+                      <div data-testid="database-side-pane-host" data-workspace-pane-surface="true" class="bg-background">
+                        <div data-testid="database-workbench" data-workspace-pane-surface="true" class="bg-background"></div>
+                      </div>
+                      <div data-testid="glass-card" class="bg-card"></div>
+                      <div data-testid="glass-surface" data-slot="surface"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="kenfutwork-code-shell fixed" data-testid="settings-shell"></div>
+        <div data-slot="dialog-content" data-glass-frameless="true" data-glass-skip="" data-testid="frameless-dialog"></div>
+        <div data-testid="standalone-canvas" data-workspace-canvas-surface="true" data-kfc-follow-workbench="true" class="bg-background">
+          <section data-testid="standalone-canvas-host" data-workspace-canvas-surface="true" data-kfc-follow-workbench="true" class="bg-background">
+            <div class="kfc-canvas-root" data-kfc-host-linked="true" data-kfc-theme="paper"></div>
+            <div data-testid="standalone-list" data-workspace-canvas-surface="true" class="bg-background"></div>
+          </section>
+        </div>
+      `;
+      document.body.appendChild(container);
+      return container;
+    };
+
+    const setRootAttrs = (attrs: {
+      dark?: boolean;
+      pack?: string;
+      uiTheme?: string;
+      surface?: string;
+      nativeVibrancy?: string;
+      wallpaper?: string;
+    }) => {
+      const root = document.documentElement;
+      root.className = attrs.dark ? "dark" : "";
+      root.setAttribute("data-kf-root", "true");
+      for (const name of [
+        "data-kf-pack",
+        "data-ui-theme",
+        "data-kf-surface",
+        "data-kf-native-vibrancy",
+        "data-kf-wallpaper",
+      ]) {
+        root.removeAttribute(name);
+      }
+      if (attrs.pack) root.setAttribute("data-kf-pack", attrs.pack);
+      if (attrs.uiTheme) root.setAttribute("data-ui-theme", attrs.uiTheme);
+      if (attrs.surface) root.setAttribute("data-kf-surface", attrs.surface);
+      if (attrs.nativeVibrancy) {
+        root.setAttribute("data-kf-native-vibrancy", attrs.nativeVibrancy);
+      }
+      if (attrs.wallpaper) {
+        root.setAttribute("data-kf-wallpaper", attrs.wallpaper);
+      }
+    };
+
+    const mounted = mountShellDom();
+    const mustQuery = (selector: string): Element => {
+      const node = mounted.querySelector(selector);
+      if (!node) throw new Error(`Missing test element: ${selector}`);
+      return node;
+    };
+
+    try {
+      const root = document.documentElement;
+      const frame = mustQuery('[data-desktop-window-frame="true"]');
+      const shell = mustQuery('[data-workspace-shell="true"]');
+      const sidebar = mustQuery('[data-workspace-sidebar-panel="true"]');
+      const middle = mustQuery('[data-workspace-conversation-frame="true"]');
+      const terminalFrame = mustQuery('[data-workspace-terminal-frame="true"]');
+      const terminalInner = mustQuery('[data-testid="terminal"]');
+      const right = mustQuery('[data-workspace-side-frame="true"]');
+      const tabsContent = mustQuery('[data-slot="tabs-content"]');
+      const openTabShell = mustQuery(".side-pane-open-tab-shell");
+      const hostCanvasRoot = mustQuery(
+        '[data-workspace-side-frame="true"] .kfc-canvas-root[data-kfc-host-linked="true"]',
+      );
+      const overrideCanvasRoot = mustQuery(
+        '[data-testid="override-canvas-wrapper"] .kfc-canvas-root',
+      );
+      const listView = mustQuery('[data-testid="canvas-list-view"]');
+      const bashPane = mustQuery('[data-testid="background-bash-details"]');
+      const dbWorkbench = mustQuery('[data-testid="database-workbench"]');
+      const glassCard = mustQuery('[data-testid="glass-card"]');
+      const glassSurface = mustQuery('[data-testid="glass-surface"]');
+      const settingsShell = mustQuery('[data-testid="settings-shell"]');
+      const framelessDialog = mustQuery('[data-testid="frameless-dialog"]');
+      const standaloneCanvas = mustQuery('[data-testid="standalone-canvas"]');
+      const standaloneHost = mustQuery(
+        '[data-testid="standalone-canvas-host"]',
+      );
+      const standaloneRoot = mustQuery(
+        '[data-testid="standalone-canvas"] .kfc-canvas-root',
+      );
+      const standaloneList = mustQuery('[data-testid="standalone-list"]');
+
+      // 1. Web 液态玻璃（浅/深）与毛玻璃（浅/深）：共享单一 --kf-shell-pane-bg，左/中/终端/右及内层结构全透明
+      setRootAttrs({ pack: "liquid-glass", uiTheme: "liquid-glass" });
+      expect(resolveWinningProp(root, "--kf-shell-pane-bg")).toBe(
+        "color-mix(in oklab, var(--kf-bg) 42%, transparent)",
+      );
+      expect(resolveWinningProp(frame, "background-image")).toBe(
+        "var(--kf-bg-gradient)",
+      );
+      expect(resolveWinningProp(shell, "background-color")).toBe(
+        "var(--kf-shell-pane-bg)",
+      );
+      for (const el of [
+        sidebar,
+        middle,
+        terminalFrame,
+        terminalInner,
+        right,
+        tabsContent,
+        openTabShell,
+        hostCanvasRoot,
+        listView,
+        bashPane,
+        dbWorkbench,
+      ]) {
+        expect(resolveWinningProp(el, "background-color")).toBe("transparent");
+      }
+      expect(resolveWinningProp(hostCanvasRoot, "background-image")).toBe(
+        "none",
+      );
+      // 独立画布预设（非 host-linked）不被透明规则误伤
+      expect(
+        resolveWinningProp(overrideCanvasRoot, "background-color"),
+      ).toBeUndefined();
+
+      setRootAttrs({ dark: true, pack: "frosted-glass" });
+      expect(resolveWinningProp(root, "--kf-shell-pane-bg")).toBe(
+        "color-mix(in oklab, var(--kf-bg) 56%, transparent)",
+      );
+
+      // 2. 桌面原生材质（macOS NSGlassEffectView / Vibrancy）在同时存在 data-kf-pack="liquid-glass" 时必须压过 Web 玻璃及 tokens.css 的 body 渐变
+      setRootAttrs({
+        pack: "liquid-glass",
+        uiTheme: "liquid-glass",
+        nativeVibrancy: "liquid",
+      });
+      expect(resolveWinningProp(root, "--kf-shell-pane-bg")).toBe(
+        "color-mix(in oklab, var(--kf-bg) 46%, transparent)",
+      );
+      expect(resolveWinningProp(root, "background-color")).toBe("transparent");
+      expect(resolveWinningProp(root, "background-image")).toBe("none");
+      expect(resolveWinningProp(document.body, "background-color")).toBe(
+        "transparent",
+      );
+      expect(resolveWinningProp(document.body, "background-image")).toBe(
+        "none",
+      );
+      expect(resolveWinningProp(frame, "background-color")).toBe("transparent");
+      expect(resolveWinningProp(frame, "background-image")).toBe("none");
+      expect(resolveWinningProp(settingsShell, "background-color")).toBe(
+        "var(--kf-bg)",
+      );
+      expect(resolveWinningProp(settingsShell, "background-image")).toBe(
+        "none",
+      );
+      // 独立 /canvas 路由由最外层承接唯一面纱，画布与列表共用同一层而不双叠也不裸透
+      expect(resolveWinningProp(standaloneCanvas, "background-color")).toBe(
+        "var(--kf-shell-pane-bg)",
+      );
+      expect(resolveWinningProp(standaloneHost, "background-color")).toBe(
+        "transparent",
+      );
+      expect(resolveWinningProp(standaloneRoot, "background-color")).toBe(
+        "transparent",
+      );
+      expect(resolveWinningProp(standaloneRoot, "background-image")).toBe(
+        "none",
+      );
+      expect(resolveWinningProp(standaloneList, "background-color")).toBe(
+        "transparent",
+      );
+
+      setRootAttrs({
+        dark: true,
+        pack: "frosted-glass",
+        nativeVibrancy: "frosted",
+      });
+      expect(resolveWinningProp(root, "--kf-shell-pane-bg")).toBe(
+        "color-mix(in oklab, var(--kf-bg) 60%, transparent)",
+      );
+
+      // 3. 全局壁纸必须压过 Web 玻璃、桌面原生材质与 tokens.css 的 body 渐变，且 Settings 固定壳仍保持不透明
+      setRootAttrs({
+        dark: true,
+        pack: "liquid-glass",
+        uiTheme: "liquid-glass",
+        nativeVibrancy: "liquid",
+        wallpaper: "active",
+      });
+      expect(resolveWinningProp(root, "--kf-shell-pane-bg")).toBe(
+        "color-mix(in oklab, var(--kf-bg) 54%, transparent)",
+      );
+      expect(resolveWinningProp(document.body, "background-color")).toBe(
+        "transparent",
+      );
+      expect(resolveWinningProp(document.body, "background-image")).toBe(
+        "none",
+      );
+      expect(resolveWinningProp(frame, "background-color")).toBe("transparent");
+      expect(resolveWinningProp(frame, "background-image")).toBe("none");
+      expect(resolveWinningProp(settingsShell, "background-color")).toBe(
+        "var(--kf-bg)",
+      );
+
+      // 4. 自定义主题显式 surface 彻底压过 basePack 与遗留 data-ui-theme（禁止跨材质串扰与实色泄漏）
+      setRootAttrs({
+        pack: "liquid-glass",
+        uiTheme: "liquid-glass",
+        surface: "frosted",
+      });
+      expect(resolveWinningProp(root, "--kf-shell-pane-bg")).toBe(
+        "color-mix(in oklab, var(--kf-bg) 52%, transparent)",
+      );
+
+      setRootAttrs({
+        pack: "frosted-glass",
+        uiTheme: "frosted-glass",
+        surface: "liquid",
+      });
+      expect(resolveWinningProp(root, "--kf-shell-pane-bg")).toBe(
+        "color-mix(in oklab, var(--kf-bg) 42%, transparent)",
+      );
+
+      setRootAttrs({
+        pack: "liquid-glass",
+        uiTheme: "liquid-glass",
+        surface: "solid",
+      });
+      expect(resolveWinningProp(root, "--kf-shell-pane-bg")).toBeUndefined();
+      expect(resolveWinningProp(shell, "background-color")).toBeUndefined();
+
+      // 5. 高对比模式（forced-colors: active）在浅色与深色下均强制回落 Canvas，不得被任何玻璃或壁纸规则压过
+      setRootAttrs({
+        dark: true,
+        pack: "liquid-glass",
+        wallpaper: "active",
+      });
+      expect(
+        resolveWinningProp(root, "--kf-shell-pane-bg", { forcedColors: true }),
+      ).toBe("Canvas");
+      expect(
+        resolveWinningProp(root, "--kf-shell-pane-divider", {
+          forcedColors: true,
+        }),
+      ).toBe("CanvasText");
+      expect(
+        resolveWinningProp(glassCard, "background-color", {
+          forcedColors: true,
+        }),
+      ).toBe("Canvas");
+      expect(
+        resolveWinningProp(glassCard, "backdrop-filter", {
+          forcedColors: true,
+        }),
+      ).toBe("none");
+      expect(
+        resolveWinningProp(glassSurface, "background-color", {
+          forcedColors: true,
+        }),
+      ).toBe("Canvas");
+      expect(
+        resolveWinningProp(glassSurface, "backdrop-filter", {
+          forcedColors: true,
+        }),
+      ).toBe("none");
+
+      // 6. 液态玻璃 --glass-tint 与无框搜索弹窗防叠底校验：浅色固定白调防低透明黑底误判，深色不设根级 --glass-tint 保留 GlassCard 抬升炭灰
+      setRootAttrs({ pack: "liquid-glass", uiTheme: "liquid-glass" });
+      expect(resolveWinningProp(root, "--glass-tint")).toBe("#ffffff");
+      expect(
+        resolveWinningProp(framelessDialog, "background-color"),
+      ).toBeUndefined();
+      expect(
+        resolveWinningProp(framelessDialog, "backdrop-filter"),
+      ).toBeUndefined();
+
+      setRootAttrs({
+        dark: true,
+        pack: "liquid-glass",
+        uiTheme: "liquid-glass",
+      });
+      expect(resolveWinningProp(root, "--glass-tint")).toBeUndefined();
+
+      const composerSrc = readFileSync(
+        resolve(
+          webRoot,
+          "src/components/workbench/zcode/v4/ConversationComposer.tsx",
+        ),
+        "utf8",
+      );
+      expect(composerSrc).not.toContain("bg-black/[0.03]");
+      expect(composerSrc).not.toContain("dark:bg-white/[0.05]");
+
+      // 7. 悬浮抽屉不再以 bg-card/95 覆盖 Surface 通透材质
+      for (const relPath of [
+        "src/components/canvas/canvas-storyboard-studio.tsx",
+        "src/components/canvas/canvas-asset-library.tsx",
+        "src/components/canvas/canvas-style-lock.tsx",
+      ]) {
+        expect(readFileSync(resolve(webRoot, relPath), "utf8")).not.toContain(
+          "bg-card/95",
+        );
+      }
+    } finally {
+      mounted.remove();
+      document.documentElement.removeAttribute("data-kf-root");
+      document.documentElement.removeAttribute("data-kf-pack");
+      document.documentElement.removeAttribute("data-kf-surface");
+      document.documentElement.removeAttribute("data-kf-native-vibrancy");
+      document.documentElement.removeAttribute("data-kf-wallpaper");
     }
   });
 });

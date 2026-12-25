@@ -669,6 +669,7 @@ export function CanvasWorkspaceEditor({
   if (error)
     return (
       <div
+        data-workspace-canvas-surface={isInline ? "true" : undefined}
         className={
           isInline
             ? "flex h-full min-h-0 items-center justify-center bg-background"
@@ -682,7 +683,10 @@ export function CanvasWorkspaceEditor({
     );
   if (!editorMode || pageLoading) {
     return isInline ? (
-      <div className="min-h-0 h-full w-full flex-1 bg-background" />
+      <div
+        data-workspace-canvas-surface="true"
+        className="min-h-0 h-full w-full flex-1 bg-background"
+      />
     ) : (
       <LoadingScreen />
     );
@@ -691,6 +695,7 @@ export function CanvasWorkspaceEditor({
 
   return (
     <div
+      data-workspace-canvas-surface="true"
       data-kfc-theme={resolvedCanvasTheme}
       data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
       data-kfc-host-linked={followWorkbench ? "true" : undefined}

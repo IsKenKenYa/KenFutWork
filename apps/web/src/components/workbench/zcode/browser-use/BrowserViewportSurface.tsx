@@ -84,6 +84,7 @@ export function BrowserViewportSurface({
   return (
     <div
       ref={browserRegionRef}
+      data-workspace-pane-surface="true"
       className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
       {showResizeWarning ? (

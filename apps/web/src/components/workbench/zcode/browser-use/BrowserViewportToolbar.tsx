@@ -137,6 +137,7 @@ export function BrowserViewportToolbar({
 
   return (
     <div
+      data-workspace-pane-surface="true"
       className="flex h-8 shrink-0 items-center justify-center gap-1 overflow-x-auto border-y border-border bg-background px-2"
       data-testid={TID_BROWSER_RESPONSIVE_TOOLBAR}
     >

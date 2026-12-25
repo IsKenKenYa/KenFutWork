@@ -301,6 +301,7 @@ export function ResponsiveBrowserViewport({
   return (
     <div
       ref={canvasRef}
+      data-workspace-pane-surface="true"
       className={cn(
         "h-full min-h-0 w-full min-w-0",
         active ? "overflow-auto bg-background-alt" : "overflow-hidden bg-background",

@@ -479,7 +479,7 @@ function CanvasAssetLibraryPanel(props: Omit<CanvasAssetLibraryProps, "open">) {
       asChild
       variant="elevated"
       padding="none"
-      className="absolute top-[var(--kfc-floating-bar-top,52px)] right-3 bottom-3 z-30 flex w-80 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 bg-card/95 shadow-lg backdrop-blur-md"
+      className="absolute top-[var(--kfc-floating-bar-top,52px)] right-3 bottom-3 z-30 flex w-80 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 shadow-lg"
     >
       <aside aria-label="创作资产库" data-testid="canvas-asset-library">
         <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">

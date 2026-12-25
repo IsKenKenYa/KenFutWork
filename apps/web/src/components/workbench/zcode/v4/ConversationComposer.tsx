@@ -2781,7 +2781,7 @@ function ConversationComposerImpl({
           "chat-composer-input-surface w-full transition-[min-height]",
           contextHeader &&
             (liquidGlassActive
-              ? "rounded-[26px] border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-white/[0.1] dark:bg-white/[0.05]"
+              ? "rounded-[26px] border border-black/[0.08] bg-white/45 p-0.5 dark:border-white/[0.12] dark:bg-[#141923]/55"
               : "rounded-2xl bg-surface shadow-xl/5"),
           // 录音时输入区顶上去（参考视频：占位变「开始说话」、输入区加高）
           voice?.recording && "min-h-32",

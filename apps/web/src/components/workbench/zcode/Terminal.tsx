@@ -305,6 +305,7 @@ export function Terminal({
   return (
     <section
       data-testid={TID_TERMINAL}
+      data-workspace-pane-surface="true"
       className="flex h-full min-h-0 flex-col gap-2 overflow-hidden bg-background p-3 pb-2"
     >
       <Tabs

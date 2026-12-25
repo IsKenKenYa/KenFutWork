@@ -739,6 +739,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       ref={containerRef}
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
+      data-workspace-canvas-surface="true"
       data-kfc-theme={resolvedCanvasTheme}
       data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
       data-kfc-host-linked={followWorkbench ? "true" : undefined}
@@ -827,7 +828,10 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       </div>
 
       {viewMode === "list" && (
-        <div className="absolute inset-0 z-10 overflow-hidden bg-background">
+        <div
+          data-workspace-canvas-surface="true"
+          className="absolute inset-0 z-10 overflow-hidden bg-background"
+        >
           <CanvasListView
             store={store}
             registry={registry}
@@ -843,6 +847,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         <div
           hidden={viewMode !== "timeline"}
           aria-hidden={viewMode !== "timeline"}
+          data-workspace-canvas-surface="true"
           className={
             viewMode === "timeline"
               ? "absolute inset-0 z-10 overflow-hidden bg-background"
