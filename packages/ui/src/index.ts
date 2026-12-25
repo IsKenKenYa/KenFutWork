@@ -312,6 +312,7 @@ export {
   isSafeLocalWallpaperDataUrl,
   isWallpaperActive,
   loadLocalWallpaperDataUrl,
+  registerWallpaperRemoteSync,
   resolveWallpaperBackgroundCss,
   saveLocalWallpaperDataUrl,
   subscribeLocalWallpaper,
@@ -319,6 +320,7 @@ export {
   WallpaperBackdrop,
   type WallpaperBackdropProps,
   type WallpaperPresetDefinition,
+  type WallpaperRemoteSyncAdapter,
   WallpaperSelector,
   type WallpaperSelectorProps,
 } from "./theme/wallpapers.js";

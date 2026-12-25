@@ -19,6 +19,25 @@ import { Input, Slider } from "../primitives/fields.js";
 import { useOptionalAppearance } from "./appearance-context.js";
 import type { ResolvedColorScheme } from "./style-packs.js";
 
+export interface WallpaperRemoteSyncAdapter {
+  upload: (dataUrl: string) => Promise<{ url: string }>;
+  remove?: () => Promise<void>;
+}
+
+let remoteWallpaperAdapter: WallpaperRemoteSyncAdapter | null = null;
+
+/** 注册可选的服务端壁纸持久化适配器；上传图片后优先写入服务端并回传站内相对 URL，实现跨浏览器与多端同步。 */
+export function registerWallpaperRemoteSync(
+  adapter: WallpaperRemoteSyncAdapter | null,
+): () => void {
+  remoteWallpaperAdapter = adapter;
+  return () => {
+    if (remoteWallpaperAdapter === adapter) {
+      remoteWallpaperAdapter = null;
+    }
+  };
+}
+
 export interface WallpaperPresetDefinition {
   id: Exclude<AppearanceWallpaperPresetId, "none">;
   name: string;
@@ -672,11 +691,38 @@ export function WallpaperSelector({
       const dataUrl = await compressWallpaperImageFile(file);
       if (isIsolated) {
         onLocalImageChange(dataUrl);
-      } else {
-        await saveLocalWallpaperDataUrl(dataUrl);
-        setSharedLocalDataUrl(dataUrl);
-        setSharedLoaded(true);
+        onChange({
+          kind: "custom",
+          presetId: "none",
+          hasLocalImage: true,
+          customUrl: null,
+        });
+        setUrlEditorOpen(false);
+        return;
       }
+
+      await saveLocalWallpaperDataUrl(dataUrl);
+      setSharedLocalDataUrl(dataUrl);
+      setSharedLoaded(true);
+
+      if (remoteWallpaperAdapter) {
+        try {
+          const uploaded = await remoteWallpaperAdapter.upload(dataUrl);
+          if (uploaded?.url && isSafeAppearanceWallpaperUrl(uploaded.url)) {
+            onChange({
+              kind: "custom",
+              presetId: "none",
+              hasLocalImage: false,
+              customUrl: uploaded.url,
+            });
+            setUrlEditorOpen(false);
+            return;
+          }
+        } catch {
+          // 服务端未连接或离线时保留本机 IndexedDB 缓存，不阻断立即可见效果。
+        }
+      }
+
       onChange({
         kind: "custom",
         presetId: "none",
@@ -715,6 +761,9 @@ export function WallpaperSelector({
     } else {
       void clearLocalWallpaperDataUrl();
       setSharedLocalDataUrl(null);
+      if (remoteWallpaperAdapter?.remove) {
+        void remoteWallpaperAdapter.remove().catch(() => {});
+      }
     }
     onChange({
       kind: "none",
