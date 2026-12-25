@@ -3,6 +3,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -12,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  CanvasEngineContext,
   type CanvasSelectOption,
   type CanvasSelectProps,
   useCanvasGlassChrome,
@@ -51,6 +53,9 @@ interface PopoverGeometry {
 
 const POPOVER_MARGIN = 8;
 const POPOVER_OFFSET = 4;
+const POPOVER_MIN_WIDTH = 136;
+const POPOVER_CLAMPED_MIN_WIDTH = 208;
+const POPOVER_MAX_WIDTH = 256;
 const POPOVER_MAX_HEIGHT = 240;
 
 function findFirstEnabledIndex(
@@ -90,6 +95,7 @@ function StandaloneCanvasSelect({
   disabled = false,
   className,
 }: CanvasSelectProps) {
+  const canvasStore = useContext(CanvasEngineContext)?.store;
   const renderGlassChrome = useCanvasGlassChrome();
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -127,8 +133,16 @@ function StandaloneCanvasSelect({
     const rect = el.getBoundingClientRect();
     const viewportW = window.innerWidth || 1024;
     const viewportH = window.innerHeight || 768;
-    const maxViewportW = Math.max(132, viewportW - POPOVER_MARGIN * 2);
-    const minWidth = Math.min(Math.max(rect.width, 132), maxViewportW);
+    const maxViewportW = Math.max(
+      POPOVER_MIN_WIDTH,
+      viewportW - POPOVER_MARGIN * 2,
+    );
+    // 画布缩放放大时触发器会随视口变宽，下拉菜单宽度收敛在紧凑区间内，避免高缩放下过度拉宽。
+    const minWidth = Math.min(
+      Math.max(rect.width, POPOVER_MIN_WIDTH),
+      POPOVER_CLAMPED_MIN_WIDTH,
+      maxViewportW,
+    );
     const spaceBelow = viewportH - rect.bottom - POPOVER_MARGIN;
     const spaceAbove = rect.top - POPOVER_MARGIN;
     const openAbove = spaceBelow < 160 && spaceAbove > spaceBelow;
@@ -143,7 +157,10 @@ function StandaloneCanvasSelect({
       POPOVER_MARGIN,
       Math.min(rect.left, viewportW - minWidth - POPOVER_MARGIN),
     );
-    const maxWidth = Math.max(minWidth, viewportW - left - POPOVER_MARGIN);
+    const maxWidth = Math.max(
+      minWidth,
+      Math.min(POPOVER_MAX_WIDTH, viewportW - left - POPOVER_MARGIN),
+    );
     const canvasRoot =
       el.closest<HTMLElement>(".kfc-canvas-root") ??
       el.closest<HTMLElement>("[data-kfc-theme]") ??
@@ -274,20 +291,35 @@ function StandaloneCanvasSelect({
     const onResize = () => closeMenu(false);
     const onWheel = (event: WheelEvent) => {
       const target = event.target as Node | null;
-      if (target && listRef.current?.contains(target)) return;
+      if (!event.ctrlKey && target && listRef.current?.contains(target)) return;
       closeMenu(false);
     };
+    const initialViewport = canvasStore?.getState().document.viewport;
+    const unsubscribeViewport =
+      canvasStore && initialViewport
+        ? canvasStore.subscribe((state) => {
+            const next = state.document.viewport;
+            if (
+              next.x !== initialViewport.x ||
+              next.y !== initialViewport.y ||
+              next.zoom !== initialViewport.zoom
+            ) {
+              closeMenu(false);
+            }
+          })
+        : undefined;
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("resize", onResize);
     window.addEventListener("wheel", onWheel, true);
     return () => {
+      unsubscribeViewport?.();
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("wheel", onWheel, true);
     };
-  }, [open, closeMenu]);
+  }, [open, closeMenu, canvasStore]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;

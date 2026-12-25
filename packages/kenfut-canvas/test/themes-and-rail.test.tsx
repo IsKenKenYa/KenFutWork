@@ -370,6 +370,35 @@ describe("左侧工具栏", () => {
         .params?.textType,
     ).toBe("markdown");
 
+    // 模拟高倍缩放触发器宽 512px 时，独立浮层必须收敛在紧凑宽度区间且随画布视口缩放自动收起
+    const rectSpy = vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+      x: 200,
+      y: 220,
+      width: 512,
+      height: 60,
+      top: 220,
+      right: 712,
+      bottom: 280,
+      left: 200,
+      toJSON: () => ({}),
+    });
+    try {
+      fireEvent.keyDown(trigger, { key: "ArrowDown" });
+      const clampedListbox = screen.getByRole("listbox", { name: "文本类型" });
+      expect(
+        Number.parseFloat(clampedListbox.style.minWidth),
+      ).toBeLessThanOrEqual(208);
+      expect(
+        Number.parseFloat(clampedListbox.style.maxWidth),
+      ).toBeLessThanOrEqual(256);
+      act(() => {
+        store.getState().setViewport({ x: 180, y: 120, zoom: 0.49 });
+      });
+      expect(screen.queryByRole("listbox")).toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+    }
+
     // 宿主注入 renderSelect 时直接委托宿主选择器
     const hostSelectSpy = vi.fn();
     rerender(
