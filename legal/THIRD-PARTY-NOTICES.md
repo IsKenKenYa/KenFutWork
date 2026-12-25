@@ -129,8 +129,8 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | 上游 | [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)（经官方注册表 `liquidglass.onemorethink.dev/r/` 按需引入核心子集；光学着色器与实现另融合 [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass)、[0kzh/glisse](https://github.com/0kzh/glisse) 与 ktiays UiUi/IPR/Respring 的 MIT 公开实现） |
 | 版权人 | Copyright (c) 2026 Bilal Abdullah Gürşen（及上游 MIT 贡献者） |
 | 许可 | MIT；全文保存于 [`licenses/liquid-glass-MIT.txt`](../licenses/liquid-glass-MIT.txt) |
-| 落点 | `packages/ui/src/liquid-glass/`（作为独立按需子路径 `@kenfutwork/ui/liquid-glass` 导出，仅在用户选用液态玻璃样式或展开光学实验室时懒加载） |
-| 修改记录 | 新增 `index.ts` 统一桶导出；修正 `glass-dialog.tsx` 导出签名以避免 TypeScript 7 声明发射 `TS4078` 报错；为 `controls/Switch.tsx` 的 `setPointerCapture` 补齐可选调用保护；在 `glass-badge.tsx` 支持 `speed <= 0` 时停止连续帧调度并在 `engine.ts` / `runtime.ts` 增加零视图跳过帧调度保护；适配 Biome 2 规范；未改动着色器参数与弹簧物理常数 |
+| 落点 | `packages/ui/src/liquid-glass/`（42 个原版组件源文件保持逐字节零修改；本仓库按需导出入口与类型声明位于目录外的 `packages/ui/src/liquid-glass-entry.ts`、`packages/ui/src/liquid-glass-lab.ts`、`packages/ui/src/liquid-glass-types/`，作为 `@kenfutwork/ui/liquid-glass` 与 `@kenfutwork/ui/liquid-glass-lab` 懒加载子路径导出） |
+| 修改记录 | 无源码修改（按上游官方注册表 `liquidglass.onemorethink.dev/r/liquid-glass.json` v4.0.0 逐字节完整同步 42 个文件，仅通过文档化 props、`className` 与外部适配器接入） |
 | 义务履行 | 仓库根保留完整 MIT 文本 `licenses/liquid-glass-MIT.txt`，随 `scripts/package-legal.mjs` 打包进 `legal/upstream/liquid-glass-MIT.txt`；文件头部保留上游来源与 MIT 声明 |
 
 ### A10. Claude Code 官方市场清单测试夹具（Anthropic 公开数据）
@@ -304,7 +304,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | ai-elements | Apache-2.0 | 绿 | 保留 Vercel 版权与 Apache-2.0 NOTICE |
 | Material Icon Theme | MIT | 绿 | 保留 MIT 全文 |
 | shadcn/ui | MIT | 绿 | 保留来源注释与 MIT |
-| `bilalgursen/liquid-glass` + `@ui-sdk/core` / `@ui-sdk/react` | MIT / Apache-2.0 | 绿 | 保留 `licenses/liquid-glass-MIT.txt` 与 `@ui-sdk/*` Apache-2.0 声明，标注修改 |
+| `bilalgursen/liquid-glass` + `@ui-sdk/core` / `@ui-sdk/react` | MIT / Apache-2.0 | 绿 | 保留 `licenses/liquid-glass-MIT.txt` 与 `@ui-sdk/*` Apache-2.0 声明，上游目录逐字节零修改 |
 | lucide-react | ISC | 绿 | 保留 ISC |
 | Excalidraw / Next.js / React / Tailwind / Base UI / embedded-postgres / PostgreSQL | MIT / PostgreSQL License | 绿 | 随包保留各自许可与版权 |
 | `@xyflow/react` / `@dagrejs/dagre` / `react-konva` / `konva` / `wavesurfer.js` / `zustand` / `immer` / `three` / `suncalc` | MIT / BSD-3-Clause / BSD-2-Clause | 绿 | KenFutCanvas（`packages/kenfut-canvas`、`packages/kenfut-canvas-previs3d` 自身亦为 MIT）随包保留各自版权与许可全文（含 `suncalc` BSD-2-Clause 与 `wavesurfer.js` BSD-3-Clause） |

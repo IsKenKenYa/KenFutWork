@@ -8,10 +8,7 @@ import {
 } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
-import {
-  LIQUID_GLASS_OVERLAY_OPTICS,
-  useLiquidGlassRuntime,
-} from "./liquid-glass-bridge.js";
+import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
 
 export const surfaceVariants = cva(
   "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-card)] text-[var(--kf-fg)]",
@@ -67,6 +64,7 @@ export function Surface({
     !asChild &&
     !blocksGlassLayer &&
     resolvedGlass === "optical";
+  const GlassCard = enableGlass ? liquidGlass.kit?.GlassCard : undefined;
   const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
 
   if (asChild) {
@@ -80,6 +78,21 @@ export function Surface({
       >
         {children}
       </Slot.Root>
+    );
+  }
+
+  if (GlassCard) {
+    return (
+      <GlassCard
+        surface="frosted"
+        data-slot="surface"
+        data-variant={variant}
+        data-padding={padding}
+        className={cn(surfaceVariants({ variant, padding }), className)}
+        {...props}
+      >
+        {children}
+      </GlassCard>
     );
   }
 
@@ -98,10 +111,9 @@ export function Surface({
     >
       {GlassLayer ? (
         <GlassLayer
-          surface="hybrid"
+          surface="frosted"
           floating={variant === "elevated" || variant === "glass"}
           swell={false}
-          optics={LIQUID_GLASS_OVERLAY_OPTICS}
         />
       ) : null}
       {children}

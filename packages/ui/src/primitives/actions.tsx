@@ -4,11 +4,10 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import {
-  LIQUID_GLASS_BUTTON_CLEAR_OPTICS,
-  LIQUID_GLASS_TRACK_OPTICS,
-  useLiquidGlassRuntime,
-} from "./liquid-glass-bridge.js";
+import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
+
+/** 与上游 GlassTabs 轨道保持一致：按压光效留给滑块透镜，轨道本身不抢镜。 */
+const GLASS_TRACK_OPTICS = Object.freeze({ pointerLight: false });
 
 /**
  * 全站唯一 Button 原语：
@@ -140,12 +139,7 @@ export function GlassGroup({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer
-            surface="hybrid"
-            swell={false}
-            pull={false}
-            optics={LIQUID_GLASS_TRACK_OPTICS}
-          />
+          <GlassLayer surface="hybrid" swell={false} pull={false} />
         ) : null}
         {children}
       </div>
@@ -254,12 +248,9 @@ export function Button({
       {GlassLayer ? (
         <GlassLayer
           material={isTintedGlass ? "tinted" : "clear"}
-          surface={isTintedGlass ? "liquid" : "hybrid"}
+          surface="hybrid"
           swell={!props.disabled}
           pull={!props.disabled}
-          {...(isTintedGlass
-            ? {}
-            : { optics: LIQUID_GLASS_BUTTON_CLEAR_OPTICS })}
         />
       ) : null}
       {children}
@@ -357,7 +348,7 @@ export function SegmentedControl<T extends string = string>({
       className={cn(
         "inline-flex flex-wrap items-center gap-0.5 rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5",
         useGlassLens &&
-          "relative isolate gap-1 rounded-full border-transparent bg-white/55 p-1 backdrop-blur-md dark:bg-white/10",
+          "relative isolate gap-1 rounded-full border-transparent bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70",
         className,
       )}
     >
@@ -365,7 +356,7 @@ export function SegmentedControl<T extends string = string>({
         <GlassLayer
           surface="hybrid"
           swell={false}
-          optics={LIQUID_GLASS_TRACK_OPTICS}
+          optics={GLASS_TRACK_OPTICS}
         />
       ) : null}
       {GlassLens ? <GlassLens value={value} surface="hybrid" /> : null}
@@ -401,7 +392,7 @@ export function SegmentedControl<T extends string = string>({
               <span
                 aria-hidden="true"
                 data-glass-highlight=""
-                className="pointer-events-none absolute inset-0 rounded-full bg-white/90 shadow-[var(--kf-shadow-xs)] dark:bg-white/20 [[data-glass-moving]_&]:opacity-0"
+                className="pointer-events-none absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34] [[data-glass-moving]_&]:opacity-0"
               />
             ) : null}
             {option.icon ? (

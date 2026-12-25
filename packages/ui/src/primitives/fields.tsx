@@ -10,7 +10,8 @@ import {
 import * as React from "react";
 import { cn } from "../lib/cn.js";
 import {
-  LIQUID_GLASS_FIELD_OPTICS,
+  type LiquidGlassCheckboxAdapterProps,
+  type LiquidGlassSwitchAdapterProps,
   useLiquidGlassRuntime,
 } from "./liquid-glass-bridge.js";
 
@@ -108,9 +109,6 @@ export function Input({
           swell={false}
           pull={false}
           disabled={Boolean(props.disabled)}
-          tint={0.72}
-          blur={3.5}
-          optics={LIQUID_GLASS_FIELD_OPTICS}
         />
         <input
           ref={(node) => {
@@ -240,6 +238,443 @@ export function FormField({
   );
 }
 
+interface GlassControlDomAttributes {
+  id?: string | undefined;
+  tabIndex?: number | undefined;
+  title?: string | undefined;
+  required?: boolean | undefined;
+  value?: string | undefined;
+  dynamicAttrs: ReadonlyArray<readonly [string, string]>;
+}
+
+function collectDynamicControlAttrs(
+  props: Record<string, unknown>,
+): Array<readonly [string, string]> {
+  const entries: Array<readonly [string, string]> = [];
+  for (const [key, rawValue] of Object.entries(props)) {
+    if (
+      key === "aria-checked" ||
+      key === "data-state" ||
+      rawValue === undefined ||
+      rawValue === null ||
+      rawValue === false
+    ) {
+      continue;
+    }
+    if (key.startsWith("aria-") || key.startsWith("data-")) {
+      entries.push([key, String(rawValue)]);
+    }
+  }
+  entries.sort((a, b) => a[0].localeCompare(b[0]));
+  return entries;
+}
+
+/**
+ * 适配上游原版 Switch/Checkbox（不修改 `src/liquid-glass/controls/*`）：
+ * 1. 透传全部 aria-* / data-*、id、tabIndex、required、value 与 ref 到内部控件；
+ * 2. 正常受控切换全程保持同一实例不卸载（保焦点与 WebGL2 弹簧动画），仅在父组件拒绝切换后才回同步并恢复焦点。
+ */
+function useUpstreamGlassControlBridge({
+  role,
+  checked,
+  defaultChecked,
+  onCheckedChange,
+  ref,
+  attrs,
+}: {
+  role: "switch" | "checkbox";
+  checked: boolean | undefined;
+  defaultChecked: boolean | undefined;
+  onCheckedChange: ((next: boolean) => void) | undefined;
+  ref: React.Ref<HTMLButtonElement> | undefined;
+  attrs: GlassControlDomAttributes;
+}) {
+  const hostRef = React.useRef<HTMLSpanElement | null>(null);
+  const [uncontrolledChecked, setUncontrolledChecked] = React.useState(
+    defaultChecked ?? false,
+  );
+  const resolvedChecked = checked !== undefined ? checked : uncontrolledChecked;
+  const checkedRef = React.useRef(checked);
+  checkedRef.current = checked;
+  const pendingControlledRef = React.useRef<boolean | null>(null);
+  const awaitingClickRef = React.useRef(false);
+  const restoreFocusRef = React.useRef(false);
+  const fallbackTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const windowPointerCleanupRef = React.useRef<(() => void) | null>(null);
+  const prevDynamicKeysRef = React.useRef<Set<string>>(new Set());
+  const originalGeneratedIdRef = React.useRef<string | null>(null);
+  const [checkTick, setCheckTick] = React.useState(0);
+  const [syncNonce, setSyncNonce] = React.useState(0);
+
+  if (
+    pendingControlledRef.current !== null &&
+    checked === pendingControlledRef.current
+  ) {
+    pendingControlledRef.current = null;
+  }
+
+  const clearFallbackTimer = React.useCallback(() => {
+    if (fallbackTimerRef.current !== null) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+  }, []);
+
+  const clearWindowPointerListeners = React.useCallback(() => {
+    if (windowPointerCleanupRef.current) {
+      windowPointerCleanupRef.current();
+      windowPointerCleanupRef.current = null;
+    }
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      clearFallbackTimer();
+      clearWindowPointerListeners();
+    };
+  }, [clearFallbackTimer, clearWindowPointerListeners]);
+
+  const scheduleControlledCheck = React.useCallback(() => {
+    setCheckTick((tick) => tick + 1);
+  }, []);
+
+  const handleChange = React.useCallback(
+    (next: boolean) => {
+      if (checkedRef.current === undefined) {
+        setUncontrolledChecked(next);
+        onCheckedChange?.(next);
+        return;
+      }
+      pendingControlledRef.current = next;
+      onCheckedChange?.(next);
+      scheduleControlledCheck();
+    },
+    [onCheckedChange, scheduleControlledCheck],
+  );
+
+  React.useLayoutEffect(() => {
+    void checkTick;
+    if (
+      !awaitingClickRef.current &&
+      pendingControlledRef.current !== null &&
+      checked !== pendingControlledRef.current
+    ) {
+      pendingControlledRef.current = null;
+      const button = hostRef.current?.querySelector<HTMLButtonElement>(
+        `button[role="${role}"]`,
+      );
+      restoreFocusRef.current =
+        typeof document !== "undefined" &&
+        button !== null &&
+        button !== undefined &&
+        document.activeElement === button;
+      setSyncNonce((count) => count + 1);
+    }
+  }, [checkTick, checked, role]);
+
+  const handlePointerDownCapture = React.useCallback(
+    (event: React.PointerEvent<HTMLSpanElement>) => {
+      if (event.button !== 0) return;
+      clearFallbackTimer();
+      clearWindowPointerListeners();
+      awaitingClickRef.current = true;
+      if (typeof window !== "undefined") {
+        const onWindowPointerEnd = () => {
+          clearWindowPointerListeners();
+          clearFallbackTimer();
+          fallbackTimerRef.current = setTimeout(() => {
+            fallbackTimerRef.current = null;
+            awaitingClickRef.current = false;
+            scheduleControlledCheck();
+          }, 0);
+        };
+        window.addEventListener("pointerup", onWindowPointerEnd, {
+          capture: true,
+          once: true,
+        });
+        window.addEventListener("pointercancel", onWindowPointerEnd, {
+          capture: true,
+          once: true,
+        });
+        windowPointerCleanupRef.current = () => {
+          window.removeEventListener("pointerup", onWindowPointerEnd, true);
+          window.removeEventListener("pointercancel", onWindowPointerEnd, true);
+        };
+      }
+    },
+    [clearFallbackTimer, clearWindowPointerListeners, scheduleControlledCheck],
+  );
+
+  const handlePointerCancelCapture = React.useCallback(() => {
+    clearFallbackTimer();
+    clearWindowPointerListeners();
+    awaitingClickRef.current = false;
+    scheduleControlledCheck();
+  }, [
+    clearFallbackTimer,
+    clearWindowPointerListeners,
+    scheduleControlledCheck,
+  ]);
+
+  const handleClickComplete = React.useCallback(() => {
+    clearFallbackTimer();
+    clearWindowPointerListeners();
+    awaitingClickRef.current = false;
+    scheduleControlledCheck();
+  }, [
+    clearFallbackTimer,
+    clearWindowPointerListeners,
+    scheduleControlledCheck,
+  ]);
+
+  // 独立管理 ref 与拒绝切换后的焦点恢复，避免正常切换状态时短暂置空 ref。
+  React.useLayoutEffect(() => {
+    const button = hostRef.current?.querySelector<HTMLButtonElement>(
+      `button[role="${role}"]`,
+    );
+    if (!button) return;
+    originalGeneratedIdRef.current = button.id || null;
+    if (restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      button.focus({ preventScroll: true });
+    }
+    assignRef(ref, button);
+    return () => {
+      assignRef(ref, null);
+    };
+  }, [role, syncNonce, ref]);
+
+  const dynamicSignature = attrs.dynamicAttrs
+    .map(([k, v]) => `${k}=${v}`)
+    .join("\u0000");
+
+  React.useLayoutEffect(() => {
+    void dynamicSignature;
+    const host = hostRef.current;
+    const button = host?.querySelector<HTMLButtonElement>(
+      `button[role="${role}"]`,
+    );
+    if (!host || !button) return;
+
+    if (attrs.id !== undefined) {
+      button.id = attrs.id;
+    } else if (originalGeneratedIdRef.current !== null) {
+      button.id = originalGeneratedIdRef.current;
+    } else {
+      button.removeAttribute("id");
+    }
+
+    button.setAttribute(
+      "data-state",
+      resolvedChecked ? "checked" : "unchecked",
+    );
+
+    const nextKeys = new Set<string>();
+    for (const [key, val] of attrs.dynamicAttrs) {
+      button.setAttribute(key, val);
+      nextKeys.add(key);
+    }
+    if (attrs.required !== undefined) {
+      if (attrs.required) {
+        button.setAttribute("aria-required", "true");
+        nextKeys.add("aria-required");
+      } else {
+        button.removeAttribute("aria-required");
+      }
+    }
+    for (const prevKey of prevDynamicKeysRef.current) {
+      if (!nextKeys.has(prevKey)) {
+        button.removeAttribute(prevKey);
+      }
+    }
+    prevDynamicKeysRef.current = nextKeys;
+
+    if (attrs.title !== undefined) {
+      button.title = attrs.title;
+    } else {
+      button.removeAttribute("title");
+    }
+    if (attrs.tabIndex !== undefined) {
+      button.tabIndex = attrs.tabIndex;
+    } else {
+      button.removeAttribute("tabindex");
+    }
+
+    const hiddenInput = host.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    );
+    let valueObserver: MutationObserver | null = null;
+    if (hiddenInput) {
+      hiddenInput.required = Boolean(attrs.required);
+      if (attrs.value !== undefined) {
+        const expectedValue = attrs.value;
+        const applyValue = () => {
+          if (hiddenInput.value !== expectedValue) {
+            hiddenInput.value = expectedValue;
+          }
+          if (hiddenInput.getAttribute("value") !== expectedValue) {
+            hiddenInput.setAttribute("value", expectedValue);
+          }
+        };
+        applyValue();
+        valueObserver = new MutationObserver(() => {
+          applyValue();
+        });
+        valueObserver.observe(hiddenInput, {
+          attributes: true,
+          attributeFilter: ["value"],
+        });
+      }
+    }
+    return () => {
+      valueObserver?.disconnect();
+    };
+  }, [
+    role,
+    resolvedChecked,
+    syncNonce,
+    attrs.id,
+    attrs.title,
+    attrs.tabIndex,
+    attrs.required,
+    attrs.value,
+    attrs.dynamicAttrs,
+    dynamicSignature,
+  ]);
+
+  return {
+    hostRef,
+    resolvedChecked,
+    syncNonce,
+    handleChange,
+    handlePointerDownCapture,
+    handlePointerCancelCapture,
+    handleClickComplete,
+  };
+}
+
+function GlassSwitchAdapter({
+  GlassSwitch,
+  className,
+  style,
+  size,
+  id,
+  checked,
+  defaultChecked,
+  onCheckedChange,
+  disabled,
+  name,
+  onClick,
+  onFocus,
+  onBlur,
+  onKeyDown,
+  ref,
+  attrs,
+}: {
+  GlassSwitch: React.ComponentType<LiquidGlassSwitchAdapterProps>;
+  className: string | undefined;
+  style: React.CSSProperties | undefined;
+  size: "sm" | "default";
+  id: string | undefined;
+  checked: boolean | undefined;
+  defaultChecked: boolean | undefined;
+  onCheckedChange: ((next: boolean) => void) | undefined;
+  disabled: boolean | undefined;
+  name: string | undefined;
+  onClick: React.MouseEventHandler<HTMLButtonElement> | undefined;
+  onFocus: React.FocusEventHandler<HTMLButtonElement> | undefined;
+  onBlur: React.FocusEventHandler<HTMLButtonElement> | undefined;
+  onKeyDown: React.KeyboardEventHandler<HTMLButtonElement> | undefined;
+  ref: React.Ref<HTMLButtonElement> | undefined;
+  attrs: GlassControlDomAttributes;
+}) {
+  const {
+    hostRef,
+    resolvedChecked,
+    syncNonce,
+    handleChange,
+    handlePointerDownCapture,
+    handlePointerCancelCapture,
+    handleClickComplete,
+  } = useUpstreamGlassControlBridge({
+    role: "switch",
+    checked,
+    defaultChecked,
+    onCheckedChange,
+    ref,
+    attrs: { ...attrs, id },
+  });
+
+  return (
+    <span
+      ref={hostRef}
+      className={cn("inline-flex shrink-0 items-center", className)}
+      {...(style !== undefined ? { style } : {})}
+      onPointerDownCapture={handlePointerDownCapture}
+      onPointerCancelCapture={handlePointerCancelCapture}
+      onClick={(event) => {
+        const target = event.target as HTMLElement | null;
+        const button = target?.closest<HTMLButtonElement>(
+          'button[role="switch"]',
+        );
+        if (onClick && button && !button.disabled) {
+          onClick(event as unknown as React.MouseEvent<HTMLButtonElement>);
+        }
+        handleClickComplete();
+      }}
+      onFocus={
+        onFocus
+          ? (event) => {
+              const target = event.target as HTMLElement | null;
+              if (target?.closest('button[role="switch"]')) {
+                onFocus(
+                  event as unknown as React.FocusEvent<HTMLButtonElement>,
+                );
+              }
+            }
+          : undefined
+      }
+      onBlur={
+        onBlur
+          ? (event) => {
+              const target = event.target as HTMLElement | null;
+              if (target?.closest('button[role="switch"]')) {
+                onBlur(event as unknown as React.FocusEvent<HTMLButtonElement>);
+              }
+            }
+          : undefined
+      }
+      onKeyDown={
+        onKeyDown
+          ? (event) => {
+              const target = event.target as HTMLElement | null;
+              const button = target?.closest<HTMLButtonElement>(
+                'button[role="switch"]',
+              );
+              if (button && !button.disabled) {
+                onKeyDown(
+                  event as unknown as React.KeyboardEvent<HTMLButtonElement>,
+                );
+              }
+            }
+          : undefined
+      }
+    >
+      <GlassSwitch
+        key={syncNonce}
+        label=""
+        checked={resolvedChecked}
+        onChange={handleChange}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(name !== undefined ? { name } : {})}
+        size={size === "sm" ? "sm" : "md"}
+      />
+    </span>
+  );
+}
+
 export function Switch({
   className,
   style,
@@ -253,6 +688,10 @@ export function Switch({
   name,
   value,
   required,
+  onClick,
+  onFocus,
+  onBlur,
+  onKeyDown,
   onChange: _nativeOnChange,
   children: _ignoredChildren,
   color: _ignoredColor,
@@ -268,26 +707,32 @@ export function Switch({
 
   if (GlassSwitch) {
     return (
-      <span
-        className={cn("inline-flex shrink-0 items-center", className)}
-        {...(style !== undefined ? { style } : {})}
-      >
-        <GlassSwitch
-          {...props}
-          {...(id !== undefined ? { id } : {})}
-          label=""
-          {...(checked !== undefined ? { checked } : {})}
-          {...(defaultChecked !== undefined ? { defaultChecked } : {})}
-          {...(onCheckedChange !== undefined
-            ? { onChange: onCheckedChange }
-            : {})}
-          {...(disabled !== undefined ? { disabled } : {})}
-          {...(name !== undefined ? { name } : {})}
-          {...(typeof value === "string" ? { value } : {})}
-          {...(required !== undefined ? { required } : {})}
-          size={size === "sm" ? "sm" : "md"}
-        />
-      </span>
+      <GlassSwitchAdapter
+        GlassSwitch={GlassSwitch}
+        className={className}
+        style={style}
+        size={size}
+        id={id}
+        checked={checked}
+        defaultChecked={defaultChecked}
+        onCheckedChange={onCheckedChange}
+        disabled={disabled}
+        name={name}
+        onClick={onClick}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+        ref={ref}
+        attrs={{
+          tabIndex: props.tabIndex,
+          title: props.title,
+          required,
+          value: typeof value === "string" ? value : undefined,
+          dynamicAttrs: collectDynamicControlAttrs(
+            props as Record<string, unknown>,
+          ),
+        }}
+      />
     );
   }
 
@@ -304,6 +749,10 @@ export function Switch({
       {...(name !== undefined ? { name } : {})}
       {...(value !== undefined ? { value } : {})}
       {...(required !== undefined ? { required } : {})}
+      {...(onClick !== undefined ? { onClick } : {})}
+      {...(onFocus !== undefined ? { onFocus } : {})}
+      {...(onBlur !== undefined ? { onBlur } : {})}
+      {...(onKeyDown !== undefined ? { onKeyDown } : {})}
       {...(_nativeOnChange !== undefined ? { onChange: _nativeOnChange } : {})}
       {...(_ignoredColor !== undefined ? { color: _ignoredColor } : {})}
       {...(_ignoredType !== undefined ? { type: _ignoredType } : {})}
@@ -334,6 +783,128 @@ function filterCheckboxShellClasses(className: string | undefined): string {
     .join(" ");
 }
 
+function GlassCheckboxAdapter({
+  GlassCheckbox,
+  className,
+  style,
+  id,
+  checked,
+  defaultChecked,
+  onCheckedChange,
+  disabled,
+  name,
+  onClick,
+  onFocus,
+  onBlur,
+  onKeyDown,
+  ref,
+  attrs,
+}: {
+  GlassCheckbox: React.ComponentType<LiquidGlassCheckboxAdapterProps>;
+  className: string | undefined;
+  style: React.CSSProperties | undefined;
+  id: string | undefined;
+  checked: boolean | undefined;
+  defaultChecked: boolean | undefined;
+  onCheckedChange: ((next: boolean) => void) | undefined;
+  disabled: boolean | undefined;
+  name: string | undefined;
+  onClick: React.MouseEventHandler<HTMLButtonElement> | undefined;
+  onFocus: React.FocusEventHandler<HTMLButtonElement> | undefined;
+  onBlur: React.FocusEventHandler<HTMLButtonElement> | undefined;
+  onKeyDown: React.KeyboardEventHandler<HTMLButtonElement> | undefined;
+  ref: React.Ref<HTMLButtonElement> | undefined;
+  attrs: GlassControlDomAttributes;
+}) {
+  const {
+    hostRef,
+    resolvedChecked,
+    syncNonce,
+    handleChange,
+    handlePointerDownCapture,
+    handlePointerCancelCapture,
+    handleClickComplete,
+  } = useUpstreamGlassControlBridge({
+    role: "checkbox",
+    checked,
+    defaultChecked,
+    onCheckedChange,
+    ref,
+    attrs: { ...attrs, id },
+  });
+  const shellClass = filterCheckboxShellClasses(className);
+
+  return (
+    <span
+      ref={hostRef}
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center",
+        shellClass,
+      )}
+      {...(style !== undefined ? { style } : {})}
+      onPointerDownCapture={handlePointerDownCapture}
+      onPointerCancelCapture={handlePointerCancelCapture}
+      onClick={(event) => {
+        const target = event.target as HTMLElement | null;
+        const button = target?.closest<HTMLButtonElement>(
+          'button[role="checkbox"]',
+        );
+        if (onClick && button && !button.disabled) {
+          onClick(event as unknown as React.MouseEvent<HTMLButtonElement>);
+        }
+        handleClickComplete();
+      }}
+      onFocus={
+        onFocus
+          ? (event) => {
+              const target = event.target as HTMLElement | null;
+              if (target?.closest('button[role="checkbox"]')) {
+                onFocus(
+                  event as unknown as React.FocusEvent<HTMLButtonElement>,
+                );
+              }
+            }
+          : undefined
+      }
+      onBlur={
+        onBlur
+          ? (event) => {
+              const target = event.target as HTMLElement | null;
+              if (target?.closest('button[role="checkbox"]')) {
+                onBlur(event as unknown as React.FocusEvent<HTMLButtonElement>);
+              }
+            }
+          : undefined
+      }
+      onKeyDown={
+        onKeyDown
+          ? (event) => {
+              const target = event.target as HTMLElement | null;
+              const button = target?.closest<HTMLButtonElement>(
+                'button[role="checkbox"]',
+              );
+              if (button && !button.disabled) {
+                onKeyDown(
+                  event as unknown as React.KeyboardEvent<HTMLButtonElement>,
+                );
+              }
+            }
+          : undefined
+      }
+    >
+      <GlassCheckbox
+        key={syncNonce}
+        label=""
+        checked={resolvedChecked}
+        onChange={handleChange}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(name !== undefined ? { name } : {})}
+        size="sm"
+      />
+    </span>
+  );
+}
+
 export function Checkbox({
   className,
   style,
@@ -346,6 +917,10 @@ export function Checkbox({
   name,
   value,
   required,
+  onClick,
+  onFocus,
+  onBlur,
+  onKeyDown,
   onChange: _nativeOnChange,
   children: _ignoredChildren,
   color: _ignoredColor,
@@ -371,37 +946,36 @@ export function Checkbox({
       : undefined;
 
   if (GlassCheckbox) {
-    const glassSize =
-      typeof className === "string" &&
-      /\b(?:size-3\.5|h-3\.5|w-3\.5)\b/.test(className)
-        ? "xs"
-        : "sm";
-    const shellClass = filterCheckboxShellClasses(className);
     return (
-      <span
-        className={cn(
-          "inline-flex shrink-0 items-center justify-center",
-          shellClass,
-        )}
-        {...(style !== undefined ? { style } : {})}
-      >
-        <GlassCheckbox
-          {...props}
-          {...(ref !== undefined ? { ref } : {})}
-          {...(id !== undefined ? { id } : {})}
-          label=""
-          {...(typeof checked === "boolean" ? { checked } : {})}
-          {...(typeof defaultChecked === "boolean" ? { defaultChecked } : {})}
-          {...(onCheckedChange !== undefined
-            ? { onChange: (next) => onCheckedChange(next) }
-            : {})}
-          {...(disabled !== undefined ? { disabled } : {})}
-          {...(name !== undefined ? { name } : {})}
-          {...(typeof value === "string" ? { value } : {})}
-          {...(required !== undefined ? { required } : {})}
-          size={glassSize}
-        />
-      </span>
+      <GlassCheckboxAdapter
+        GlassCheckbox={GlassCheckbox}
+        className={className}
+        style={style}
+        id={id}
+        checked={typeof checked === "boolean" ? checked : undefined}
+        defaultChecked={
+          typeof defaultChecked === "boolean" ? defaultChecked : undefined
+        }
+        onCheckedChange={
+          onCheckedChange ? (next) => onCheckedChange(next) : undefined
+        }
+        disabled={disabled}
+        name={name}
+        onClick={onClick}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+        ref={ref}
+        attrs={{
+          tabIndex: props.tabIndex,
+          title: props.title,
+          required,
+          value: typeof value === "string" ? value : undefined,
+          dynamicAttrs: collectDynamicControlAttrs(
+            props as Record<string, unknown>,
+          ),
+        }}
+      />
     );
   }
 
@@ -418,6 +992,10 @@ export function Checkbox({
       {...(name !== undefined ? { name } : {})}
       {...(value !== undefined ? { value } : {})}
       {...(required !== undefined ? { required } : {})}
+      {...(onClick !== undefined ? { onClick } : {})}
+      {...(onFocus !== undefined ? { onFocus } : {})}
+      {...(onBlur !== undefined ? { onBlur } : {})}
+      {...(onKeyDown !== undefined ? { onKeyDown } : {})}
       {...(_nativeOnChange !== undefined ? { onChange: _nativeOnChange } : {})}
       {...(_ignoredColor !== undefined ? { color: _ignoredColor } : {})}
       {...(_ignoredType !== undefined ? { type: _ignoredType } : {})}

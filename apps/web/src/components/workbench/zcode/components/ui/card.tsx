@@ -1,5 +1,4 @@
 import {
-  LIQUID_GLASS_OVERLAY_OPTICS,
   LiquidGlassSurfaceOverlay,
   useLiquidGlassRuntime,
 } from "@kenfutwork/ui";
@@ -42,11 +41,7 @@ function Card({
       {...props}
     >
       {enableGlass ? (
-        <LiquidGlassSurfaceOverlay
-          surface="hybrid"
-          swell={false}
-          optics={LIQUID_GLASS_OVERLAY_OPTICS}
-        />
+        <LiquidGlassSurfaceOverlay surface="frosted" swell={false} />
       ) : null}
       {children}
     </div>

@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import DesignSystemPage from "../src/app/design-system/page";
 import { Providers } from "../src/components/providers";
 
@@ -26,6 +26,24 @@ vi.mock("../src/lib/local-access", () => ({
   },
   loadLocalInstance: () => new Promise(() => {}),
 }));
+
+beforeAll(() => {
+  if (typeof globalThis.ResizeObserver === "undefined") {
+    globalThis.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  }
+  if (typeof Element !== "undefined") {
+    if (typeof Element.prototype.setPointerCapture !== "function") {
+      Element.prototype.setPointerCapture = () => {};
+    }
+    if (typeof Element.prototype.releasePointerCapture !== "function") {
+      Element.prototype.releasePointerCapture = () => {};
+    }
+  }
+});
 
 afterEach(() => {
   cleanup();

@@ -1,5 +1,4 @@
 import {
-  LIQUID_GLASS_TRACK_OPTICS,
   LiquidGlassLensOverlay,
   LiquidGlassSurfaceOverlay,
   useLiquidGlassRuntime,
@@ -20,6 +19,7 @@ import { ProjectDirectoryRecovery } from "./ProjectDirectoryRecovery";
 
 // 与 AboutSection 同一边界：Code 宿主的 Vite PNG 导入在运行时为 URL 字符串。
 const logoSrc = appLogoUrl as unknown as string;
+const GLASS_TRACK_OPTICS = Object.freeze({ pointerLight: false });
 
 /** 展示顺序（用户口径）：Code → Design → Work → Flow，与可用性无关，缺档自动跳过。 */
 const MODE_ORDER: readonly HostWorkbenchMode[] = [
@@ -68,7 +68,7 @@ export function WorkbenchModeNavigation({
         data-glass-host={liquidGlassActive ? "" : undefined}
         className={
           liquidGlassActive
-            ? "relative isolate flex flex-col items-center gap-1 rounded-full bg-white/55 p-1 backdrop-blur-md dark:bg-white/10"
+            ? "relative isolate flex flex-col items-center gap-1 rounded-full bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70"
             : "flex flex-col items-center gap-1"
         }
       >
@@ -77,7 +77,7 @@ export function WorkbenchModeNavigation({
             <LiquidGlassSurfaceOverlay
               surface="hybrid"
               swell={false}
-              optics={LIQUID_GLASS_TRACK_OPTICS}
+              optics={GLASS_TRACK_OPTICS}
             />
             <LiquidGlassLensOverlay
               value={mode}
@@ -109,7 +109,7 @@ export function WorkbenchModeNavigation({
                 <span
                   aria-hidden="true"
                   data-glass-highlight=""
-                  className="pointer-events-none absolute inset-0 rounded-full bg-white/90 shadow-xs dark:bg-white/20 [[data-glass-moving]_&]:opacity-0"
+                  className="pointer-events-none absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34] [[data-glass-moving]_&]:opacity-0"
                 />
               ) : null}
               <span className="relative z-20 flex">{item.icon}</span>
@@ -127,7 +127,7 @@ export function WorkbenchModeNavigation({
         data-glass-host={liquidGlassActive ? "" : undefined}
         className={
           liquidGlassActive
-            ? "relative isolate flex items-stretch gap-1 rounded-full bg-white/55 p-1 backdrop-blur-md dark:bg-white/10"
+            ? "relative isolate flex items-stretch gap-1 rounded-full bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70"
             : "flex items-stretch border-y border-foreground/20"
         }
       >
@@ -136,7 +136,7 @@ export function WorkbenchModeNavigation({
             <LiquidGlassSurfaceOverlay
               surface="hybrid"
               swell={false}
-              optics={LIQUID_GLASS_TRACK_OPTICS}
+              optics={GLASS_TRACK_OPTICS}
             />
             <LiquidGlassLensOverlay value={mode} surface="hybrid" />
           </>
@@ -162,7 +162,7 @@ export function WorkbenchModeNavigation({
                 <span
                   aria-hidden="true"
                   data-glass-highlight=""
-                  className="pointer-events-none absolute inset-0 rounded-full bg-white/90 shadow-xs dark:bg-white/20 [[data-glass-moving]_&]:opacity-0"
+                  className="pointer-events-none absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34] [[data-glass-moving]_&]:opacity-0"
                 />
               ) : null}
               <span className="relative z-20 truncate">{item.label}</span>

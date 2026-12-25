@@ -3,9 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsIcon } from "lucide-react";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { Checkbox as RealLiquidGlassCheckbox } from "../liquid-glass/controls/Checkbox.js";
-import { Switch as RealLiquidGlassSwitch } from "../liquid-glass/controls/Switch.js";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { applyAppearanceToDocument } from "../theme/engine.js";
 import {
   ActionIcon,
@@ -81,6 +79,17 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "./overlays.js";
+
+beforeAll(() => {
+  if (typeof Element !== "undefined") {
+    if (typeof Element.prototype.setPointerCapture !== "function") {
+      Element.prototype.setPointerCapture = () => {};
+    }
+    if (typeof Element.prototype.releasePointerCapture !== "function") {
+      Element.prototype.releasePointerCapture = () => {};
+    }
+  }
+});
 
 afterEach(() => {
   cleanup();
@@ -376,7 +385,7 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     document.documentElement.removeAttribute("data-kf-surface");
     document.documentElement.removeAttribute("data-ui-theme");
 
-    const loaderSpy = vi.fn(() => import("../liquid-glass/index.js"));
+    const loaderSpy = vi.fn(() => import("../liquid-glass-entry.js"));
     registerLiquidGlassLoader(loaderSpy);
 
     const { rerender } = render(
@@ -468,9 +477,8 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     const user = userEvent.setup();
     const clickSpy = vi.fn();
     const checkedChangeSpy = vi.fn();
-    const guardedChangeSpy = vi.fn();
 
-    registerLiquidGlassLoader(() => import("../liquid-glass/index.js"));
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
     document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
 
     const { container } = render(
@@ -513,14 +521,6 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
           aria-hidden="true"
           tabIndex={-1}
         />
-
-        <RealLiquidGlassSwitch
-          label=""
-          checked={false}
-          onChange={guardedChangeSpy}
-          data-testid="real-controlled-switch"
-          aria-label="真实受控液态开关"
-        />
       </div>,
     );
 
@@ -543,24 +543,16 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
       screen.getByTestId("clipped-surface").hasAttribute("data-glass-host"),
     ).toBe(false);
 
-    // 2. Switch 完整透传 onClick / tabIndex / aria-hidden / data-testid，且真实受控 GlassSwitch 不会脱节
+    // 2. Switch 完整透传 onClick / tabIndex / aria-hidden / data-testid，且受控父组件拒绝变更时不脱节
     const forwardedSw = screen.getByTestId("forwarded-switch");
     expect(forwardedSw.getAttribute("aria-hidden")).toBe("true");
     expect(forwardedSw.getAttribute("tabindex")).toBe("-1");
     await user.click(forwardedSw);
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(checkedChangeSpy).toHaveBeenCalledWith(true);
-    expect(forwardedSw.getAttribute("data-state")).toBe("unchecked");
-    expect(forwardedSw.getAttribute("aria-checked")).toBe("false");
-
-    const realSw = screen.getByTestId("real-controlled-switch");
-    expect(realSw.getAttribute("data-state")).toBe("unchecked");
-    expect(realSw.getAttribute("aria-checked")).toBe("false");
-    await user.click(realSw);
-    expect(guardedChangeSpy).toHaveBeenCalledWith(true);
-    // 父组件未更新 checked 时，真实受控开关保持 unchecked 不脱节
-    expect(realSw.getAttribute("data-state")).toBe("unchecked");
-    expect(realSw.getAttribute("aria-checked")).toBe("false");
+    const liveForwardedSw = screen.getByTestId("forwarded-switch");
+    expect(liveForwardedSw.getAttribute("data-state")).toBe("unchecked");
+    expect(liveForwardedSw.getAttribute("aria-checked")).toBe("false");
 
     // 3. DialogContent 保持直接子元素层级，DialogOverlay 带 data-glass-skip，透明/裁剪弹窗不挂 GlassLayer
     cleanup();
@@ -636,11 +628,10 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     const user = userEvent.setup();
     const checkboxChangeSpy = vi.fn();
     const checkboxClickSpy = vi.fn();
-    const guardedCheckboxSpy = vi.fn();
     const inputRef = { current: null as HTMLInputElement | null };
     const checkboxRef = { current: null as HTMLButtonElement | null };
 
-    registerLiquidGlassLoader(() => import("../liquid-glass/index.js"));
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
     document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
 
     function TriStateHarness() {
@@ -692,13 +683,6 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
             tabIndex={0}
           />
           <TriStateHarness />
-          <RealLiquidGlassCheckbox
-            label=""
-            checked={false}
-            onChange={guardedCheckboxSpy}
-            data-testid="real-controlled-checkbox"
-            aria-label="真实受控液态勾选"
-          />
 
           <Select defaultValue="a">
             <SelectTrigger
@@ -781,10 +765,10 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     const hiddenInput = container.querySelector('input[type="hidden"]');
     expect(hiddenInput?.closest('[data-slot="input-glass-shell"]')).toBeNull();
 
-    // 2. Checkbox 挂载真实 GlassCheckbox 画布、透传 ref、匹配 xs 尺寸不泄漏边框、三态切全选不重建丢焦点
+    // 2. Checkbox 挂载上游原版 GlassCheckbox 画布、透传 ref、使用文档化 sm 尺寸不泄漏边框、三态切全选不重建丢焦点
     const glassCheckbox = screen.getByTestId("glass-checkbox");
     expect(checkboxRef.current).toBe(glassCheckbox);
-    expect((glassCheckbox as HTMLElement).style.width).toBe("14px");
+    expect((glassCheckbox as HTMLElement).style.width).toBe("18px");
     expect(
       glassCheckbox.closest("span")?.parentElement?.className,
     ).not.toContain("border-foreground");
@@ -792,12 +776,8 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     await user.click(glassCheckbox);
     expect(checkboxClickSpy).toHaveBeenCalledTimes(1);
     expect(checkboxChangeSpy).toHaveBeenCalledWith(true);
-    expect(glassCheckbox.getAttribute("data-state")).toBe("unchecked");
-
-    const realCheckbox = screen.getByTestId("real-controlled-checkbox");
-    await user.click(realCheckbox);
-    expect(guardedCheckboxSpy).toHaveBeenCalledWith(true);
-    expect(realCheckbox.getAttribute("data-state")).toBe("unchecked");
+    const liveGlassCheckbox = screen.getByTestId("glass-checkbox");
+    expect(liveGlassCheckbox.getAttribute("data-state")).toBe("unchecked");
 
     const triStateBefore = screen.getByTestId("tristate-stable-checkbox");
     expect(triStateBefore.querySelector("canvas")).toBeNull();
@@ -893,7 +873,7 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
   });
 
   it("遵循 macOS 大屏液态玻璃层级与形态规范：GlassGroup 共享单画布、微型按钮与内容卡片零 WebGL2、桌面常规控件保留圆角矩形", async () => {
-    registerLiquidGlassLoader(() => import("../liquid-glass/index.js"));
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
     document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
 
     render(
@@ -1081,6 +1061,115 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     expect(
       screen.getByTestId("desktop-select-trigger").className,
     ).not.toContain("rounded-full");
+
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+  });
+
+  it("液态玻璃受控 Switch/Checkbox 正常切换保持同一实例与键盘焦点，并完整透传 data-*、表单校验与焦点事件", async () => {
+    const user = userEvent.setup();
+    const focusSpy = vi.fn();
+    const blurSpy = vi.fn();
+    const keyDownSpy = vi.fn();
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+
+    function ControlledHarness() {
+      const [swOn, setSwOn] = useState(false);
+      const [cbOn, setCbOn] = useState(false);
+      return (
+        <div>
+          <label htmlFor="plugin-toggle-sw">启用插件</label>
+          <Switch
+            id="plugin-toggle-sw"
+            checked={swOn}
+            onCheckedChange={setSwOn}
+            name="pluginEnabled"
+            value="yes"
+            required
+            aria-invalid="true"
+            data-testid="stateful-glass-switch"
+            data-plugin-id="demo-plugin"
+            onFocus={focusSpy}
+            onBlur={blurSpy}
+            onKeyDown={keyDownSpy}
+          />
+          <Checkbox
+            checked={cbOn}
+            onCheckedChange={setCbOn}
+            name="acceptTerms"
+            value="accepted"
+            required
+            aria-label="受控勾选条款"
+            aria-invalid="true"
+            data-testid="stateful-glass-checkbox"
+            data-item-key="terms-v1"
+          />
+        </div>
+      );
+    }
+
+    render(<ControlledHarness />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("stateful-glass-switch").querySelector("canvas"),
+      ).toBeTruthy();
+      expect(
+        screen.getByTestId("stateful-glass-checkbox").querySelector("canvas"),
+      ).toBeTruthy();
+    });
+
+    const swBefore = screen.getByTestId("stateful-glass-switch");
+    const cbBefore = screen.getByTestId("stateful-glass-checkbox");
+
+    // 1. 透传自定义 data-*、aria-invalid、aria-required 与隐藏 input 的 required/value
+    expect(swBefore.getAttribute("data-plugin-id")).toBe("demo-plugin");
+    expect(swBefore.getAttribute("aria-invalid")).toBe("true");
+    expect(swBefore.getAttribute("aria-required")).toBe("true");
+    const swHiddenInput = document.querySelector<HTMLInputElement>(
+      'input[name="pluginEnabled"]',
+    );
+    expect(swHiddenInput?.required).toBe(true);
+    expect(swHiddenInput?.value).toBe("yes");
+
+    expect(cbBefore.getAttribute("data-item-key")).toBe("terms-v1");
+    expect(cbBefore.getAttribute("aria-invalid")).toBe("true");
+    expect(cbBefore.getAttribute("aria-required")).toBe("true");
+    const cbHiddenInput = document.querySelector<HTMLInputElement>(
+      'input[name="acceptTerms"]',
+    );
+    expect(cbHiddenInput?.required).toBe(true);
+    expect(cbHiddenInput?.value).toBe("accepted");
+
+    // 2. 正常受控 Checkbox 点击与键盘 Space 保持同一 DOM 节点不卸载且保持焦点
+    await user.click(cbBefore);
+    expect(screen.getByTestId("stateful-glass-checkbox")).toBe(cbBefore);
+    expect(cbBefore.getAttribute("data-state")).toBe("checked");
+    expect(cbBefore.getAttribute("aria-checked")).toBe("true");
+    cbBefore.focus();
+    await user.keyboard(" ");
+    expect(screen.getByTestId("stateful-glass-checkbox")).toBe(cbBefore);
+    expect(document.activeElement).toBe(cbBefore);
+    expect(cbBefore.getAttribute("data-state")).toBe("unchecked");
+
+    // 3. 正常受控 Switch 通过键盘 Space 与 <label htmlFor> 触发不卸载，且触发 focus/keydown/blur
+    swBefore.focus();
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    await user.keyboard(" ");
+    expect(keyDownSpy).toHaveBeenCalled();
+    expect(screen.getByTestId("stateful-glass-switch")).toBe(swBefore);
+    expect(document.activeElement).toBe(swBefore);
+    expect(swBefore.getAttribute("data-state")).toBe("checked");
+
+    await user.click(screen.getByText("启用插件"));
+    expect(screen.getByTestId("stateful-glass-switch")).toBe(swBefore);
+    expect(swBefore.getAttribute("data-state")).toBe("unchecked");
+
+    swBefore.focus();
+    blurSpy.mockClear();
+    swBefore.blur();
+    expect(blurSpy).toHaveBeenCalledTimes(1);
 
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");

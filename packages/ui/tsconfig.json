@@ -8,5 +8,12 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/liquid-glass/**"]
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/liquid-glass/**",
+    "src/liquid-glass-entry.ts",
+    "src/liquid-glass-lab.ts",
+    "src/liquid-glass-types/**"
+  ]
 }

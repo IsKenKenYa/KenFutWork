@@ -13,11 +13,11 @@
       "import": "./dist/index.js"
     },
     "./liquid-glass": {
-      "types": "./dist/liquid-glass/index.d.ts",
+      "types": "./dist/liquid-glass/liquid-glass-entry.d.ts",
       "import": "./dist/liquid-glass/index.js"
     },
     "./liquid-glass-lab": {
-      "types": "./dist/liquid-glass/lab.d.ts",
+      "types": "./dist/liquid-glass/liquid-glass-lab.d.ts",
       "import": "./dist/liquid-glass/lab.js"
     },
     "./styles/index.css": "./src/styles/index.css",
@@ -58,7 +58,7 @@
     "react-dom": "^19.3.1"
   },
   "scripts": {
-    "build": "node -e \"import('node:fs').then(f=>f.rmSync('dist/liquid-glass',{recursive:true,force:true}))\" && tsc -p tsconfig.json && tsc -p tsconfig.liquid-glass.json --emitDeclarationOnly && esbuild src/liquid-glass/index.ts src/liquid-glass/lab.ts --bundle --splitting --minify --target=es2022 --format=esm --jsx=automatic --external:react --external:react-dom --external:@ui-sdk/* --outdir=dist/liquid-glass",
+    "build": "node -e \"import('node:fs').then(f=>f.rmSync('dist/liquid-glass',{recursive:true,force:true}))\" && tsc -p tsconfig.json && tsc -p tsconfig.liquid-glass.emit.json --emitDeclarationOnly && node -e \"import('node:fs').then(f=>{f.copyFileSync('src/liquid-glass-types/glass-dialog.d.ts','dist/liquid-glass/liquid-glass/glass-dialog.d.ts');f.copyFileSync('src/liquid-glass-types/liquid-glass-lab.d.ts','dist/liquid-glass/liquid-glass-lab.d.ts')})\" && esbuild index=src/liquid-glass-entry.ts lab=src/liquid-glass-lab.ts --bundle --splitting --minify --target=es2022 --format=esm --jsx=automatic --external:react --external:react-dom --external:@ui-sdk/* --outdir=dist/liquid-glass",
     "test": "vitest run src/",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.liquid-glass.json --noEmit"
   }

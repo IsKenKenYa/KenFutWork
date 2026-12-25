@@ -45,7 +45,6 @@ import {
   isWallpaperActive,
   Kbd,
   Label,
-  LIQUID_GLASS_OVERLAY_OPTICS,
   LiquidGlassSurfaceOverlay,
   Popover,
   PopoverContent,
@@ -702,13 +701,12 @@ export function DesignSystemShowcase() {
                   : undefined
               }
             >
-              {/* 左侧真实导航栏 */}
+              {/* 左侧真实导航栏（遵循 Liquid Glass 控件挂玻璃、布局面板保持素净半透明原则） */}
               <aside
                 aria-label="模拟工作台侧栏"
-                data-glass-host={liquidGlassActive ? "" : undefined}
                 className={`flex flex-col justify-between p-2.5 ${
                   liquidGlassActive
-                    ? "relative isolate rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-sidebar)]/65 backdrop-blur-xl"
+                    ? "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-sidebar)]/65 backdrop-blur-xl"
                     : isFloatingChrome
                       ? "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-sidebar)] shadow-[var(--kf-shadow-xs)]"
                       : isHairlineChrome
@@ -718,13 +716,6 @@ export function DesignSystemShowcase() {
                         : "bg-[var(--kf-sidebar)]"
                 }`}
               >
-                {liquidGlassActive ? (
-                  <LiquidGlassSurfaceOverlay
-                    surface="hybrid"
-                    swell={false}
-                    optics={LIQUID_GLASS_OVERLAY_OPTICS}
-                  />
-                ) : null}
                 <div className="flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
                     {!sidebarIsRail ? (
@@ -934,10 +925,9 @@ export function DesignSystemShowcase() {
                   >
                     {liquidGlassActive ? (
                       <LiquidGlassSurfaceOverlay
-                        surface="hybrid"
+                        surface="frosted"
                         floating
                         swell={false}
-                        optics={LIQUID_GLASS_OVERLAY_OPTICS}
                       />
                     ) : null}
                     <div className="flex items-center gap-3 border-b border-[var(--kf-border)] bg-[var(--kf-bg-alt)]/60 px-3.5 py-1.5 text-xs text-[var(--kf-fg-muted)]">

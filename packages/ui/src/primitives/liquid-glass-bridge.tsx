@@ -2,52 +2,41 @@
 
 import * as React from "react";
 
+export interface LiquidGlassLookOptions {
+  amount?: number;
+  color?: string;
+  adaptive?: boolean;
+}
+
 export interface LiquidGlassLayerAdapterProps {
   surface?: "liquid" | "frosted" | "hybrid" | "clear";
+  darkSurface?: "liquid" | "frosted" | "hybrid";
   material?: "clear" | "tinted";
+  look?: LiquidGlassLookOptions;
   floating?: boolean;
   swell?: boolean;
   pull?: boolean;
   disabled?: boolean;
+  live?: boolean;
   tint?: number;
   blur?: number;
   optics?: Record<string, unknown>;
 }
 
-/**
- * 面向 macOS 大屏高性能调优的统一液态玻璃光学预设（禁止业务散写魔法数）：
- * - OVERLAY：浮层弹窗/抽屉/菜单/输入托盘，固定演播室光影 + 关闭二次周界反射遍历（省 50% DOM 快照与全部鼠标空闲重绘）。
- * - TRACK：分段器/标签栏/共享 GlassGroup 轨道，关闭悬停光标重绘、点击高亮与二次周界反射。
- * - FIELD：桌面端表单输入框与下拉触发器，克制边缘描边与折射，关闭空闲光标重绘与二次周界反射。
- * - BUTTON_CLEAR：次级描边交互按钮，保留微光与弹性按压反馈，跳过冗余周界二次 DOM 扫描。
- */
-export const LIQUID_GLASS_OVERLAY_OPTICS = Object.freeze({
-  cursorLight: false,
-  mirror: 0,
-});
-
-export const LIQUID_GLASS_TRACK_OPTICS = Object.freeze({
-  pointerLight: false,
-  cursorLight: false,
-  mirror: 0,
-});
-
-export const LIQUID_GLASS_FIELD_OPTICS = Object.freeze({
-  cursorLight: false,
-  mirror: 0,
-  outlineAlpha: 0.12,
-  outlineWidth: 0.85,
-  inner: 0.22,
-  reflection: 0.25,
-  caustic: 0.22,
-  rim: 0.72,
-  saturation: 1.85,
-  shadowFlush: true,
-});
-
-export const LIQUID_GLASS_BUTTON_CLEAR_OPTICS = Object.freeze({
-  mirror: 0,
-});
+export interface LiquidGlassCardAdapterProps
+  extends Omit<React.HTMLAttributes<HTMLDivElement>, "className"> {
+  children?: React.ReactNode;
+  material?: "clear" | "tinted";
+  surface?: "frosted" | "clear" | "liquid" | "hybrid";
+  tintAmount?: "clear" | "default" | "tinted" | number;
+  tintColor?: string;
+  adaptive?: boolean;
+  tint?: number;
+  blur?: number;
+  live?: boolean;
+  optics?: Record<string, unknown>;
+  className?: string;
+}
 
 export interface LiquidGlassLensAdapterProps {
   value: string | number | null;
@@ -56,59 +45,40 @@ export interface LiquidGlassLensAdapterProps {
   surface?: "liquid" | "frosted" | "hybrid";
 }
 
-export interface LiquidGlassSwitchAdapterProps
-  extends Omit<
-    React.ComponentPropsWithoutRef<"button">,
-    | "children"
-    | "className"
-    | "color"
-    | "defaultChecked"
-    | "onChange"
-    | "style"
-    | "type"
-    | "value"
-  > {
+export interface LiquidGlassSwitchAdapterProps {
   checked?: boolean;
-  defaultChecked?: boolean;
   onChange?: (checked: boolean) => void;
   label?: string;
+  description?: string;
+  theme?: "light" | "dark";
+  color?: string;
+  size?: "sm" | "md" | "lg";
+  labelSide?: "left" | "right";
   disabled?: boolean;
   name?: string;
-  value?: string;
-  required?: boolean;
-  size?: "sm" | "md" | "lg";
-  theme?: "light" | "dark";
+  lensScale?: number;
+  refraction?: number;
+  knobBounce?: number;
 }
 
-export interface LiquidGlassCheckboxAdapterProps
-  extends Omit<
-    React.ComponentPropsWithoutRef<"button">,
-    | "children"
-    | "className"
-    | "color"
-    | "defaultChecked"
-    | "onChange"
-    | "style"
-    | "type"
-    | "value"
-  > {
+export interface LiquidGlassCheckboxAdapterProps {
   checked?: boolean;
-  defaultChecked?: boolean;
   onChange?: (checked: boolean) => void;
   label?: string;
+  description?: string;
+  theme?: "light" | "dark";
+  color?: string;
+  shape?: "rounded" | "circle";
+  size?: "sm" | "md" | "lg";
   disabled?: boolean;
   name?: string;
-  value?: string;
-  required?: boolean;
-  shape?: "rounded" | "circle";
-  size?: "xs" | "sm" | "md" | "lg";
-  theme?: "light" | "dark";
-  ref?: React.Ref<HTMLButtonElement>;
+  swell?: number;
 }
 
 export interface LiquidGlassRuntimeKit {
   GlassLayer: React.ComponentType<LiquidGlassLayerAdapterProps>;
   GlassLens: React.ComponentType<LiquidGlassLensAdapterProps>;
+  GlassCard?: React.ComponentType<LiquidGlassCardAdapterProps>;
   GlassSwitch: React.ComponentType<LiquidGlassSwitchAdapterProps>;
   GlassCheckbox?: React.ComponentType<LiquidGlassCheckboxAdapterProps>;
   GlassStyles?: React.ComponentType;
@@ -254,7 +224,7 @@ export function useLiquidGlassRuntime(): {
   );
 }
 
-/** 在宿主元素（需标有 data-glass-host）内部作为首个子节点挂载真实 WebGL2 液态玻璃折射层。 */
+/** 在宿主元素（需标有 data-glass-host）内部作为首个子节点挂载上游原版 WebGL2 液态玻璃折射层。 */
 export function LiquidGlassSurfaceOverlay(
   props: LiquidGlassLayerAdapterProps,
 ): React.ReactElement | null {
@@ -264,7 +234,7 @@ export function LiquidGlassSurfaceOverlay(
   return <GlassLayer {...props} />;
 }
 
-/** 在分段控制器 / 标签栏容器内挂载可点击与按住拖动的真实 WebGL2 光学放大透镜。 */
+/** 在分段控制器 / 标签栏容器内挂载上游原版 WebGL2 光学放大透镜。 */
 export function LiquidGlassLensOverlay(
   props: LiquidGlassLensAdapterProps,
 ): React.ReactElement | null {

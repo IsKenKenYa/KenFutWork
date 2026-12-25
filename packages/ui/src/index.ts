@@ -96,14 +96,12 @@ export {
 } from "./primitives/fields.js";
 export {
   isLiquidGlassDocumentActive,
-  LIQUID_GLASS_BUTTON_CLEAR_OPTICS,
-  LIQUID_GLASS_FIELD_OPTICS,
-  LIQUID_GLASS_OVERLAY_OPTICS,
-  LIQUID_GLASS_TRACK_OPTICS,
+  type LiquidGlassCardAdapterProps,
   type LiquidGlassCheckboxAdapterProps,
   type LiquidGlassLayerAdapterProps,
   type LiquidGlassLensAdapterProps,
   LiquidGlassLensOverlay,
+  type LiquidGlassLookOptions,
   type LiquidGlassRuntimeKit,
   LiquidGlassSurfaceOverlay,
   type LiquidGlassSwitchAdapterProps,

@@ -1,17 +1,22 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": "src/liquid-glass",
+    "rootDir": "src",
     "outDir": "dist/liquid-glass",
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "declaration": true,
-    "declarationMap": true,
+    "declaration": false,
+    "declarationMap": false,
     "exactOptionalPropertyTypes": false,
     "noUncheckedIndexedAccess": false
   },
-  "include": ["src/liquid-glass/**/*.ts", "src/liquid-glass/**/*.tsx"],
+  "include": [
+    "src/liquid-glass-entry.ts",
+    "src/liquid-glass-lab.ts",
+    "src/liquid-glass/**/*.ts",
+    "src/liquid-glass/**/*.tsx"
+  ],
   "exclude": ["src/liquid-glass/**/*.test.ts", "src/liquid-glass/**/*.test.tsx"]
 }

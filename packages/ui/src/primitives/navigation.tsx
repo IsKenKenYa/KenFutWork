@@ -14,12 +14,10 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import {
-  LIQUID_GLASS_FIELD_OPTICS,
-  LIQUID_GLASS_OVERLAY_OPTICS,
-  LIQUID_GLASS_TRACK_OPTICS,
-  useLiquidGlassRuntime,
-} from "./liquid-glass-bridge.js";
+import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
+
+/** 与上游 GlassTabs 轨道保持一致：按压光效留给滑块透镜，轨道本身不抢镜。 */
+const GLASS_TRACK_OPTICS = Object.freeze({ pointerLight: false });
 
 interface TabsValueContextValue {
   value: string | null;
@@ -135,7 +133,7 @@ export function TabsList({
         className={cn(
           tabsListVariants({ variant }),
           useGlassLens &&
-            "relative isolate rounded-full border-transparent bg-white/55 p-1 backdrop-blur-md dark:bg-white/10",
+            "relative isolate rounded-full border-transparent bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70",
           className,
         )}
         {...props}
@@ -144,7 +142,7 @@ export function TabsList({
           <GlassLayer
             surface="hybrid"
             swell={false}
-            optics={LIQUID_GLASS_TRACK_OPTICS}
+            optics={GLASS_TRACK_OPTICS}
           />
         ) : null}
         {GlassLens ? (
@@ -187,7 +185,7 @@ export function TabsTrigger({
             <span
               aria-hidden="true"
               data-glass-highlight=""
-              className="pointer-events-none absolute inset-0 rounded-full bg-white/90 shadow-[var(--kf-shadow-xs)] dark:bg-white/20 [[data-glass-moving]_&]:opacity-0"
+              className="pointer-events-none absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34] [[data-glass-moving]_&]:opacity-0"
             />
           ) : null}
           <span className="relative z-20 inline-flex items-center gap-[inherit]">
@@ -434,7 +432,6 @@ export function SelectTrigger({
           material={variant === "default" ? "tinted" : "clear"}
           swell={false}
           pull={false}
-          optics={LIQUID_GLASS_FIELD_OPTICS}
         />
       ) : null}
       {children}
@@ -551,12 +548,7 @@ export function SelectContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer
-            surface="hybrid"
-            floating
-            swell={false}
-            optics={LIQUID_GLASS_OVERLAY_OPTICS}
-          />
+          <GlassLayer surface="frosted" floating swell={false} />
         ) : null}
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
@@ -700,12 +692,7 @@ export function DropdownMenuContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer
-            surface="hybrid"
-            floating
-            swell={false}
-            optics={LIQUID_GLASS_OVERLAY_OPTICS}
-          />
+          <GlassLayer surface="frosted" floating swell={false} />
         ) : null}
         {liquidGlass.active ? (
           <div
@@ -849,12 +836,7 @@ export function DropdownMenuSubContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer
-            surface="hybrid"
-            floating
-            swell={false}
-            optics={LIQUID_GLASS_OVERLAY_OPTICS}
-          />
+          <GlassLayer surface="frosted" floating swell={false} />
         ) : null}
         {liquidGlass.active ? (
           <div
