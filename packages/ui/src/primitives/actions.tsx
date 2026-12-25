@@ -1,12 +1,17 @@
 "use client";
 
 import { cva, type VariantProps } from "class-variance-authority";
+import { CheckIcon, ChevronRightIcon, Loader2Icon } from "lucide-react";
 import { Slot } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
 import {
+  isLiquidGlassDocumentActive,
   type LiquidGlassPopupHandle,
   type LiquidGlassRuntimeKit,
+  type LiquidGlassTabBarItem,
+  loadLiquidGlassExtendedKit,
+  useLiquidGlassExtendedRuntime,
   useLiquidGlassRuntime,
 } from "./liquid-glass-bridge.js";
 
@@ -461,4 +466,512 @@ export function SegmentedControl<T extends string = string>({
       })}
     </div>
   );
+}
+
+/* ── 异步动作按钮（ActionButton） ── */
+export interface ActionButtonProps {
+  children: React.ReactNode;
+  onAction: () => unknown;
+  onActionError?: ((error: unknown) => void) | undefined;
+  pendingLabel?: React.ReactNode | undefined;
+  successLabel?: React.ReactNode | undefined;
+  errorLabel?: React.ReactNode | undefined;
+  resetAfter?: number | undefined;
+  resetKey?: unknown;
+  variant?: "default" | "outline" | undefined;
+  size?: "sm" | "md" | "lg" | undefined;
+  sweep?:
+    | boolean
+    | {
+        change?: (() => unknown) | undefined;
+        from?: "top" | "bottom" | "left" | "right" | "center" | undefined;
+        colors?: readonly string[] | null | undefined;
+      }
+    | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
+  "aria-label"?: string | undefined;
+  "data-testid"?: string | undefined;
+}
+
+/** 异步确认动作按钮：液态玻璃模式下委托上游原版 GlassActionButton 水滴融合动效，其他主题渲染带加载与完成反馈的标准按钮。 */
+export function ActionButton({
+  children,
+  onAction,
+  onActionError,
+  pendingLabel,
+  successLabel,
+  errorLabel,
+  resetAfter,
+  resetKey,
+  variant = "default",
+  size = "md",
+  sweep,
+  disabled = false,
+  className,
+  "aria-label": ariaLabel,
+  "data-testid": testId,
+}: ActionButtonProps) {
+  const extended = useLiquidGlassExtendedRuntime(true);
+  const GlassActionButton = extended.active
+    ? extended.kit?.GlassActionButton
+    : undefined;
+  const [status, setStatus] = React.useState<
+    "idle" | "pending" | "success" | "error"
+  >("idle");
+  const resetTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const prevResetKeyRef = React.useRef(resetKey);
+
+  React.useEffect(() => {
+    if (prevResetKeyRef.current !== resetKey) {
+      prevResetKeyRef.current = resetKey;
+      setStatus("idle");
+    }
+  }, [resetKey]);
+
+  React.useEffect(
+    () => () => {
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    },
+    [],
+  );
+
+  if (GlassActionButton) {
+    const normalizedSweep =
+      typeof sweep === "object" && sweep !== null
+        ? {
+            ...(sweep.change !== undefined ? { change: sweep.change } : {}),
+            ...(sweep.from !== undefined ? { from: sweep.from } : {}),
+            ...(sweep.colors !== undefined ? { colors: sweep.colors } : {}),
+          }
+        : sweep;
+    return (
+      <GlassActionButton
+        material={variant === "default" ? "tinted" : "clear"}
+        size={size}
+        onAction={onAction}
+        {...(onActionError !== undefined ? { onActionError } : {})}
+        {...(pendingLabel !== undefined ? { pendingLabel } : {})}
+        {...(successLabel !== undefined ? { successLabel } : {})}
+        {...(errorLabel !== undefined ? { errorLabel } : {})}
+        {...(resetAfter !== undefined ? { resetAfter } : {})}
+        {...(resetKey !== undefined ? { resetKey } : {})}
+        {...(normalizedSweep !== undefined ? { sweep: normalizedSweep } : {})}
+        disabled={disabled}
+        className={cn(
+          variant === "default" &&
+            "bg-[var(--kf-primary)] text-[var(--kf-primary-fg)]",
+          className,
+        )}
+        {...(ariaLabel !== undefined ? { "aria-label": ariaLabel } : {})}
+        {...(testId !== undefined ? { "data-testid": testId } : {})}
+      >
+        {children}
+      </GlassActionButton>
+    );
+  }
+
+  const buttonSize = size === "md" ? "default" : size;
+  const handleClick = async () => {
+    if (disabled || status === "pending") return;
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+    setStatus("pending");
+    try {
+      await onAction();
+      if (typeof sweep === "object" && sweep?.change) {
+        await sweep.change();
+      }
+      setStatus("success");
+      if (resetAfter && resetAfter > 0) {
+        resetTimerRef.current = setTimeout(() => setStatus("idle"), resetAfter);
+      }
+    } catch (error) {
+      setStatus("error");
+      onActionError?.(error);
+    }
+  };
+
+  return (
+    <Button
+      type="button"
+      variant={variant}
+      size={buttonSize}
+      disabled={disabled || status === "pending"}
+      aria-busy={status === "pending" || undefined}
+      {...(ariaLabel !== undefined ? { "aria-label": ariaLabel } : {})}
+      {...(testId !== undefined ? { "data-testid": testId } : {})}
+      data-slot="action-button"
+      data-action-state={status}
+      onClick={() => void handleClick()}
+      className={className}
+    >
+      {status === "pending" ? (
+        <Loader2Icon aria-hidden="true" className="size-3.5 animate-spin" />
+      ) : status === "success" ? (
+        <CheckIcon aria-hidden="true" className="size-3.5" />
+      ) : null}
+      <span>
+        {status === "pending"
+          ? (pendingLabel ?? children)
+          : status === "success"
+            ? (successLabel ?? children)
+            : status === "error"
+              ? (errorLabel ?? children)
+              : children}
+      </span>
+    </Button>
+  );
+}
+
+/* ── 滑动确认（SlideToConfirm） ── */
+export interface SlideToConfirmProps {
+  children: string;
+  onConfirm: () => unknown;
+  onConfirmError?: ((error: unknown) => void) | undefined;
+  pendingLabel?: string | undefined;
+  successLabel?: string | undefined;
+  errorLabel?: string | undefined;
+  resetAfter?: number | undefined;
+  size?: "sm" | "md" | "lg" | undefined;
+  fillClassName?: string | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
+  "data-testid"?: string | undefined;
+}
+
+/** 重要操作滑动确认轨道：液态玻璃模式下委托上游原版 GlassSlideToConfirm，其他主题提供键盘与指针均可用的轨道滑块确认。 */
+export function SlideToConfirm({
+  children,
+  onConfirm,
+  onConfirmError,
+  pendingLabel = "处理中…",
+  successLabel = "已完成",
+  errorLabel,
+  resetAfter,
+  size = "md",
+  fillClassName,
+  disabled = false,
+  className,
+  "data-testid": testId,
+}: SlideToConfirmProps) {
+  const extended = useLiquidGlassExtendedRuntime(true);
+  const GlassSlideToConfirm = extended.active
+    ? extended.kit?.GlassSlideToConfirm
+    : undefined;
+  const [progress, setProgress] = React.useState(0);
+  const [status, setStatus] = React.useState<
+    "idle" | "pending" | "success" | "error"
+  >("idle");
+  const resetTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  React.useEffect(
+    () => () => {
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    },
+    [],
+  );
+
+  if (GlassSlideToConfirm) {
+    return (
+      <div data-slot="slide-to-confirm" data-testid={testId} className="w-full">
+        <GlassSlideToConfirm
+          onConfirm={onConfirm}
+          {...(onConfirmError !== undefined ? { onConfirmError } : {})}
+          pendingLabel={pendingLabel}
+          successLabel={successLabel}
+          {...(errorLabel !== undefined ? { errorLabel } : {})}
+          {...(resetAfter !== undefined ? { resetAfter } : {})}
+          size={size}
+          {...(fillClassName !== undefined ? { fillClassName } : {})}
+          disabled={disabled}
+          {...(className !== undefined ? { className } : {})}
+        >
+          {children}
+        </GlassSlideToConfirm>
+      </div>
+    );
+  }
+
+  const triggerConfirm = async () => {
+    if (disabled || status === "pending" || status === "success") return;
+    setStatus("pending");
+    try {
+      await onConfirm();
+      setStatus("success");
+      setProgress(100);
+      if (resetAfter && resetAfter > 0) {
+        resetTimerRef.current = setTimeout(() => {
+          setStatus("idle");
+          setProgress(0);
+        }, resetAfter);
+      }
+    } catch (error) {
+      setStatus("error");
+      setProgress(0);
+      onConfirmError?.(error);
+    }
+  };
+
+  const heightClass = size === "sm" ? "h-9" : size === "lg" ? "h-12" : "h-10";
+  const labelText =
+    status === "pending"
+      ? pendingLabel
+      : status === "success"
+        ? successLabel
+        : status === "error"
+          ? (errorLabel ?? children)
+          : children;
+
+  return (
+    <div
+      data-slot="slide-to-confirm"
+      data-state={status}
+      data-testid={testId}
+      className={cn(
+        "relative flex w-full items-center overflow-hidden rounded-full border border-[var(--kf-border-strong)] bg-[var(--kf-bg-alt)] select-none",
+        heightClass,
+        disabled && "opacity-50",
+        className,
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute inset-y-0 left-0 bg-[var(--kf-primary)]/18 transition-[width] duration-100",
+          status === "success" && "bg-[var(--kf-primary)]",
+          fillClassName,
+        )}
+        style={{ width: `${progress}%` }}
+      />
+      <span
+        className={cn(
+          "pointer-events-none relative z-10 flex w-full items-center justify-center gap-1.5 px-10 text-xs font-medium",
+          status === "success"
+            ? "text-[var(--kf-primary-fg)]"
+            : "text-[var(--kf-fg)]",
+        )}
+      >
+        {status === "pending" ? (
+          <Loader2Icon aria-hidden="true" className="size-3.5 animate-spin" />
+        ) : status === "success" ? (
+          <CheckIcon aria-hidden="true" className="size-3.5" />
+        ) : (
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="size-3.5 opacity-60"
+          />
+        )}
+        <span className="truncate">{labelText}</span>
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={5}
+        value={progress}
+        aria-label={children}
+        disabled={disabled || status === "pending" || status === "success"}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          setProgress(next);
+          if (next >= 90) {
+            void triggerConfirm();
+          }
+        }}
+        onPointerUp={() => {
+          if (progress < 90 && status !== "success") setProgress(0);
+        }}
+        onBlur={() => {
+          if (progress < 90 && status !== "success") setProgress(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && status !== "success") {
+            setProgress(0);
+          }
+        }}
+        className="absolute inset-0 z-20 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+      />
+    </div>
+  );
+}
+
+/* ── 悬浮分区标签栏（TabBar） ── */
+export type TabBarItem<T extends string = string> = LiquidGlassTabBarItem<T>;
+
+export interface TabBarProps<T extends string = string> {
+  items: readonly TabBarItem<T>[];
+  value?: T | undefined;
+  defaultValue?: T | undefined;
+  onValueChange?: ((value: T) => void) | undefined;
+  "aria-label": string;
+  lens?: "frosted" | "liquid" | undefined;
+  className?: string | undefined;
+  children?: React.ReactNode;
+}
+
+const TabBarValueContext = React.createContext<{
+  value: string | undefined;
+  glass: boolean;
+}>({ value: undefined, glass: false });
+
+/** 图标与短标签组合分区栏：液态玻璃模式下委托上游原版 GlassTabBar（v4.0.2），其他主题渲染令牌化分段分区栏。 */
+export function TabBar<T extends string = string>({
+  items,
+  value,
+  defaultValue,
+  onValueChange,
+  "aria-label": ariaLabel,
+  lens = "frosted",
+  className,
+  children,
+}: TabBarProps<T>) {
+  const extended = useLiquidGlassExtendedRuntime(true);
+  const [uncontrolled, setUncontrolled] = React.useState<T | undefined>(
+    defaultValue ?? items[0]?.value,
+  );
+  const current = value !== undefined ? value : uncontrolled;
+  const handleSelect = React.useCallback(
+    (next: string) => {
+      if (value === undefined) setUncontrolled(next as T);
+      onValueChange?.(next as T);
+    },
+    [onValueChange, value],
+  );
+
+  const GlassTabBar = extended.active ? extended.kit?.GlassTabBar : undefined;
+
+  if (GlassTabBar) {
+    return (
+      <TabBarValueContext.Provider value={{ value: current, glass: true }}>
+        <GlassTabBar
+          items={items}
+          {...(current !== undefined ? { value: current } : {})}
+          onValueChange={handleSelect}
+          aria-label={ariaLabel}
+          lens={lens}
+          {...(className !== undefined ? { className } : {})}
+        >
+          {children}
+        </GlassTabBar>
+      </TabBarValueContext.Provider>
+    );
+  }
+
+  return (
+    <TabBarValueContext.Provider value={{ value: current, glass: false }}>
+      <div data-slot="tab-bar" className={cn("flex flex-col gap-3", className)}>
+        {children}
+        <div
+          role="tablist"
+          aria-label={ariaLabel}
+          className="inline-flex w-fit items-center gap-1 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-1"
+        >
+          {items.map((item) => {
+            const active = item.value === current;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                disabled={item.disabled}
+                onClick={() => handleSelect(item.value)}
+                className={cn(
+                  "flex min-w-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[var(--kf-radius-md)] px-3 py-1.5 text-[11px] font-medium transition-[background-color,color] duration-[var(--kf-duration-fast)] select-none disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4",
+                  active
+                    ? "bg-[var(--kf-card)] text-[var(--kf-fg)] shadow-[var(--kf-shadow-xs)]"
+                    : "text-[var(--kf-fg-muted)] hover:text-[var(--kf-fg)]",
+                )}
+              >
+                <span aria-hidden="true">{item.icon}</span>
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </TabBarValueContext.Provider>
+  );
+}
+
+export function TabBarPanel({
+  value,
+  className,
+  children,
+}: {
+  value: string;
+  className?: string | undefined;
+  children?: React.ReactNode;
+}) {
+  const ctx = React.useContext(TabBarValueContext);
+  const extended = useLiquidGlassExtendedRuntime(ctx.glass);
+  const GlassTabBarPanel =
+    ctx.glass && extended.active ? extended.kit?.GlassTabBarPanel : undefined;
+
+  if (GlassTabBarPanel) {
+    return (
+      <GlassTabBarPanel
+        value={value}
+        {...(className !== undefined ? { className } : {})}
+      >
+        {children}
+      </GlassTabBarPanel>
+    );
+  }
+
+  if (ctx.value !== value) return null;
+  return (
+    <div role="tabpanel" data-slot="tab-bar-panel" className={className}>
+      {children}
+    </div>
+  );
+}
+
+/* ── 全屏切换光带过渡（triggerPageSweep） ── */
+/** 在液态玻璃模式下调用上游原版 sweepPage 播放页面光带切换；非玻璃主题或降动效环境下直接执行变更。 */
+export async function triggerPageSweep(options: {
+  change: () => unknown;
+  work?: (() => unknown) | undefined;
+  fromElement?: Element | null | undefined;
+  from?: "top" | "bottom" | "left" | "right" | "center" | undefined;
+  colors?: readonly string[] | null | undefined;
+}): Promise<void> {
+  let workPromise: Promise<unknown> | undefined;
+  if (isLiquidGlassDocumentActive() && typeof window !== "undefined") {
+    const kit = await loadLiquidGlassExtendedKit();
+    if (kit?.sweepPage) {
+      const side = options.from ?? "top";
+      const fallbackAt =
+        side === "bottom"
+          ? { x: window.innerWidth / 2, y: window.innerHeight }
+          : side === "left"
+            ? { x: 0, y: window.innerHeight / 2 }
+            : side === "right"
+              ? { x: window.innerWidth, y: window.innerHeight / 2 }
+              : side === "center"
+                ? { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+                : { x: window.innerWidth / 2, y: 0 };
+      const origin =
+        options.fromElement && kit.sweepFrom
+          ? kit.sweepFrom(options.fromElement, side)
+          : { at: fallbackAt, from: side };
+      workPromise = Promise.resolve(options.work?.());
+      const played = kit.sweepPage({
+        ...origin,
+        work: workPromise,
+        ...(options.colors !== undefined ? { colors: options.colors } : {}),
+        change: options.change,
+      });
+      if (played) return;
+    }
+  }
+  await (workPromise ?? options.work?.());
+  await options.change();
 }

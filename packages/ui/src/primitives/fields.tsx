@@ -11,7 +11,9 @@ import * as React from "react";
 import { cn } from "../lib/cn.js";
 import {
   type LiquidGlassCheckboxAdapterProps,
+  type LiquidGlassRangeSliderAdapterProps,
   type LiquidGlassSwitchAdapterProps,
+  useLiquidGlassExtendedRuntime,
   useLiquidGlassRuntime,
 } from "./liquid-glass-bridge.js";
 
@@ -1038,5 +1040,279 @@ export function Checkbox({
         />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
+  );
+}
+
+/* ── 滑块（Slider） ── */
+export interface SliderProps {
+  value: number;
+  onValueChange: (value: number) => void;
+  min?: number | undefined;
+  max?: number | undefined;
+  step?: number | undefined;
+  /** 可选头部标题；留空且 showValue 为 false 时渲染紧凑轨道形态。 */
+  label?: string | undefined;
+  showValue?: boolean | undefined;
+  disabled?: boolean | undefined;
+  name?: string | undefined;
+  size?: "sm" | "md" | "lg" | undefined;
+  color?: string | undefined;
+  className?: string | undefined;
+  style?: React.CSSProperties | undefined;
+  "aria-label"?: string | undefined;
+  "aria-labelledby"?: string | undefined;
+  "data-testid"?: string | undefined;
+}
+
+function GlassSliderAdapter({
+  GlassRangeSlider,
+  value,
+  onValueChange,
+  min,
+  max,
+  step,
+  label,
+  showValue,
+  name,
+  size,
+  color,
+  className,
+  style,
+  ariaLabel,
+  ariaLabelledBy,
+  testId,
+}: {
+  GlassRangeSlider: React.ComponentType<LiquidGlassRangeSliderAdapterProps>;
+  value: number;
+  onValueChange: (value: number) => void;
+  min: number;
+  max: number;
+  step: number;
+  label: string;
+  showValue: boolean;
+  name: string | undefined;
+  size: "sm" | "md" | "lg";
+  color: string | undefined;
+  className: string | undefined;
+  style: React.CSSProperties | undefined;
+  ariaLabel: string | undefined;
+  ariaLabelledBy: string | undefined;
+  testId: string | undefined;
+}) {
+  const hostRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useLayoutEffect(() => {
+    const input = hostRef.current?.querySelector<HTMLInputElement>(
+      'input[type="range"]',
+    );
+    if (!input) return;
+    if (ariaLabel) input.setAttribute("aria-label", ariaLabel);
+    if (ariaLabelledBy) input.setAttribute("aria-labelledby", ariaLabelledBy);
+    if (testId) input.setAttribute("data-testid", testId);
+  }, [ariaLabel, ariaLabelledBy, testId]);
+
+  return (
+    <div
+      ref={hostRef}
+      data-slot="slider"
+      data-size={size}
+      className={cn("w-full min-w-0 [&>div]:max-w-none", className)}
+      {...(style !== undefined ? { style } : {})}
+    >
+      <GlassRangeSlider
+        value={value}
+        onChange={onValueChange}
+        min={min}
+        max={max}
+        step={step}
+        label={label}
+        showValue={showValue}
+        size={size}
+        {...(name !== undefined ? { name } : {})}
+        {...(color !== undefined ? { color } : {})}
+      />
+    </div>
+  );
+}
+
+/** 全站唯一滑块原语：液态玻璃模式下委托上游原版 RangeSlider，非玻璃主题使用 --kf-primary 令牌原生滑块。 */
+export function Slider({
+  value,
+  onValueChange,
+  min = 0,
+  max = 100,
+  step = 1,
+  label = "",
+  showValue = false,
+  disabled = false,
+  name,
+  size = "sm",
+  color,
+  className,
+  style,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
+  "data-testid": testId,
+}: SliderProps) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassRangeSlider =
+    liquidGlass.active && !disabled
+      ? liquidGlass.kit?.GlassRangeSlider
+      : undefined;
+
+  if (GlassRangeSlider) {
+    return (
+      <GlassSliderAdapter
+        GlassRangeSlider={GlassRangeSlider}
+        value={value}
+        onValueChange={onValueChange}
+        min={min}
+        max={max}
+        step={step}
+        label={label}
+        showValue={showValue}
+        name={name}
+        size={size}
+        color={color}
+        className={className}
+        style={style}
+        ariaLabel={ariaLabel ?? (label || undefined)}
+        ariaLabelledBy={ariaLabelledBy}
+        testId={testId}
+      />
+    );
+  }
+
+  return (
+    <div
+      data-slot="slider"
+      data-size={size}
+      className={cn("flex w-full min-w-0 flex-col gap-1.5", className)}
+      {...(style !== undefined ? { style } : {})}
+    >
+      {label || showValue ? (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          {label ? (
+            <span className="font-medium text-[var(--kf-fg)]">{label}</span>
+          ) : (
+            <span />
+          )}
+          {showValue ? (
+            <span className="font-mono tabular-nums text-[var(--kf-fg-muted)]">
+              {value}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        {...(name !== undefined ? { name } : {})}
+        {...(ariaLabel !== undefined
+          ? { "aria-label": ariaLabel }
+          : label
+            ? { "aria-label": label }
+            : {})}
+        {...(ariaLabelledBy !== undefined
+          ? { "aria-labelledby": ariaLabelledBy }
+          : {})}
+        {...(testId !== undefined ? { "data-testid": testId } : {})}
+        onChange={(event) => onValueChange(Number(event.target.value))}
+        className={cn(
+          "h-1.5 w-full min-w-0 cursor-pointer accent-[var(--kf-primary)] disabled:cursor-not-allowed disabled:opacity-50",
+          size === "lg" && "h-2",
+        )}
+      />
+    </div>
+  );
+}
+
+/* ── 日期时间滚轮（DateReel） ── */
+export interface DateReelProps {
+  mode?: "datetime" | "date" | "time" | undefined;
+  value?: string | null | undefined;
+  defaultValue?: string | null | undefined;
+  onValueChange?: ((value: string | null) => void) | undefined;
+  min?: string | undefined;
+  max?: string | undefined;
+  hourCycle?: 12 | 24 | undefined;
+  locale?: string | undefined;
+  minuteStep?: 1 | 5 | 10 | 15 | 30 | undefined;
+  disabled?: boolean | undefined;
+  readOnly?: boolean | undefined;
+  required?: boolean | undefined;
+  name?: string | undefined;
+  "aria-label"?: string | undefined;
+  className?: string | undefined;
+}
+
+/** 多主题日期与时间选择器：液态玻璃模式下委托上游原版 GlassDateReel 滚轮，其他主题使用统一表单输入样式。 */
+export function DateReel({
+  mode = "datetime",
+  value,
+  defaultValue,
+  onValueChange,
+  min,
+  max,
+  hourCycle,
+  locale,
+  minuteStep,
+  disabled,
+  readOnly,
+  required,
+  name,
+  "aria-label": ariaLabel,
+  className,
+}: DateReelProps) {
+  const extended = useLiquidGlassExtendedRuntime(true);
+  const GlassDateReel = extended.active
+    ? extended.kit?.GlassDateReel
+    : undefined;
+
+  if (GlassDateReel) {
+    return (
+      <GlassDateReel
+        mode={mode}
+        {...(value !== undefined ? { value } : {})}
+        {...(defaultValue !== undefined ? { defaultValue } : {})}
+        {...(onValueChange !== undefined ? { onValueChange } : {})}
+        {...(min !== undefined ? { min } : {})}
+        {...(max !== undefined ? { max } : {})}
+        {...(hourCycle !== undefined ? { hourCycle } : {})}
+        {...(locale !== undefined ? { locale } : {})}
+        {...(minuteStep !== undefined ? { minuteStep } : {})}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(readOnly !== undefined ? { readOnly } : {})}
+        {...(required !== undefined ? { required } : {})}
+        {...(name !== undefined ? { name } : {})}
+        {...(ariaLabel !== undefined ? { "aria-label": ariaLabel } : {})}
+        {...(className !== undefined ? { className } : {})}
+      />
+    );
+  }
+
+  const inputType = mode === "datetime" ? "datetime-local" : mode;
+  return (
+    <input
+      data-slot="date-reel"
+      type={inputType}
+      {...(value !== undefined ? { value: value ?? "" } : {})}
+      {...(defaultValue !== undefined
+        ? { defaultValue: defaultValue ?? "" }
+        : {})}
+      onChange={(event) => onValueChange?.(event.target.value || null)}
+      {...(min !== undefined ? { min } : {})}
+      {...(max !== undefined ? { max } : {})}
+      {...(disabled !== undefined ? { disabled } : {})}
+      {...(readOnly !== undefined ? { readOnly } : {})}
+      {...(required !== undefined ? { required } : {})}
+      {...(name !== undefined ? { name } : {})}
+      {...(ariaLabel !== undefined ? { "aria-label": ariaLabel } : {})}
+      className={cn(inputVariants({ size: "default" }), className)}
+    />
   );
 }

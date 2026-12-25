@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { Button } from "../primitives/actions.js";
-import { Input } from "../primitives/fields.js";
+import { Input, Slider } from "../primitives/fields.js";
 import { useOptionalAppearance } from "./appearance-context.js";
 import type { ResolvedColorScheme } from "./style-packs.js";
 
@@ -932,46 +932,42 @@ export function WallpaperSelector({
 
       {active ? (
         <div className="grid gap-3 pt-1 sm:grid-cols-2">
-          <label className="flex items-center gap-3 text-xs text-[var(--kf-fg-muted)]">
+          <div className="flex items-center gap-3 text-xs text-[var(--kf-fg-muted)]">
             <span className="shrink-0 font-medium text-[var(--kf-fg)]">
               壁纸强度
             </span>
-            <input
-              type="range"
+            <Slider
               aria-label="壁纸强度"
               min={APPEARANCE_WALLPAPER_LIMITS.minOpacity}
               max={APPEARANCE_WALLPAPER_LIMITS.maxOpacity}
               step={5}
               value={wallpaper.opacity}
-              onChange={(event) =>
-                onChange({ opacity: Number(event.target.value) })
-              }
-              className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[var(--kf-primary)]"
+              onValueChange={(opacity) => onChange({ opacity })}
+              size="sm"
+              className="flex-1"
             />
             <span className="w-9 shrink-0 text-right font-mono tabular-nums">
               {wallpaper.opacity}%
             </span>
-          </label>
-          <label className="flex items-center gap-3 text-xs text-[var(--kf-fg-muted)]">
+          </div>
+          <div className="flex items-center gap-3 text-xs text-[var(--kf-fg-muted)]">
             <span className="shrink-0 font-medium text-[var(--kf-fg)]">
               壁纸模糊
             </span>
-            <input
-              type="range"
+            <Slider
               aria-label="壁纸模糊"
               min={APPEARANCE_WALLPAPER_LIMITS.minBlurPx}
               max={APPEARANCE_WALLPAPER_LIMITS.maxBlurPx}
               step={2}
               value={wallpaper.blurPx}
-              onChange={(event) =>
-                onChange({ blurPx: Number(event.target.value) })
-              }
-              className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[var(--kf-primary)]"
+              onValueChange={(blurPx) => onChange({ blurPx })}
+              size="sm"
+              className="flex-1"
             />
             <span className="w-9 shrink-0 text-right font-mono tabular-nums">
               {wallpaper.blurPx}px
             </span>
-          </label>
+          </div>
         </div>
       ) : null}
     </div>

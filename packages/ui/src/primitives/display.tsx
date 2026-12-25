@@ -160,10 +160,41 @@ export function Badge({
   variant = "default",
   size = "default",
   asChild = false,
+  flow = false,
+  children,
   ...props
 }: React.ComponentProps<"span"> &
-  VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
-  const { active: liquidGlassActive } = useLiquidGlassRuntime();
+  VariantProps<typeof badgeVariants> & {
+    asChild?: boolean;
+    /** 液态玻璃模式下启用上游原版 GlassBadge 流动折射徽章（适合 "New"、"Beta" 等重点标签）。 */
+    flow?: boolean;
+  }) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassBadge =
+    flow &&
+    !asChild &&
+    liquidGlass.active &&
+    typeof children === "string" &&
+    children.trim().length > 0
+      ? liquidGlass.kit?.GlassBadge
+      : undefined;
+
+  if (GlassBadge && typeof children === "string") {
+    return (
+      <GlassBadge
+        className={cn(
+          variant === "info" && "bg-sky-500 text-white",
+          variant === "success" && "bg-emerald-600 text-white",
+          variant === "warning" && "bg-amber-500 text-white",
+          variant === "destructive" && "bg-red-600 text-white",
+          className,
+        )}
+      >
+        {children}
+      </GlassBadge>
+    );
+  }
+
   const Comp = asChild ? Slot.Root : "span";
   return (
     <Comp
@@ -172,14 +203,16 @@ export function Badge({
       data-size={size}
       className={cn(
         badgeVariants({ variant, size }),
-        liquidGlassActive &&
+        liquidGlass.active &&
           variant !== "link" &&
           variant !== "ghost" &&
           "rounded-full backdrop-blur-sm",
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </Comp>
   );
 }
 

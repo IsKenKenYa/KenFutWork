@@ -6,8 +6,11 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   ChevronUpIcon,
+  SearchIcon,
+  XIcon,
 } from "lucide-react";
 import {
+  Accordion as AccordionPrimitive,
   DropdownMenu as DropdownMenuPrimitive,
   Select as SelectPrimitive,
   Tabs as TabsPrimitive,
@@ -17,6 +20,10 @@ import { cn } from "../lib/cn.js";
 import { useInGlassGroup } from "./actions.js";
 import {
   type LiquidGlassPopupHandle,
+  type LiquidGlassSearchItem,
+  type LiquidGlassSearchLayer,
+  type LiquidGlassSelectOption,
+  useLiquidGlassExtendedRuntime,
   useLiquidGlassRuntime,
 } from "./liquid-glass-bridge.js";
 
@@ -690,7 +697,7 @@ export function SelectSeparator({
 }
 
 /* ── 下拉菜单（DropdownMenu） ── */
-type DropdownMenuMode = "radix" | "glass-menu";
+type DropdownMenuMode = "radix" | "glass-menu" | "glass-dropdown";
 
 const DropdownMenuModeContext = React.createContext<DropdownMenuMode>("radix");
 const DropdownMenuInGroupContext = React.createContext(false);
@@ -701,9 +708,11 @@ export type DropdownMenuProps = React.ComponentProps<
   /**
    * 液态玻璃主题下的菜单弹出形态：
    * - `"surface"`（默认）：沿用 Radix 菜单并以原版 `SURFACE_CARD` 渲染浮层玻璃，兼容全部存量列表行与图标按钮调用；
-   * - `"grow"`：委托上游原版 `GlassMenu`，由触发按钮的液态玻璃本体弹簧生长出菜单并收回。
+   * - `"grow"`：委托上游原版 `GlassMenu`，由触发按钮的液态玻璃本体弹簧生长出菜单并收回；
+   * - `"stretch"`：委托上游原版 `GlassDropdownMenu`，菜单由触发按钮液态颈部拉伸展开；
+   * - `"morph"`：委托上游原版 `GlassDropdownMenu(over="edge")`，触发按钮沿边缘展开为菜单。
    */
-  glassBehavior?: "surface" | "grow" | undefined;
+  glassBehavior?: "surface" | "grow" | "stretch" | "morph" | undefined;
 };
 
 export function DropdownMenu({
@@ -721,6 +730,12 @@ export function DropdownMenu({
     liquidGlass.active && glassBehavior === "grow" && !inGlassGroup
       ? liquidGlass.kit?.GlassMenu
       : undefined;
+  const GlassDropdownMenu =
+    liquidGlass.active &&
+    (glassBehavior === "stretch" || glassBehavior === "morph") &&
+    !inGlassGroup
+      ? liquidGlass.kit?.GlassDropdownMenu
+      : undefined;
 
   if (GlassMenu) {
     return (
@@ -733,6 +748,22 @@ export function DropdownMenu({
         >
           {children}
         </GlassMenu>
+      </DropdownMenuModeContext.Provider>
+    );
+  }
+
+  if (GlassDropdownMenu) {
+    return (
+      <DropdownMenuModeContext.Provider value="glass-dropdown">
+        <GlassDropdownMenu
+          {...(glassBehavior === "morph" ? { over: "edge" as const } : {})}
+          {...(open !== undefined ? { open } : {})}
+          {...(defaultOpen !== undefined ? { defaultOpen } : {})}
+          {...(onOpenChange !== undefined ? { onOpenChange } : {})}
+          {...(modal !== undefined ? { modal } : {})}
+        >
+          {children}
+        </GlassDropdownMenu>
       </DropdownMenuModeContext.Provider>
     );
   }
@@ -758,7 +789,7 @@ export function DropdownMenuPortal({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>) {
   const mode = React.useContext(DropdownMenuModeContext);
-  if (mode === "glass-menu") {
+  if (mode !== "radix") {
     return <>{children}</>;
   }
   return (
@@ -780,11 +811,15 @@ export function DropdownMenuTrigger({
   const popup = React.useContext(
     liquidGlass.kit?.GlassPopupContext ?? EMPTY_GLASS_POPUP_CONTEXT,
   );
-  const GlassMenuTrigger =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuTrigger : undefined;
+  const UpstreamTrigger =
+    mode === "glass-menu"
+      ? liquidGlass.kit?.GlassMenuTrigger
+      : mode === "glass-dropdown"
+        ? liquidGlass.kit?.GlassDropdownMenuTrigger
+        : undefined;
   const GlassPopupAnchor = liquidGlass.kit?.GlassPopupAnchor;
 
-  if (GlassMenuTrigger) {
+  if (UpstreamTrigger) {
     // 原生宿主元素（如 <button>）经 asChild 传入时补挂 GlassPopupAnchor，避免缺失触发画布导致弹窗透明卡住。
     if (
       asChild &&
@@ -809,20 +844,20 @@ export function DropdownMenuTrigger({
         ),
       });
       return (
-        <GlassMenuTrigger asChild {...(props as Record<string, unknown>)}>
+        <UpstreamTrigger asChild {...(props as Record<string, unknown>)}>
           {anchored}
-        </GlassMenuTrigger>
+        </UpstreamTrigger>
       );
     }
 
     return (
-      <GlassMenuTrigger
+      <UpstreamTrigger
         {...(asChild !== undefined ? { asChild } : {})}
         {...(className !== undefined ? { className } : {})}
         {...(props as Record<string, unknown>)}
       >
         {children}
-      </GlassMenuTrigger>
+      </UpstreamTrigger>
     );
   }
 
@@ -849,10 +884,14 @@ export function DropdownMenuContent({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
-  const GlassMenuContent =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuContent : undefined;
+  const UpstreamContent =
+    mode === "glass-menu"
+      ? liquidGlass.kit?.GlassMenuContent
+      : mode === "glass-dropdown"
+        ? liquidGlass.kit?.GlassDropdownMenuContent
+        : undefined;
 
-  if (GlassMenuContent) {
+  if (UpstreamContent) {
     const {
       asChild: _asChild,
       onCloseAutoFocus: _onCloseAutoFocus,
@@ -871,17 +910,21 @@ export function DropdownMenuContent({
       ...glassRest
     } = props;
     return (
-      <GlassMenuContent
+      <UpstreamContent
         align={align}
         alignOffset={alignOffset}
         side={side}
-        sideOffset={sideOffset ?? 8}
+        {...(sideOffset !== undefined
+          ? { sideOffset }
+          : mode === "glass-menu"
+            ? { sideOffset: 8 }
+            : {})}
         {...(typeof collisionPadding === "number" ? { collisionPadding } : {})}
         className={cn("z-[60]", className)}
         {...(glassRest as Record<string, unknown>)}
       >
         {children}
-      </GlassMenuContent>
+      </UpstreamContent>
     );
   }
 
@@ -971,7 +1014,9 @@ export function DropdownMenuGroup({
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
   const GlassMenuGroup =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuGroup : undefined;
+    mode === "glass-menu" || mode === "glass-dropdown"
+      ? liquidGlass.kit?.GlassMenuGroup
+      : undefined;
 
   if (GlassMenuGroup) {
     return (
@@ -1008,9 +1053,11 @@ export function DropdownMenuLabel({
   const inGroup = React.useContext(DropdownMenuInGroupContext);
   const liquidGlass = useLiquidGlassRuntime();
   const GlassMenuLabel =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuLabel : undefined;
+    mode === "glass-menu" || mode === "glass-dropdown"
+      ? liquidGlass.kit?.GlassMenuLabel
+      : undefined;
 
-  if (mode === "glass-menu") {
+  if (mode === "glass-menu" || mode === "glass-dropdown") {
     // @ui-sdk MenuGroupLabel 仅允许位于 MenuGroup / MenuRadioGroup 内；顶层标签用同等样式的只读标题节点承接。
     if (inGroup && GlassMenuLabel) {
       return (
@@ -1069,12 +1116,16 @@ export function DropdownMenuItem({
 }) {
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
-  const GlassMenuItem =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuItem : undefined;
+  const UpstreamItem =
+    mode === "glass-menu"
+      ? liquidGlass.kit?.GlassMenuItem
+      : mode === "glass-dropdown"
+        ? liquidGlass.kit?.GlassDropdownMenuItem
+        : undefined;
 
-  if (GlassMenuItem) {
+  if (UpstreamItem) {
     return (
-      <GlassMenuItem
+      <UpstreamItem
         destructive={variant === "destructive"}
         closeOnSelect={closeOnClick}
         {...(disabled !== undefined ? { disabled } : {})}
@@ -1124,7 +1175,9 @@ export function DropdownMenuSub({
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
   const GlassMenuSub =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuSub : undefined;
+    mode === "glass-menu" || mode === "glass-dropdown"
+      ? liquidGlass.kit?.GlassMenuSub
+      : undefined;
 
   if (GlassMenuSub) {
     return (
@@ -1167,7 +1220,9 @@ export function DropdownMenuSubTrigger({
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
   const GlassMenuSubTrigger =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuSubTrigger : undefined;
+    mode === "glass-menu" || mode === "glass-dropdown"
+      ? liquidGlass.kit?.GlassMenuSubTrigger
+      : undefined;
 
   if (GlassMenuSubTrigger) {
     return (
@@ -1215,7 +1270,9 @@ export function DropdownMenuSubContent({
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
   const GlassMenuSubContent =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuSubContent : undefined;
+    mode === "glass-menu" || mode === "glass-dropdown"
+      ? liquidGlass.kit?.GlassMenuSubContent
+      : undefined;
 
   if (GlassMenuSubContent) {
     const {
@@ -1340,7 +1397,9 @@ export function DropdownMenuCheckboxItem({
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
   const GlassMenuCheckboxItem =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuCheckboxItem : undefined;
+    mode === "glass-menu" || mode === "glass-dropdown"
+      ? liquidGlass.kit?.GlassMenuCheckboxItem
+      : undefined;
 
   if (GlassMenuCheckboxItem) {
     return (
@@ -1397,7 +1456,9 @@ export function DropdownMenuRadioGroup({
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
   const GlassMenuRadioGroup =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuRadioGroup : undefined;
+    mode === "glass-menu" || mode === "glass-dropdown"
+      ? liquidGlass.kit?.GlassMenuRadioGroup
+      : undefined;
 
   if (GlassMenuRadioGroup) {
     return (
@@ -1444,7 +1505,9 @@ export function DropdownMenuRadioItem({
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
   const GlassMenuRadioItem =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuRadioItem : undefined;
+    mode === "glass-menu" || mode === "glass-dropdown"
+      ? liquidGlass.kit?.GlassMenuRadioItem
+      : undefined;
 
   if (GlassMenuRadioItem) {
     return (
@@ -1494,12 +1557,16 @@ export function DropdownMenuSeparator({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
-  const GlassMenuSeparator =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuSeparator : undefined;
+  const UpstreamSeparator =
+    mode === "glass-menu"
+      ? liquidGlass.kit?.GlassMenuSeparator
+      : mode === "glass-dropdown"
+        ? liquidGlass.kit?.GlassDropdownMenuSeparator
+        : undefined;
 
-  if (GlassMenuSeparator) {
+  if (UpstreamSeparator) {
     return (
-      <GlassMenuSeparator {...(className !== undefined ? { className } : {})} />
+      <UpstreamSeparator {...(className !== undefined ? { className } : {})} />
     );
   }
 
@@ -1526,7 +1593,9 @@ export function DropdownMenuShortcut({
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
   const GlassMenuShortcut =
-    mode === "glass-menu" ? liquidGlass.kit?.GlassMenuShortcut : undefined;
+    mode === "glass-menu" || mode === "glass-dropdown"
+      ? liquidGlass.kit?.GlassMenuShortcut
+      : undefined;
 
   if (GlassMenuShortcut) {
     return (
@@ -1549,5 +1618,677 @@ export function DropdownMenuShortcut({
     >
       {children}
     </span>
+  );
+}
+
+/* ── 选项驱动下拉选择（SelectField，支持分组与搜索） ── */
+export type SelectFieldOption = LiquidGlassSelectOption;
+
+export interface SelectFieldProps {
+  label: React.ReactNode;
+  options: SelectFieldOption[];
+  value?: string | null | undefined;
+  defaultValue?: string | null | undefined;
+  onValueChange?: ((value: string | null) => void) | undefined;
+  placeholder?: string | undefined;
+  search?: string | undefined;
+  empty?: React.ReactNode | undefined;
+  disabled?: boolean | undefined;
+  name?: string | undefined;
+  className?: string | undefined;
+}
+
+/** 选项驱动选择器：液态玻璃模式下委托上游原版 GlassSelect（拉伸展开 + 分组 + 搜索过滤），其他主题使用统一 Radix Select。 */
+export function SelectField({
+  label,
+  options,
+  value,
+  defaultValue,
+  onValueChange,
+  placeholder = "请选择",
+  search,
+  empty = "无匹配项",
+  disabled,
+  name,
+  className,
+}: SelectFieldProps) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassSelect = liquidGlass.active
+    ? liquidGlass.kit?.GlassSelect
+    : undefined;
+  const [filterText, setFilterText] = React.useState("");
+
+  if (GlassSelect) {
+    return (
+      <GlassSelect
+        label={label}
+        options={options}
+        {...(value !== undefined ? { value } : {})}
+        {...(defaultValue !== undefined ? { defaultValue } : {})}
+        {...(onValueChange !== undefined ? { onValueChange } : {})}
+        placeholder={placeholder}
+        {...(search !== undefined ? { search } : {})}
+        empty={empty}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(name !== undefined ? { name } : {})}
+        {...(className !== undefined ? { className } : {})}
+      />
+    );
+  }
+
+  const normalizedFilter = filterText.trim().toLowerCase();
+  const visibleOptions = normalizedFilter
+    ? options.filter((opt) => {
+        const text = typeof opt.label === "string" ? opt.label : opt.value;
+        return (
+          text.toLowerCase().includes(normalizedFilter) ||
+          (opt.group ?? "").toLowerCase().includes(normalizedFilter)
+        );
+      })
+    : options;
+
+  const groupedRuns: Array<{
+    group?: string | undefined;
+    items: SelectFieldOption[];
+  }> = [];
+  for (const opt of visibleOptions) {
+    const prev = groupedRuns.at(-1);
+    if (prev && prev.group === opt.group) {
+      prev.items.push(opt);
+    } else {
+      groupedRuns.push({ group: opt.group, items: [opt] });
+    }
+  }
+
+  const labelString = typeof label === "string" ? label : undefined;
+  return (
+    <div data-slot="select-field" className={cn("grid gap-1.5", className)}>
+      {label ? (
+        <span className="text-xs font-medium text-[var(--kf-fg-muted)]">
+          {label}
+        </span>
+      ) : null}
+      <Select
+        items={options.map((opt) => ({
+          value: opt.value,
+          label:
+            typeof opt.label === "string"
+              ? opt.label
+              : typeof opt.label === "number"
+                ? String(opt.label)
+                : opt.value,
+        }))}
+        {...(value !== undefined ? { value: value ?? "" } : {})}
+        {...(defaultValue !== undefined
+          ? { defaultValue: defaultValue ?? "" }
+          : {})}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setFilterText("");
+        }}
+        onValueChange={(next) => {
+          setFilterText("");
+          onValueChange?.(next);
+        }}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(name !== undefined ? { name } : {})}
+      >
+        <SelectTrigger
+          {...(labelString ? { "aria-label": labelString } : {})}
+          className="w-full"
+        >
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent>
+          {search ? (
+            <div className="p-1">
+              <input
+                type="search"
+                value={filterText}
+                onChange={(event) => setFilterText(event.target.value)}
+                onKeyDown={(event) => event.stopPropagation()}
+                placeholder={search}
+                aria-label={search}
+                className="h-7 w-full rounded-[var(--kf-radius-sm)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] px-2 text-xs text-[var(--kf-fg)] outline-none focus:border-[var(--kf-focus-ring)]"
+              />
+            </div>
+          ) : null}
+          {groupedRuns.length === 0 ? (
+            <div className="px-2.5 py-2 text-xs text-[var(--kf-fg-muted)]">
+              {empty}
+            </div>
+          ) : (
+            groupedRuns.map((run) =>
+              run.group ? (
+                <SelectGroup key={`${run.group}-${run.items[0]?.value ?? ""}`}>
+                  <SelectLabel>{run.group}</SelectLabel>
+                  {run.items.map((opt) => (
+                    <SelectItem
+                      key={opt.value}
+                      value={opt.value}
+                      {...(opt.disabled !== undefined
+                        ? { disabled: opt.disabled }
+                        : {})}
+                    >
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              ) : (
+                run.items.map((opt) => (
+                  <SelectItem
+                    key={opt.value}
+                    value={opt.value}
+                    {...(opt.disabled !== undefined
+                      ? { disabled: opt.disabled }
+                      : {})}
+                  >
+                    {opt.label}
+                  </SelectItem>
+                ))
+              ),
+            )
+          )}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/* ── 折叠手风琴（Accordion） ── */
+const AccordionGlassModeContext = React.createContext(false);
+
+export type AccordionProps = React.ComponentProps<
+  typeof AccordionPrimitive.Root
+> & {
+  /** 液态玻璃主题下的展示形态，默认 `"tiles"`（与常规折叠面板结构一致），可选 `"pills"`。 */
+  glassVariant?: "tiles" | "pills" | undefined;
+};
+
+export function Accordion({
+  className,
+  glassVariant = "tiles",
+  children,
+  ...props
+}: AccordionProps) {
+  const extended = useLiquidGlassExtendedRuntime(true);
+  const GlassAccordion = extended.active
+    ? extended.kit?.GlassAccordion
+    : undefined;
+  const GlassAccordionList = extended.active
+    ? extended.kit?.GlassAccordionList
+    : undefined;
+
+  if (GlassAccordion) {
+    const isMultiple = props.type === "multiple";
+    const toArray = (v: string | string[] | undefined): string[] | undefined =>
+      v === undefined ? undefined : Array.isArray(v) ? v : v ? [v] : [];
+    const valueArr = toArray(props.value as string | string[] | undefined);
+    const defaultValueArr = toArray(
+      props.defaultValue as string | string[] | undefined,
+    );
+    const collapsible =
+      !isMultiple && "collapsible" in props ? Boolean(props.collapsible) : true;
+    const handleGlassChange = (next: string[]) => {
+      if (isMultiple) {
+        (props.onValueChange as ((v: string[]) => void) | undefined)?.(next);
+      } else {
+        (props.onValueChange as ((v: string) => void) | undefined)?.(
+          next[0] ?? "",
+        );
+      }
+    };
+
+    return (
+      <AccordionGlassModeContext.Provider value={true}>
+        <GlassAccordion
+          variant={glassVariant}
+          multiple={isMultiple}
+          collapsible={collapsible}
+          {...(valueArr !== undefined ? { value: valueArr } : {})}
+          {...(defaultValueArr !== undefined
+            ? { defaultValue: defaultValueArr }
+            : {})}
+          onValueChange={handleGlassChange}
+          {...(props.disabled !== undefined
+            ? { disabled: props.disabled }
+            : {})}
+          className={cn(className)}
+        >
+          {glassVariant === "pills" && GlassAccordionList ? (
+            <GlassAccordionList>{children}</GlassAccordionList>
+          ) : (
+            children
+          )}
+        </GlassAccordion>
+      </AccordionGlassModeContext.Provider>
+    );
+  }
+
+  return (
+    <AccordionGlassModeContext.Provider value={false}>
+      <AccordionPrimitive.Root
+        data-slot="accordion"
+        className={cn(
+          "flex w-full flex-col overflow-hidden rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-card)]",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </AccordionPrimitive.Root>
+    </AccordionGlassModeContext.Provider>
+  );
+}
+
+export function AccordionItem({
+  className,
+  value,
+  disabled,
+  children,
+  ...props
+}: React.ComponentProps<typeof AccordionPrimitive.Item>) {
+  const isGlass = React.useContext(AccordionGlassModeContext);
+  const extended = useLiquidGlassExtendedRuntime(isGlass);
+  const GlassAccordionItem =
+    isGlass && extended.active ? extended.kit?.GlassAccordionItem : undefined;
+
+  if (GlassAccordionItem) {
+    return (
+      <GlassAccordionItem
+        value={value}
+        {...(disabled !== undefined ? { disabled } : {})}
+        {...(className !== undefined ? { className } : {})}
+      >
+        {children}
+      </GlassAccordionItem>
+    );
+  }
+
+  return (
+    <AccordionPrimitive.Item
+      data-slot="accordion-item"
+      value={value}
+      {...(disabled !== undefined ? { disabled } : {})}
+      className={cn(
+        "border-b border-[var(--kf-border)] last:border-b-0 data-[state=open]:bg-[var(--kf-surface)]",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+    </AccordionPrimitive.Item>
+  );
+}
+
+export function AccordionTrigger({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof AccordionPrimitive.Trigger>) {
+  const isGlass = React.useContext(AccordionGlassModeContext);
+  const extended = useLiquidGlassExtendedRuntime(isGlass);
+  const GlassAccordionTrigger =
+    isGlass && extended.active
+      ? extended.kit?.GlassAccordionTrigger
+      : undefined;
+
+  if (GlassAccordionTrigger) {
+    return (
+      <GlassAccordionTrigger
+        {...(className !== undefined ? { className } : {})}
+      >
+        {children}
+      </GlassAccordionTrigger>
+    );
+  }
+
+  return (
+    <AccordionPrimitive.Header className="flex">
+      <AccordionPrimitive.Trigger
+        data-slot="accordion-trigger"
+        className={cn(
+          "group/accordion-trigger relative flex flex-1 cursor-pointer items-center justify-between gap-4 px-3 py-2.5 text-left text-sm font-medium text-[var(--kf-fg)] transition-colors outline-none hover:bg-[var(--kf-surface-hover)] disabled:pointer-events-none disabled:opacity-50",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+        <ChevronDownIcon
+          aria-hidden="true"
+          data-slot="accordion-trigger-icon"
+          className="pointer-events-none size-4 shrink-0 text-[var(--kf-fg-muted)] transition-transform duration-[var(--kf-duration-fast)] group-data-[state=open]/accordion-trigger:rotate-180"
+        />
+      </AccordionPrimitive.Trigger>
+    </AccordionPrimitive.Header>
+  );
+}
+
+export function AccordionContent({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof AccordionPrimitive.Content>) {
+  const isGlass = React.useContext(AccordionGlassModeContext);
+  const extended = useLiquidGlassExtendedRuntime(isGlass);
+  const GlassAccordionContent =
+    isGlass && extended.active
+      ? extended.kit?.GlassAccordionContent
+      : undefined;
+
+  if (GlassAccordionContent) {
+    return (
+      <GlassAccordionContent
+        {...(className !== undefined ? { className } : {})}
+      >
+        {children}
+      </GlassAccordionContent>
+    );
+  }
+
+  return (
+    <AccordionPrimitive.Content
+      data-slot="accordion-content"
+      className="overflow-hidden px-3 text-sm text-[var(--kf-fg-muted)] data-[state=open]:animate-accordion-down data-[state=closed]:animate-accordion-up"
+      {...props}
+    >
+      <div className={cn("pt-0 pb-3", className)}>{children}</div>
+    </AccordionPrimitive.Content>
+  );
+}
+
+/* ── 多层聚合搜索（SearchField） ── */
+export type SearchFieldItem = LiquidGlassSearchItem;
+export type SearchFieldLayer = LiquidGlassSearchLayer;
+
+export interface SearchFieldProps {
+  layers: SearchFieldLayer[];
+  label: string;
+  placeholder?: string | undefined;
+  onAction?:
+    | ((item: SearchFieldItem, layer: SearchFieldLayer) => unknown)
+    | undefined;
+  onQueryChange?: ((query: string) => void) | undefined;
+  defaultLayer?: string | null | undefined;
+  onLayerChange?: ((layer: string | null) => void) | undefined;
+  layersAfter?: number | undefined;
+  arrive?: boolean | undefined;
+  empty?: React.ReactNode | undefined;
+  limit?: number | undefined;
+  tempo?: "default" | "quick" | undefined;
+  className?: string | undefined;
+}
+
+function matchesSearchItem(item: SearchFieldItem, normalized: string): boolean {
+  if (!normalized) return true;
+  if (item.label.toLowerCase().includes(normalized)) return true;
+  if (item.description?.toLowerCase().includes(normalized)) return true;
+  return Boolean(
+    item.keywords?.some((kw) => kw.toLowerCase().includes(normalized)),
+  );
+}
+
+/**
+ * 多源聚合搜索框：
+ * - 液态玻璃主题下完整委托上游原版 GlassSearch（水滴图层分裂、异步搜索层接入、文本补全与弹窗生长）；
+ * - 其他主题渲染统一令牌的多层搜索组合框（图层筛选胶囊 + 异步搜索 + 键盘上下/回车导航）。
+ */
+export function SearchField({
+  layers,
+  label,
+  placeholder = "搜索…",
+  onAction,
+  onQueryChange,
+  defaultLayer = null,
+  onLayerChange,
+  layersAfter,
+  arrive,
+  empty = "无匹配结果",
+  limit = 50,
+  tempo,
+  className,
+}: SearchFieldProps) {
+  const extended = useLiquidGlassExtendedRuntime(true);
+  const GlassSearch = extended.active ? extended.kit?.GlassSearch : undefined;
+  const [query, setQuery] = React.useState("");
+  const [activeLayer, setActiveLayer] = React.useState<string | null>(
+    defaultLayer,
+  );
+  const [asyncItems, setAsyncItems] = React.useState<
+    Record<string, SearchFieldItem[]>
+  >({});
+  const [highlightedIndex, setHighlightedIndex] = React.useState(0);
+  const listboxId = React.useId();
+
+  React.useEffect(() => {
+    if (GlassSearch) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setAsyncItems({});
+      return;
+    }
+    const controller = new AbortController();
+    const targets = layers.filter(
+      (layer) =>
+        layer.search && (activeLayer === null || activeLayer === layer.value),
+    );
+    for (const layer of targets) {
+      void layer
+        .search?.(trimmed, controller.signal)
+        .then((items) => {
+          if (controller.signal.aborted) return;
+          setAsyncItems((prev) => ({ ...prev, [layer.value]: items }));
+        })
+        .catch(() => {});
+    }
+    return () => controller.abort();
+  }, [GlassSearch, activeLayer, layers, query]);
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleEntries = React.useMemo(() => {
+    if (GlassSearch || !normalizedQuery) return [];
+    const results: Array<{ item: SearchFieldItem; layer: SearchFieldLayer }> =
+      [];
+    for (const layer of layers) {
+      if (activeLayer !== null && layer.value !== activeLayer) continue;
+      for (const item of layer.items ?? []) {
+        if (matchesSearchItem(item, normalizedQuery)) {
+          results.push({ item, layer });
+        }
+      }
+      for (const item of asyncItems[layer.value] ?? []) {
+        results.push({ item, layer });
+      }
+    }
+    return results.slice(0, limit);
+  }, [GlassSearch, activeLayer, asyncItems, layers, limit, normalizedQuery]);
+
+  React.useEffect(() => {
+    setHighlightedIndex(0);
+  }, [normalizedQuery, activeLayer]);
+
+  if (GlassSearch) {
+    return (
+      <GlassSearch
+        layers={layers}
+        label={label}
+        placeholder={placeholder}
+        {...(onAction !== undefined ? { onAction } : {})}
+        {...(onQueryChange !== undefined ? { onQueryChange } : {})}
+        defaultLayer={defaultLayer}
+        {...(onLayerChange !== undefined ? { onLayerChange } : {})}
+        {...(layersAfter !== undefined ? { layersAfter } : {})}
+        {...(arrive !== undefined ? { arrive } : {})}
+        empty={empty}
+        limit={limit}
+        {...(tempo !== undefined ? { tempo } : {})}
+        {...(className !== undefined ? { className } : {})}
+      />
+    );
+  }
+
+  const selectLayer = (next: string | null) => {
+    setActiveLayer(next);
+    onLayerChange?.(next);
+  };
+
+  const runEntry = (entry: {
+    item: SearchFieldItem;
+    layer: SearchFieldLayer;
+  }) => {
+    if (entry.item.disabled) return;
+    void onAction?.(entry.item, entry.layer);
+    setQuery("");
+    onQueryChange?.("");
+  };
+
+  return (
+    <div
+      data-slot="search-field"
+      className={cn("relative flex w-full max-w-md flex-col gap-2", className)}
+    >
+      <div className="flex h-10 items-center gap-2 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] px-3 text-sm text-[var(--kf-fg)] transition-[border-color,background-color] duration-[var(--kf-duration-fast)] focus-within:border-[var(--kf-focus-ring)] focus-within:bg-[var(--kf-card)]">
+        <SearchIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-[var(--kf-fg-subtle)]"
+        />
+        {activeLayer ? (
+          <button
+            type="button"
+            onClick={() => selectLayer(null)}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--kf-accent)] px-2 py-0.5 text-xs font-medium text-[var(--kf-accent-fg)]"
+          >
+            <span>
+              {layers.find((layer) => layer.value === activeLayer)?.label ??
+                activeLayer}
+            </span>
+            <XIcon aria-hidden="true" className="size-3" />
+          </button>
+        ) : null}
+        <input
+          type="text"
+          role="combobox"
+          aria-label={label}
+          aria-expanded={Boolean(normalizedQuery)}
+          aria-controls={listboxId}
+          value={query}
+          placeholder={placeholder}
+          onChange={(event) => {
+            const next = event.target.value;
+            setQuery(next);
+            onQueryChange?.(next);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && visibleEntries.length > 0) {
+              event.preventDefault();
+              setHighlightedIndex((i) => (i + 1) % visibleEntries.length);
+            } else if (event.key === "ArrowUp" && visibleEntries.length > 0) {
+              event.preventDefault();
+              setHighlightedIndex(
+                (i) => (i - 1 + visibleEntries.length) % visibleEntries.length,
+              );
+            } else if (event.key === "Enter" && visibleEntries.length > 0) {
+              event.preventDefault();
+              const chosen = visibleEntries[highlightedIndex];
+              if (chosen) runEntry(chosen);
+            } else if (event.key === "Escape") {
+              if (query) {
+                setQuery("");
+                onQueryChange?.("");
+              } else if (activeLayer) {
+                selectLayer(null);
+              }
+            } else if (
+              event.key === "Backspace" &&
+              !query &&
+              activeLayer !== null
+            ) {
+              selectLayer(null);
+            }
+          }}
+          className="h-full min-w-0 flex-1 bg-transparent text-inherit outline-none placeholder:text-[var(--kf-fg-subtle)]"
+        />
+      </div>
+
+      {layers.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {layers.map((layer) => {
+            const selected = activeLayer === layer.value;
+            return (
+              <button
+                key={layer.value}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => selectLayer(selected ? null : layer.value)}
+                className={cn(
+                  "inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs font-medium transition-colors [&_svg]:size-3",
+                  selected
+                    ? "border-[var(--kf-primary)] bg-[var(--kf-primary)] text-[var(--kf-primary-fg)]"
+                    : "border-[var(--kf-border)] bg-[var(--kf-bg-alt)] text-[var(--kf-fg-muted)] hover:text-[var(--kf-fg)]",
+                )}
+              >
+                <span aria-hidden="true">{layer.icon}</span>
+                <span>{layer.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {normalizedQuery ? (
+        <div
+          id={listboxId}
+          role="listbox"
+          aria-label={label}
+          className="flex max-h-64 flex-col gap-0.5 overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 shadow-[var(--kf-shadow-md)]"
+        >
+          {visibleEntries.length === 0 ? (
+            <div className="px-3 py-4 text-center text-xs text-[var(--kf-fg-muted)]">
+              {empty}
+            </div>
+          ) : (
+            visibleEntries.map((entry, index) => {
+              const highlighted = index === highlightedIndex;
+              return (
+                <button
+                  key={`${entry.layer.value}:${entry.item.value}`}
+                  type="button"
+                  role="option"
+                  aria-selected={highlighted}
+                  disabled={entry.item.disabled}
+                  onMouseEnter={() => setHighlightedIndex(index)}
+                  onClick={() => runEntry(entry)}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--kf-radius-sm)] px-2.5 py-2 text-left text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+                    highlighted
+                      ? "bg-[var(--kf-accent)] text-[var(--kf-accent-fg)]"
+                      : "text-[var(--kf-fg)] hover:bg-[var(--kf-surface-hover)]",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="text-[var(--kf-fg-muted)]"
+                  >
+                    {entry.item.icon ?? entry.layer.icon}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">
+                      {entry.item.label}
+                    </span>
+                    {entry.item.description ? (
+                      <span className="block truncate text-xs text-[var(--kf-fg-muted)]">
+                        {entry.item.description}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-[var(--kf-fg-subtle)]">
+                    {entry.layer.label}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }

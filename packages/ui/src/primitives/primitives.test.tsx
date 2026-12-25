@@ -12,11 +12,16 @@ import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { applyAppearanceToDocument } from "../theme/engine.js";
 import {
+  ActionButton,
   ActionIcon,
   Button,
   GlassGroup,
   GlassGroupDivider,
   SegmentedControl,
+  SlideToConfirm,
+  TabBar,
+  TabBarPanel,
+  triggerPageSweep,
 } from "./actions.js";
 import {
   Table,
@@ -36,12 +41,25 @@ import {
   ScrollArea,
   Surface,
 } from "./display.js";
-import { Checkbox, FormField, Input, Switch } from "./fields.js";
 import {
+  Checkbox,
+  DateReel,
+  FormField,
+  Input,
+  Slider,
+  Switch,
+} from "./fields.js";
+import {
+  dispatchGlassToast,
   isLiquidGlassDocumentActive,
+  registerLiquidGlassExtendedLoader,
   registerLiquidGlassLoader,
 } from "./liquid-glass-bridge.js";
 import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -56,8 +74,10 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  SearchField,
   Select,
   SelectContent,
+  SelectField,
   SelectGroup,
   SelectItem,
   SelectLabel,
@@ -69,6 +89,14 @@ import {
   TabsTrigger,
 } from "./navigation.js";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
   ConfirmDialog,
   ContextMenu,
   ContextMenuContent,
@@ -79,7 +107,9 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  GlassToasterHost,
   Popover,
+  PopoverClose,
   PopoverContent,
   PopoverDescription,
   PopoverHeader,
@@ -94,6 +124,41 @@ import {
 } from "./overlays.js";
 
 beforeAll(() => {
+  if (typeof globalThis.ResizeObserver !== "function") {
+    globalThis.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  }
+  if (typeof globalThis.IntersectionObserver !== "function") {
+    globalThis.IntersectionObserver = class IntersectionObserver {
+      root = null;
+      rootMargin = "";
+      thresholds = [];
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+  }
+  if (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia !== "function"
+  ) {
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  }
   if (typeof Element !== "undefined") {
     if (typeof Element.prototype.setPointerCapture !== "function") {
       Element.prototype.setPointerCapture = () => {};
@@ -1531,6 +1596,265 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     expect(studioMenu?.hasAttribute("data-glass-host")).toBe(false);
     expect(studioMenu?.className).toContain("rounded-[var(--kf-radius-lg)]");
     expect(studioPopover?.className).toContain("rounded-[var(--kf-radius-lg)]");
+
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+  });
+
+  it("全量新增多主题原语（Slider/Accordion/SearchField/SelectField/ActionButton/SlideToConfirm/TabBar/DateReel/Badge flow/AlertDialog/Popover morph/GlassToasterHost/Sweep）在非玻璃与液态玻璃主题下均可交互", async () => {
+    const user = userEvent.setup();
+    const actionSpy = vi.fn(() => Promise.resolve());
+    const slideSpy = vi.fn(() => Promise.resolve());
+    const searchActionSpy = vi.fn();
+    const sweepChangeSpy = vi.fn();
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
+    registerLiquidGlassExtendedLoader(() => import("../liquid-glass-lab.js"));
+
+    function FullPrimitivesHarness() {
+      const [sliderVal, setSliderVal] = useState(40);
+      const [tabVal, setTabVal] = useState<"home" | "files">("home");
+      const [dateVal, setDateVal] = useState<string | null>("2026-12-25");
+      const [city, setCity] = useState<string | null>("shanghai");
+      const [alertOpen, setAlertOpen] = useState(false);
+      const [confirmOpen, setConfirmOpen] = useState(false);
+
+      return (
+        <div>
+          <GlassToasterHost />
+          <GlassToasterHost side="bottom" align="end" />
+          <Badge flow variant="info">
+            New
+          </Badge>
+          <Slider
+            aria-label="音量滑块"
+            value={sliderVal}
+            onValueChange={setSliderVal}
+            min={0}
+            max={100}
+            step={5}
+            data-testid="multi-slider"
+          />
+          <ActionButton
+            onAction={actionSpy}
+            pendingLabel="发布中"
+            successLabel="已发布"
+          >
+            立即发布
+          </ActionButton>
+          <SlideToConfirm
+            onConfirm={slideSpy}
+            pendingLabel="执行中"
+            successLabel="已确认"
+            data-testid="multi-slide"
+          >
+            滑动确认清空
+          </SlideToConfirm>
+          <TabBar
+            aria-label="主分区"
+            value={tabVal}
+            onValueChange={setTabVal}
+            items={[
+              { value: "home", label: "主页", icon: <SettingsIcon /> },
+              { value: "files", label: "文件", icon: <SettingsIcon /> },
+            ]}
+          >
+            <TabBarPanel value="home">主页内容</TabBarPanel>
+            <TabBarPanel value="files">文件内容</TabBarPanel>
+          </TabBar>
+          <DateReel
+            mode="date"
+            aria-label="计划日期"
+            value={dateVal}
+            onValueChange={setDateVal}
+          />
+          <SelectField
+            label="城市"
+            value={city}
+            onValueChange={setCity}
+            search="筛选城市"
+            options={[
+              { value: "shanghai", label: "上海", group: "华东" },
+              { value: "hangzhou", label: "杭州", group: "华东" },
+            ]}
+          />
+          <Accordion type="single" collapsible defaultValue="q1">
+            <AccordionItem value="q1">
+              <AccordionTrigger>如何切换主题</AccordionTrigger>
+              <AccordionContent>在外观设置中直接切换风格包。</AccordionContent>
+            </AccordionItem>
+          </Accordion>
+          <SearchField
+            label="聚合搜索"
+            placeholder="搜索命令与文件"
+            onAction={searchActionSpy}
+            layers={[
+              {
+                value: "commands",
+                label: "命令",
+                icon: <SettingsIcon />,
+                items: [{ value: "new-canvas", label: "新建画布" }],
+              },
+              {
+                value: "files",
+                label: "文件",
+                icon: <SettingsIcon />,
+                search: async (q) =>
+                  q.includes("readme")
+                    ? [{ value: "README.md", label: "README.md" }]
+                    : [],
+              },
+            ]}
+          />
+          <Popover glassBehavior="morph">
+            <PopoverTrigger>展开气泡</PopoverTrigger>
+            <PopoverContent>
+              <PopoverTitle>快速选项</PopoverTitle>
+              <PopoverDescription>从按钮本体展开。</PopoverDescription>
+              <PopoverClose>完成</PopoverClose>
+            </PopoverContent>
+          </Popover>
+          <DropdownMenu glassBehavior="stretch">
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" data-testid="stretch-trigger">
+                拉伸菜单
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>分组动作</DropdownMenuLabel>
+                <DropdownMenuItem>
+                  重命名
+                  <DropdownMenuShortcut>⌘R</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                <DropdownMenuCheckboxItem checked>
+                  保持同步
+                </DropdownMenuCheckboxItem>
+              </DropdownMenuGroup>
+              <DropdownMenuRadioGroup value="a">
+                <DropdownMenuRadioItem value="a">选项 A</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>更多</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuItem>子操作</DropdownMenuItem>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button onClick={() => setAlertOpen(true)}>打开警示窗</Button>
+          <AlertDialog open={alertOpen} onOpenChange={setAlertOpen}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>警示确认</AlertDialogTitle>
+                <AlertDialogDescription>此操作不可撤销</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>取消</AlertDialogCancel>
+                <AlertDialogAction>继续</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+          <Button onClick={() => setConfirmOpen(true)}>打开确认窗</Button>
+          <ConfirmDialog
+            open={confirmOpen}
+            onOpenChange={setConfirmOpen}
+            title="删除项目？"
+            description="删除后将无法找回。"
+            destructive
+            onConfirm={() => setConfirmOpen(false)}
+          />
+        </div>
+      );
+    }
+
+    // 1. 非玻璃主题（KenFut Studio）：所有新增原语可交互，不加载液态玻璃
+    document.documentElement.setAttribute("data-kf-pack", "kenfut-studio");
+    render(<FullPrimitivesHarness />);
+    expect(screen.getByText("主页内容")).toBeTruthy();
+    expect(screen.getByText("在外观设置中直接切换风格包。")).toBeTruthy();
+    expect(dispatchGlassToast({ title: "非玻璃通知" })).toBeNull();
+
+    // 常规主题下 SearchField 同步 + 异步图层筛选并触发 onAction
+    const studioSearch = screen.getByRole("combobox", { name: "聚合搜索" });
+    fireEvent.change(studioSearch, { target: { value: "画布" } });
+    fireEvent.click(await screen.findByRole("option", { name: /新建画布/ }));
+    expect(searchActionSpy).toHaveBeenCalledTimes(1);
+
+    // 常规主题下 Slider（不强制 flex-1）与 SlideToConfirm 键盘逐步推进正常响应
+    const studioSliderWrapper = screen
+      .getByTestId("multi-slider")
+      .closest('[data-slot="slider"]');
+    expect(studioSliderWrapper?.className).toContain("w-full");
+    expect(studioSliderWrapper?.className).not.toContain("flex-1");
+    fireEvent.change(screen.getByTestId("multi-slider"), {
+      target: { value: "65" },
+    });
+    expect((screen.getByTestId("multi-slider") as HTMLInputElement).value).toBe(
+      "65",
+    );
+    const slideRange = screen.getByRole("slider", { name: "滑动确认清空" });
+    fireEvent.change(slideRange, { target: { value: "50" } });
+    fireEvent.keyUp(slideRange, { key: "ArrowRight" });
+    expect((slideRange as HTMLInputElement).value).toBe("50");
+    fireEvent.change(slideRange, { target: { value: "95" } });
+    await waitFor(() => expect(slideSpy).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "立即发布" }));
+    await waitFor(() => expect(actionSpy).toHaveBeenCalledTimes(1));
+
+    await triggerPageSweep({ change: sweepChangeSpy });
+    expect(sweepChangeSpy).toHaveBeenCalledTimes(1);
+
+    // 2. 切换至液态玻璃主题：全部委托上游原版组件
+    cleanup();
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    document.documentElement.setAttribute("data-kf-surface", "liquid");
+
+    render(<FullPrimitivesHarness />);
+    await waitFor(() => {
+      // 核心入口：RangeSlider、GlassBadge、GlassDropdownMenu 锚点与 GlassToasterHost 均已挂载
+      expect(
+        screen.getByTestId("stretch-trigger").querySelector("canvas"),
+      ).toBeTruthy();
+      expect(screen.getByTestId("multi-slider")).toBeTruthy();
+      // 扩展入口：GlassSearch、GlassAccordion、GlassActionButton、GlassTabBar、GlassDateReel 均已按需加载并挂载
+      expect(
+        document.querySelector("[data-glass-accordion-item]"),
+      ).toBeTruthy();
+      expect(screen.getByRole("combobox", { name: "聚合搜索" })).toBeTruthy();
+      expect(
+        screen
+          .getByRole("button", { name: "立即发布" })
+          .hasAttribute("data-glass-host"),
+      ).toBe(true);
+    });
+
+    // 打开 AlertDialog 验证原版 GlassCard(SURFACE_CARD) 挂载
+    await user.click(screen.getByRole("button", { name: "打开警示窗" }));
+    await waitFor(() => {
+      expect(
+        document.querySelector(
+          '[data-slot="alert-dialog-content"][data-glass-host]',
+        ),
+      ).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "取消" }));
+
+    // 打开 ConfirmDialog 验证原版 GlassDialog(alert) 挂载
+    await user.click(screen.getByRole("button", { name: "打开确认窗" }));
+    await waitFor(() => {
+      expect(screen.getByText("删除项目？")).toBeTruthy();
+    });
+
+    // 液态玻璃下多个 GlassToasterHost 保持单活（仅挂载 1 个 toast-region），且 duration: 0 按持久通知派发
+    expect(
+      document.querySelectorAll('[data-slot="toast-region"]'),
+    ).toHaveLength(1);
+    const toastId = dispatchGlassToast({
+      title: "保存成功",
+      variant: "success",
+      duration: 0,
+    });
+    expect(toastId).toBeTruthy();
 
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");

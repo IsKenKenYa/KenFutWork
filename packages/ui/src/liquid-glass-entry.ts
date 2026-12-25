@@ -12,6 +12,10 @@ export {
   type CheckboxProps as GlassCheckboxProps,
 } from "./liquid-glass/controls/Checkbox";
 export {
+  RangeSlider as GlassRangeSlider,
+  type RangeSliderProps as GlassRangeSliderProps,
+} from "./liquid-glass/controls/RangeSlider";
+export {
   Switch as GlassSwitch,
   type SwitchProps as GlassSwitchProps,
 } from "./liquid-glass/controls/Switch";
@@ -21,7 +25,19 @@ export {
   QUICK,
   setGlassTempo,
 } from "./liquid-glass/engine";
+export { GlassBadge, type GlassBadgeProps } from "./liquid-glass/glass-badge";
 export { GlassCard, type GlassCardProps } from "./liquid-glass/glass-card";
+export {
+  GlassDropdownMenu,
+  GlassDropdownMenuContent,
+  type GlassDropdownMenuContentProps,
+  GlassDropdownMenuItem,
+  type GlassDropdownMenuItemProps,
+  type GlassDropdownMenuProps,
+  GlassDropdownMenuSeparator,
+  GlassDropdownMenuTrigger,
+  type GlassDropdownMenuTriggerProps,
+} from "./liquid-glass/glass-dropdown-menu";
 export {
   followGlass,
   GLASS_CSS,
@@ -61,6 +77,18 @@ export {
   type GlassMenuTriggerProps,
 } from "./liquid-glass/glass-menu";
 export {
+  GlassPopover,
+  GlassPopoverClose,
+  type GlassPopoverCloseProps,
+  GlassPopoverContent,
+  type GlassPopoverContentProps,
+  GlassPopoverDescription,
+  type GlassPopoverProps,
+  GlassPopoverTitle,
+  GlassPopoverTrigger,
+  type GlassPopoverTriggerProps,
+} from "./liquid-glass/glass-popover";
+export {
   type GlassPopup,
   GlassPopupAnchor,
   GlassPopupContext,
@@ -69,9 +97,26 @@ export {
   useGlassPopup,
 } from "./liquid-glass/glass-popup";
 export {
+  GlassSelect,
+  type GlassSelectOption,
+  type GlassSelectProps,
+} from "./liquid-glass/glass-select";
+export {
   DEFAULT_SURFACE,
   type GlassLook,
   type GlassSurface,
   GlassSurfaceProvider,
   useGlassSurface,
 } from "./liquid-glass/glass-surface";
+export {
+  createToaster,
+  GlassToast,
+  GlassToastAction,
+  GlassToastClose,
+  GlassToastDescription,
+  GlassToaster,
+  type GlassToasterProps,
+  type GlassToastProps,
+  GlassToastTitle,
+  toast as glassToast,
+} from "./liquid-glass/glass-toast";

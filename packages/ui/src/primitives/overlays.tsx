@@ -1,7 +1,9 @@
 "use client";
 
+import type { VariantProps } from "class-variance-authority";
 import { ChevronRightIcon, XIcon } from "lucide-react";
 import {
+  AlertDialog as AlertDialogPrimitive,
   ContextMenu as ContextMenuPrimitive,
   Dialog as DialogPrimitive,
   Popover as PopoverPrimitive,
@@ -9,8 +11,12 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import { Button } from "./actions.js";
-import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
+import { Button, buttonVariants, useInGlassGroup } from "./actions.js";
+import {
+  useGlassToasterHostOwnership,
+  useLiquidGlassExtendedRuntime,
+  useLiquidGlassRuntime,
+} from "./liquid-glass-bridge.js";
 
 export type DialogSize = "sm" | "md" | "lg" | "xl" | "auto";
 
@@ -190,7 +196,23 @@ export function DialogContent({
   const blocksGlassLayer =
     typeof className === "string" && DIALOG_BLOCKS_GLASS_RE.test(className);
   const enableGlass = liquidGlass.active && !disableGlass && !blocksGlassLayer;
+  const GlassCard = enableGlass ? liquidGlass.kit?.GlassCard : undefined;
+  const surfaceCard = enableGlass ? liquidGlass.kit?.SURFACE_CARD : undefined;
   const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
+
+  const closeButton = showCloseButton ? (
+    <DialogPrimitive.Close data-slot="dialog-close" asChild>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={closeLabel}
+        className="absolute top-3 right-3 z-20 [app-region:no-drag]"
+      >
+        <XIcon aria-hidden="true" className="size-4" />
+      </Button>
+    </DialogPrimitive.Close>
+  ) : null;
 
   return (
     <DialogPortal {...restPortalProps} {...(forceMount ? { forceMount } : {})}>
@@ -205,39 +227,52 @@ export function DialogContent({
           )}
         />
       ) : null}
-      <DialogPrimitive.Content
-        ref={setContentEl}
-        data-slot="dialog-content"
-        data-size={size}
-        data-glass-host={enableGlass ? "" : undefined}
-        {...(shouldKeepMounted ? { forceMount: true as const } : {})}
-        className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[min(88dvh,820px)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--kf-radius-xl)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
-          enableGlass ? "overflow-visible" : "overflow-y-auto",
-          DIALOG_SIZE_CLASS[size],
-          shouldKeepMounted && "data-[state=closed]:hidden",
-          className,
-        )}
-        {...props}
-      >
-        {GlassLayer ? (
-          <GlassLayer surface="frosted" floating swell={false} />
-        ) : null}
-        {children}
-        {showCloseButton ? (
-          <DialogPrimitive.Close data-slot="dialog-close" asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={closeLabel}
-              className="absolute top-3 right-3 z-20 [app-region:no-drag]"
-            >
-              <XIcon aria-hidden="true" className="size-4" />
-            </Button>
-          </DialogPrimitive.Close>
-        ) : null}
-      </DialogPrimitive.Content>
+      {enableGlass && GlassCard && surfaceCard ? (
+        <DialogPrimitive.Content
+          asChild
+          ref={setContentEl}
+          data-slot="dialog-content"
+          data-size={size}
+          {...(shouldKeepMounted ? { forceMount: true as const } : {})}
+          {...props}
+        >
+          <GlassCard
+            {...surfaceCard}
+            className={cn(
+              "group/glass fixed top-1/2 left-1/2 z-50 grid max-h-[min(88dvh,820px)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[28px] p-5 text-sm text-neutral-900 duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag] dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
+              DIALOG_SIZE_CLASS[size],
+              shouldKeepMounted && "data-[state=closed]:hidden",
+              className,
+              "overflow-visible!",
+            )}
+          >
+            {children}
+            {closeButton}
+          </GlassCard>
+        </DialogPrimitive.Content>
+      ) : (
+        <DialogPrimitive.Content
+          ref={setContentEl}
+          data-slot="dialog-content"
+          data-size={size}
+          data-glass-host={enableGlass ? "" : undefined}
+          {...(shouldKeepMounted ? { forceMount: true as const } : {})}
+          className={cn(
+            "fixed top-1/2 left-1/2 z-50 grid max-h-[min(88dvh,820px)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--kf-radius-xl)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
+            enableGlass ? "overflow-visible" : "overflow-y-auto",
+            DIALOG_SIZE_CLASS[size],
+            shouldKeepMounted && "data-[state=closed]:hidden",
+            className,
+          )}
+          {...props}
+        >
+          {GlassLayer ? (
+            <GlassLayer surface="frosted" floating swell={false} />
+          ) : null}
+          {children}
+          {closeButton}
+        </DialogPrimitive.Content>
+      )}
     </DialogPortal>
   );
 }
@@ -335,7 +370,7 @@ export function DialogDescription({
   );
 }
 
-/** 统一确认弹窗：危险操作默认将初始焦点落在安全取消按钮上（遵循无障碍规范）。 */
+/** 统一确认弹窗：液态玻璃模式下委托上游原版 GlassDialog(alert)，其他主题使用安全聚焦取消按钮的 Radix Dialog。 */
 export function ConfirmDialog({
   open,
   onOpenChange,
@@ -358,6 +393,42 @@ export function ConfirmDialog({
   onConfirm: () => void | Promise<void>;
 }) {
   const cancelRef = React.useRef<HTMLButtonElement | null>(null);
+  const extended = useLiquidGlassExtendedRuntime(open);
+  const GlassDialog = extended.active ? extended.kit?.GlassDialog : undefined;
+  const GlassDialogContent = extended.kit?.GlassDialogContent;
+  const GlassDialogTitle = extended.kit?.GlassDialogTitle;
+  const GlassDialogDescription = extended.kit?.GlassDialogDescription;
+  const GlassDialogFooter = extended.kit?.GlassDialogFooter;
+  const GlassDialogClose = extended.kit?.GlassDialogClose;
+
+  if (
+    GlassDialog &&
+    GlassDialogContent &&
+    GlassDialogTitle &&
+    GlassDialogDescription &&
+    GlassDialogFooter &&
+    GlassDialogClose
+  ) {
+    return (
+      <GlassDialog alert open={open} onOpenChange={onOpenChange}>
+        <GlassDialogContent>
+          <GlassDialogTitle>{title}</GlassDialogTitle>
+          <GlassDialogDescription>{description}</GlassDialogDescription>
+          <GlassDialogFooter>
+            <GlassDialogClose disabled={busy}>{cancelLabel}</GlassDialogClose>
+            <GlassDialogClose
+              variant={destructive ? "destructive" : "solid"}
+              disabled={busy}
+              action={onConfirm}
+            >
+              {confirmLabel}
+            </GlassDialogClose>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -392,6 +463,186 @@ export function ConfirmDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/* ── 警示确认对话框（AlertDialog） ── */
+export function AlertDialog(
+  props: React.ComponentProps<typeof AlertDialogPrimitive.Root>,
+) {
+  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
+}
+
+export function AlertDialogTrigger(
+  props: React.ComponentProps<typeof AlertDialogPrimitive.Trigger>,
+) {
+  return (
+    <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
+  );
+}
+
+export function AlertDialogPortal(
+  props: React.ComponentProps<typeof AlertDialogPrimitive.Portal>,
+) {
+  return (
+    <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />
+  );
+}
+
+export function AlertDialogOverlay({
+  className,
+  ...props
+}: React.ComponentProps<typeof AlertDialogPrimitive.Overlay>) {
+  return (
+    <AlertDialogPrimitive.Overlay
+      data-slot="alert-dialog-overlay"
+      data-glass-skip=""
+      className={cn(
+        "fixed inset-0 isolate z-50 bg-black/55 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function AlertDialogContent({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
+  const surfaceCard = liquidGlass.active
+    ? liquidGlass.kit?.SURFACE_CARD
+    : undefined;
+
+  return (
+    <AlertDialogPortal>
+      <AlertDialogOverlay />
+      {liquidGlass.active && GlassCard && surfaceCard ? (
+        <AlertDialogPrimitive.Content
+          asChild
+          data-slot="alert-dialog-content"
+          {...props}
+        >
+          <GlassCard
+            {...surfaceCard}
+            className={cn(
+              "group/glass fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-5 rounded-[32px] p-6 text-sm text-neutral-900 duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 sm:max-w-md dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
+              className,
+              "overflow-visible!",
+            )}
+          >
+            {children}
+          </GlassCard>
+        </AlertDialogPrimitive.Content>
+      ) : (
+        <AlertDialogPrimitive.Content
+          data-slot="alert-dialog-content"
+          className={cn(
+            "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-5 rounded-[var(--kf-radius-xl)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 sm:max-w-md",
+            className,
+          )}
+          {...props}
+        >
+          {children}
+        </AlertDialogPrimitive.Content>
+      )}
+    </AlertDialogPortal>
+  );
+}
+
+export function AlertDialogHeader({
+  className,
+  ...props
+}: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="alert-dialog-header"
+      className={cn("flex flex-col gap-2 text-left", className)}
+      {...props}
+    />
+  );
+}
+
+export function AlertDialogFooter({
+  className,
+  ...props
+}: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="alert-dialog-footer"
+      className={cn(
+        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function AlertDialogTitle({
+  className,
+  ...props
+}: React.ComponentProps<typeof AlertDialogPrimitive.Title>) {
+  return (
+    <AlertDialogPrimitive.Title
+      data-slot="alert-dialog-title"
+      className={cn(
+        "kf-heading text-base font-semibold text-[var(--kf-fg)]",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function AlertDialogDescription({
+  className,
+  ...props
+}: React.ComponentProps<typeof AlertDialogPrimitive.Description>) {
+  return (
+    <AlertDialogPrimitive.Description
+      data-slot="alert-dialog-description"
+      className={cn(
+        "pt-0.5 text-sm leading-6 whitespace-pre-line text-[var(--kf-fg-muted)]",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function AlertDialogAction({
+  className,
+  variant = "default",
+  size = "default",
+  ...props
+}: React.ComponentProps<typeof AlertDialogPrimitive.Action> &
+  VariantProps<typeof buttonVariants>) {
+  return (
+    <AlertDialogPrimitive.Action
+      data-slot="alert-dialog-action"
+      className={cn(buttonVariants({ variant, size }), className)}
+      {...props}
+    />
+  );
+}
+
+export function AlertDialogCancel({
+  className,
+  variant = "outline",
+  size = "default",
+  ...props
+}: React.ComponentProps<typeof AlertDialogPrimitive.Cancel> &
+  VariantProps<typeof buttonVariants>) {
+  return (
+    <AlertDialogPrimitive.Cancel
+      data-slot="alert-dialog-cancel"
+      className={cn(buttonVariants({ variant, size }), className)}
+      {...props}
+    />
   );
 }
 
@@ -481,16 +732,127 @@ export const SheetTitle = DialogTitle;
 export const SheetDescription = DialogDescription;
 
 /* ── 气泡浮层（Popover） ── */
-export function Popover(
-  props: React.ComponentProps<typeof PopoverPrimitive.Root>,
-) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />;
+const PopoverGlassModeContext = React.createContext(false);
+
+export type PopoverProps = React.ComponentProps<
+  typeof PopoverPrimitive.Root
+> & {
+  /**
+   * 液态玻璃主题下的浮层展开形态：
+   * - `"surface"`（默认）：在 Radix 浮层上渲染原版 `GlassCard(SURFACE_CARD)`；
+   * - `"morph"`：委托上游原版 `GlassPopover`，由触发按钮本体变形展开为气泡浮层。
+   */
+  glassBehavior?: "surface" | "morph" | undefined;
+  glassFrom?: "top" | "bottom" | undefined;
+};
+
+export function Popover({
+  glassBehavior = "surface",
+  glassFrom = "bottom",
+  open,
+  defaultOpen,
+  onOpenChange,
+  modal,
+  children,
+  ...props
+}: PopoverProps) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const inGlassGroup = useInGlassGroup();
+  const GlassPopover =
+    liquidGlass.active && glassBehavior === "morph" && !inGlassGroup
+      ? liquidGlass.kit?.GlassPopover
+      : undefined;
+
+  if (GlassPopover) {
+    return (
+      <PopoverGlassModeContext.Provider value={true}>
+        <GlassPopover
+          from={glassFrom}
+          {...(open !== undefined ? { open } : {})}
+          {...(defaultOpen !== undefined ? { defaultOpen } : {})}
+          {...(onOpenChange !== undefined ? { onOpenChange } : {})}
+          {...(modal !== undefined ? { modal } : {})}
+        >
+          {children}
+        </GlassPopover>
+      </PopoverGlassModeContext.Provider>
+    );
+  }
+
+  return (
+    <PopoverGlassModeContext.Provider value={false}>
+      <PopoverPrimitive.Root
+        data-slot="popover"
+        {...(open !== undefined ? { open } : {})}
+        {...(defaultOpen !== undefined ? { defaultOpen } : {})}
+        {...(onOpenChange !== undefined ? { onOpenChange } : {})}
+        {...(modal !== undefined ? { modal } : {})}
+        {...props}
+      >
+        {children}
+      </PopoverPrimitive.Root>
+    </PopoverGlassModeContext.Provider>
+  );
 }
 
-export function PopoverTrigger(
-  props: React.ComponentProps<typeof PopoverPrimitive.Trigger>,
-) {
-  return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
+export function PopoverTrigger({
+  asChild,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof PopoverPrimitive.Trigger>) {
+  const isGlassMorph = React.useContext(PopoverGlassModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassPopoverTrigger = isGlassMorph
+    ? liquidGlass.kit?.GlassPopoverTrigger
+    : undefined;
+
+  if (GlassPopoverTrigger) {
+    // GlassPopoverTrigger 自带完整玻璃按钮与逐字消隐动效；若外部按 asChild 传入单子元素，提取其内部展示内容与样式避免嵌套按钮。
+    if (
+      asChild &&
+      React.isValidElement<{
+        children?: React.ReactNode;
+        className?: string;
+        disabled?: boolean;
+        "aria-label"?: string;
+      }>(children)
+    ) {
+      return (
+        <GlassPopoverTrigger
+          {...(children.props.disabled !== undefined
+            ? { disabled: children.props.disabled }
+            : {})}
+          {...(children.props["aria-label"] !== undefined
+            ? { "aria-label": children.props["aria-label"] }
+            : {})}
+          className={cn("h-9 px-3.5 text-xs", className)}
+          {...(props as Record<string, unknown>)}
+        >
+          {children.props.children}
+        </GlassPopoverTrigger>
+      );
+    }
+    return (
+      <GlassPopoverTrigger
+        className={cn("h-9 px-3.5 text-xs", className)}
+        {...(props as Record<string, unknown>)}
+      >
+        {children}
+      </GlassPopoverTrigger>
+    );
+  }
+
+  return (
+    <PopoverPrimitive.Trigger
+      data-slot="popover-trigger"
+      {...(asChild !== undefined ? { asChild } : {})}
+      {...(className !== undefined ? { className } : {})}
+      {...props}
+    >
+      {children}
+    </PopoverPrimitive.Trigger>
+  );
 }
 
 export function PopoverAnchor(
@@ -499,14 +861,98 @@ export function PopoverAnchor(
   return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />;
 }
 
+export function PopoverClose({
+  variant = "quiet",
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof PopoverPrimitive.Close> & {
+  variant?: "quiet" | "solid" | undefined;
+}) {
+  const isGlassMorph = React.useContext(PopoverGlassModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassPopoverClose = isGlassMorph
+    ? liquidGlass.kit?.GlassPopoverClose
+    : undefined;
+
+  if (GlassPopoverClose) {
+    const { asChild: _asChild, ...rest } = props;
+    return (
+      <GlassPopoverClose
+        variant={variant}
+        {...(className !== undefined ? { className } : {})}
+        {...(rest as Record<string, unknown>)}
+      >
+        {children}
+      </GlassPopoverClose>
+    );
+  }
+
+  return (
+    <PopoverPrimitive.Close data-slot="popover-close" asChild {...props}>
+      <Button
+        type="button"
+        variant={variant === "solid" ? "default" : "outline"}
+        size="sm"
+        className={className}
+      >
+        {children}
+      </Button>
+    </PopoverPrimitive.Close>
+  );
+}
+
 export function PopoverContent({
   className,
   align = "center",
-  sideOffset = 6,
+  sideOffset,
+  over = "edge",
+  side = "bottom",
   children,
   ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+}: React.ComponentProps<typeof PopoverPrimitive.Content> & {
+  over?: "center" | "edge" | undefined;
+}) {
+  const isGlassMorph = React.useContext(PopoverGlassModeContext);
   const liquidGlass = useLiquidGlassRuntime();
+  const GlassPopoverContent = isGlassMorph
+    ? liquidGlass.kit?.GlassPopoverContent
+    : undefined;
+
+  if (GlassPopoverContent) {
+    const {
+      asChild: _asChild,
+      onOpenAutoFocus: _onOpenAutoFocus,
+      onCloseAutoFocus: _onCloseAutoFocus,
+      onEscapeKeyDown: _onEscapeKeyDown,
+      onPointerDownOutside: _onPointerDownOutside,
+      onFocusOutside: _onFocusOutside,
+      onInteractOutside: _onInteractOutside,
+      forceMount: _forceMount,
+      avoidCollisions: _avoidCollisions,
+      collisionBoundary: _collisionBoundary,
+      collisionPadding: _collisionPadding,
+      sticky: _sticky,
+      hideWhenDetached: _hideWhenDetached,
+      updatePositionStrategy: _updatePositionStrategy,
+      ...glassRest
+    } = props;
+    const morphSide = side === "top" ? "top" : "bottom";
+    return (
+      <GlassPopoverContent
+        over={over}
+        side={morphSide}
+        align={align}
+        {...(sideOffset !== undefined ? { sideOffset } : {})}
+        className={cn("z-[60]", className)}
+        {...(glassRest as Record<string, unknown>)}
+      >
+        {children}
+      </GlassPopoverContent>
+    );
+  }
+
+  const resolvedSideOffset = sideOffset ?? 6;
   const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
   const surfaceCard = liquidGlass.active
     ? liquidGlass.kit?.SURFACE_CARD
@@ -522,7 +968,8 @@ export function PopoverContent({
           asChild
           data-slot="popover-content"
           align={align}
-          sideOffset={sideOffset}
+          side={side}
+          sideOffset={resolvedSideOffset}
           {...props}
         >
           <GlassCard
@@ -546,7 +993,8 @@ export function PopoverContent({
         data-slot="popover-content"
         data-glass-host={liquidGlass.active ? "" : undefined}
         align={align}
-        sideOffset={sideOffset}
+        side={side}
+        sideOffset={resolvedSideOffset}
         className={cn(
           "z-[60] w-72 origin-(--radix-popover-content-transform-origin) p-4 text-sm duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           liquidGlass.active
@@ -580,27 +1028,63 @@ export function PopoverHeader({
 
 export function PopoverTitle({
   className,
+  children,
   ...props
 }: React.ComponentProps<"h2">) {
+  const isGlassMorph = React.useContext(PopoverGlassModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassPopoverTitle = isGlassMorph
+    ? liquidGlass.kit?.GlassPopoverTitle
+    : undefined;
+
+  if (GlassPopoverTitle) {
+    return (
+      <GlassPopoverTitle {...(className !== undefined ? { className } : {})}>
+        {children}
+      </GlassPopoverTitle>
+    );
+  }
+
   return (
     <div
       data-slot="popover-title"
       className={cn("text-sm font-medium text-[var(--kf-fg)]", className)}
       {...props}
-    />
+    >
+      {children}
+    </div>
   );
 }
 
 export function PopoverDescription({
   className,
+  children,
   ...props
 }: React.ComponentProps<"p">) {
+  const isGlassMorph = React.useContext(PopoverGlassModeContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassPopoverDescription = isGlassMorph
+    ? liquidGlass.kit?.GlassPopoverDescription
+    : undefined;
+
+  if (GlassPopoverDescription) {
+    return (
+      <GlassPopoverDescription
+        {...(className !== undefined ? { className } : {})}
+      >
+        {children}
+      </GlassPopoverDescription>
+    );
+  }
+
   return (
     <p
       data-slot="popover-description"
       className={cn("text-xs text-[var(--kf-fg-muted)]", className)}
       {...props}
-    />
+    >
+      {children}
+    </p>
   );
 }
 
@@ -890,5 +1374,43 @@ export function TooltipContent({
         {...props}
       />
     </TooltipPrimitive.Portal>
+  );
+}
+
+/* ── 液态玻璃全局通知宿主（GlassToasterHost） ── */
+export interface GlassToasterHostProps {
+  side?: "top" | "bottom" | undefined;
+  align?: "start" | "center" | "end" | undefined;
+  maxVisible?: number | undefined;
+  gather?: boolean | undefined;
+  title?: React.ReactNode | undefined;
+  labels?: { less?: string; clear?: string } | undefined;
+}
+
+/** 仅在液态玻璃主题激活时挂载上游原版 GlassToaster（v4.0.1 Card 边框）；非玻璃主题不输出额外 DOM。 */
+export function GlassToasterHost({
+  side = "top",
+  align = "end",
+  maxVisible = 3,
+  gather = true,
+  title = "通知",
+  labels = { less: "收起", clear: "清除" },
+}: GlassToasterHostProps) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassToaster = liquidGlass.active
+    ? liquidGlass.kit?.GlassToaster
+    : undefined;
+  const isOwner = useGlassToasterHostOwnership(Boolean(GlassToaster));
+  if (!GlassToaster || !isOwner) return null;
+  return (
+    <GlassToaster
+      side={side}
+      align={align}
+      maxVisible={maxVisible}
+      gather={gather}
+      title={title}
+      labels={labels}
+      aria-label="系统通知"
+    />
   );
 }
