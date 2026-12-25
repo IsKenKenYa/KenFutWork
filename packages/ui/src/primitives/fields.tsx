@@ -13,6 +13,7 @@ import {
   type LiquidGlassCheckboxAdapterProps,
   type LiquidGlassRangeSliderAdapterProps,
   type LiquidGlassSwitchAdapterProps,
+  useInsideGlassFloatingSurface,
   useLiquidGlassExtendedRuntime,
   useLiquidGlassRuntime,
 } from "./liquid-glass-bridge.js";
@@ -69,7 +70,9 @@ export function Input({
 }: InputProps) {
   const innerRef = React.useRef<HTMLInputElement | null>(null);
   const liquidGlass = useLiquidGlassRuntime();
+  const insideGlassSurface = useInsideGlassFloatingSurface();
   const skipGlass =
+    insideGlassSurface ||
     (type !== undefined && INPUT_GLASS_SKIP_TYPES.has(type)) ||
     (typeof className === "string" &&
       INPUT_GLASS_SKIP_CLASS_RE.test(className));
@@ -136,7 +139,13 @@ export function Input({
       style={style}
       data-slot="input"
       data-size={size}
-      className={cn(inputVariants({ size, className }))}
+      className={cn(
+        inputVariants({ size }),
+        liquidGlass.active &&
+          insideGlassSurface &&
+          "border-current/15 bg-current/6 focus-visible:bg-current/10",
+        className,
+      )}
       {...props}
     />
   );

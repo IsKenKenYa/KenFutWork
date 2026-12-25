@@ -15,6 +15,10 @@ import {
   ActionButton,
   ActionIcon,
   Button,
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
+  ButtonGroupText,
   GlassGroup,
   GlassGroupDivider,
   SegmentedControl,
@@ -1880,6 +1884,247 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
       '[data-slot="dialog-overlay"]',
     );
     expect(framelessOverlay?.className).toContain("bg-transparent");
+
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+  });
+
+  it("ButtonGroup 嵌套聚类、reveal、连体菜单以及 Radio/Checkbox onSelect 与 Popover(morph) asChild 透传在多主题与液态玻璃下均可工作", async () => {
+    const user = userEvent.setup();
+    const archiveSpy = vi.fn();
+    const menuItemSpy = vi.fn();
+    const radioSelectSpy = vi.fn();
+    const checkboxSelectSpy = vi.fn();
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
+
+    function ButtonGroupAndMenusHarness() {
+      const [selectedModel, setSelectedModel] = useState("m1");
+      const [syncEnabled, setSyncEnabled] = useState(false);
+
+      return (
+        <div>
+          <ButtonGroup aria-label="画布工具组" size="sm" data-testid="outer-bg">
+            <ButtonGroup size="sm" data-testid="left-cluster">
+              <ButtonGroupItem reveal="归档" onClick={archiveSpy}>
+                <SettingsIcon aria-hidden="true" />
+              </ButtonGroupItem>
+              <ButtonGroupSeparator />
+              <ButtonGroupText>2 项</ButtonGroupText>
+            </ButtonGroup>
+            <DropdownMenu glassBehavior="stretch">
+              <ButtonGroup size="sm" data-testid="menu-cluster">
+                <DropdownMenuTrigger asChild>
+                  <ButtonGroupItem
+                    aria-label="更多菜单"
+                    data-testid="bg-menu-trigger"
+                    className="px-0"
+                  >
+                    <SettingsIcon aria-hidden="true" />
+                  </ButtonGroupItem>
+                </DropdownMenuTrigger>
+              </ButtonGroup>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={menuItemSpy}>
+                  导出素材
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </ButtonGroup>
+
+          <DropdownMenu glassBehavior="grow">
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="radio-grow-trigger"
+              >
+                选择模型
+              </Button>
+            </DropdownMenuTrigger>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="解绑项目"
+              data-testid="sibling-in-grow-menu"
+            >
+              ×
+            </Button>
+            <DropdownMenuContent>
+              <DropdownMenuLabel data-testid="grow-menu-label">
+                模型分组
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                aria-label="测试模型组"
+                value={selectedModel}
+              >
+                <DropdownMenuRadioItem
+                  value="m1"
+                  onSelect={() => {
+                    radioSelectSpy("m1");
+                    setSelectedModel("m1");
+                  }}
+                >
+                  模型一
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem
+                  value="m2"
+                  onSelect={() => {
+                    radioSelectSpy("m2");
+                    setSelectedModel("m2");
+                  }}
+                >
+                  模型二
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuCheckboxItem
+                checked={syncEnabled}
+                onSelect={() => {
+                  checkboxSelectSpy();
+                  setSyncEnabled((v) => !v);
+                }}
+              >
+                自动同步
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <Popover glassBehavior="morph">
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-md"
+                data-testid="morph-icon-trigger"
+                aria-label="导出会话"
+                title="导出会话"
+                className="[app-region:no-drag]"
+              >
+                <SettingsIcon aria-hidden="true" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent>
+              <PopoverTitle>导出选项</PopoverTitle>
+              <Input aria-label="过滤分支" data-testid="inside-morph-input" />
+              <PopoverClose>关闭</PopoverClose>
+            </PopoverContent>
+          </Popover>
+
+          <Popover open>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="sm">
+                透明壳触发
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              data-testid="transparent-popover-shell"
+              className="border-0 bg-transparent p-0 shadow-none"
+            >
+              <span>内层自管玻璃卡片</span>
+            </PopoverContent>
+          </Popover>
+        </div>
+      );
+    }
+
+    // 1. 非玻璃主题：外层 toolbar 无 data-glass-host，菜单与按钮组正常交互
+    document.documentElement.setAttribute("data-kf-pack", "kenfut-studio");
+    render(<ButtonGroupAndMenusHarness />);
+    expect(screen.getByTestId("outer-bg").hasAttribute("data-glass-host")).toBe(
+      false,
+    );
+    expect(
+      screen.getByTestId("left-cluster").hasAttribute("data-glass-host"),
+    ).toBe(false);
+    await user.click(screen.getByRole("button", { name: "归档" }));
+    expect(archiveSpy).toHaveBeenCalledTimes(1);
+
+    // 2. 液态玻璃主题：外层仅间距容器（无玻璃），内层两胶囊各自 1 枚画布（无玻璃套玻璃），连体菜单与 Radio/Checkbox onSelect 与 Popover(morph) 属性透传均正常
+    cleanup();
+    archiveSpy.mockClear();
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    document.documentElement.setAttribute("data-kf-surface", "liquid");
+
+    render(<ButtonGroupAndMenusHarness />);
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("left-cluster").querySelectorAll("canvas").length,
+      ).toBe(1);
+      expect(
+        screen.getByTestId("menu-cluster").querySelectorAll("canvas").length,
+      ).toBe(1);
+    });
+    expect(screen.getByTestId("outer-bg").hasAttribute("data-glass-host")).toBe(
+      false,
+    );
+    expect(
+      screen.getByTestId("left-cluster").hasAttribute("data-glass-host"),
+    ).toBe(true);
+    expect(
+      screen.getByTestId("menu-cluster").hasAttribute("data-glass-host"),
+    ).toBe(true);
+
+    // 点击嵌套在 DropdownMenu(stretch) 中的 ButtonGroupItem 打开菜单并触发动作
+    await user.click(screen.getByTestId("bg-menu-trigger"));
+    const stretchMenu = await screen.findByRole("menu", { hidden: true });
+    expect(stretchMenu.hasAttribute("data-glass-popup")).toBe(true);
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "导出素材", hidden: true }),
+    );
+    expect(menuItemSpy).toHaveBeenCalledTimes(1);
+
+    // 同级非触发器按钮不得抢占 GlassPopupAnchor
+    expect(
+      screen.getByTestId("radio-grow-trigger").hasAttribute("data-glass-host"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByTestId("sibling-in-grow-menu")
+        .hasAttribute("data-glass-host"),
+    ).toBe(false);
+
+    // 验证 GlassMenu 下 DropdownMenuRadioItem / DropdownMenuCheckboxItem 的 onSelect、重复点击与 aria-label/label 透传
+    fireEvent.click(screen.getByTestId("radio-grow-trigger"));
+    await screen.findByRole("menu", { hidden: true });
+    expect(screen.getByTestId("grow-menu-label")).toBeTruthy();
+    expect(
+      screen.getByRole("group", { name: "测试模型组", hidden: true }),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("menuitemradio", { name: "模型二", hidden: true }),
+    );
+    expect(radioSelectSpy).toHaveBeenCalledWith("m2");
+
+    // 重复点击已选中的 m2 仍补发 onSelect
+    fireEvent.click(screen.getByTestId("radio-grow-trigger"));
+    await screen.findByRole("menu", { hidden: true });
+    fireEvent.click(
+      screen.getByRole("menuitemradio", { name: "模型二", hidden: true }),
+    );
+    expect(radioSelectSpy).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByTestId("radio-grow-trigger"));
+    await screen.findByRole("menu", { hidden: true });
+    fireEvent.click(
+      screen.getByRole("menuitemcheckbox", { name: "自动同步", hidden: true }),
+    );
+    expect(checkboxSelectSpy).toHaveBeenCalledTimes(1);
+
+    // 验证 Popover(morph) asChild 保留 data-testid、title、aria-label、[app-region:no-drag] 与 ! 尺寸覆写，且内部 Input 不再套玻璃
+    const morphTrigger = screen.getByTestId("morph-icon-trigger");
+    expect(morphTrigger.getAttribute("title")).toBe("导出会话");
+    expect(morphTrigger.getAttribute("aria-label")).toBe("导出会话");
+    expect(morphTrigger.className).toContain("[app-region:no-drag]");
+    expect(morphTrigger.className).toContain("size-8!");
+    expect(morphTrigger.className).toContain("px-0!");
+    fireEvent.click(morphTrigger);
+    const morphInput = await screen.findByTestId("inside-morph-input");
+    expect(morphInput.closest("[data-slot='input-glass-shell']")).toBeNull();
+
+    // 透明定位壳（bg-transparent）跳过 GlassCard，防止与内层玻璃卡片双层叠加
+    expect(
+      screen
+        .getByTestId("transparent-popover-shell")
+        .hasAttribute("data-glass-host"),
+    ).toBe(false);
 
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");

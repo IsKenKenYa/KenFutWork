@@ -19,10 +19,13 @@ import * as React from "react";
 import { cn } from "../lib/cn.js";
 import { useInGlassGroup } from "./actions.js";
 import {
+  GlassFloatingSurfaceContext,
+  GlassPopupTriggerSlotContext,
   type LiquidGlassPopupHandle,
   type LiquidGlassSearchItem,
   type LiquidGlassSearchLayer,
   type LiquidGlassSelectOption,
+  useInsideGlassFloatingSurface,
   useLiquidGlassExtendedRuntime,
   useLiquidGlassRuntime,
 } from "./liquid-glass-bridge.js";
@@ -420,8 +423,11 @@ export function SelectTrigger({
     indicator?: React.ReactNode;
   }) {
   const liquidGlass = useLiquidGlassRuntime();
+  const insideGlassSurface = useInsideGlassFloatingSurface();
   const blocksGlass =
-    typeof className === "string" && SELECT_GLASS_SKIP_CLASS_RE.test(className);
+    insideGlassSurface ||
+    (typeof className === "string" &&
+      SELECT_GLASS_SKIP_CLASS_RE.test(className));
   const enableGlass =
     liquidGlass.active && variant !== "ghost" && !asChild && !blocksGlass;
   const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
@@ -436,6 +442,10 @@ export function SelectTrigger({
       className={cn(
         selectTriggerVariants({ variant, size }),
         enableGlass && "relative isolate overflow-visible",
+        liquidGlass.active &&
+          insideGlassSurface &&
+          variant !== "ghost" &&
+          "border-current/15 bg-current/6 hover:bg-current/10",
         className,
       )}
       {...props}
@@ -444,8 +454,8 @@ export function SelectTrigger({
         <GlassLayer
           surface="hybrid"
           material={variant === "default" ? "tinted" : "clear"}
-          swell={false}
-          pull={false}
+          swell={!props.disabled}
+          pull={!props.disabled}
         />
       ) : null}
       {children}
@@ -555,7 +565,13 @@ export function SelectContent({
           liquidGlass.active && "min-h-0 flex-1 overflow-y-auto",
         )}
       >
-        {children}
+        {liquidGlass.active ? (
+          <GlassFloatingSurfaceContext.Provider value={true}>
+            {children}
+          </GlassFloatingSurfaceContext.Provider>
+        ) : (
+          children
+        )}
       </SelectPrimitive.Viewport>
       <SelectScrollDownButton />
     </>
@@ -701,6 +717,14 @@ type DropdownMenuMode = "radix" | "glass-menu" | "glass-dropdown";
 
 const DropdownMenuModeContext = React.createContext<DropdownMenuMode>("radix");
 const DropdownMenuInGroupContext = React.createContext(false);
+
+type RadioItemSelectHandler = (event: Event) => void;
+interface RadioGroupBridgeContextValue {
+  selectRegistryRef: React.RefObject<Map<string, RadioItemSelectHandler>>;
+  currentValue: string | undefined;
+}
+const RadioGroupBridgeContext =
+  React.createContext<RadioGroupBridgeContextValue | null>(null);
 
 export type DropdownMenuProps = React.ComponentProps<
   typeof DropdownMenuPrimitive.Root
@@ -851,13 +875,15 @@ export function DropdownMenuTrigger({
     }
 
     return (
-      <UpstreamTrigger
-        {...(asChild !== undefined ? { asChild } : {})}
-        {...(className !== undefined ? { className } : {})}
-        {...(props as Record<string, unknown>)}
-      >
-        {children}
-      </UpstreamTrigger>
+      <GlassPopupTriggerSlotContext.Provider value={true}>
+        <UpstreamTrigger
+          {...(asChild !== undefined ? { asChild } : {})}
+          {...(className !== undefined ? { className } : {})}
+          {...(props as Record<string, unknown>)}
+        >
+          {children}
+        </UpstreamTrigger>
+      </GlassPopupTriggerSlotContext.Provider>
     );
   }
 
@@ -923,7 +949,9 @@ export function DropdownMenuContent({
         className={cn("z-[60]", className)}
         {...(glassRest as Record<string, unknown>)}
       >
-        {children}
+        <GlassFloatingSurfaceContext.Provider value={true}>
+          {children}
+        </GlassFloatingSurfaceContext.Provider>
       </UpstreamContent>
     );
   }
@@ -961,7 +989,9 @@ export function DropdownMenuContent({
               data-slot="dropdown-menu-scroll"
               className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
             >
-              {children}
+              <GlassFloatingSurfaceContext.Provider value={true}>
+                {children}
+              </GlassFloatingSurfaceContext.Provider>
             </div>
           </GlassCard>
         </DropdownMenuPrimitive.Content>
@@ -996,7 +1026,9 @@ export function DropdownMenuContent({
             data-slot="dropdown-menu-scroll"
             className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
           >
-            {children}
+            <GlassFloatingSurfaceContext.Provider value={true}>
+              {children}
+            </GlassFloatingSurfaceContext.Provider>
           </div>
         ) : (
           children
@@ -1058,10 +1090,14 @@ export function DropdownMenuLabel({
       : undefined;
 
   if (mode === "glass-menu" || mode === "glass-dropdown") {
+    const { asChild: _asChild, ...labelRest } = props;
     // @ui-sdk MenuGroupLabel 仅允许位于 MenuGroup / MenuRadioGroup 内；顶层标签用同等样式的只读标题节点承接。
     if (inGroup && GlassMenuLabel) {
       return (
-        <GlassMenuLabel className={cn(inset && "pl-8", className)}>
+        <GlassMenuLabel
+          className={cn(inset && "pl-8", className)}
+          {...(labelRest as Record<string, unknown>)}
+        >
           {children}
         </GlassMenuLabel>
       );
@@ -1075,6 +1111,7 @@ export function DropdownMenuLabel({
           inset && "pl-8",
           className,
         )}
+        {...labelRest}
       >
         {children}
       </div>
@@ -1299,7 +1336,9 @@ export function DropdownMenuSubContent({
         className={cn("z-[60]", className)}
         {...(glassRest as Record<string, unknown>)}
       >
-        {children}
+        <GlassFloatingSurfaceContext.Provider value={true}>
+          {children}
+        </GlassFloatingSurfaceContext.Provider>
       </GlassMenuSubContent>
     );
   }
@@ -1336,7 +1375,9 @@ export function DropdownMenuSubContent({
               data-slot="dropdown-menu-sub-scroll"
               className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
             >
-              {children}
+              <GlassFloatingSurfaceContext.Provider value={true}>
+                {children}
+              </GlassFloatingSurfaceContext.Provider>
             </div>
           </GlassCard>
         </DropdownMenuPrimitive.SubContent>
@@ -1369,7 +1410,9 @@ export function DropdownMenuSubContent({
             data-slot="dropdown-menu-sub-scroll"
             className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
           >
-            {children}
+            <GlassFloatingSurfaceContext.Provider value={true}>
+              {children}
+            </GlassFloatingSurfaceContext.Provider>
           </div>
         ) : (
           children
@@ -1388,10 +1431,12 @@ export function DropdownMenuCheckboxItem({
   textValue,
   asChild,
   onSelect,
+  closeOnClick,
   inset,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem> & {
   inset?: boolean;
+  closeOnClick?: boolean;
 }) {
   const fallbackValue = React.useId();
   const mode = React.useContext(DropdownMenuModeContext);
@@ -1402,11 +1447,21 @@ export function DropdownMenuCheckboxItem({
       : undefined;
 
   if (GlassMenuCheckboxItem) {
+    const resolvedCloseOnSelect =
+      closeOnClick ?? (onSelect && !onCheckedChange ? true : undefined);
     return (
       <GlassMenuCheckboxItem
         value={textValue ?? fallbackValue}
         {...(checked !== undefined ? { checked: checked === true } : {})}
-        {...(onCheckedChange !== undefined ? { onCheckedChange } : {})}
+        onCheckedChange={(nextChecked) => {
+          onCheckedChange?.(nextChecked);
+          if (onSelect) {
+            onSelect(new Event("select", { cancelable: true }));
+          }
+        }}
+        {...(resolvedCloseOnSelect !== undefined
+          ? { closeOnSelect: resolvedCloseOnSelect }
+          : {})}
         {...(disabled !== undefined ? { disabled } : {})}
         {...(textValue !== undefined ? { label: textValue } : {})}
         className={cn(inset && "pl-8", className)}
@@ -1431,7 +1486,14 @@ export function DropdownMenuCheckboxItem({
       {...(asChild !== undefined ? { asChild } : {})}
       {...(checked !== undefined ? { checked } : {})}
       {...(onCheckedChange !== undefined ? { onCheckedChange } : {})}
-      {...(onSelect !== undefined ? { onSelect } : {})}
+      {...(onSelect !== undefined || closeOnClick === false
+        ? {
+            onSelect: (event: Event) => {
+              if (closeOnClick === false) event.preventDefault();
+              onSelect?.(event);
+            },
+          }
+        : {})}
       {...(disabled !== undefined ? { disabled } : {})}
       {...(textValue !== undefined ? { textValue } : {})}
       {...props}
@@ -1455,21 +1517,43 @@ export function DropdownMenuRadioGroup({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
+  const selectRegistryRef = React.useRef<Map<string, RadioItemSelectHandler>>(
+    new Map(),
+  );
+  const bridgeContextValue = React.useMemo<RadioGroupBridgeContextValue>(
+    () => ({ selectRegistryRef, currentValue: value }),
+    [value],
+  );
   const GlassMenuRadioGroup =
     mode === "glass-menu" || mode === "glass-dropdown"
       ? liquidGlass.kit?.GlassMenuRadioGroup
       : undefined;
 
   if (GlassMenuRadioGroup) {
+    const { asChild: _asChild, ...radioGroupRest } = props;
     return (
       <DropdownMenuInGroupContext.Provider value={true}>
-        <GlassMenuRadioGroup
-          {...(value !== undefined ? { value } : {})}
-          {...(onValueChange !== undefined ? { onValueChange } : {})}
-          {...(className !== undefined ? { className } : {})}
-        >
-          {children}
-        </GlassMenuRadioGroup>
+        <RadioGroupBridgeContext.Provider value={bridgeContextValue}>
+          <GlassMenuRadioGroup
+            {...(value !== undefined ? { value } : {})}
+            onValueChange={(nextValue, details) => {
+              const itemHandler = selectRegistryRef.current.get(nextValue);
+              if (itemHandler) {
+                const event = new Event("select", { cancelable: true });
+                itemHandler(event);
+                if (event.defaultPrevented) {
+                  details?.cancel?.();
+                  return;
+                }
+              }
+              onValueChange?.(nextValue);
+            }}
+            {...(className !== undefined ? { className } : {})}
+            {...(radioGroupRest as Record<string, unknown>)}
+          >
+            {children}
+          </GlassMenuRadioGroup>
+        </RadioGroupBridgeContext.Provider>
       </DropdownMenuInGroupContext.Provider>
     );
   }
@@ -1497,24 +1581,49 @@ export function DropdownMenuRadioItem({
   textValue,
   asChild,
   onSelect,
+  onClick,
+  closeOnClick,
   inset,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
   inset?: boolean;
+  closeOnClick?: boolean;
 }) {
   const mode = React.useContext(DropdownMenuModeContext);
   const liquidGlass = useLiquidGlassRuntime();
+  const radioBridge = React.useContext(RadioGroupBridgeContext);
+  const selectRegistryRef = radioBridge?.selectRegistryRef ?? null;
   const GlassMenuRadioItem =
     mode === "glass-menu" || mode === "glass-dropdown"
       ? liquidGlass.kit?.GlassMenuRadioItem
       : undefined;
 
+  React.useEffect(() => {
+    if (!selectRegistryRef || !onSelect) return;
+    const registry = selectRegistryRef.current;
+    registry.set(value, onSelect);
+    return () => {
+      if (registry.get(value) === onSelect) {
+        registry.delete(value);
+      }
+    };
+  }, [onSelect, selectRegistryRef, value]);
+
   if (GlassMenuRadioItem) {
+    const resolvedCloseOnSelect = closeOnClick ?? true;
     return (
       <GlassMenuRadioItem
         value={value}
         {...(disabled !== undefined ? { disabled } : {})}
         {...(textValue !== undefined ? { label: textValue } : {})}
+        closeOnSelect={resolvedCloseOnSelect}
+        onClick={(event: React.MouseEvent<HTMLDivElement>) => {
+          onClick?.(event);
+          // @ui-sdk 在重复点击已选中项时短路 onValueChange；显式补发 onSelect 保持与 Radix 一致。
+          if (!disabled && onSelect && radioBridge?.currentValue === value) {
+            onSelect(new Event("select", { cancelable: true }));
+          }
+        }}
         className={cn(inset && "pl-8", className)}
         {...(props as Record<string, unknown>)}
       >
@@ -1529,7 +1638,15 @@ export function DropdownMenuRadioItem({
       data-inset={inset}
       value={value}
       {...(asChild !== undefined ? { asChild } : {})}
-      {...(onSelect !== undefined ? { onSelect } : {})}
+      {...(onClick !== undefined ? { onClick } : {})}
+      {...(onSelect !== undefined || closeOnClick === false
+        ? {
+            onSelect: (event: Event) => {
+              if (closeOnClick === false) event.preventDefault();
+              onSelect?.(event);
+            },
+          }
+        : {})}
       {...(disabled !== undefined ? { disabled } : {})}
       {...(textValue !== undefined ? { textValue } : {})}
       className={cn(

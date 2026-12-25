@@ -152,7 +152,7 @@ export interface LiquidGlassMenuRadioGroupAdapterProps {
   className?: string;
   value?: string;
   defaultValue?: string;
-  onValueChange?: (value: string) => void;
+  onValueChange?: (value: string, details?: { cancel?: () => void }) => void;
   [key: string]: unknown;
 }
 
@@ -199,6 +199,44 @@ export interface LiquidGlassBadgeAdapterProps {
   dotColor?: string;
   speed?: number;
   tint?: number;
+  className?: string;
+}
+
+export interface LiquidGlassButtonGroupAdapterProps
+  extends Omit<React.HTMLAttributes<HTMLDivElement>, "children" | "className"> {
+  children?: React.ReactNode;
+  orientation?: "horizontal" | "vertical";
+  size?: "sm" | "md" | "lg";
+  material?: "clear" | "tinted";
+  surface?: "liquid" | "frosted" | "hybrid";
+  tint?: number;
+  disabled?: boolean;
+  loop?: boolean;
+  tempo?: "default" | "quick";
+  className?: string;
+}
+
+export interface LiquidGlassButtonGroupItemAdapterProps
+  extends Omit<
+    React.ButtonHTMLAttributes<HTMLButtonElement>,
+    "children" | "className"
+  > {
+  children?: React.ReactNode;
+  asChild?: boolean;
+  reveal?: string;
+  className?: string;
+}
+
+export interface LiquidGlassButtonGroupSeparatorAdapterProps {
+  className?: string;
+}
+
+export interface LiquidGlassButtonGroupTextAdapterProps
+  extends Omit<
+    React.HTMLAttributes<HTMLSpanElement>,
+    "children" | "className"
+  > {
+  children?: React.ReactNode;
   className?: string;
 }
 
@@ -500,6 +538,10 @@ export interface LiquidGlassRuntimeKit {
   GlassLayer: React.ComponentType<LiquidGlassLayerAdapterProps>;
   GlassLens: React.ComponentType<LiquidGlassLensAdapterProps>;
   GlassCard?: React.ComponentType<LiquidGlassCardAdapterProps>;
+  GlassButtonGroup?: React.ComponentType<LiquidGlassButtonGroupAdapterProps>;
+  GlassButtonGroupItem?: React.ComponentType<LiquidGlassButtonGroupItemAdapterProps>;
+  GlassButtonGroupSeparator?: React.ComponentType<LiquidGlassButtonGroupSeparatorAdapterProps>;
+  GlassButtonGroupText?: React.ComponentType<LiquidGlassButtonGroupTextAdapterProps>;
   GlassSwitch: React.ComponentType<LiquidGlassSwitchAdapterProps>;
   GlassCheckbox?: React.ComponentType<LiquidGlassCheckboxAdapterProps>;
   GlassRangeSlider?: React.ComponentType<LiquidGlassRangeSliderAdapterProps>;
@@ -957,6 +999,16 @@ export function dispatchGlassToast(options: {
 export function dismissGlassToast(id?: string): void {
   loadedKit?.glassToast?.dismiss(id);
 }
+
+/** 标记当前子树是否处于浮层液态玻璃表面（菜单/浮层/下拉卡片）内，防止内部输入/选择器/分段器重复叠加第二层 WebGL2 画布。 */
+export const GlassFloatingSurfaceContext = React.createContext(false);
+
+export function useInsideGlassFloatingSurface(): boolean {
+  return React.useContext(GlassFloatingSurfaceContext);
+}
+
+/** 仅在 DropdownMenuTrigger(asChild) 插槽内为 true，防止同级其他 Button 抢占 GlassPopupAnchor。 */
+export const GlassPopupTriggerSlotContext = React.createContext(false);
 
 /** 在宿主元素（需标有 data-glass-host）内部作为首个子节点挂载上游原版 WebGL2 液态玻璃折射层。 */
 export function LiquidGlassSurfaceOverlay(

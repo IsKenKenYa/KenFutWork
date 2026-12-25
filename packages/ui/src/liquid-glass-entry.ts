@@ -26,6 +26,16 @@ export {
   setGlassTempo,
 } from "./liquid-glass/engine";
 export { GlassBadge, type GlassBadgeProps } from "./liquid-glass/glass-badge";
+export {
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  type GlassButtonGroupItemProps,
+  type GlassButtonGroupOrientation,
+  type GlassButtonGroupProps,
+  GlassButtonGroupSeparator,
+  type GlassButtonGroupSize,
+  GlassButtonGroupText,
+} from "./liquid-glass/glass-button-group";
 export { GlassCard, type GlassCardProps } from "./liquid-glass/glass-card";
 export {
   GlassDropdownMenu,

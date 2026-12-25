@@ -13,6 +13,7 @@ import * as React from "react";
 import { cn } from "../lib/cn.js";
 import { Button, buttonVariants, useInGlassGroup } from "./actions.js";
 import {
+  GlassFloatingSurfaceContext,
   useGlassToasterHostOwnership,
   useLiquidGlassExtendedRuntime,
   useLiquidGlassRuntime,
@@ -801,6 +802,35 @@ export function Popover({
   );
 }
 
+const MORPH_TRIGGER_PRESERVE_TOKEN_RE =
+  /^(?:\[app-region:no-drag\]|shrink(?:-\d+)?|grow(?:-\d+)?|flex(?:-[^\s]+)?|gap-[^\s]+|justify-[^\s]+|self-[^\s]+|-?m[xytrbl]?-[^\s]+|min-w-[^\s]+|max-w-[^\s]+)$/;
+
+const POPOVER_GLASS_SKIP_CLASS_RE = /\bbg-transparent\b/;
+
+function extractMorphTriggerLayoutClasses(raw: unknown): {
+  layoutClasses: string;
+  isWindowsCaption: boolean;
+} {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return { layoutClasses: "", isWindowsCaption: false };
+  }
+  const tokens = raw.trim().split(/\s+/);
+  const kept: string[] = [];
+  let hasRoundedNone = false;
+  let hasH12 = false;
+  for (const token of tokens) {
+    if (token === "rounded-none") hasRoundedNone = true;
+    if (token === "h-12") hasH12 = true;
+    if (MORPH_TRIGGER_PRESERVE_TOKEN_RE.test(token)) {
+      kept.push(token);
+    }
+  }
+  return {
+    layoutClasses: kept.join(" "),
+    isWindowsCaption: hasRoundedNone && hasH12,
+  };
+}
+
 export function PopoverTrigger({
   asChild,
   className,
@@ -814,34 +844,52 @@ export function PopoverTrigger({
     : undefined;
 
   if (GlassPopoverTrigger) {
-    // GlassPopoverTrigger 自带完整玻璃按钮与逐字消隐动效；若外部按 asChild 传入单子元素，提取其内部展示内容与样式避免嵌套按钮。
-    if (
-      asChild &&
-      React.isValidElement<{
-        children?: React.ReactNode;
-        className?: string;
-        disabled?: boolean;
-        "aria-label"?: string;
-      }>(children)
-    ) {
+    // GlassPopoverTrigger 自带完整玻璃按钮与逐字消隐动效；若外部按 asChild 传入单子元素，
+    // 提取其内部展示内容与无障碍/测试属性避免嵌套按钮，并保持图标触发器紧凑圆形形态。
+    if (asChild && React.isValidElement<Record<string, unknown>>(children)) {
+      const childProps = children.props;
+      const forwarded: Record<string, unknown> = {};
+      for (const [key, val] of Object.entries(childProps)) {
+        if (
+          val !== undefined &&
+          (key === "disabled" ||
+            key === "title" ||
+            key === "id" ||
+            key === "onClick" ||
+            key.startsWith("aria-") ||
+            key.startsWith("data-"))
+        ) {
+          forwarded[key] = val;
+        }
+      }
+      const childSize = childProps.size;
+      const isIconTrigger =
+        typeof childSize === "string" && childSize.startsWith("icon");
+      const { layoutClasses, isWindowsCaption } =
+        extractMorphTriggerLayoutClasses(childProps.className);
       return (
         <GlassPopoverTrigger
-          {...(children.props.disabled !== undefined
-            ? { disabled: children.props.disabled }
-            : {})}
-          {...(children.props["aria-label"] !== undefined
-            ? { "aria-label": children.props["aria-label"] }
-            : {})}
-          className={cn("h-9 px-3.5 text-xs", className)}
+          {...forwarded}
+          className={cn(
+            layoutClasses,
+            isWindowsCaption
+              ? "h-12! w-12! rounded-none! px-0! text-xs!"
+              : isIconTrigger
+                ? "size-8! min-w-8! px-0! text-xs!"
+                : childSize === "sm" || childSize === "xs"
+                  ? "h-8! px-2.5! text-xs!"
+                  : "h-9! px-3! text-xs!",
+            className,
+          )}
           {...(props as Record<string, unknown>)}
         >
-          {children.props.children}
+          {childProps.children as React.ReactNode}
         </GlassPopoverTrigger>
       );
     }
     return (
       <GlassPopoverTrigger
-        className={cn("h-9 px-3.5 text-xs", className)}
+        className={cn("h-9! px-3.5! text-xs!", className)}
         {...(props as Record<string, unknown>)}
       >
         {children}
@@ -953,21 +1001,23 @@ export function PopoverContent({
         className={cn("z-[60]", className)}
         {...(glassRest as Record<string, unknown>)}
       >
-        {children}
+        <GlassFloatingSurfaceContext.Provider value={true}>
+          {children}
+        </GlassFloatingSurfaceContext.Provider>
       </GlassPopoverContent>
     );
   }
 
   const resolvedSideOffset = sideOffset ?? 6;
-  const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
-  const surfaceCard = liquidGlass.active
-    ? liquidGlass.kit?.SURFACE_CARD
-    : undefined;
-  const GlassLayer = liquidGlass.active
-    ? liquidGlass.kit?.GlassLayer
-    : undefined;
+  const blocksGlass =
+    typeof className === "string" &&
+    POPOVER_GLASS_SKIP_CLASS_RE.test(className);
+  const enableGlass = liquidGlass.active && !blocksGlass;
+  const GlassCard = enableGlass ? liquidGlass.kit?.GlassCard : undefined;
+  const surfaceCard = enableGlass ? liquidGlass.kit?.SURFACE_CARD : undefined;
+  const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
 
-  if (liquidGlass.active && GlassCard && surfaceCard) {
+  if (enableGlass && GlassCard && surfaceCard) {
     return (
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
@@ -986,7 +1036,9 @@ export function PopoverContent({
               "overflow-visible!",
             )}
           >
-            {children}
+            <GlassFloatingSurfaceContext.Provider value={true}>
+              {children}
+            </GlassFloatingSurfaceContext.Provider>
           </GlassCard>
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
@@ -997,13 +1049,13 @@ export function PopoverContent({
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         data-slot="popover-content"
-        data-glass-host={liquidGlass.active ? "" : undefined}
+        data-glass-host={enableGlass ? "" : undefined}
         align={align}
         side={side}
         sideOffset={resolvedSideOffset}
         className={cn(
           "z-[60] w-72 origin-(--radix-popover-content-transform-origin) p-4 text-sm duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-          liquidGlass.active
+          enableGlass
             ? "overflow-visible rounded-[26px] border border-black/10 bg-white/80 text-neutral-900 shadow-[var(--kf-shadow-md)] dark:border-white/15 dark:bg-neutral-900/80 dark:text-white"
             : "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
@@ -1013,7 +1065,13 @@ export function PopoverContent({
         {GlassLayer ? (
           <GlassLayer surface="frosted" floating swell={false} />
         ) : null}
-        {children}
+        {enableGlass ? (
+          <GlassFloatingSurfaceContext.Provider value={true}>
+            {children}
+          </GlassFloatingSurfaceContext.Provider>
+        ) : (
+          children
+        )}
       </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   );

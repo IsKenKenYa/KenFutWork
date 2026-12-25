@@ -6,11 +6,14 @@ import { Slot } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
 import {
+  GlassPopupTriggerSlotContext,
   isLiquidGlassDocumentActive,
+  type LiquidGlassButtonGroupAdapterProps,
   type LiquidGlassPopupHandle,
   type LiquidGlassRuntimeKit,
   type LiquidGlassTabBarItem,
   loadLiquidGlassExtendedKit,
+  useInsideGlassFloatingSurface,
   useLiquidGlassExtendedRuntime,
   useLiquidGlassRuntime,
 } from "./liquid-glass-bridge.js";
@@ -19,8 +22,24 @@ import {
 const EMPTY_GLASS_POPUP_CONTEXT =
   React.createContext<LiquidGlassPopupHandle | null>(null);
 
-/** 当组件位于上游 GlassMenu 触发器树内时，改挂 GlassPopupAnchor 由同一体液态玻璃直接生长出菜单。 */
-function LiquidGlassGroupLayer({ kit }: { kit: LiquidGlassRuntimeKit }) {
+/** 纵向玻璃分组阴影收敛，与上游 GlassButtonGroup(orientation="vertical") 保持一致。 */
+const VERTICAL_GLASS_GROUP_OPTICS = Object.freeze({
+  shadowOffset: 0.35,
+  shadowSoftness: 0.35,
+});
+
+/** 当组件位于上游 GlassMenu / GlassDropdownMenu 触发器树内时，改挂 GlassPopupAnchor 由同一体液态玻璃直接生长出菜单。 */
+function LiquidGlassGroupLayer({
+  kit,
+  orientation = "horizontal",
+  swell = true,
+  pull = true,
+}: {
+  kit: LiquidGlassRuntimeKit;
+  orientation?: "horizontal" | "vertical";
+  swell?: boolean;
+  pull?: boolean;
+}) {
   const popup = React.useContext(
     kit.GlassPopupContext ?? EMPTY_GLASS_POPUP_CONTEXT,
   );
@@ -29,7 +48,16 @@ function LiquidGlassGroupLayer({ kit }: { kit: LiquidGlassRuntimeKit }) {
     return <GlassPopupAnchor popup={popup} />;
   }
   const GlassLayer = kit.GlassLayer;
-  return <GlassLayer surface="hybrid" swell={false} pull={false} />;
+  return (
+    <GlassLayer
+      surface="hybrid"
+      swell={swell}
+      pull={pull}
+      {...(orientation === "vertical"
+        ? { optics: VERTICAL_GLASS_GROUP_OPTICS }
+        : {})}
+    />
+  );
 }
 
 /** 与上游 GlassTabs 轨道保持一致：按压光效留给滑块透镜，轨道本身不抢镜。 */
@@ -130,16 +158,22 @@ function resolveGlassGroupButtonClass(variant: ButtonProps["variant"]): string {
 export interface GlassGroupProps extends React.ComponentProps<"div"> {
   /** 排列方向，默认水平工具栏分组。 */
   orientation?: "horizontal" | "vertical";
+  /** 液态玻璃下悬停微胀与相邻融合（COHESION），默认启用。 */
+  swell?: boolean;
+  /** 液态玻璃下按压拖拽微拉，默认启用；包含内嵌滑块时可关闭避免手势冲突。 */
+  pull?: boolean;
 }
 
 /**
  * macOS Liquid Glass 工具栏共享玻璃分组容器（对标 SwiftUI GlassEffectContainer）：
  * 将相邻操作按钮收束到同一枚 WebGL2 共享玻璃胶囊中，避免并排按钮各自创建独立 GPU 画布，
- * 同时保持紧凑大屏工具栏的视觉统一。
+ * 同时保持紧凑大屏工具栏的视觉统一与相邻胶囊的液态融合。
  */
 export function GlassGroup({
   className,
   orientation = "horizontal",
+  swell = true,
+  pull = true,
   children,
   ...props
 }: GlassGroupProps) {
@@ -167,7 +201,14 @@ export function GlassGroup({
         )}
         {...props}
       >
-        {activeGlassKit ? <LiquidGlassGroupLayer kit={activeGlassKit} /> : null}
+        {activeGlassKit ? (
+          <LiquidGlassGroupLayer
+            kit={activeGlassKit}
+            orientation={orientation}
+            swell={swell}
+            pull={pull}
+          />
+        ) : null}
         {children}
       </div>
     </GlassGroupContext.Provider>
@@ -195,6 +236,467 @@ export function GlassGroupDivider({
   );
 }
 
+/* ── 多主题工具栏按钮组（ButtonGroup，液态玻璃下委托上游原版 GlassButtonGroup） ── */
+export type ButtonGroupSize = "sm" | "md" | "lg";
+export type ButtonGroupOrientation = "horizontal" | "vertical";
+
+export interface ButtonGroupProps
+  extends Omit<React.ComponentProps<"div">, "children"> {
+  children?: React.ReactNode;
+  orientation?: ButtonGroupOrientation | undefined;
+  size?: ButtonGroupSize | undefined;
+  material?: "clear" | "tinted" | undefined;
+  surface?: "liquid" | "frosted" | "hybrid" | undefined;
+  tint?: number | undefined;
+  disabled?: boolean | undefined;
+  loop?: boolean | undefined;
+  tempo?: "default" | "quick" | undefined;
+  /** 当外层容器仅用于编排多个子菜单/独立玻璃胶囊（无直接子 ButtonGroup）时声明为聚类容器，避免外层套玻璃。 */
+  clustered?: boolean | undefined;
+}
+
+interface ButtonGroupContextValue {
+  size: ButtonGroupSize;
+  orientation: ButtonGroupOrientation;
+  liquidGlass: boolean;
+}
+
+const ButtonGroupContext = React.createContext<ButtonGroupContextValue>({
+  size: "md",
+  orientation: "horizontal",
+  liquidGlass: false,
+});
+
+const ButtonGroupBarContext = React.createContext(false);
+
+const BUTTON_GROUP_ITEM_FALLBACK_SIZE: Record<ButtonGroupSize, string> = {
+  sm: "h-7 min-w-7 gap-1.5 px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+  md: "h-8 min-w-8 gap-1.5 px-3 text-sm [&_svg:not([class*='size-'])]:size-4",
+  lg: "h-10 min-w-10 gap-2 px-4 text-sm [&_svg:not([class*='size-'])]:size-4",
+};
+
+function hasNestedButtonGroupChild(
+  children: React.ReactNode,
+  GlassButtonGroup?: React.ComponentType<LiquidGlassButtonGroupAdapterProps>,
+): boolean {
+  return React.Children.toArray(children).some(
+    (child) =>
+      React.isValidElement(child) &&
+      (child.type === ButtonGroup ||
+        (GlassButtonGroup !== undefined && child.type === GlassButtonGroup)),
+  );
+}
+
+function toGlassButtonGroupProps(
+  props: ButtonGroupProps,
+): Omit<LiquidGlassButtonGroupAdapterProps, "children"> {
+  const {
+    children: _children,
+    clustered: _clustered,
+    orientation,
+    size,
+    material,
+    surface,
+    tint,
+    disabled,
+    loop,
+    tempo,
+    className,
+    ...rest
+  } = props;
+  return {
+    ...(orientation !== undefined ? { orientation } : {}),
+    ...(size !== undefined ? { size } : {}),
+    ...(material !== undefined ? { material } : {}),
+    ...(surface !== undefined ? { surface } : {}),
+    ...(tint !== undefined ? { tint } : {}),
+    ...(disabled !== undefined ? { disabled } : {}),
+    ...(loop !== undefined ? { loop } : {}),
+    ...(tempo !== undefined ? { tempo } : {}),
+    ...(className !== undefined ? { className } : {}),
+    ...rest,
+  };
+}
+
+/**
+ * 将嵌套的 ButtonGroup 子元素物化为直接子 GlassButtonGroup，
+ * 使上游 `child.type === GlassButtonGroup` 识别外层为无玻璃间距容器（Together and apart），
+ * 并在每个子胶囊内部保留 GlassGroupContext 避免误嵌双层 WebGL2 玻璃。
+ */
+function renderGlassButtonGroupNode(
+  props: ButtonGroupProps,
+  GlassButtonGroup: React.ComponentType<LiquidGlassButtonGroupAdapterProps>,
+  key?: React.Key | null,
+): React.ReactElement {
+  const orientation = props.orientation ?? "horizontal";
+  const size = props.size ?? "md";
+  const nestedDirect = hasNestedButtonGroupChild(
+    props.children,
+    GlassButtonGroup,
+  );
+  const groupProps = toGlassButtonGroupProps(props);
+
+  if (nestedDirect) {
+    const mappedChildren = React.Children.map(props.children, (child) => {
+      if (
+        React.isValidElement<ButtonGroupProps>(child) &&
+        child.type === ButtonGroup
+      ) {
+        return renderGlassButtonGroupNode(
+          child.props,
+          GlassButtonGroup,
+          child.key,
+        );
+      }
+      return child;
+    });
+    return (
+      <GlassButtonGroup key={key ?? undefined} {...groupProps}>
+        {mappedChildren}
+      </GlassButtonGroup>
+    );
+  }
+
+  if (props.clustered) {
+    const {
+      orientation: _orientation,
+      size: _size,
+      material: _material,
+      surface: _surface,
+      tint: _tint,
+      disabled: _disabled,
+      loop: _loop,
+      tempo,
+      className,
+      ...divRest
+    } = groupProps;
+    return (
+      <div
+        key={key ?? undefined}
+        role="toolbar"
+        data-slot="button-group"
+        data-orientation={orientation}
+        data-glass-tempo={tempo}
+        className={cn(
+          "inline-flex shrink-0 gap-2",
+          orientation === "vertical"
+            ? "flex-col items-stretch"
+            : "items-center",
+          className,
+        )}
+        {...divRest}
+      >
+        {props.children}
+      </div>
+    );
+  }
+
+  return (
+    <GlassButtonGroup key={key ?? undefined} {...groupProps}>
+      <GlassGroupContext.Provider value={{ active: true, orientation }}>
+        <ButtonGroupContext.Provider
+          value={{ size, orientation, liquidGlass: true }}
+        >
+          {props.children}
+        </ButtonGroupContext.Provider>
+      </GlassGroupContext.Provider>
+    </GlassButtonGroup>
+  );
+}
+
+/**
+ * 全站多主题工具栏按钮组：
+ * - 液态玻璃主题下完整委托上游原版 GlassButtonGroup（单透镜共享、悬停微胀、相邻胶囊 COHESION 融合、图标文字 reveal 展开与下拉菜单连体）；
+ * - 其他主题渲染统一语义令牌的按钮组容器，支持嵌套聚类与横向/纵向排布。
+ */
+export function ButtonGroup(props: ButtonGroupProps) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const inParentToolbar = React.useContext(ButtonGroupBarContext);
+  const GlassButtonGroup = liquidGlass.active
+    ? liquidGlass.kit?.GlassButtonGroup
+    : undefined;
+
+  if (GlassButtonGroup) {
+    return renderGlassButtonGroupNode(props, GlassButtonGroup);
+  }
+
+  const {
+    children,
+    orientation = "horizontal",
+    size = "md",
+    material: _material,
+    surface: _surface,
+    tint: _tint,
+    disabled,
+    loop: _loop,
+    tempo: _tempo,
+    clustered = false,
+    className,
+    ...rest
+  } = props;
+  const vertical = orientation === "vertical";
+  const isClusterContainer =
+    clustered || hasNestedButtonGroupChild(children, undefined);
+
+  if (isClusterContainer) {
+    const clusterClasses = cn(
+      "inline-flex shrink-0 gap-2",
+      vertical ? "flex-col items-stretch" : "items-center",
+      className,
+    );
+    return (
+      <ButtonGroupBarContext.Provider value={true}>
+        {inParentToolbar ? (
+          <div
+            role="group"
+            data-slot="button-group"
+            data-orientation={orientation}
+            className={clusterClasses}
+            {...rest}
+          >
+            {children}
+          </div>
+        ) : (
+          <div
+            role="toolbar"
+            aria-orientation={orientation}
+            data-slot="button-group"
+            data-orientation={orientation}
+            className={clusterClasses}
+            {...rest}
+          >
+            {children}
+          </div>
+        )}
+      </ButtonGroupBarContext.Provider>
+    );
+  }
+
+  const groupClasses = cn(
+    "inline-flex w-fit shrink-0 items-center",
+    liquidGlass.active
+      ? "relative isolate rounded-full border border-black/10 bg-white/60 p-0.5 text-neutral-900 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-white/10 dark:text-white"
+      : "rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-card)] p-0.5 text-[var(--kf-fg)] shadow-[var(--kf-shadow-xs)]",
+    vertical ? "flex-col items-stretch gap-0.5" : "gap-0.5",
+    disabled && "pointer-events-none opacity-50",
+    className,
+  );
+
+  return (
+    <GlassGroupContext.Provider
+      value={{ active: liquidGlass.active, orientation }}
+    >
+      <ButtonGroupBarContext.Provider value={true}>
+        <ButtonGroupContext.Provider
+          value={{ size, orientation, liquidGlass: false }}
+        >
+          {inParentToolbar ? (
+            <div
+              role="group"
+              data-slot="button-group"
+              data-orientation={orientation}
+              data-glass-host={liquidGlass.active ? "" : undefined}
+              data-disabled={disabled ? "" : undefined}
+              className={groupClasses}
+              {...rest}
+            >
+              {children}
+            </div>
+          ) : (
+            <div
+              role="toolbar"
+              aria-orientation={orientation}
+              data-slot="button-group"
+              data-orientation={orientation}
+              data-glass-host={liquidGlass.active ? "" : undefined}
+              data-disabled={disabled ? "" : undefined}
+              className={groupClasses}
+              {...rest}
+            >
+              {children}
+            </div>
+          )}
+        </ButtonGroupContext.Provider>
+      </ButtonGroupBarContext.Provider>
+    </GlassGroupContext.Provider>
+  );
+}
+
+export interface ButtonGroupItemProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+  children?: React.ReactNode;
+  asChild?: boolean | undefined;
+  /** 图标项悬停或键盘聚焦时展开的说明文字（液态玻璃下驱动上游 GlassReveal + followGlass，非玻璃主题用作无障碍名称与提示）。 */
+  reveal?: string | undefined;
+}
+
+export function ButtonGroupItem({
+  children,
+  asChild = false,
+  reveal,
+  className,
+  type = "button",
+  ...rest
+}: ButtonGroupItemProps) {
+  const { size, liquidGlass: inGlassButtonGroup } =
+    React.useContext(ButtonGroupContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassButtonGroupItem =
+    inGlassButtonGroup && liquidGlass.active
+      ? liquidGlass.kit?.GlassButtonGroupItem
+      : undefined;
+
+  if (GlassButtonGroupItem) {
+    return (
+      <GlassButtonGroupItem
+        asChild={asChild}
+        {...(reveal !== undefined ? { reveal } : {})}
+        {...(className !== undefined ? { className } : {})}
+        type={type}
+        {...rest}
+      >
+        {children}
+      </GlassButtonGroupItem>
+    );
+  }
+
+  const classes = cn(
+    "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-[calc(var(--kf-radius-md)-2px)] font-medium whitespace-nowrap text-[var(--kf-fg)] transition-[background-color,color] duration-[var(--kf-duration-fast)] outline-none select-none hover:bg-[var(--kf-surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--kf-focus-ring)] disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-[var(--kf-selected)] aria-pressed:text-[var(--kf-primary)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
+    BUTTON_GROUP_ITEM_FALLBACK_SIZE[size],
+    className,
+  );
+  const resolvedAriaLabel = rest["aria-label"] ?? reveal;
+  const resolvedTitle = rest.title ?? reveal;
+
+  if (asChild) {
+    return (
+      <Slot.Root
+        data-slot="button-group-item"
+        className={classes}
+        {...(resolvedAriaLabel !== undefined
+          ? { "aria-label": resolvedAriaLabel }
+          : {})}
+        {...(resolvedTitle !== undefined ? { title: resolvedTitle } : {})}
+        {...rest}
+      >
+        {children}
+      </Slot.Root>
+    );
+  }
+
+  const showRevealText =
+    Boolean(reveal) &&
+    typeof className === "string" &&
+    className.includes("[--glass-open:1]");
+
+  return (
+    <button
+      type={type}
+      data-slot="button-group-item"
+      className={classes}
+      {...(resolvedAriaLabel !== undefined
+        ? { "aria-label": resolvedAriaLabel }
+        : {})}
+      {...(resolvedTitle !== undefined ? { title: resolvedTitle } : {})}
+      {...rest}
+    >
+      {children}
+      {showRevealText ? <span>{reveal}</span> : null}
+    </button>
+  );
+}
+
+export function ButtonGroupSeparator({
+  className,
+  orientation: orientationProp,
+  ...props
+}: React.ComponentProps<"span"> & {
+  orientation?: ButtonGroupOrientation | undefined;
+}) {
+  const { orientation, liquidGlass: inGlassButtonGroup } =
+    React.useContext(ButtonGroupContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassButtonGroupSeparator =
+    inGlassButtonGroup && liquidGlass.active
+      ? liquidGlass.kit?.GlassButtonGroupSeparator
+      : undefined;
+
+  if (GlassButtonGroupSeparator) {
+    return (
+      <GlassButtonGroupSeparator
+        {...(className !== undefined ? { className } : {})}
+      />
+    );
+  }
+
+  const resolvedOrientation =
+    orientationProp ?? (orientation === "vertical" ? "horizontal" : "vertical");
+
+  return (
+    <span
+      role="separator"
+      aria-orientation={resolvedOrientation}
+      data-slot="button-group-separator"
+      className={cn(
+        "shrink-0 bg-[var(--kf-border)]",
+        resolvedOrientation === "horizontal"
+          ? "mx-1 my-0.5 h-px w-auto self-stretch"
+          : "mx-0.5 h-4 w-px",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function ButtonGroupText({
+  children,
+  asChild = false,
+  className,
+  ...rest
+}: React.ComponentProps<"span"> & {
+  asChild?: boolean | undefined;
+}) {
+  const { size, liquidGlass: inGlassButtonGroup } =
+    React.useContext(ButtonGroupContext);
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassButtonGroupText =
+    inGlassButtonGroup && liquidGlass.active && !asChild
+      ? liquidGlass.kit?.GlassButtonGroupText
+      : undefined;
+
+  if (GlassButtonGroupText) {
+    return (
+      <GlassButtonGroupText
+        {...(className !== undefined ? { className } : {})}
+        {...rest}
+      >
+        {children}
+      </GlassButtonGroupText>
+    );
+  }
+
+  const classes = cn(
+    "inline-flex shrink-0 items-center justify-center font-medium text-[var(--kf-fg-muted)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
+    BUTTON_GROUP_ITEM_FALLBACK_SIZE[size],
+    className,
+  );
+
+  if (asChild) {
+    return (
+      <Slot.Root data-slot="button-group-text" className={classes} {...rest}>
+        {children}
+      </Slot.Root>
+    );
+  }
+
+  return (
+    <span data-slot="button-group-text" className={classes} {...rest}>
+      {children}
+    </span>
+  );
+}
+
 const CAPSULE_BUTTON_SIZES = new Set([
   "lg",
   "icon",
@@ -214,6 +716,7 @@ export function Button({
 }: ButtonProps) {
   const liquidGlass = useLiquidGlassRuntime();
   const { active: inGlassGroup } = React.useContext(GlassGroupContext);
+  const inPopupTriggerSlot = React.useContext(GlassPopupTriggerSlotContext);
   const activeGlassPopup = React.useContext(
     liquidGlass.kit?.GlassPopupContext ?? EMPTY_GLASS_POPUP_CONTEXT,
   );
@@ -222,6 +725,7 @@ export function Button({
     liquidGlass.active &&
       !asChild &&
       !inGlassGroup &&
+      inPopupTriggerSlot &&
       activeGlassPopup &&
       GlassPopupAnchor,
   );
@@ -390,7 +894,8 @@ export function SegmentedControl<T extends string = string>({
   className,
 }: SegmentedControlProps<T>) {
   const liquidGlass = useLiquidGlassRuntime();
-  const useGlassLens = liquidGlass.active;
+  const insideGlassSurface = useInsideGlassFloatingSurface();
+  const useGlassLens = liquidGlass.active && !insideGlassSurface;
   const GlassLayer = useGlassLens ? liquidGlass.kit?.GlassLayer : undefined;
   const GlassLens = useGlassLens ? liquidGlass.kit?.GlassLens : undefined;
 
@@ -405,6 +910,9 @@ export function SegmentedControl<T extends string = string>({
         "inline-flex shrink-0 flex-nowrap items-center gap-0.5 rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5",
         useGlassLens &&
           "relative isolate gap-1 rounded-full border-transparent bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70",
+        liquidGlass.active &&
+          insideGlassSurface &&
+          "rounded-full border-current/10 bg-current/8 p-0.5",
         className,
       )}
     >
