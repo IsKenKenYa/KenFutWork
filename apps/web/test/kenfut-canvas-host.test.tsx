@@ -3877,4 +3877,69 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     expect(activeStore.getState().document.styleLock).toBeUndefined();
     expect(screen.queryByTestId("style-lock-active-indicator")).toBeNull();
   });
+
+  it("液态玻璃模式下画布顶栏严禁玻璃套玻璃、分段切换单行不折行，并向画布工具栏与视图栏注入玻璃宿主", () => {
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    document.documentElement.setAttribute("data-kf-surface", "liquid");
+    const portalSlot = document.createElement("div");
+    document.body.appendChild(portalSlot);
+    const ws = createWsStub();
+    try {
+      render(
+        <KenFutCanvasHost
+          canvasId="canvas-liquid-check"
+          projectId="project-liquid"
+          revision="rev-lg-1"
+          accessToken="tok"
+          initialContent={createEmptyCanvasDocument({
+            id: "canvas-liquid-check",
+          })}
+          remoteSnapshot={null}
+          onRemoteSnapshotHandled={vi.fn()}
+          onRevisionChanged={vi.fn()}
+          onPrepareAssetOperation={vi.fn()}
+          ws={ws}
+          toolbarContainer={portalSlot}
+        />,
+      );
+
+      // 顶栏已挂载至外部插槽，且视图切换与辅助面板作为独立同级胶囊存在
+      const viewSwitch = within(portalSlot).getByRole("tablist", {
+        name: "工作区视图切换",
+      });
+      const toolsGroup = within(portalSlot).getByRole("group", {
+        name: "画布工具面板",
+      });
+      expect(viewSwitch.hasAttribute("data-glass-host")).toBe(true);
+      expect(viewSwitch.className).toContain("flex-nowrap");
+      expect(viewSwitch.className).not.toContain("flex-wrap");
+      expect(toolsGroup.hasAttribute("data-glass-host")).toBe(true);
+
+      // 点亮辅助按钮（variant="default"）后依然不得出现嵌套 data-glass-host
+      fireEvent.click(within(portalSlot).getByTestId("toggle-asset-library"));
+      expect(
+        portalSlot.querySelector("[data-glass-host] [data-glass-host]"),
+      ).toBeNull();
+
+      // @kenfut/canvas 左侧工具栏与底部视图控制栏自动承接宿主玻璃层
+      const host = screen.getByTestId("kenfut-canvas-host");
+      expect(
+        host.querySelector("[data-glass-host] [data-glass-host]"),
+      ).toBeNull();
+      expect(
+        screen
+          .getByRole("toolbar", { name: "画布节点工具栏" })
+          .hasAttribute("data-glass-host"),
+      ).toBe(true);
+      expect(
+        screen
+          .getByRole("toolbar", { name: "视图控制" })
+          .hasAttribute("data-glass-host"),
+      ).toBe(true);
+    } finally {
+      portalSlot.remove();
+      document.documentElement.removeAttribute("data-kf-pack");
+      document.documentElement.removeAttribute("data-kf-surface");
+    }
+  });
 });

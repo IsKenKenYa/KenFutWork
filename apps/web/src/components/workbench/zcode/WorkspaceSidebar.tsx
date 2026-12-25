@@ -52,6 +52,8 @@ import { Tabs, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import type { RemoteConnectionLogEntry } from "@zui/hooks/useRemoteConnectionLogs.js";
 import { useWorkspaceTaskLists } from "@zui/hooks/useWorkspaceTaskLists.js";
+import { GroupChatListSection } from "@zui/host/GroupChatListSection.js";
+import { WorkspaceGroupedTasksSection } from "@zui/host/WorkspaceGroupedTasksSection.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { CodeViewerSource } from "@zui/lib/codeViewer.js";
 import { setPendingSettingsSectionIntent } from "@zui/lib/settingsNavigation.js";
@@ -106,8 +108,6 @@ import {
 import { WorkspacePurposeSection } from "@zui/WorkspaceSidebar/WorkspacePurposeSection.js";
 import { WorkspaceSidebarFooter } from "@zui/WorkspaceSidebarFooter.js";
 import { WorkspaceTimelineTasksSection } from "@zui/WorkspaceTimelineTasksSection.js";
-import { GroupChatListSection } from "@zui/host/GroupChatListSection.js";
-import { WorkspaceGroupedTasksSection } from "@zui/host/WorkspaceGroupedTasksSection.js";
 import {
   Archive,
   Blocks,
@@ -859,8 +859,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     taskOrganizeBy === "project" &&
     projectWorkspaceTabs.length > 0;
   const areAllTaskGroupsExpanded =
-    purposeSectionPreferences.projectsExpanded &&
-    areAllWorkspaceGroupsExpanded;
+    purposeSectionPreferences.projectsExpanded && areAllWorkspaceGroupsExpanded;
   const toggleAllTaskGroupsPresentation =
     resolveSidebarTaskGroupTogglePresentation({
       current: {
@@ -938,6 +937,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   ]);
 
   useLayoutEffect(() => {
+    if (liquidGlassActive) {
+      return;
+    }
     const listNode = primaryTaskTabsListRef.current;
     if (!listNode) {
       return;
@@ -999,7 +1001,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       resizeObserver?.disconnect();
       window.removeEventListener("resize", scheduleUpdate);
     };
-  }, [activePrimaryTaskMode]);
+  }, [activePrimaryTaskMode, liquidGlassActive]);
 
   const archivedTasksActionLabel = intl.formatMessage({
     // 归档视图打开后按钮图标会切换为 X，之前 tooltip 仍固定显示“归档”，
@@ -1012,7 +1014,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   // 这里把 render prop 稳定在真正影响工具栏展示的状态上，避免消息流更新污染侧栏任务区。
   const workspaceTaskToolbar = useCallback(
     () => (
-      <div className="pl-2.5 pr-3">
+      <div className={cn("pl-2.5 pr-3", liquidGlassActive && "pt-2 pb-1")}>
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-1">
             <Tabs
@@ -1023,23 +1025,31 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                 id: "workspaceSidebar.organize",
               })}
             >
-              {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。 */}
+              {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。
+                  液态玻璃主题下交由上游 GlassLayer + GlassLens 驱动光学透镜滑块，不再退化为普通灰胶囊。 */}
               <TabsList
                 ref={primaryTaskTabsListRef}
-                disableGlass
-                className="relative h-7 w-fit overflow-hidden rounded-full bg-surface p-0.5 group-data-horizontal/tabs:h-7"
+                disableGlass={!liquidGlassActive}
+                className={cn(
+                  "relative h-7 w-fit rounded-full p-0.5 group-data-horizontal/tabs:h-7",
+                  liquidGlassActive
+                    ? "gap-0.5 overflow-visible"
+                    : "overflow-hidden bg-surface",
+                )}
               >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
-                  style={primaryTaskIndicatorStyle}
-                />
+                {!liquidGlassActive ? (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
+                    style={primaryTaskIndicatorStyle}
+                  />
+                ) : null}
                 <TabsTrigger
                   ref={(node) => {
                     primaryTaskTabTriggerRefs.current.workspace = node;
                   }}
                   value="workspace"
-                  className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
+                  className="relative z-10 h-6 min-h-0 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
                   <Folder aria-hidden="true" className="size-3 shrink-0" />
                   <span>
@@ -1053,7 +1063,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     primaryTaskTabTriggerRefs.current.grouped = node;
                   }}
                   value="grouped"
-                  className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
+                  className="relative z-10 h-6 min-h-0 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
                   <Hash aria-hidden="true" className="size-3 shrink-0" />
                   <span>
@@ -1068,7 +1078,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                       primaryTaskTabTriggerRefs.current.canvas = node;
                     }}
                     value="canvas"
-                    className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
+                    className="relative z-10 h-6 min-h-0 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                   >
                     <Palette aria-hidden="true" className="size-3 shrink-0" />
                     <span>
@@ -1228,6 +1238,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       handleToggleAllTaskGroups,
       handleWorkspaceTaskViewChange,
       intl,
+      liquidGlassActive,
       primaryTaskIndicatorStyle,
       showArchivedTasks,
       showTaskSortOptions,
@@ -1236,6 +1247,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       taskSortBy,
       taskViewMode,
       toggleAllTaskGroupsPresentation,
+      workbenchMode,
       workspaceTaskViewValue,
     ],
   );

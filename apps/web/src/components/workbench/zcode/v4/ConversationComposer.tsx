@@ -1,5 +1,7 @@
 // 已修改（KenFutWork）：透传 onSwitchMode / onSyncDefaultMode 给权限与执行方式菜单。
 /* oxlint-disable eslint(max-lines) -- composer 集中收口输入区 wiring（附件/草稿/历史/mention），拆分会打散收口粒度。 */
+
+import type { GroupChatSummary, GroupMember } from "@kenfutwork/shared";
 import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import type { ModelSelectionView } from "@zcode/services";
 import {
@@ -62,8 +64,18 @@ import {
   isCanvasSendToChatEvent,
 } from "@zui/host/canvasChatBridge.js";
 import { useExecutionModeController } from "@zui/host/ExecutionModeChip.js";
+import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
+import {
+  consumePendingDraftAgentRef,
+  setPendingDraftAgentRef,
+  useLocalAgentsPluginStatus,
+} from "@zui/host/localAgentsPluginState.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { LexicalChatInputHandle } from "@zui/LexicalChatInput.js";
+import {
+  fetchAgentConversations,
+  sendGroupChatMessage,
+} from "@zui/lib/agentDirectory.js";
 import {
   type ChatComposerAttachment,
   isImageChatComposerAttachment,
@@ -105,17 +117,6 @@ import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import type { ComposerMentionPrefill } from "@zui/store/zcodeSessionStoreTypes.js";
 import type { AttachmentPutFn } from "@zui/v4/composer/attachmentUpload.js";
 import { CodeCommentAttachmentChip } from "@zui/v4/composer/CodeCommentAttachmentChip.js";
-import type { GroupChatSummary, GroupMember } from "@kenfutwork/shared";
-import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
-import {
-  consumePendingDraftAgentRef,
-  setPendingDraftAgentRef,
-  useLocalAgentsPluginStatus,
-} from "@zui/host/localAgentsPluginState.js";
-import {
-  fetchAgentConversations,
-  sendGroupChatMessage,
-} from "@zui/lib/agentDirectory.js";
 import { ConversationBackgroundWorkTrigger } from "@zui/v4/composer/ConversationBackgroundWorkTrigger.js";
 import { ConversationSelectionReferenceChip } from "@zui/v4/composer/ConversationSelectionReferenceChip.js";
 import { removeCodeCommentPreview } from "@zui/v4/composer/codeCommentPreviewSync.js";
@@ -800,10 +801,7 @@ function ConversationComposerImpl({
       setSelectedMentionRefs((prev) =>
         prev.includes(member.agentRef) ? prev : [...prev, member.agentRef],
       );
-      const nextText = text.replace(
-        /@([^\s@]*)$/u,
-        `@${member.displayName} `,
-      );
+      const nextText = text.replace(/@([^\s@]*)$/u, `@${member.displayName} `);
       inputApiRef.current?.setText(nextText);
       updateText(nextText);
       updateComposerContent({ text: nextText });
@@ -2683,9 +2681,7 @@ function ConversationComposerImpl({
           sessionId={sessionId}
           draftMode={draftConfig?.mode}
           draftModeSource={composerDraft.modeSource}
-          planEnabled={
-            draftConfig?.planEnabled ?? snapshot?.config.planEnabled
-          }
+          planEnabled={draftConfig?.planEnabled ?? snapshot?.config.planEnabled}
           hasMessages={(snapshot?.rows.totalCount ?? 0) > 0}
           isGroupChat={Boolean(activeGroupChat)}
           selectedAgentRef={selectedAgentRef}
@@ -2785,7 +2781,7 @@ function ConversationComposerImpl({
           "chat-composer-input-surface w-full transition-[min-height]",
           contextHeader &&
             (liquidGlassActive
-              ? "rounded-[28px] border border-white/25 bg-white/35 backdrop-blur-md dark:border-white/12 dark:bg-white/[0.06]"
+              ? "rounded-[26px] border border-black/[0.07] bg-black/[0.03] p-0.5 dark:border-white/[0.1] dark:bg-white/[0.05]"
               : "rounded-2xl bg-surface shadow-xl/5"),
           // 录音时输入区顶上去（参考视频：占位变「开始说话」、输入区加高）
           voice?.recording && "min-h-32",

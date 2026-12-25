@@ -3,6 +3,8 @@
 import type { CanvasNode, CanvasStoreApi } from "@kenfut/canvas";
 import { Eye, EyeOff, FolderOpen, Layers, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Button, GlassGroup, useLiquidGlassRuntime } from "@/components/ui";
 import {
   CanvasFilesPanel,
   type CanvasFilesPanelProps,
@@ -108,8 +110,18 @@ function NodeLayersPanel({
   );
 }
 
+export interface CanvasInspectorProps
+  extends Omit<CanvasFilesPanelProps, "active"> {
+  /** 可选顶部工具栏右侧插槽：传入时将触发胶囊挂载到统一无碰撞顶栏。 */
+  triggerContainer?: HTMLElement | null | undefined;
+}
+
 /** 画布自己的图层与素材控件；与会话状态无关。 */
-export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
+export function CanvasInspector({
+  triggerContainer,
+  ...props
+}: CanvasInspectorProps) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const [tab, setTab] = useState<"layers" | "files" | null>(null);
   // 首次点开前不挂载隐藏的图层与素材面板，减少画布初始渲染开销；打开后保持挂载避免切换抖动。
   const [hasOpened, setHasOpened] = useState(false);
@@ -117,47 +129,81 @@ export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
     setHasOpened(true);
     setTab((current) => (current === next ? null : next));
   };
+
+  const triggerBar = (
+    <GlassGroup
+      aria-label="画布检查器"
+      className={
+        liquidGlassActive
+          ? "h-9 shrink-0 gap-0.5 px-1"
+          : "h-8 shrink-0 gap-0.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
+      }
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="图层"
+        aria-pressed={tab === "layers"}
+        aria-controls="canvas-inspector"
+        className={
+          liquidGlassActive
+            ? "size-7 rounded-full text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--kf-selected)] aria-pressed:text-foreground"
+            : "size-7 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+        }
+        onClick={() => toggleTab("layers")}
+      >
+        <Layers className="size-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="素材"
+        aria-pressed={tab === "files"}
+        aria-controls="canvas-inspector"
+        className={
+          liquidGlassActive
+            ? "size-7 rounded-full text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--kf-selected)] aria-pressed:text-foreground"
+            : "size-7 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+        }
+        onClick={() => toggleTab("files")}
+      >
+        <FolderOpen className="size-4" />
+      </Button>
+      {tab && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="收起"
+          className={
+            liquidGlassActive
+              ? "size-7 rounded-full text-muted-foreground hover:text-foreground"
+              : "size-7 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] text-muted-foreground hover:bg-accent hover:text-foreground"
+          }
+          onClick={() => setTab(null)}
+        >
+          <X className="size-4" />
+        </Button>
+      )}
+    </GlassGroup>
+  );
+
   return (
     <>
-      <div className="absolute top-3 right-3 z-20 flex gap-1 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-1 text-foreground shadow-[var(--kfc-shadow-float)]">
-        <button
-          type="button"
-          aria-label="图层"
-          aria-pressed={tab === "layers"}
-          aria-controls="canvas-inspector"
-          className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
-          onClick={() => toggleTab("layers")}
-        >
-          <Layers className="size-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="素材"
-          aria-pressed={tab === "files"}
-          aria-controls="canvas-inspector"
-          className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
-          onClick={() => toggleTab("files")}
-        >
-          <FolderOpen className="size-4" />
-        </button>
-        {tab && (
-          <button
-            type="button"
-            aria-label="收起"
-            className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-            onClick={() => setTab(null)}
-          >
-            <X className="size-4" />
-          </button>
-        )}
-      </div>
+      {triggerContainer ? (
+        createPortal(triggerBar, triggerContainer)
+      ) : (
+        <div className="absolute top-2.5 right-3 z-20">{triggerBar}</div>
+      )}
       {hasOpened ? (
         <aside
           id="canvas-inspector"
           aria-label={tab === "layers" ? "图层" : "素材"}
           hidden={tab === null}
           inert={tab === null}
-          className="absolute inset-y-0 right-0 z-10 flex w-72 max-w-[80vw] flex-col border-l-[length:var(--kfc-border-width,1px)] border-border bg-card pt-14 text-foreground shadow-[var(--kfc-shadow-float)] [&[hidden]]:hidden"
+          className="absolute inset-y-0 right-0 z-10 flex w-72 max-w-[80vw] flex-col border-l-[length:var(--kfc-border-width,1px)] border-border bg-card pt-[var(--kfc-host-floating-bar-top,56px)] text-foreground shadow-[var(--kfc-shadow-float)] [&[hidden]]:hidden"
         >
           <div
             hidden={tab !== "layers"}

@@ -20,6 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button, GlassGroup, useLiquidGlassRuntime } from "@/components/ui";
 import { PluginPanelButtons } from "@/lib/plugin-panels";
 import { useWebSocket } from "../hooks/use-websocket";
 import {
@@ -86,16 +87,44 @@ export function CanvasWorkspaceEditor({
   const isVisible = inlineHost ? inlineHost.isVisible : true;
   const inlineHostRef = useRef(inlineHost);
   inlineHostRef.current = inlineHost;
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const [canvasTheme, , followWorkbench, , hostTheme] = useKenFutCanvasTheme();
+  const [topBarElement, setTopBarElement] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const [centerToolbarSlot, setCenterToolbarSlot] =
+    useState<HTMLDivElement | null>(null);
+  const [trailingToolbarSlot, setTrailingToolbarSlot] =
+    useState<HTMLDivElement | null>(null);
+  const [topClearancePx, setTopClearancePx] = useState(36);
+
+  useEffect(() => {
+    if (!topBarElement) return;
+    const syncHeight = () => {
+      const next = Math.round(topBarElement.getBoundingClientRect().height);
+      if (next > 0) {
+        setTopClearancePx((prev) => (prev === next ? prev : next));
+      }
+    };
+    syncHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(syncHeight);
+    ro.observe(topBarElement);
+    return () => ro.disconnect();
+  }, [topBarElement]);
+
   const resolvedCanvasTheme = followWorkbench
     ? (hostTheme.basePreset ?? canvasTheme)
     : canvasTheme;
-  const hostCanvasThemeStyle = useMemo<CSSProperties | undefined>(
+  const hostCanvasThemeStyle = useMemo<CSSProperties>(
     () =>
-      followWorkbench
-        ? (canvasThemeTokensToCssVars(hostTheme.tokens) as CSSProperties)
-        : undefined,
-    [followWorkbench, hostTheme.tokens],
+      ({
+        ...(followWorkbench
+          ? canvasThemeTokensToCssVars(hostTheme.tokens)
+          : {}),
+        "--kfc-host-floating-bar-top": `${Math.max(56, topClearancePx + 20)}px`,
+      }) as CSSProperties,
+    [followWorkbench, hostTheme.tokens, topClearancePx],
   );
 
   useEffect(() => {
@@ -669,73 +698,115 @@ export function CanvasWorkspaceEditor({
       style={hostCanvasThemeStyle}
       className={
         isInline
-          ? "relative flex h-full w-full min-h-0 overflow-hidden bg-background text-foreground"
-          : "relative flex h-screen w-screen overflow-hidden bg-background text-foreground"
+          ? "@container/canvas-header relative flex h-full w-full min-h-0 overflow-hidden bg-background text-foreground"
+          : "@container/canvas-header relative flex h-screen w-screen overflow-hidden bg-background text-foreground"
       }
     >
-      <div className="absolute top-2.5 left-3 z-20 flex h-8 items-center gap-1.5">
-        <CanvasLogoMenu
-          accessToken={accessToken}
-          canvasId={canvasData.id}
-          onCanvasSync={handleCanvasSync}
-          prepareCanvas={prepareCanvasAssetOperation}
-          onNewCanvas={handleNewCanvas}
-          onDeleteCanvas={handleDeleteCanvas}
-          projectName={projectName}
-          hostActions={hostActions}
-        />
-        <EditableCanvasName
-          accessToken={accessToken}
-          canvas={canvasData}
-          onRenamed={handleCanvasRenamed}
-        />
-        <BrandKitSelector
-          accessToken={accessToken}
-          projectId={canvasData.projectId}
-          currentBrandKitId={brandKitId}
-          onBrandKitChange={handleBrandKitChange}
-          onManage={() => setBrandKitOpen(true)}
-        />
-        <PluginPanelButtons
-          mode="design"
-          accessToken={accessToken}
-          slot="canvas"
-          renderButton={(panel, open) => (
-            <button
-              key={panel.id}
-              type="button"
-              onClick={open}
-              title={`插件 ${panel.pluginId} 提供的面板`}
-              className="flex h-8 items-center gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-2.5 text-xs text-muted-foreground shadow-[var(--kfc-shadow-float)] transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <PanelsTopLeft className="h-3.5 w-3.5" />
-              {panel.title}
-            </button>
-          )}
-        />
-        <button
-          type="button"
-          data-testid="sync-folder-canvases"
-          disabled={syncingFolder}
-          onClick={() => void handleSyncFolderCanvases()}
-          title="扫描项目 .kenfutwork/canvases 目录并同步新画布"
-          aria-label="扫描本地画布"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-muted-foreground shadow-[var(--kfc-shadow-float)] transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
-        >
-          <FolderSync
+      <div
+        ref={setTopBarElement}
+        data-testid="canvas-top-bar"
+        className="pointer-events-none absolute inset-x-3 top-2.5 z-20 flex flex-wrap items-center justify-between gap-2"
+      >
+        <div className="pointer-events-auto order-1 flex min-w-0 max-w-full shrink items-center gap-2">
+          <GlassGroup
+            aria-label="画布文档"
             className={
-              syncingFolder ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"
+              liquidGlassActive
+                ? "h-9 min-w-0 shrink gap-0.5 px-1"
+                : "h-8 min-w-0 shrink gap-0.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 shadow-[var(--kfc-shadow-float)]"
             }
-          />
-        </button>
-        {folderSyncFeedback && (
-          <span
-            role="status"
-            className="flex h-8 items-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-2.5 text-xs text-foreground shadow-[var(--kfc-shadow-float)]"
           >
-            {folderSyncFeedback}
-          </span>
-        )}
+            <CanvasLogoMenu
+              accessToken={accessToken}
+              canvasId={canvasData.id}
+              onCanvasSync={handleCanvasSync}
+              prepareCanvas={prepareCanvasAssetOperation}
+              onNewCanvas={handleNewCanvas}
+              onDeleteCanvas={handleDeleteCanvas}
+              projectName={projectName}
+              hostActions={hostActions}
+              grouped
+            />
+            <EditableCanvasName
+              accessToken={accessToken}
+              canvas={canvasData}
+              onRenamed={handleCanvasRenamed}
+            />
+          </GlassGroup>
+          <BrandKitSelector
+            accessToken={accessToken}
+            projectId={canvasData.projectId}
+            currentBrandKitId={brandKitId}
+            onBrandKitChange={handleBrandKitChange}
+            onManage={() => setBrandKitOpen(true)}
+          />
+          <PluginPanelButtons
+            mode="design"
+            accessToken={accessToken}
+            slot="canvas"
+            renderButton={(panel, open) => (
+              <Button
+                key={panel.id}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={open}
+                title={`插件 ${panel.pluginId} 提供的面板`}
+                className={
+                  liquidGlassActive
+                    ? "h-9 shrink-0 gap-1.5 rounded-full px-3 text-xs text-foreground"
+                    : "h-8 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-2.5 text-xs text-muted-foreground shadow-[var(--kfc-shadow-float)] hover:bg-accent hover:text-foreground"
+                }
+              >
+                <PanelsTopLeft className="h-3.5 w-3.5" />
+                {panel.title}
+              </Button>
+            )}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            data-testid="sync-folder-canvases"
+            disabled={syncingFolder}
+            onClick={() => void handleSyncFolderCanvases()}
+            title="扫描项目 .kenfutwork/canvases 目录并同步新画布"
+            aria-label="扫描本地画布"
+            className={
+              liquidGlassActive
+                ? "size-9 shrink-0 rounded-full text-foreground"
+                : "size-8 shrink-0 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-muted-foreground shadow-[var(--kfc-shadow-float)] hover:bg-accent hover:text-foreground"
+            }
+          >
+            <FolderSync
+              className={
+                syncingFolder ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"
+              }
+            />
+          </Button>
+          {folderSyncFeedback && (
+            <span
+              role="status"
+              className={
+                liquidGlassActive
+                  ? "flex h-9 shrink-0 items-center rounded-full border border-border/60 bg-card/80 px-3 text-xs text-foreground backdrop-blur-md"
+                  : "flex h-8 shrink-0 items-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-2.5 text-xs text-foreground shadow-[var(--kfc-shadow-float)]"
+              }
+            >
+              {folderSyncFeedback}
+            </span>
+          )}
+        </div>
+        <div
+          ref={setCenterToolbarSlot}
+          data-testid="canvas-top-bar-center"
+          className="pointer-events-auto order-3 flex w-full min-w-0 flex-wrap items-center gap-2 @[960px]/canvas-header:order-2 @[960px]/canvas-header:w-auto @[960px]/canvas-header:justify-center"
+        />
+        <div
+          ref={setTrailingToolbarSlot}
+          data-testid="canvas-top-bar-trailing"
+          className="pointer-events-auto order-2 ml-auto flex shrink-0 items-center gap-2 @[960px]/canvas-header:order-3 @[960px]/canvas-header:ml-0"
+        />
       </div>
       <div className="relative min-w-0 flex-1 overflow-hidden">
         <KenFutCanvasHost
@@ -757,6 +828,8 @@ export function CanvasWorkspaceEditor({
           onSelectionChange={handleSelectionChange}
           sessionId={activeTaskId ?? undefined}
           brandKitId={brandKitId}
+          toolbarContainer={centerToolbarSlot}
+          topClearancePx={topClearancePx}
         />
         <CanvasInspector
           canvasId={canvasData.id}
@@ -766,6 +839,7 @@ export function CanvasWorkspaceEditor({
           accessToken={accessToken}
           onCanvasSync={handleCanvasSync}
           onRestoreAssets={handleRestoreCanvasAssets}
+          triggerContainer={trailingToolbarSlot}
         />
         {syncError && (
           <p

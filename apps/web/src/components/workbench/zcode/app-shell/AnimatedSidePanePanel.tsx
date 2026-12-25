@@ -14,6 +14,7 @@ import {
   horizontalListSortingStrategy,
   SortableContext,
 } from "@dnd-kit/sortable";
+import { GlassGroup, useLiquidGlassRuntime } from "@kenfutwork/ui";
 import type { IServiceAccessor } from "@zcode/services";
 import type {
   BrowserViewScreenshotSurfacePreparePayload,
@@ -517,6 +518,7 @@ export function AnimatedSidePanePanel({
   onSelectGitSource: (value: GitChangeSourceId) => void;
 }) {
   const { intl } = useZCodeIntl();
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const isOfficeMode = useIsOfficeMode();
   const developerToolsEnabled = useDeveloperToolsVisibility();
   const isDragCollapsible = !isVisible;
@@ -972,35 +974,74 @@ export function AnimatedSidePanePanel({
     : PanelLeftCloseIcon;
   const closeSidePaneButton =
     isVisible && onCloseSidePane ? (
-      <div className="flex shrink-0 items-center gap-0.5 [app-region:no-drag]">
-        {onToggleConversationPane ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-md"
-            data-testid="toggle-agent-pane"
-            aria-label={
-              isConversationPaneCollapsed
-                ? "展开对话面板"
-                : "收起对话，进入纯画布模式"
-            }
-            aria-pressed={isConversationPaneCollapsed}
-            title={
-              isConversationPaneCollapsed
-                ? "展开对话面板"
-                : "收起对话（纯画布）"
-            }
-            className="text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]"
-            onClick={onToggleConversationPane}
+      <div className="flex shrink-0 items-center gap-1.5 [app-region:no-drag]">
+        {liquidGlassActive ? (
+          <GlassGroup
+            aria-label="面板控制"
+            className="h-9 gap-0.5 px-1 [app-region:no-drag]"
           >
-            <ConversationPaneToggleIcon className="size-4" />
-          </Button>
-        ) : null}
-        <WorkspaceSidePaneToggleButton
-          isSidePaneOpen
-          onToggleSidePane={onCloseSidePane}
-          shortcutLabel={toggleSidePaneShortcutLabel}
-        />
+            {onToggleConversationPane ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                data-testid="toggle-agent-pane"
+                aria-label={
+                  isConversationPaneCollapsed
+                    ? "展开对话面板"
+                    : "收起对话，进入纯画布模式"
+                }
+                aria-pressed={isConversationPaneCollapsed}
+                title={
+                  isConversationPaneCollapsed
+                    ? "展开对话面板"
+                    : "收起对话（纯画布）"
+                }
+                className="size-7 rounded-full text-foreground [app-region:no-drag]"
+                onClick={onToggleConversationPane}
+              >
+                <ConversationPaneToggleIcon className="size-4" />
+              </Button>
+            ) : null}
+            <WorkspaceSidePaneToggleButton
+              isSidePaneOpen
+              onToggleSidePane={onCloseSidePane}
+              shortcutLabel={toggleSidePaneShortcutLabel}
+              className="size-7 rounded-full"
+            />
+          </GlassGroup>
+        ) : (
+          <div className="flex shrink-0 items-center gap-0.5 [app-region:no-drag]">
+            {onToggleConversationPane ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-md"
+                data-testid="toggle-agent-pane"
+                aria-label={
+                  isConversationPaneCollapsed
+                    ? "展开对话面板"
+                    : "收起对话，进入纯画布模式"
+                }
+                aria-pressed={isConversationPaneCollapsed}
+                title={
+                  isConversationPaneCollapsed
+                    ? "展开对话面板"
+                    : "收起对话（纯画布）"
+                }
+                className="text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]"
+                onClick={onToggleConversationPane}
+              >
+                <ConversationPaneToggleIcon className="size-4" />
+              </Button>
+            ) : null}
+            <WorkspaceSidePaneToggleButton
+              isSidePaneOpen
+              onToggleSidePane={onCloseSidePane}
+              shortcutLabel={toggleSidePaneShortcutLabel}
+            />
+          </div>
+        )}
         {showWindowControls ? <DesktopWindowControls /> : null}
       </div>
     ) : null;
@@ -1154,7 +1195,8 @@ export function AnimatedSidePanePanel({
                   disableGlass
                   style={captionControlsStyle}
                   className={cn(
-                    "flex justify-start w-full rounded-none p-0 border-0 border-b border-border/50 bg-transparent shadow-none !h-12 overflow-hidden",
+                    "flex justify-start w-full rounded-none p-0 border-0 border-b border-border/50 bg-transparent shadow-none !h-12",
+                    liquidGlassActive ? "overflow-visible" : "overflow-hidden",
                     // 独立面板将标签栏移至窗口顶部，需补充窗口拖拽区域；标签和按钮仍处理自身交互。
                     hasDesktopTitlebar &&
                       "[app-region:drag] [&_button]:[app-region:no-drag] [&_[data-side-pane-tab-id]]:[app-region:no-drag]",

@@ -327,6 +327,11 @@ function V4ComposerModeSwitchImpl({
   const ModeIcon = currentMode
     ? (executionModeIcons[currentMode.id] ?? WorkflowIcon)
     : null;
+  const TriggerIcon =
+    ModeIcon ?? (tier ? permissionTierIcons[tier] : WorkflowIcon);
+  const modeSummaryLabel = currentMode
+    ? `${currentMode.label} · ${selectedLabel}`
+    : selectedLabel;
   return (
     <div className="flex min-w-0 items-center gap-1">
       <DropdownMenu
@@ -334,7 +339,7 @@ function V4ComposerModeSwitchImpl({
         onOpenChange={(open) => onConfigPickerOpenChange("mode", open)}
       >
         <ControlHintTooltip
-          title={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
+          title={`${intl.formatMessage({ id: "chat.toolbar.mode.label" })}：${modeSummaryLabel}`}
           shortcut={modeShortcutLabel}
           open={activeConfigPicker === "mode" ? false : undefined}
         >
@@ -349,22 +354,28 @@ function V4ComposerModeSwitchImpl({
               data-agent-ref={effectiveAgentRef}
               aria-label={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
               className={cn(
-                "group/mode h-7 gap-1 rounded-lg px-2 text-ui-base",
+                "group/mode h-7 gap-1 rounded-lg px-2 text-ui-base data-[composer-compact=true]:size-7 data-[composer-compact=true]:justify-center data-[composer-compact=true]:gap-0 data-[composer-compact=true]:px-0",
                 tier === "full-access" &&
                   "text-warning hover:text-warning aria-expanded:text-warning",
               )}
             >
-              <span className="flex min-w-0 items-center gap-1">
-                {ModeIcon && currentMode ? (
+              <span className="flex min-w-0 items-center gap-1 group-data-[composer-compact=true]/mode:gap-0">
+                <TriggerIcon className="size-3.5 shrink-0" />
+                {currentMode ? (
                   <>
-                    <ModeIcon className="size-3.5 shrink-0" />
-                    <span>{currentMode.label}</span>
-                    <span>·</span>
+                    <span className="whitespace-nowrap group-data-[composer-compact=true]/mode:hidden">
+                      {currentMode.label}
+                    </span>
+                    <span className="group-data-[composer-compact=true]/mode:hidden">
+                      ·
+                    </span>
                   </>
                 ) : null}
-                <span className="min-w-0 truncate">{selectedLabel}</span>
+                <span className="min-w-0 truncate group-data-[composer-compact=true]/mode:hidden">
+                  {selectedLabel}
+                </span>
               </span>
-              <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle" />
+              <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle group-data-[composer-compact=true]/mode:hidden" />
             </Button>
           </DropdownMenuTrigger>
         </ControlHintTooltip>

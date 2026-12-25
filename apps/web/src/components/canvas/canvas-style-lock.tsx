@@ -188,7 +188,7 @@ export function CanvasStyleLockPanel(props: CanvasStyleLockPanelProps) {
       padding="none"
       className={
         open
-          ? "absolute top-[52px] right-3 bottom-3 z-30 flex w-[360px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 bg-card/95 shadow-lg backdrop-blur-md"
+          ? "absolute top-[var(--kfc-floating-bar-top,52px)] right-3 bottom-3 z-30 flex w-[360px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 bg-card/95 shadow-lg backdrop-blur-md"
           : "hidden"
       }
     >

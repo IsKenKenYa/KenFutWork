@@ -14,6 +14,7 @@ import {
 import { useCallback, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
 import {
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -21,7 +22,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  useLiquidGlassRuntime,
+} from "@/components/ui";
 import { exportCanvasAssets, restoreCanvasAssets } from "@/lib/server-api";
 import type { KenFutCanvasHostActions } from "./canvas/kenfut-canvas-host";
 
@@ -36,6 +38,8 @@ interface CanvasLogoMenuProps {
   /** 项目名——导出画布时用作文件名（缺省回落到 canvas）。 */
   projectName?: string | undefined;
   hostActions: KenFutCanvasHostActions | null;
+  /** 置于共享顶部玻璃胶囊内时去掉自身外框，避免玻璃套玻璃。 */
+  grouped?: boolean | undefined;
 }
 
 export function CanvasLogoMenu({
@@ -47,8 +51,10 @@ export function CanvasLogoMenu({
   onDeleteCanvas,
   projectName,
   hostActions,
+  grouped = false,
 }: CanvasLogoMenuProps) {
   const { error: toastError } = useToast();
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -133,11 +139,24 @@ export function CanvasLogoMenu({
           if (!open) setConfirmingDelete(false);
         }}
       >
-        <DropdownMenuTrigger
-          className="flex size-8 cursor-pointer items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-foreground shadow-[var(--kfc-shadow-float)] outline-none transition-colors hover:bg-accent"
-          aria-label="菜单"
-        >
-          <Menu className="size-4" />
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant={grouped ? "ghost" : "outline"}
+            size="icon-sm"
+            aria-label="菜单"
+            className={
+              grouped
+                ? liquidGlassActive
+                  ? "size-7 shrink-0 rounded-full text-foreground"
+                  : "size-7 shrink-0 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] text-foreground hover:bg-accent"
+                : liquidGlassActive
+                  ? "size-9 shrink-0 rounded-full text-foreground"
+                  : "size-8 shrink-0 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-foreground shadow-[var(--kfc-shadow-float)] hover:bg-accent"
+            }
+          >
+            <Menu className="size-4" />
+          </Button>
         </DropdownMenuTrigger>
 
         <DropdownMenuContent align="start" sideOffset={6} className="w-56">

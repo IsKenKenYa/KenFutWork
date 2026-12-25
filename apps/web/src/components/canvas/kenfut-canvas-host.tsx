@@ -3,6 +3,7 @@
 import "@kenfut/canvas/styles.css";
 
 import {
+  type CanvasGlassChromeRenderer,
   type CanvasNode,
   type CanvasStoreApi,
   canvasThemeTokensToCssVars,
@@ -30,13 +31,17 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import {
   Badge,
   Button,
+  GlassGroup,
+  LiquidGlassSurfaceOverlay,
   SegmentedControl,
   type SegmentedControlOption,
   Surface,
+  useLiquidGlassRuntime,
 } from "@/components/ui";
 import { useCanvasGenerationJobs } from "../../hooks/use-canvas-generation-jobs";
 import type { WebSocketHandle } from "../../hooks/use-websocket";
@@ -128,6 +133,10 @@ export interface KenFutCanvasHostProps {
   onSelectionChange?: ((elements: CanvasSelectedElement[]) => void) | undefined;
   sessionId?: string | undefined;
   brandKitId?: string | null | undefined;
+  /** 可选顶部工具栏中段插槽：传入时将视图切换与辅助面板组挂载到宿主统一顶栏，消除窄屏重叠。 */
+  toolbarContainer?: HTMLElement | null | undefined;
+  /** 宿主统一顶栏高度（px），用于动态让位节点悬浮条与提示条。 */
+  topClearancePx?: number | undefined;
 }
 
 /**
@@ -153,8 +162,11 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     onSelectionChange,
     sessionId,
     brandKitId,
+    toolbarContainer,
+    topClearancePx,
   } = props;
 
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const containerRef = useRef<HTMLElement>(null);
   const [
     canvasTheme,
@@ -556,51 +568,60 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   const resolvedCanvasTheme = followWorkbench
     ? (hostTheme.basePreset ?? canvasTheme)
     : canvasTheme;
+  const enableCanvasGlass = liquidGlassActive && followWorkbench;
 
+  const renderGlassChrome = useMemo<CanvasGlassChromeRenderer | undefined>(
+    () =>
+      enableCanvasGlass
+        ? (opts) => (
+            <LiquidGlassSurfaceOverlay
+              surface={opts?.surface ?? "hybrid"}
+              floating={opts?.floating ?? true}
+              swell={opts?.swell ?? false}
+              pull={opts?.pull ?? false}
+            />
+          )
+        : undefined,
+    [enableCanvasGlass],
+  );
+
+  const floatingBarTopPx = Math.max(56, (topClearancePx ?? 36) + 20);
   const hostCanvasLayoutStyle = useMemo(
     () =>
       ({
         ...(followWorkbench
           ? canvasThemeTokensToCssVars(hostTheme.tokens)
           : {}),
-        "--kfc-floating-bar-top": "56px",
-        "--kfc-notice-top": "104px",
+        "--kfc-floating-bar-top": `${floatingBarTopPx}px`,
+        "--kfc-notice-top": `${floatingBarTopPx + 48}px`,
         "--kfc-inspector-dock-bottom": "64px",
       }) as CSSProperties,
-    [followWorkbench, hostTheme.tokens],
+    [floatingBarTopPx, followWorkbench, hostTheme.tokens],
   );
 
-  return (
-    <section
-      ref={containerRef}
-      aria-label="画布工作区"
-      data-testid="kenfut-canvas-host"
-      data-kfc-theme={resolvedCanvasTheme}
-      data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
-      data-kfc-host-linked={followWorkbench ? "true" : undefined}
-      data-kfc-surface={followWorkbench ? hostTheme.surface : undefined}
-      style={hostCanvasLayoutStyle}
-      className="relative h-full w-full overflow-hidden bg-background text-foreground"
-      onDragOver={(event) => {
-        if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
-      }}
-      onDrop={(event) => {
-        void handleDrop(event);
-      }}
-    >
-      <Surface
-        variant="glass"
-        padding="none"
-        className="absolute top-2.5 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
+  const toolbarItems = (
+    <>
+      <SegmentedControl<CanvasViewMode>
+        ariaLabel="工作区视图切换"
+        size="sm"
+        value={viewMode}
+        onValueChange={setViewMode}
+        options={VIEW_MODE_OPTIONS}
+        {...(liquidGlassActive
+          ? {}
+          : {
+              className:
+                "h-8 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)] [&_[data-slot=segmented-control-item]]:h-7 [&_[data-slot=segmented-control-item]]:rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]",
+            })}
+      />
+      <GlassGroup
+        aria-label="画布工具面板"
+        className={
+          liquidGlassActive
+            ? "h-9 shrink-0 gap-0.5 px-1"
+            : "h-8 shrink-0 gap-0.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
+        }
       >
-        <SegmentedControl<CanvasViewMode>
-          ariaLabel="工作区视图切换"
-          value={viewMode}
-          onValueChange={setViewMode}
-          options={VIEW_MODE_OPTIONS}
-          className="border-0 bg-transparent p-0 shadow-none backdrop-blur-none [&_[data-slot=segmented-control-item]]:rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
-        />
-        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border/70" />
         <Button
           type="button"
           size="sm"
@@ -619,8 +640,12 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           }
           className={
             assetLibraryOpen
-              ? "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
-              : "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+              ? liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
+              : liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
           }
         >
           <Library className="h-3.5 w-3.5" />
@@ -628,7 +653,11 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           <Badge
             variant={assetLibraryOpen ? "outline" : "secondary"}
             size="sm"
-            className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
+            className={
+              liquidGlassActive
+                ? "rounded-full"
+                : "rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
+            }
           >
             {mediaAssetCount}
           </Badge>
@@ -651,8 +680,12 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           }
           className={
             storyboardOpen
-              ? "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
-              : "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+              ? liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
+              : liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
           }
         >
           <Clapperboard className="h-3.5 w-3.5" />
@@ -676,8 +709,12 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           }
           className={
             styleLockOpen
-              ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
-              : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+              ? liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium"
+                : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
+              : liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
           }
         >
           <Palette className="h-3.5 w-3.5" />
@@ -693,7 +730,38 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
             </>
           )}
         </Button>
-      </Surface>
+      </GlassGroup>
+    </>
+  );
+
+  return (
+    <section
+      ref={containerRef}
+      aria-label="画布工作区"
+      data-testid="kenfut-canvas-host"
+      data-kfc-theme={resolvedCanvasTheme}
+      data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
+      data-kfc-host-linked={followWorkbench ? "true" : undefined}
+      data-kfc-surface={followWorkbench ? hostTheme.surface : undefined}
+      style={hostCanvasLayoutStyle}
+      className="relative h-full w-full overflow-hidden bg-background text-foreground"
+      onDragOver={(event) => {
+        if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        void handleDrop(event);
+      }}
+    >
+      {toolbarContainer ? (
+        createPortal(toolbarItems, toolbarContainer)
+      ) : (
+        <div
+          data-testid="canvas-view-toolbar"
+          className="absolute top-2.5 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2"
+        >
+          {toolbarItems}
+        </div>
+      )}
 
       <CanvasAssetLibrary
         store={store}
@@ -744,6 +812,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           }}
           onThemeChange={setCanvasTheme}
           onAddNode={(type, position) => void addCanvasNode(type, position)}
+          {...(renderGlassChrome ? { renderGlassChrome } : {})}
           {...(onSendToChat ? { onSendToChat } : {})}
           {...(previsNodeCard ? { nodeTypes: previsNodeCard } : {})}
           onSelectionChange={handleCanvasSelectionChange}

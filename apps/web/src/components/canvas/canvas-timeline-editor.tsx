@@ -779,7 +779,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
   return (
     <div
       data-testid="canvas-timeline-editor"
-      className="flex h-full w-full flex-col overflow-hidden bg-background pt-14 text-foreground"
+      className="flex h-full w-full flex-col overflow-hidden bg-background pt-[var(--kfc-floating-bar-top,56px)] text-foreground"
     >
       <Surface
         variant="default"

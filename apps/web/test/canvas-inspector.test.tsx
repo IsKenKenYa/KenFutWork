@@ -64,3 +64,37 @@ test("图层与素材在画布控件中独立切换，保持原资源恢复入�
   fireEvent.click(view.getByRole("button", { name: "收起" }));
   expect(view.queryByRole("complementary")).toBeNull();
 });
+
+test("CanvasInspector 在液态玻璃模式下用单层 GlassGroup 承载触发按钮，并支持挂载到外部顶栏插槽", () => {
+  document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+  document.documentElement.setAttribute("data-kf-surface", "liquid");
+  const slot = document.createElement("div");
+  document.body.appendChild(slot);
+  try {
+    const store = createCanvasStore({
+      initialDocument: createEmptyCanvasDocument({ id: "canvas-glass" }),
+    });
+    const view = render(
+      <CanvasInspector
+        canvasId="canvas-glass"
+        store={store}
+        accessToken={null}
+        prepareCanvasAssetOperation={async () => "rev-1"}
+        onCanvasSync={async () => {}}
+        onRestoreAssets={async () => {}}
+        triggerContainer={slot}
+      />,
+    );
+    const group = slot.querySelector<HTMLElement>('[data-slot="glass-group"]');
+    expect(group).toBeTruthy();
+    expect(group?.hasAttribute("data-glass-host")).toBe(true);
+    // 玻璃分组内按钮不得重复嵌套 data-glass-host
+    expect(group?.querySelector("[data-glass-host]")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "图层" }));
+    expect(view.getByRole("complementary", { name: "图层" })).toBeTruthy();
+  } finally {
+    slot.remove();
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+  }
+});
