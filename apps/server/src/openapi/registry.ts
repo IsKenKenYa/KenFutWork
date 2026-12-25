@@ -17,6 +17,8 @@ import {
   agentSessionBranchRenameResponseSchema,
   agentSessionBranchTreeResponseSchema,
   agentSubagentListResponseSchema,
+  appearanceWallpaperUploadRequestSchema,
+  appearanceWallpaperUploadResponseSchema,
   assetSignedUrlResponseSchema,
   brandKitAssetCreateRequestSchema,
   brandKitAssetResponseSchema,
@@ -327,6 +329,7 @@ import {
   pluginInstallResponseSchema,
   pluginMarketListResponseSchema,
   pluginMarketSourcesResponseSchema,
+  pluginThemesResponseSchema,
   pluginToggleRequestSchema,
   pluginToggleResponseSchema,
   projectCreateRequestSchema,
@@ -3178,7 +3181,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: pluginMarketListResponseSchema,
     summary: "列出本机插件目录与安装状态",
     description:
-      "返回真实系统能力、随发行包及本机安装清单；installed与enabled独立，scope表示Code/Design/共享作用域，ui合并清单及运行时贡献且同键运行时优先。停用仍为已安装，未安装或未启用不提供运行面板入口。cards是插件声明的纯数据工具卡片，只对已启用条目返回，键值行按实例设置里的治理上限裁剪。",
+      "返回真实系统能力、随发行包及本机安装清单；installed与enabled独立，scope表示Code/Design/共享作用域，ui合并清单及运行时贡献且同键运行时优先。停用仍为已安装，未安装或未启用不提供运行面板入口。cards是插件声明的纯数据工具卡片，只对已启用条目返回，键值行按实例设置里的治理上限裁剪；themes为已启用插件声明的主题包清单。",
+  },
+  {
+    method: "get",
+    path: "/api/plugins/themes",
+    tag: "plugins",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: pluginThemesResponseSchema,
+    summary: "列出已启用插件贡献的主题包",
+    description:
+      "汇总所有已安装且处于启用状态的插件通过 kenfutwork.themes 声明并校验通过的主题包（附带 pluginId 与 pluginName），供客户端启动时自动注册进全局主题引擎。已停用或未安装插件的主题包不会出现在响应中。",
   },
   {
     method: "get",
@@ -3936,6 +3950,39 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "更新实例设置",
     description:
       "仅更新送来的实例设置字段，未配置默认模型也可保存其他设置。appearance 支持按子维度局部合并更新五维外观、布局变体、画布联动与自定义主题列表，校验色值与 CSS 变量名安全边界。modelDefaults 使用规范化的 providerId 与 modelId 精确引用；approval 独立选择当前启用的聊天模型，null 表示人工审批，旧记录缺省为 null，不硬编码供应商或默认模型；仅当权限档为 auto-review（自动审查）时 approval 为 null 才回退当前聊天模型。手动候选非空且不重复，必须属于当前实例可用的对应能力目录，Flow 连接不能作为候选。结构错误返回 400 invalid_request，候选不可用返回 400 invalid_model；数据库写入失败整个 patch 回滚。压缩保留目标按窗口已知/未知分别设置，自动与手动维护共用。模型流无输出阈值由实例设置优先于env解析，仅计真实模型请求，0表示关闭。MCP 页面容量与数量由实例设置优先于 env 解析；新结果与新打开页面使用最新值，达到打开数量上限时保留已有页面。Harness 孤儿等待时间、单批回收数量、周期回收间隔、完整请求状态捕获开关、模型主循环轮次上限及震荡告警和停止阈值均由实例设置优先于 env 解析。subagentModelOverrides 按子代理名称设置模型及推理级别。",
+  },
+  {
+    method: "get",
+    path: "/api/instance/settings/wallpaper",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    binaryResponse: "image/*",
+    summary: "读取当前实例自定义壁纸图片",
+    description:
+      "返回当前本地实例已上传并持久化落盘的自定义壁纸图片二进制流（PNG/JPEG/WebP/GIF），支持 ETag 与 If-None-Match 304 缓存命中；尚未上传自定义壁纸时返回 404。",
+  },
+  {
+    method: "post",
+    path: "/api/instance/settings/wallpaper",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: appearanceWallpaperUploadRequestSchema,
+    responseSchema: appearanceWallpaperUploadResponseSchema,
+    summary: "上传当前实例自定义壁纸图片",
+    description:
+      "校验 Base64 图片格式、文件魔数与 8 MB 体积上限后原子写入实例数据目录，返回带内容哈希版本的站内相对访问路径（/api/instance/settings/wallpaper?v=...），供外观配置跨浏览器与多端复用。",
+  },
+  {
+    method: "delete",
+    path: "/api/instance/settings/wallpaper",
+    tag: "settings",
+    auth: "local",
+    successStatus: 204,
+    summary: "删除当前实例自定义壁纸图片",
+    description:
+      "移除当前本地实例在服务端落盘保存的自定义壁纸图片文件；文件不存在时幂等返回 204。",
   },
   // ---- skills.ts（技能；含实例安装态）----
   {

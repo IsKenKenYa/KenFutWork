@@ -24,6 +24,7 @@ import {
   type PluginBundleManifest,
   type PluginExportArtifact,
   type PluginMarketEntry,
+  type PluginThemeContribution,
   type PluginUiSlot,
 } from "@kenfutwork/shared";
 import { z } from "zod";
@@ -397,6 +398,8 @@ export interface PluginRegistryService {
     url: string;
     icon: string | null;
   }>;
+  /** 已启用插件通过 kenfutwork.themes 贡献的主题包。 */
+  listThemes(): Promise<PluginThemeContribution[]>;
   /** 路由派发：找不到（未启用/未注册/路径不匹配）返回 undefined。 */
   dispatchRoute(input: {
     pluginId: string;
@@ -519,6 +522,7 @@ function manifestOrPlaceholder(
       hasClientUi: false,
       ui: [],
       cards: [],
+      themes: [],
       assets: false,
       icon: null,
       lifecycleScripts: [],
@@ -1394,6 +1398,7 @@ export function createPluginRegistryService(
         // 系统插件不带 UI 入口（它们本来就有专门的界面）
         ui: [],
         cards: [],
+        themes: [],
       }));
 
       for (const record of state.installed) {
@@ -1443,6 +1448,8 @@ export function createPluginRegistryService(
           cards: record.enabled
             ? truncatePluginCards(record.manifest.cards, limits)
             : [],
+          // 停用即收回主题包（与 UI/卡片同口径）
+          themes: record.enabled ? record.manifest.themes : [],
         });
       }
 
@@ -1466,6 +1473,7 @@ export function createPluginRegistryService(
           scope: bundle.manifest.scope,
           ui: [],
           cards: [],
+          themes: [],
         });
       }
       return entries;
@@ -1541,6 +1549,25 @@ export function createPluginRegistryService(
 
     listUiEntries() {
       return contributions.ui.map((item) => ({ ...item }));
+    },
+
+    async listThemes() {
+      const state = await readState();
+      const seen = new Set<string>();
+      const out: PluginThemeContribution[] = [];
+      for (const record of state.installed) {
+        if (!record.enabled) continue;
+        for (const theme of record.manifest.themes) {
+          if (seen.has(theme.id)) continue;
+          seen.add(theme.id);
+          out.push({
+            ...theme,
+            pluginId: record.id,
+            pluginName: record.manifest.title ?? record.name,
+          });
+        }
+      }
+      return out;
     },
 
     async readAsset({ pluginId, relativePath }) {

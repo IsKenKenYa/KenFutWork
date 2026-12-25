@@ -12,6 +12,7 @@ import {
   pluginInstallRequestSchema,
   pluginInstallResponseSchema,
   pluginMarketSourcesResponseSchema,
+  pluginThemesResponseSchema,
   pluginToggleResponseSchema,
   sandboxPluginBundleListResponseSchema,
   sandboxPluginInstallRequestSchema,
@@ -228,6 +229,13 @@ export async function registerPluginRoutes(
         maxValueCharacters: settings.pluginCardFieldValueMaxChars,
       }),
     });
+  });
+
+  app.get("/api/plugins/themes", async (request, reply) => {
+    const user = await options.localAccess.authenticate(request);
+    if (!user) return sendUnauthenticated(reply);
+    const themes = await options.registry.listThemes();
+    return reply.code(200).send(pluginThemesResponseSchema.parse({ themes }));
   });
 
   // GET /api/plugins/market-sources — 外部市场源快照（Claude Code / Pi / DSH）

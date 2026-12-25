@@ -1,4 +1,6 @@
 import {
+  appearanceWallpaperUploadRequestSchema,
+  appearanceWallpaperUploadResponseSchema,
   applicationErrorResponseSchema,
   instanceSettingsResponseSchema,
   instanceSettingsUpdateRequestSchema,
@@ -13,6 +15,11 @@ import {
   type SettingsService,
   SettingsServiceError,
 } from "../features/settings/settings-service.js";
+import {
+  createWallpaperStorageService,
+  WallpaperStorageError,
+  type WallpaperStorageService,
+} from "../features/settings/wallpaper-storage.js";
 import { describeZodIssues, isZodError } from "./zod-error.js";
 
 export async function registerSettingsRoutes(
@@ -22,8 +29,11 @@ export async function registerSettingsRoutes(
     localInstance: LocalInstanceService;
     settingsService: SettingsService;
     modelCatalog: Pick<ModelCatalogService, "validateSpecifier">;
+    wallpaperStorage?: WallpaperStorageService | undefined;
   },
 ) {
+  const wallpaperStorage =
+    options.wallpaperStorage ?? createWallpaperStorageService();
   app.get("/api/instance/settings", async (request, reply) => {
     try {
       const actor = await options.localAccess.authenticate(request);
@@ -72,6 +82,65 @@ export async function registerSettingsRoutes(
       return sendSettingsError(error, reply);
     }
   });
+
+  app.get("/api/instance/settings/wallpaper", async (request, reply) => {
+    try {
+      const actor = await options.localAccess.authenticate(request);
+      if (!actor) return sendUnauthorized(reply);
+      const { instanceId } = await options.localInstance.resolve(actor);
+      const stored = await wallpaperStorage.read(instanceId);
+      if (!stored) {
+        return reply.code(404).send(
+          applicationErrorResponseSchema.parse({
+            error: { code: "invalid_request", message: "尚未上传自定义壁纸。" },
+          }),
+        );
+      }
+      if (request.headers["if-none-match"] === stored.etag) {
+        return reply.code(304).send();
+      }
+      return reply
+        .code(200)
+        .header("content-type", stored.contentType)
+        .header("etag", stored.etag)
+        .header("cache-control", "private, max-age=31536000, immutable")
+        .send(stored.content);
+    } catch (error) {
+      return sendSettingsError(error, reply);
+    }
+  });
+
+  app.post("/api/instance/settings/wallpaper", async (request, reply) => {
+    try {
+      const actor = await options.localAccess.authenticate(request);
+      if (!actor) return sendUnauthorized(reply);
+      const { instanceId } = await options.localInstance.resolve(actor);
+      const payload = appearanceWallpaperUploadRequestSchema.parse(
+        request.body,
+      );
+      const saved = await wallpaperStorage.saveFromDataUrl(
+        instanceId,
+        payload.dataUrl,
+      );
+      return reply
+        .code(200)
+        .send(appearanceWallpaperUploadResponseSchema.parse(saved));
+    } catch (error) {
+      return sendSettingsError(error, reply);
+    }
+  });
+
+  app.delete("/api/instance/settings/wallpaper", async (request, reply) => {
+    try {
+      const actor = await options.localAccess.authenticate(request);
+      if (!actor) return sendUnauthorized(reply);
+      const { instanceId } = await options.localInstance.resolve(actor);
+      await wallpaperStorage.remove(instanceId);
+      return reply.code(204).send();
+    } catch (error) {
+      return sendSettingsError(error, reply);
+    }
+  });
 }
 
 function sendUnauthorized(reply: FastifyReply) {
@@ -85,7 +154,8 @@ function sendUnauthorized(reply: FastifyReply) {
 function sendSettingsError(error: unknown, reply: FastifyReply) {
   if (
     error instanceof SettingsServiceError ||
-    error instanceof LocalInstanceError
+    error instanceof LocalInstanceError ||
+    error instanceof WallpaperStorageError
   ) {
     return reply.code(error.statusCode).send(
       applicationErrorResponseSchema.parse({

@@ -85,6 +85,11 @@ export const CAPABILITY_BINDINGS: readonly CapabilityBinding[] = [
     supported: true,
   },
   {
+    capability: "themes",
+    serviceKey: "plugins",
+    supported: true,
+  },
+  {
     capability: "storage",
     serviceKey: "plugins",
     supported: true,
