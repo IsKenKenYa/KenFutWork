@@ -5,6 +5,7 @@ import "@kenfut/canvas/styles.css";
 import {
   type CanvasGlassChromeRenderer,
   type CanvasNode,
+  type CanvasSelectProps,
   type CanvasSelectRenderer,
   type CanvasStoreApi,
   canvasThemeTokensToCssVars,
@@ -144,6 +145,141 @@ export interface KenFutCanvasHostProps {
   toolbarContainer?: HTMLElement | null | undefined;
   /** 宿主统一顶栏高度（px），用于动态让位节点悬浮条与提示条。 */
   topClearancePx?: number | undefined;
+}
+
+/**
+ * 画布节点宿主下拉选择器：
+ * - 将弹层宽度收敛在紧凑区间，避免节点随 React Flow 高倍缩放时把 `--radix-select-trigger-width` 撑成数百像素宽条；
+ * - 展开态监听画布视口缩放/平移与捏合滚轮并立即收起，避免缩小时浮层滞留在旧缩放尺寸与旧坐标。
+ */
+function CanvasHostSelect({
+  store,
+  id,
+  ariaLabel,
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  disabled,
+  className,
+}: CanvasSelectProps & { store: CanvasStoreApi }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
+  const [open, setOpen] = useState(false);
+
+  const normalizedOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{
+      value: string;
+      label: string;
+      disabled?: boolean | undefined;
+    }> = [];
+    for (const opt of options) {
+      if (seen.has(opt.value)) continue;
+      seen.add(opt.value);
+      list.push(opt);
+    }
+    if (value !== "" && !seen.has(value)) {
+      list.unshift({ value, label: value });
+    }
+    return list;
+  }, [options, value]);
+
+  useEffect(() => {
+    if (disabled && open) {
+      setOpen(false);
+    }
+  }, [disabled, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const initialViewport = store.getState().document.viewport;
+    const unsubscribe = store.subscribe((state) => {
+      const next = state.document.viewport;
+      if (
+        next.x !== initialViewport.x ||
+        next.y !== initialViewport.y ||
+        next.zoom !== initialViewport.zoom
+      ) {
+        setOpen(false);
+      }
+    });
+    const onWheel = (event: WheelEvent) => {
+      const rawTarget = event.target;
+      const targetEl =
+        rawTarget instanceof Element
+          ? rawTarget
+          : rawTarget instanceof Node
+            ? rawTarget.parentElement
+            : null;
+      if (!event.ctrlKey && targetEl?.closest('[data-slot="select-content"]')) {
+        return;
+      }
+      setOpen(false);
+    };
+    window.addEventListener("wheel", onWheel, { capture: true, passive: true });
+    return () => {
+      unsubscribe();
+      window.removeEventListener("wheel", onWheel, true);
+    };
+  }, [open, store]);
+
+  return (
+    <Select
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (disabled && nextOpen) return;
+        setOpen(nextOpen);
+      }}
+      value={value}
+      onValueChange={onValueChange}
+      items={normalizedOptions}
+      {...(disabled !== undefined ? { disabled } : {})}
+    >
+      <SelectTrigger
+        id={id}
+        variant="ghost"
+        aria-label={ariaLabel}
+        chevronClassName="inline-flex items-center kfc-select__chevron"
+        className={
+          className
+            ? `kfc-select kfc-select--trigger nodrag nopan [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:flex-1 [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:text-left ${className}`
+            : "kfc-select kfc-select--trigger nodrag nopan [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:flex-1 [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:text-left"
+        }
+      >
+        <SelectValue placeholder={placeholder ?? "请选择"} />
+      </SelectTrigger>
+      <SelectContent
+        className={
+          liquidGlassActive
+            ? "z-[120] max-h-[min(16rem,var(--radix-select-content-available-height))] w-max min-w-[clamp(8.5rem,var(--radix-select-trigger-width),13rem)] max-w-[min(16rem,calc(100vw-2rem))] rounded-2xl p-1 text-xs"
+            : "z-[120] max-h-[min(16rem,var(--radix-select-content-available-height))] w-max min-w-[clamp(8.5rem,var(--radix-select-trigger-width),13rem)] max-w-[min(16rem,calc(100vw-2rem))] p-1 text-xs"
+        }
+      >
+        {normalizedOptions.length === 0 ? (
+          <div className="px-2.5 py-2 text-center text-xs text-[var(--kf-fg-muted)]">
+            暂无可选项
+          </div>
+        ) : (
+          normalizedOptions.map((opt) => (
+            <SelectItem
+              key={opt.value}
+              value={opt.value}
+              className={
+                liquidGlassActive
+                  ? "rounded-xl py-1 pr-7 pl-2.5 text-xs"
+                  : "py-1 pr-7 pl-2.5 text-xs"
+              }
+              {...(opt.disabled !== undefined
+                ? { disabled: opt.disabled }
+                : {})}
+            >
+              {opt.label}
+            </SelectItem>
+          ))
+        )}
+      </SelectContent>
+    </Select>
+  );
 }
 
 /**
@@ -601,74 +737,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   const renderCanvasSelect = useMemo<CanvasSelectRenderer | undefined>(
     () =>
       followWorkbench
-        ? ({
-            id,
-            ariaLabel,
-            value,
-            onValueChange,
-            options,
-            placeholder,
-            disabled,
-            className,
-          }) => {
-            const seen = new Set<string>();
-            const normalizedOptions: Array<{
-              value: string;
-              label: string;
-              disabled?: boolean | undefined;
-            }> = [];
-            for (const opt of options) {
-              if (seen.has(opt.value)) continue;
-              seen.add(opt.value);
-              normalizedOptions.push(opt);
-            }
-            if (value !== "" && !seen.has(value)) {
-              normalizedOptions.unshift({ value, label: value });
-            }
-            return (
-              <Select
-                value={value}
-                onValueChange={onValueChange}
-                items={normalizedOptions}
-                {...(disabled !== undefined ? { disabled } : {})}
-              >
-                <SelectTrigger
-                  id={id}
-                  variant="ghost"
-                  aria-label={ariaLabel}
-                  chevronClassName="inline-flex items-center kfc-select__chevron"
-                  className={
-                    className
-                      ? `kfc-select kfc-select--trigger nodrag nopan [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:flex-1 [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:text-left ${className}`
-                      : "kfc-select kfc-select--trigger nodrag nopan [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:flex-1 [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:text-left"
-                  }
-                >
-                  <SelectValue placeholder={placeholder ?? "请选择"} />
-                </SelectTrigger>
-                <SelectContent className="z-[120] max-h-[min(16rem,var(--radix-select-content-available-height))] min-w-[max(var(--radix-select-trigger-width),8rem)]">
-                  {normalizedOptions.length === 0 ? (
-                    <div className="px-2.5 py-2 text-center text-xs text-[var(--kf-fg-muted)]">
-                      暂无可选项
-                    </div>
-                  ) : (
-                    normalizedOptions.map((opt) => (
-                      <SelectItem
-                        key={opt.value}
-                        value={opt.value}
-                        {...(opt.disabled !== undefined
-                          ? { disabled: opt.disabled }
-                          : {})}
-                      >
-                        {opt.label}
-                      </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
-            );
-          }
+        ? (selectProps) => <CanvasHostSelect store={store} {...selectProps} />
         : undefined,
-    [followWorkbench],
+    [followWorkbench, store],
   );
 
   const floatingBarTopPx = Math.max(56, (topClearancePx ?? 36) + 20);

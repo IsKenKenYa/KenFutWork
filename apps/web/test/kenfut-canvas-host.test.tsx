@@ -3900,6 +3900,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     const portalSlot = document.createElement("div");
     document.body.appendChild(portalSlot);
     const ws = createWsStub();
+    let mountedStore: CanvasStoreApi | null = null;
     try {
       render(
         <KenFutCanvasHost
@@ -3914,6 +3915,9 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
           onRemoteSnapshotHandled={vi.fn()}
           onRevisionChanged={vi.fn()}
           onPrepareAssetOperation={vi.fn()}
+          onStoreReady={(s) => {
+            mountedStore = s;
+          }}
           ws={ws}
           toolbarContainer={portalSlot}
         />,
@@ -3964,6 +3968,37 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       fireEvent.keyDown(textTypeTrigger, { key: "ArrowDown" });
       const listbox = await screen.findByRole("listbox");
       expect(listbox.hasAttribute("data-glass-host")).toBe(true);
+      expect(listbox.className).toContain(
+        "min-w-[clamp(8.5rem,var(--radix-select-trigger-width),13rem)]",
+      );
+      expect(listbox.className).toContain(
+        "max-w-[min(16rem,calc(100vw-2rem))]",
+      );
+      expect(listbox.className).toContain("rounded-2xl");
+
+      // 在下拉框内部滚轮滚动列表时不收起，但按住 Ctrl 捏合缩放或画布视口变化时必须立即收起，
+      // 防止缩小时浮层滞留在旧坐标与旧触发器宽度。
+      fireEvent.wheel(listbox, { deltaY: 24, ctrlKey: false });
+      expect(screen.getByRole("listbox")).toBeTruthy();
+
+      fireEvent.wheel(listbox, { deltaY: 24, ctrlKey: true });
+      await waitFor(() => {
+        expect(screen.queryByRole("listbox")).toBeNull();
+      });
+
+      // 重新展开后，触发画布视口缩放（store.setViewport）同样立即收起下拉浮层
+      fireEvent.keyDown(textTypeTrigger, { key: "ArrowDown" });
+      await screen.findByRole("listbox");
+      expect(mountedStore).not.toBeNull();
+      act(() => {
+        mountedStore?.getState().setViewport({ x: 340, y: 180, zoom: 0.49 });
+      });
+      await waitFor(() => {
+        expect(screen.queryByRole("listbox")).toBeNull();
+      });
+
+      // 收起后再次展开并切换为 Markdown，交互链路保持完整
+      fireEvent.keyDown(textTypeTrigger, { key: "ArrowDown" });
       fireEvent.click(await screen.findByRole("option", { name: "Markdown" }));
       expect(textTypeTrigger.textContent).toContain("Markdown");
     } finally {
