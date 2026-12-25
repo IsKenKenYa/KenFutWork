@@ -1,8 +1,24 @@
 import {
-  DEFAULT_APPEARANCE_SETTINGS,
+  type AppearanceBorderStyle,
   type AppearanceCanvasPresetId,
+  type AppearanceChatFlowVariant,
+  type AppearanceMotionLevel,
+  type AppearancePanelChromeVariant,
+  type AppearanceSidebarVariant,
+  DEFAULT_APPEARANCE_SETTINGS,
+  DEFAULT_STYLE_PACK_ID,
 } from "@kenfutwork/shared";
-import { useOptionalAppearance, WallpaperSelector } from "@kenfutwork/ui";
+import {
+  BUILTIN_STYLE_PACKS,
+  buildAgentThemePrompt,
+  evaluateResolvedThemeContrast,
+  findThemeById,
+  resolveActiveThemeId,
+  resolveBuiltinStylePack,
+  SelectField,
+  useOptionalAppearance,
+  WallpaperSelector,
+} from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import { Card, CardContent } from "@zui/components/ui/card.js";
 import { Input } from "@zui/components/ui/input.js";
@@ -25,16 +41,22 @@ import type { CodePreviewSettings } from "@zui/store/index.js";
 import type { Theme } from "@zui/useTheme.js";
 import { normalizeThemePreference, resolveTheme } from "@zui/useTheme.js";
 import {
+  CheckCircle2Icon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CopyIcon,
+  DownloadIcon,
   ExternalLinkIcon,
   PencilIcon,
   PlusIcon,
+  RotateCcwIcon,
+  ShieldAlertIcon,
+  SparklesIcon,
   Trash2Icon,
   UploadIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   applyCurrentUiTheme,
   computeContrastInk,
@@ -127,15 +149,68 @@ function FontSizeInput({
 }
 
 const RADIUS_OPTIONS: ReadonlyArray<{ id: UiRadiusScale; label: string }> = [
+  { id: "sharp", label: "直角" },
   { id: "compact", label: "紧致" },
   { id: "default", label: "默认" },
   { id: "soft", label: "柔和" },
+];
+
+const BORDER_OPTIONS: ReadonlyArray<{
+  id: AppearanceBorderStyle;
+  label: string;
+}> = [
+  { id: "hairline", label: "细线" },
+  { id: "contrast", label: "高对比" },
+  { id: "borderless", label: "无边框" },
+];
+
+const MOTION_OPTIONS: ReadonlyArray<{
+  id: AppearanceMotionLevel;
+  label: string;
+}> = [
+  { id: "standard", label: "标准" },
+  { id: "reduced", label: "减弱" },
+  { id: "none", label: "静默" },
+];
+
+const SIDEBAR_OPTIONS: ReadonlyArray<{
+  id: AppearanceSidebarVariant;
+  label: string;
+}> = [
+  { id: "list", label: "完整列表" },
+  { id: "rail", label: "紧凑窄轨" },
+];
+
+const PANEL_CHROME_OPTIONS: ReadonlyArray<{
+  id: AppearancePanelChromeVariant;
+  label: string;
+}> = [
+  { id: "hairline", label: "描边" },
+  { id: "tonal", label: "色块" },
+  { id: "floating", label: "浮卡" },
+];
+
+const CHAT_FLOW_OPTIONS: ReadonlyArray<{
+  id: AppearanceChatFlowVariant;
+  label: string;
+}> = [
+  { id: "document", label: "文档流" },
+  { id: "cards", label: "卡片气泡" },
 ];
 
 const DENSITY_OPTIONS: ReadonlyArray<{ id: UiDensity; label: string }> = [
   { id: "compact", label: "紧凑" },
   { id: "default", label: "标准" },
   { id: "spacious", label: "舒展" },
+];
+
+const PAIRING_OPTIONS: ReadonlyArray<{
+  id: "both" | "light" | "dark";
+  label: string;
+}> = [
+  { id: "both", label: "深浅同步" },
+  { id: "light", label: "仅浅色" },
+  { id: "dark", label: "仅深色" },
 ];
 
 function UiThemeCard({
@@ -322,27 +397,183 @@ export function AppearanceSectionContent({
   }, [normalizedTheme]);
   void systemSchemeTick;
   const activePreviewMode = resolveTheme(normalizedTheme);
-  const [uiThemes, setUiThemes] = useState<UiThemeDefinition[]>(() =>
+  const [localUiThemes, setLocalUiThemes] = useState<UiThemeDefinition[]>(() =>
     listUiThemes(),
   );
   const [activeUiThemeId, setActiveUiThemeIdState] = useState<string>(() =>
     getActiveUiThemeId(),
+  );
+  const [pairingTarget, setPairingTarget] = useState<"both" | "light" | "dark">(
+    "both",
   );
   const [fontPrefs, setFontPrefs] = useState(() => readUiFontPreferences());
   const [layoutPrefs, setLayoutPrefs] = useState(() =>
     readUiLayoutPreferences(),
   );
   const [showMoreFonts, setShowMoreFonts] = useState(false);
+  const [showZonePacks, setShowZonePacks] = useState(false);
+  const [agentPromptOpen, setAgentPromptOpen] = useState(false);
+  const [agentRequirement, setAgentRequirement] = useState("");
+  const [agentPromptCopied, setAgentPromptCopied] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioMode, setStudioMode] = useState<"visual" | "json">("visual");
   const [editingCustomTheme, setEditingCustomTheme] =
     useState<UiThemeDefinition | null>(null);
+
+  // 将服务端持久化的自定义主题并入卡片清单，跨浏览器/重启后无需依赖 localStorage 仍完整可见。
+  const uiThemes = useMemo<UiThemeDefinition[]>(() => {
+    const serverCustomThemes = appearanceCtx?.settings.customThemes ?? [];
+    if (serverCustomThemes.length === 0) return localUiThemes;
+    const merged = [...localUiThemes];
+    const existingIds = new Set(merged.map((item) => item.id));
+    for (const pack of serverCustomThemes) {
+      if (existingIds.has(pack.id)) continue;
+      merged.push({
+        id: pack.id,
+        name: pack.name,
+        tagline: pack.tagline,
+        basePack: pack.basePack,
+        ...(pack.surface ? { surface: pack.surface } : {}),
+        ...(pack.zones ? { zones: pack.zones } : {}),
+        ...(pack.author ? { author: pack.author } : {}),
+        ...(pack.version ? { version: pack.version } : {}),
+        swatches: pack.swatches,
+        ...(pack.tokens ? { tokens: pack.tokens } : {}),
+        source: "custom",
+      });
+    }
+    return merged;
+  }, [appearanceCtx?.settings.customThemes, localUiThemes]);
+
+  const effectiveAppearance =
+    appearanceCtx?.settings ?? DEFAULT_APPEARANCE_SETTINGS;
+  const contrastReport = useMemo(
+    () =>
+      evaluateResolvedThemeContrast(effectiveAppearance, activePreviewMode),
+    [activePreviewMode, effectiveAppearance],
+  );
+  const failedContrastCount = useMemo(
+    () => contrastReport.checks.filter((item) => !item.passed).length,
+    [contrastReport.checks],
+  );
+
+  const selectedThemeIdForTarget = useMemo(() => {
+    if (!appearanceCtx) return activeUiThemeId;
+    if (
+      activeUiThemeId === "deepseek-harness" ||
+      activeUiThemeId === "nordic-slate"
+    ) {
+      return activeUiThemeId;
+    }
+    const rawId =
+      pairingTarget === "light"
+        ? appearanceCtx.settings.lightThemeId
+        : pairingTarget === "dark"
+          ? appearanceCtx.settings.darkThemeId
+          : resolveActiveThemeId(appearanceCtx.settings, activePreviewMode);
+    if (rawId === "zcode-classic") return DEFAULT_UI_THEME_ID;
+    return rawId;
+  }, [activePreviewMode, activeUiThemeId, appearanceCtx, pairingTarget]);
+
+  const effectiveRadius: UiRadiusScale = appearanceCtx
+    ? appearanceCtx.settings.geometry.radius
+    : layoutPrefs.radius;
+  const effectiveBorderStyle: AppearanceBorderStyle =
+    effectiveAppearance.geometry.borderStyle;
+  const effectiveMotion: AppearanceMotionLevel =
+    effectiveAppearance.geometry.motion;
+  const effectiveDensity: UiDensity = appearanceCtx
+    ? appearanceCtx.settings.layout.density
+    : layoutPrefs.density;
+  const effectiveSidebar: AppearanceSidebarVariant =
+    effectiveAppearance.layout.sidebar;
+  const effectivePanelChrome: AppearancePanelChromeVariant =
+    effectiveAppearance.layout.panelChrome;
+  const effectiveChatFlow: AppearanceChatFlowVariant =
+    effectiveAppearance.layout.chatFlow;
+  const effectiveTextFont = appearanceCtx
+    ? appearanceCtx.settings.typography.textFontFamily
+    : fontPrefs.textFontFamily;
+  const effectiveCodeFont = appearanceCtx
+    ? appearanceCtx.settings.typography.codeFontFamily
+    : fontPrefs.codeFontFamily;
+
   const studioSource =
-    editingCustomTheme ?? uiThemes.find((item) => item.id === activeUiThemeId);
+    editingCustomTheme ??
+    uiThemes.find((item) => item.id === selectedThemeIdForTarget) ??
+    uiThemes.find((item) => item.id === activeUiThemeId) ??
+    uiThemes[0];
+
+  const zonePackOptions = useMemo(
+    () => [
+      { value: "__global__", label: "跟随全局" },
+      ...BUILTIN_STYLE_PACKS.map((pack) => ({
+        value: pack.id,
+        label: pack.name,
+      })),
+      ...uiThemes
+        .filter((item) => item.source === "custom" || item.source === "plugin")
+        .map((item) => ({
+          value: item.id,
+          label: `${item.name}（${item.source === "plugin" ? "插件" : "自定"}）`,
+        })),
+    ],
+    [uiThemes],
+  );
+
+  const generatedAgentPrompt = useMemo(() => {
+    const activeId = resolveActiveThemeId(
+      effectiveAppearance,
+      activePreviewMode,
+    );
+    const found = findThemeById(activeId, effectiveAppearance.customThemes);
+    const pack =
+      found?.kind === "builtin"
+        ? found.pack
+        : resolveBuiltinStylePack(
+            found?.theme.basePack ?? DEFAULT_STYLE_PACK_ID,
+          );
+    return buildAgentThemePrompt({
+      basePackId: pack.id,
+      basePackName: pack.name,
+      requirement: agentRequirement,
+    });
+  }, [activePreviewMode, agentRequirement, effectiveAppearance]);
+
+  const handleCopyAgentPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(generatedAgentPrompt);
+      setAgentPromptCopied(true);
+      setTimeout(() => setAgentPromptCopied(false), 1600);
+    } catch {
+      // 忽略受限剪贴板环境异常。
+    }
+  };
+
+  const handleResetAppearance = () => {
+    setTheme("system");
+    setUiFontSizePx(DEFAULT_APPEARANCE_SETTINGS.typography.baseFontSizePx);
+    setActiveUiThemeId(DEFAULT_UI_THEME_ID);
+    setFontPrefs(
+      setUiFontPreferences({ textFontFamily: "", codeFontFamily: "" }),
+    );
+    setLayoutPrefs(
+      setUiLayoutPreferences({ radius: "default", density: "default" }),
+    );
+    try {
+      window.localStorage.removeItem(CANVAS_THEME_STORAGE_KEY);
+      window.dispatchEvent(
+        new CustomEvent(CANVAS_THEME_CHANGE_EVENT, { detail: null }),
+      );
+    } catch {
+      // 忽略受限存储环境异常。
+    }
+    appearanceCtx?.resetAppearance();
+  };
 
   useEffect(() => {
     const syncState = () => {
-      setUiThemes(listUiThemes());
+      setLocalUiThemes(listUiThemes());
       setActiveUiThemeIdState(
         document.documentElement.dataset.uiTheme ?? DEFAULT_UI_THEME_ID,
       );
@@ -392,7 +623,18 @@ export function AppearanceSectionContent({
                         key={mode}
                         type="button"
                         aria-pressed={selected}
-                        onClick={() => setTheme(mode)}
+                        onClick={() => {
+                          setTheme(mode);
+                          const nextColorMode =
+                            mode === "zai-dark"
+                              ? "dark"
+                              : mode === "zai-light"
+                                ? "light"
+                                : "system";
+                          appearanceCtx?.updateAppearance({
+                            colorMode: nextColorMode,
+                          });
+                        }}
                         className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-ui-base font-medium transition-colors ${
                           selected
                             ? "border-primary bg-selected text-foreground"
@@ -413,9 +655,25 @@ export function AppearanceSectionContent({
             />
             <div className="border-t border-border px-4 py-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-ui-base font-medium text-foreground">
-                  主题配色
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-ui-base font-medium text-foreground">
+                    主题配色
+                  </span>
+                  {contrastReport.passed ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 text-ui-xs font-medium text-success">
+                      <CheckCircle2Icon
+                        className="size-3"
+                        aria-hidden="true"
+                      />
+                      WCAG AA 通过
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-ui-xs font-medium text-warning">
+                      <ShieldAlertIcon className="size-3" aria-hidden="true" />
+                      {failedContrastCount} 项低对比度
+                    </span>
+                  )}
+                </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Button type="button" variant="ghost" size="sm" asChild>
                     <a href="/design-system" target="_blank" rel="noreferrer">
@@ -425,6 +683,15 @@ export function AppearanceSectionContent({
                       />
                       组件预览
                     </a>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setAgentPromptOpen((open) => !open)}
+                  >
+                    <SparklesIcon className="size-3.5" aria-hidden="true" />
+                    从 Agent 创建
                   </Button>
                   <Button
                     type="button"
@@ -441,6 +708,19 @@ export function AppearanceSectionContent({
                   </Button>
                   <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setEditingCustomTheme(studioSource ?? null);
+                      setStudioMode("json");
+                      setStudioOpen(true);
+                    }}
+                  >
+                    <DownloadIcon className="size-3.5" aria-hidden="true" />
+                    导出 JSON
+                  </Button>
+                  <Button
+                    type="button"
                     variant="outline"
                     size="sm"
                     onClick={() => {
@@ -452,8 +732,72 @@ export function AppearanceSectionContent({
                     <PlusIcon className="size-3.5" aria-hidden="true" />
                     新建主题
                   </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetAppearance}
+                  >
+                    <RotateCcwIcon className="size-3.5" aria-hidden="true" />
+                    恢复默认
+                  </Button>
                 </div>
               </div>
+              {appearanceCtx ? (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-ui-caption text-foreground-subtle">
+                    配色生效范围
+                  </span>
+                  <div className="inline-flex rounded-full bg-surface p-0.5">
+                    {PAIRING_OPTIONS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={pairingTarget === option.id}
+                        onClick={() => setPairingTarget(option.id)}
+                        className={`h-6 rounded-full px-2.5 text-ui-xs font-medium transition-colors ${
+                          pairingTarget === option.id
+                            ? "bg-background text-foreground"
+                            : "text-foreground-subtle hover:text-foreground"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {agentPromptOpen ? (
+                <div className="mb-3 space-y-2 rounded-xl border border-border bg-surface/50 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={agentRequirement}
+                      aria-label="期望的主题风格描述"
+                      placeholder="例如：基于液态玻璃改一套浅雾白搭配松石青变种"
+                      onChange={(event) =>
+                        setAgentRequirement(event.currentTarget.value)
+                      }
+                      className="h-8 min-w-0 flex-1 text-ui-sm"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleCopyAgentPrompt()}
+                    >
+                      {agentPromptCopied ? (
+                        <CheckIcon className="size-3.5 text-success" />
+                      ) : (
+                        <CopyIcon className="size-3.5" />
+                      )}
+                      {agentPromptCopied ? "已复制指令" : "复制提示词"}
+                    </Button>
+                  </div>
+                  <pre className="max-h-32 overflow-auto rounded-lg border border-border bg-background/80 p-2 font-mono text-ui-xs whitespace-pre-wrap text-foreground-subtle">
+                    {generatedAgentPrompt}
+                  </pre>
+                </div>
+              ) : null}
               <div
                 data-testid="ui-theme-grid"
                 className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-4"
@@ -463,8 +807,20 @@ export function AppearanceSectionContent({
                     key={item.id}
                     themeDef={item}
                     colorScheme={activePreviewMode}
-                    active={activeUiThemeId === item.id}
+                    active={selectedThemeIdForTarget === item.id}
                     onSelect={() => {
+                      const applyToSchemePatch = (targetId: string) =>
+                        pairingTarget === "light"
+                          ? { lightThemeId: targetId }
+                          : pairingTarget === "dark"
+                            ? { darkThemeId: targetId }
+                            : {
+                                lightThemeId: targetId,
+                                darkThemeId: targetId,
+                              };
+                      const appliesNow =
+                        pairingTarget === "both" ||
+                        pairingTarget === activePreviewMode;
                       if (appearanceCtx) {
                         if (item.source === "custom") {
                           const pack = toAppearanceCustomTheme(item);
@@ -476,8 +832,13 @@ export function AppearanceSectionContent({
                           ];
                           appearanceCtx.updateAppearance({
                             customThemes: nextCustomThemes,
-                            lightThemeId: pack.id,
-                            darkThemeId: pack.id,
+                            ...applyToSchemePatch(pack.id),
+                            accentOverride: null,
+                            neutralPalette: "auto",
+                          });
+                        } else if (item.source === "plugin") {
+                          appearanceCtx.updateAppearance({
+                            ...applyToSchemePatch(item.id),
                             accentOverride: null,
                             neutralPalette: "auto",
                           });
@@ -489,12 +850,13 @@ export function AppearanceSectionContent({
                                 ? item.id
                                 : "zcode-classic";
                           appearanceCtx.updateAppearance({
-                            lightThemeId: mappedPackId,
-                            darkThemeId: mappedPackId,
+                            ...applyToSchemePatch(mappedPackId),
                           });
                         }
                       }
-                      setActiveUiThemeId(item.id);
+                      if (appliesNow) {
+                        setActiveUiThemeId(item.id);
+                      }
                     }}
                     onEdit={
                       item.source === "custom"
@@ -666,7 +1028,7 @@ export function AppearanceSectionContent({
                     <button
                       key={option.id}
                       type="button"
-                      aria-pressed={layoutPrefs.radius === option.id}
+                      aria-pressed={effectiveRadius === option.id}
                       onClick={() => {
                         const next = setUiLayoutPreferences({
                           radius: option.id,
@@ -677,7 +1039,189 @@ export function AppearanceSectionContent({
                         });
                       }}
                       className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
-                        layoutPrefs.radius === option.id
+                        effectiveRadius === option.id
+                          ? "bg-background text-foreground"
+                          : "text-foreground-subtle hover:text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+            <SettingsRow
+              label="边框层次"
+              controlLayout="wide"
+              control={
+                <div className="inline-flex max-w-full flex-wrap rounded-full bg-surface p-0.5">
+                  {BORDER_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={effectiveBorderStyle === option.id}
+                      onClick={() => {
+                        if (appearanceCtx) {
+                          appearanceCtx.updateAppearance({
+                            geometry: { borderStyle: option.id },
+                          });
+                        } else if (typeof document !== "undefined") {
+                          if (option.id === "hairline") {
+                            document.documentElement.removeAttribute(
+                              "data-kf-border",
+                            );
+                          } else {
+                            document.documentElement.setAttribute(
+                              "data-kf-border",
+                              option.id,
+                            );
+                          }
+                        }
+                      }}
+                      className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
+                        effectiveBorderStyle === option.id
+                          ? "bg-background text-foreground"
+                          : "text-foreground-subtle hover:text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+            <SettingsRow
+              label="动效强度"
+              controlLayout="wide"
+              control={
+                <div className="inline-flex max-w-full flex-wrap rounded-full bg-surface p-0.5">
+                  {MOTION_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={effectiveMotion === option.id}
+                      onClick={() => {
+                        if (appearanceCtx) {
+                          appearanceCtx.updateAppearance({
+                            geometry: { motion: option.id },
+                          });
+                        } else if (typeof document !== "undefined") {
+                          if (option.id === "standard") {
+                            document.documentElement.removeAttribute(
+                              "data-kf-motion",
+                            );
+                          } else {
+                            document.documentElement.setAttribute(
+                              "data-kf-motion",
+                              option.id,
+                            );
+                          }
+                        }
+                      }}
+                      className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
+                        effectiveMotion === option.id
+                          ? "bg-background text-foreground"
+                          : "text-foreground-subtle hover:text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+            <SettingsRow
+              label="侧栏形态"
+              controlLayout="wide"
+              control={
+                <div className="inline-flex max-w-full flex-wrap rounded-full bg-surface p-0.5">
+                  {SIDEBAR_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={effectiveSidebar === option.id}
+                      onClick={() => {
+                        if (appearanceCtx) {
+                          appearanceCtx.updateAppearance({
+                            layout: { sidebar: option.id },
+                          });
+                        } else if (typeof document !== "undefined") {
+                          document.documentElement.setAttribute(
+                            "data-kf-sidebar",
+                            option.id,
+                          );
+                        }
+                      }}
+                      className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
+                        effectiveSidebar === option.id
+                          ? "bg-background text-foreground"
+                          : "text-foreground-subtle hover:text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+            <SettingsRow
+              label="面板层次"
+              controlLayout="wide"
+              control={
+                <div className="inline-flex max-w-full flex-wrap rounded-full bg-surface p-0.5">
+                  {PANEL_CHROME_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={effectivePanelChrome === option.id}
+                      onClick={() => {
+                        if (appearanceCtx) {
+                          appearanceCtx.updateAppearance({
+                            layout: { panelChrome: option.id },
+                          });
+                        } else if (typeof document !== "undefined") {
+                          document.documentElement.setAttribute(
+                            "data-kf-chrome",
+                            option.id,
+                          );
+                        }
+                      }}
+                      className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
+                        effectivePanelChrome === option.id
+                          ? "bg-background text-foreground"
+                          : "text-foreground-subtle hover:text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+            <SettingsRow
+              label="消息样式"
+              controlLayout="wide"
+              control={
+                <div className="inline-flex max-w-full flex-wrap rounded-full bg-surface p-0.5">
+                  {CHAT_FLOW_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={effectiveChatFlow === option.id}
+                      onClick={() => {
+                        if (appearanceCtx) {
+                          appearanceCtx.updateAppearance({
+                            layout: { chatFlow: option.id },
+                          });
+                        } else if (typeof document !== "undefined") {
+                          document.documentElement.setAttribute(
+                            "data-kf-chat",
+                            option.id,
+                          );
+                        }
+                      }}
+                      className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
+                        effectiveChatFlow === option.id
                           ? "bg-background text-foreground"
                           : "text-foreground-subtle hover:text-foreground"
                       }`}
@@ -697,7 +1241,7 @@ export function AppearanceSectionContent({
                     <button
                       key={option.id}
                       type="button"
-                      aria-pressed={layoutPrefs.density === option.id}
+                      aria-pressed={effectiveDensity === option.id}
                       onClick={() => {
                         const next = setUiLayoutPreferences({
                           density: option.id,
@@ -708,7 +1252,7 @@ export function AppearanceSectionContent({
                         });
                       }}
                       className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
-                        layoutPrefs.density === option.id
+                        effectiveDensity === option.id
                           ? "bg-background text-foreground"
                           : "text-foreground-subtle hover:text-foreground"
                       }`}
@@ -719,6 +1263,69 @@ export function AppearanceSectionContent({
                 </div>
               }
             />
+            {appearanceCtx ? (
+              <>
+                <div className="border-t border-border px-4 py-3">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={showZonePacks}
+                    onClick={() => setShowZonePacks((prev) => !prev)}
+                    className="h-auto px-0 text-ui-base font-medium text-foreground-subtle hover:bg-transparent hover:text-foreground"
+                  >
+                    {showZonePacks ? (
+                      <ChevronDownIcon
+                        className="size-3.5"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ChevronRightIcon
+                        className="size-3.5"
+                        aria-hidden="true"
+                      />
+                    )}
+                    分区混搭主题
+                  </Button>
+                </div>
+                {showZonePacks
+                  ? (
+                      [
+                        { key: "sidebar", label: "侧栏分区主题" },
+                        { key: "conversation", label: "对话分区主题" },
+                        { key: "canvas", label: "画布分区主题" },
+                      ] as const
+                    ).map(({ key, label }) => {
+                      const currentZone =
+                        appearanceCtx.settings.zonePacks?.[key] ?? null;
+                      return (
+                        <SettingsRow
+                          key={key}
+                          label={label}
+                          control={
+                            <SelectField
+                              label={label}
+                              className="w-44"
+                              value={currentZone ?? "__global__"}
+                              onValueChange={(nextValue) =>
+                                appearanceCtx.updateAppearance({
+                                  zonePacks: {
+                                    [key]:
+                                      !nextValue || nextValue === "__global__"
+                                        ? null
+                                        : nextValue,
+                                  },
+                                })
+                              }
+                              options={zonePackOptions}
+                            />
+                          }
+                        />
+                      );
+                    })
+                  : null}
+              </>
+            ) : null}
             {studioOpen && studioSource ? (
               <CustomThemeStudioDialog
                 initialMode={studioMode}
@@ -739,7 +1346,12 @@ export function AppearanceSectionContent({
                   min={MIN_UI_FONT_SIZE_PX}
                   max={MAX_UI_FONT_SIZE_PX}
                   value={uiFontSizePx}
-                  onChange={setUiFontSizePx}
+                  onChange={(nextFontSize) => {
+                    setUiFontSizePx(nextFontSize);
+                    appearanceCtx?.updateAppearance({
+                      typography: { baseFontSizePx: nextFontSize },
+                    });
+                  }}
                   ariaLabel={intl.formatMessage({ id: "settings.uiFontSize" })}
                 />
               }
@@ -768,14 +1380,17 @@ export function AppearanceSectionContent({
                   controlLayout="wide"
                   control={
                     <FontFamilyField
-                      value={fontPrefs.textFontFamily}
+                      value={effectiveTextFont}
                       placeholder="系统默认字体"
                       ariaLabel="正文字体"
-                      onCommit={(next) =>
+                      onCommit={(next) => {
                         setFontPrefs(
                           setUiFontPreferences({ textFontFamily: next }),
-                        )
-                      }
+                        );
+                        appearanceCtx?.updateAppearance({
+                          typography: { textFontFamily: next },
+                        });
+                      }}
                     />
                   }
                 />
@@ -784,14 +1399,17 @@ export function AppearanceSectionContent({
                   controlLayout="wide"
                   control={
                     <FontFamilyField
-                      value={fontPrefs.codeFontFamily}
+                      value={effectiveCodeFont}
                       placeholder="系统等宽字体"
                       ariaLabel="代码字体"
-                      onCommit={(next) =>
+                      onCommit={(next) => {
                         setFontPrefs(
                           setUiFontPreferences({ codeFontFamily: next }),
-                        )
-                      }
+                        );
+                        appearanceCtx?.updateAppearance({
+                          typography: { codeFontFamily: next },
+                        });
+                      }}
                     />
                   }
                 />

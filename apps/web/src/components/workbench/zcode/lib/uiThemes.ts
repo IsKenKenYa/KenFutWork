@@ -25,7 +25,7 @@ export interface UiThemeSwatches {
   dark: readonly [string, string, string, string];
 }
 
-export type UiRadiusScale = "compact" | "default" | "soft";
+export type UiRadiusScale = "sharp" | "compact" | "default" | "soft";
 export type UiDensity = "compact" | "default" | "spacious";
 
 export interface UiLayoutPreferences {
@@ -852,7 +852,9 @@ export function readUiLayoutPreferences(): UiLayoutPreferences {
     if (!raw) return { radius: "default", density: "default" };
     const parsed = JSON.parse(raw) as Partial<UiLayoutPreferences>;
     const radius: UiRadiusScale =
-      parsed.radius === "compact" || parsed.radius === "soft"
+      parsed.radius === "sharp" ||
+      parsed.radius === "compact" ||
+      parsed.radius === "soft"
         ? parsed.radius
         : "default";
     const density: UiDensity =

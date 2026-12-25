@@ -134,15 +134,18 @@ function RowShell({
   rowId,
   children,
   className = "",
+  chatRole,
 }: {
   rowId: number;
   children: React.ReactNode;
   className?: string;
+  chatRole?: "user" | "assistant";
 }) {
   return (
     <div
       data-row-id={rowId}
       data-testid={testId(TID_V4_ROW, String(rowId))}
+      data-kf-chat-row={chatRole}
       className={cn(className)}
     >
       {children}
@@ -1192,7 +1195,11 @@ const UserInputRowView = memo(function UserInputRowView({
   }
 
   return (
-    <RowShell rowId={row.rowId} className="group/user-row flex flex-col items-end">
+    <RowShell
+      rowId={row.rowId}
+      chatRole="user"
+      className="group/user-row flex flex-col items-end"
+    >
       {hasAttachmentArea ? (
         <div
           data-v4-user-input-attachments="true"
@@ -1514,7 +1521,11 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
   );
   const visiblePreviewCards = previewCards && previewCards.length > 0 ? previewCards : null;
   return (
-    <RowShell rowId={row.rowId} className="group/assistant-row">
+    <RowShell
+      rowId={row.rowId}
+      chatRole="assistant"
+      className="group/assistant-row"
+    >
       {/* assistant 文本走 streamdown（MessageResponse），
           markdown/代码块正式渲染；streaming 模式对未闭合 markdown 容错。 */}
       {/* MessageResponse 只消费自身声明的 props，不会把 data-* 透传到真实 DOM，

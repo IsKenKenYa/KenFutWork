@@ -2431,3 +2431,49 @@
     transition: none;
   }
 }
+
+/* ── KenFut 工作台壳层结构变体（面板层次 / 消息流形态 / 边框层次） ── */
+:root[data-kf-border="contrast"] {
+  --border: var(--kf-border-strong);
+  --color-border: var(--kf-border-strong);
+  --sidebar-border: var(--kf-border-strong);
+}
+
+:root[data-kf-border="borderless"] {
+  --border: transparent;
+  --color-border: transparent;
+  --sidebar-border: transparent;
+}
+
+:root[data-kf-chrome="tonal"] [data-workspace-conversation-frame="true"],
+:root[data-kf-chrome="tonal"] [data-workspace-side-frame="true"] {
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+:root[data-kf-chrome="floating"] [data-workspace-shell="true"] {
+  gap: var(--kf-panel-gap, 8px);
+  padding: var(--kf-panel-gap, 8px);
+}
+
+:root[data-kf-chrome="floating"] [data-workspace-sidebar-panel="true"],
+:root[data-kf-chrome="floating"] [data-workspace-conversation-frame="true"],
+:root[data-kf-chrome="floating"] [data-workspace-side-frame="true"] {
+  border-radius: var(--kf-panel-radius, var(--kf-radius-lg)) !important;
+  border: 1px solid var(--kf-panel-border-color, var(--kf-border)) !important;
+  box-shadow: var(--kf-shadow-sm);
+}
+
+:root[data-kf-chat="cards"] [data-kf-chat-row="assistant"] {
+  border: 1px solid var(--kf-border);
+  border-radius: var(--kf-radius-lg);
+  background-color: var(--kf-card);
+  padding: 12px 16px;
+}
+
+:root[data-kf-chat="cards"] [data-kf-chat-row="user"] [data-v4-user-input-bubble="true"] {
+  border-color: color-mix(in oklab, var(--kf-primary) 28%, var(--kf-border));
+  background-color: var(--kf-accent);
+  color: var(--kf-fg);
+}

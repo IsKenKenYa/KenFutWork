@@ -17,7 +17,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { useLiquidGlassRuntime } from "@kenfutwork/ui";
+import { useLiquidGlassRuntime, useOptionalAppearance } from "@kenfutwork/ui";
 import type {
   Locale,
   RemoteTarget,
@@ -1348,22 +1348,32 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     </>
   );
 
-  // 收起态（浏览器/内嵌形态）：48px 图标栏——黑标 + 展开按钮 + 模式图标 + 入口列，
-  // 不收缩到什么都没有（用户口径：像之前一样留 rail；桌面 chrome 形态
-  // 由顶部浮层承担，仍走整体隐藏）。
+  // 收起态（浏览器/内嵌形态）或外观设置启用“紧凑窄轨”模式：56px 图标栏——黑标 + 展开按钮 + 模式图标 + 入口列。
+  const appearanceCtx = useOptionalAppearance();
+  const isCompactRailLayout = appearanceCtx?.settings.layout.sidebar === "rail";
   const railMode =
-    !isSidebarVisible && !isDesktop && !isMacDesktop && !isWindowsDesktop;
+    isCompactRailLayout ||
+    (!isSidebarVisible && !isDesktop && !isMacDesktop && !isWindowsDesktop);
   if (railMode) {
     return (
       <aside
         data-testid={TID_SIDEBAR}
+        data-kf-zone="sidebar"
         className={cn(
           "flex h-full flex-col",
           liquidGlassActive ? "overflow-visible" : "overflow-hidden",
         )}
       >
+        {isMacDesktop ? <div className="h-12 shrink-0 [app-region:drag]" /> : null}
         <HostSidebarRail
-          onExpand={() => onToggleSidebar?.()}
+          onExpand={() => {
+            if (isCompactRailLayout) {
+              appearanceCtx?.updateAppearance({ layout: { sidebar: "list" } });
+            }
+            if (!isSidebarVisible) {
+              onToggleSidebar?.();
+            }
+          }}
           actions={railNavigation}
         />
       </aside>
@@ -1373,6 +1383,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   return (
     <aside
       data-testid={TID_SIDEBAR}
+      data-kf-zone="sidebar"
       // 这里用设计系统的结构面 token 固定侧栏层级，避免不同合成器把左侧容器混成异常灰块。
       className={cn(
         "flex h-full flex-col",

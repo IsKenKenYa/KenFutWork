@@ -5320,6 +5320,7 @@ export function SessionPane({
   return (
     <div
       data-testid={testId(TID_V4_SESSION_PANE, paneId)}
+      data-kf-zone="conversation"
       data-session-id={sessionId ?? "draft"}
       data-initial-draft-provider={
         initialDraftConfigForDiagnostics?.provider ?? ""

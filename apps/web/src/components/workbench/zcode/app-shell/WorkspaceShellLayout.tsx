@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- workspace shell 当前集中编排 sidebar、chat、terminal 和 browser pane 的布局联动，先保持单文件收口，避免为满足行数限制打散关键布局状态。*/
 
 import type { CanvasNode } from "@kenfut/canvas";
+import { useOptionalAppearance } from "@kenfutwork/ui";
 import {
   parseLocalWorkspaceIdentity,
   TID_APP_HEADER,
@@ -516,6 +517,9 @@ export const WorkspaceShellLayout = memo(
           Boolean(entry.workspaceKey) && !retained.has(entry.workspaceKey),
       );
     }, [openWorkspaceKeys]);
+    const appearanceCtx = useOptionalAppearance();
+    const isCompactRailSidebar =
+      appearanceCtx?.settings.layout.sidebar === "rail";
     const isSidebarPanelVisible = isSidebarVisible;
     const {
       panelRef: terminalPanelRef,
@@ -1006,15 +1010,20 @@ export const WorkspaceShellLayout = memo(
         ({
           "--workspace-sidebar-panel-width": `${
             isSidebarPanelVisible
-              ? workspaceSidebarPanelWidthPx
+              ? isCompactRailSidebar
+                ? 56
+                : workspaceSidebarPanelWidthPx
               : collapsedSidebarWidthPx
           }px`,
-          "--workspace-sidebar-width": `${workspaceSidebarPanelWidthPx}px`,
+          "--workspace-sidebar-width": `${
+            isCompactRailSidebar ? 56 : workspaceSidebarPanelWidthPx
+          }px`,
           "--workspace-panel-radius": `${workspacePanelRadiusPx}px`,
           "--workspace-resize-handle-inset": `${workspaceResizeHandleInsetPx}px`,
         }) as CSSProperties,
       [
         collapsedSidebarWidthPx,
+        isCompactRailSidebar,
         isSidebarPanelVisible,
         workspacePanelRadiusPx,
         workspaceResizeHandleInsetPx,
@@ -2171,6 +2180,7 @@ export const WorkspaceShellLayout = memo(
             ref={workspaceSidebarPanelElementRef}
             data-panel=""
             data-workspace-sidebar-panel="true"
+            data-kf-zone="sidebar"
             id="sidebar"
             className={cn(
               "w-[var(--workspace-sidebar-panel-width)] max-w-[50%] flex-none overflow-hidden duration-200 ease-out transition-[width,opacity] data-[workspace-sidebar-resizing=true]:transition-opacity",
@@ -2258,7 +2268,7 @@ export const WorkspaceShellLayout = memo(
             </aside>
           </div>
 
-          {isSidebarVisible ? (
+          {isSidebarVisible && !isCompactRailSidebar ? (
             <div
               role="separator"
               tabIndex={0}
@@ -2333,6 +2343,7 @@ export const WorkspaceShellLayout = memo(
                   >
                     <section
                       data-workspace-conversation-frame="true"
+                      data-kf-zone="conversation"
                       className={cn(
                         "relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background",
                         isSidePaneVisible

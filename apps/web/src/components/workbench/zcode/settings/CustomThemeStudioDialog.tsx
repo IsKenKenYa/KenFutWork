@@ -1,5 +1,18 @@
-import { appearanceSettingsSchema } from "@kenfutwork/shared";
-import { useOptionalAppearance } from "@kenfutwork/ui";
+import {
+  type AppearanceCanvasPresetId,
+  type AppearanceThemeSurface,
+  type AppearanceThemeZones,
+  appearanceSettingsSchema,
+  DEFAULT_STYLE_PACK_ID,
+  type StylePackId,
+} from "@kenfutwork/shared";
+import {
+  BUILTIN_STYLE_PACKS,
+  evaluatePaletteContrast,
+  pickReadableInk,
+  SelectField,
+  useOptionalAppearance,
+} from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -10,13 +23,17 @@ import {
 } from "@zui/components/ui/dialog.js";
 import { Input } from "@zui/components/ui/input.js";
 import {
+  CheckCircle2Icon,
   CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
   PaletteIcon,
+  ShieldAlertIcon,
   UploadIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   buildTokensFromSwatches,
   normalizeHexColor,
@@ -36,8 +53,38 @@ const ACCENT_PRESETS = [
   { name: "极光青", light: "#0d9488", dark: "#2dd4bf" },
   { name: "翡翠绿", light: "#16a34a", dark: "#4ade80" },
   { name: "琥珀金", light: "#b45309", dark: "#f59e0b" },
-  { name: "星云紫", light: "#7c3aed", dark: "#a78bfa" },
+  { name: "松石青", light: "#0e7490", dark: "#22d3ee" },
   { name: "绯红橙", light: "#dc2626", dark: "#f87171" },
+] as const;
+
+const SURFACE_OPTIONS: ReadonlyArray<{
+  value: "__inherit__" | AppearanceThemeSurface;
+  label: string;
+}> = [
+  { value: "__inherit__", label: "跟随基础包" },
+  { value: "solid", label: "实色" },
+  { value: "gradient", label: "微渐变" },
+  { value: "frosted", label: "毛玻璃" },
+  { value: "liquid", label: "液态玻璃" },
+];
+
+const CANVAS_ZONE_OPTIONS: ReadonlyArray<{
+  value: "__inherit__" | AppearanceCanvasPresetId;
+  label: string;
+}> = [
+  { value: "__inherit__", label: "跟随基础包" },
+  { value: "paper", label: "纸面浅色" },
+  { value: "graphite", label: "石墨深色" },
+  { value: "swiss", label: "瑞士网格" },
+  { value: "blender", label: "节点工坊" },
+  { value: "riso", label: "孔版印刷" },
+  { value: "darkroom", label: "暗房深色" },
+];
+
+const ICON_PACK_OPTIONS = [
+  { value: "__inherit__", label: "默认笔触" },
+  { value: "thin", label: "轻量纤线" },
+  { value: "bold", label: "醒目加粗" },
 ] as const;
 
 const SWATCH_LABELS = ["主背景", "侧边栏", "卡片面", "强调色"] as const;
@@ -107,7 +154,36 @@ export function CustomThemeStudioDialog({
   const [mode, setMode] = useState<StudioMode>(initialMode);
   const [polarity, setPolarity] = useState<Polarity>(defaultPolarity);
   const [name, setName] = useState(editing ? source.name : "我的主题");
+  const [basePack, setBasePack] = useState<StylePackId>(
+    source.basePack ?? DEFAULT_STYLE_PACK_ID,
+  );
+  const [surface, setSurface] = useState<
+    "__inherit__" | AppearanceThemeSurface
+  >(source.surface ?? "__inherit__");
   const [swatches, setSwatches] = useState<UiThemeSwatches>(source.swatches);
+  const [showZoneOverrides, setShowZoneOverrides] = useState(false);
+  const [zoneSidebarBg, setZoneSidebarBg] = useState<{
+    light: string;
+    dark: string;
+  }>({
+    light: source.zones?.sidebar?.light?.["--kf-sidebar"] ?? "",
+    dark: source.zones?.sidebar?.dark?.["--kf-sidebar"] ?? "",
+  });
+  const [zoneConvBg, setZoneConvBg] = useState<{ light: string; dark: string }>(
+    {
+      light: source.zones?.conversation?.light?.["--kf-bg"] ?? "",
+      dark: source.zones?.conversation?.dark?.["--kf-bg"] ?? "",
+    },
+  );
+  const [zoneCanvasLight, setZoneCanvasLight] = useState<
+    "__inherit__" | AppearanceCanvasPresetId
+  >(source.zones?.canvas?.lightThemeId ?? "__inherit__");
+  const [zoneCanvasDark, setZoneCanvasDark] = useState<
+    "__inherit__" | AppearanceCanvasPresetId
+  >(source.zones?.canvas?.darkThemeId ?? "__inherit__");
+  const [zoneIcons, setZoneIcons] = useState<string>(
+    source.zones?.icons ?? "__inherit__",
+  );
   // 手填的 JSON 和可视化配色分别保留，切换页签时不覆盖输入。
   const [jsonDraft, setJsonDraft] = useState(
     initialMode === "json" ? "" : undefined,
@@ -115,18 +191,97 @@ export function CustomThemeStudioDialog({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const builtZones = useMemo<AppearanceThemeZones | undefined>(() => {
+    const next: AppearanceThemeZones = {
+      ...(source.zones?.global ? { global: source.zones.global } : {}),
+    };
+    const sbLight = zoneSidebarBg.light.trim();
+    const sbDark = zoneSidebarBg.dark.trim();
+    if (sbLight || sbDark) {
+      next.sidebar = {
+        ...(sbLight
+          ? {
+              light: {
+                ...(source.zones?.sidebar?.light ?? {}),
+                "--kf-sidebar": sbLight,
+              },
+            }
+          : source.zones?.sidebar?.light
+            ? { light: source.zones.sidebar.light }
+            : {}),
+        ...(sbDark
+          ? {
+              dark: {
+                ...(source.zones?.sidebar?.dark ?? {}),
+                "--kf-sidebar": sbDark,
+              },
+            }
+          : source.zones?.sidebar?.dark
+            ? { dark: source.zones.sidebar.dark }
+            : {}),
+      };
+    }
+    const convLight = zoneConvBg.light.trim();
+    const convDark = zoneConvBg.dark.trim();
+    if (convLight || convDark) {
+      next.conversation = {
+        ...(convLight
+          ? {
+              light: {
+                ...(source.zones?.conversation?.light ?? {}),
+                "--kf-bg": convLight,
+              },
+            }
+          : source.zones?.conversation?.light
+            ? { light: source.zones.conversation.light }
+            : {}),
+        ...(convDark
+          ? {
+              dark: {
+                ...(source.zones?.conversation?.dark ?? {}),
+                "--kf-bg": convDark,
+              },
+            }
+          : source.zones?.conversation?.dark
+            ? { dark: source.zones.conversation.dark }
+            : {}),
+      };
+    }
+    if (zoneCanvasLight !== "__inherit__" || zoneCanvasDark !== "__inherit__") {
+      next.canvas = {
+        ...(zoneCanvasLight !== "__inherit__"
+          ? { lightThemeId: zoneCanvasLight }
+          : {}),
+        ...(zoneCanvasDark !== "__inherit__"
+          ? { darkThemeId: zoneCanvasDark }
+          : {}),
+      };
+    }
+    if (zoneIcons !== "__inherit__") {
+      next.icons = zoneIcons;
+    }
+    return Object.keys(next).length > 0 ? next : undefined;
+  }, [
+    source.zones,
+    zoneCanvasDark,
+    zoneCanvasLight,
+    zoneConvBg,
+    zoneIcons,
+    zoneSidebarBg,
+  ]);
+
   const visualDraft = {
     ...(editing
       ? {
           id: source.id,
           tagline: source.tagline,
-          ...(source.basePack ? { basePack: source.basePack } : {}),
-          ...(source.surface ? { surface: source.surface } : {}),
-          ...(source.zones ? { zones: source.zones } : {}),
           ...(source.author ? { author: source.author } : {}),
           ...(source.version ? { version: source.version } : {}),
         }
       : {}),
+    basePack,
+    ...(surface !== "__inherit__" ? { surface } : {}),
+    ...(builtZones ? { zones: builtZones } : {}),
     tokens: {
       light: paletteTokens(source, swatches, "light"),
       dark: paletteTokens(source, swatches, "dark"),
@@ -142,13 +297,46 @@ export function CustomThemeStudioDialog({
 
   const activePalette = swatches[polarity];
   const preview = visualDraft.tokens[polarity];
-  const previewBg = preview["--background"];
-  const previewSidebar = preview["--sidebar"];
-  const previewCard = preview["--card"];
-  const previewAccent = preview["--primary"];
-  const previewInk = preview["--foreground"];
-  const previewSubtle = preview["--color-foreground-subtle"];
-  const previewBtnInk = preview["--primary-foreground"];
+  const previewBg =
+    zoneConvBg[polarity].trim() || preview["--background"] || "#f7f8fa";
+  const previewSidebar =
+    zoneSidebarBg[polarity].trim() || preview["--sidebar"] || "#eff1f5";
+  const previewCard = preview["--card"] ?? "#ffffff";
+  const previewAccent = preview["--primary"] ?? "#2563eb";
+  const previewInk = preview["--foreground"] ?? "#111318";
+  const previewSubtle = preview["--color-foreground-subtle"] ?? "#525866";
+  const previewBtnInk = pickReadableInk(
+    normalizeHexColor(previewAccent, "#2563eb"),
+  );
+
+  const contrastReport = useMemo(
+    () =>
+      evaluatePaletteContrast({
+        background: normalizeHexColor(previewBg, "#f7f8fa"),
+        sidebar: normalizeHexColor(previewSidebar, "#eff1f5"),
+        card: normalizeHexColor(previewCard, "#ffffff"),
+        foreground: normalizeHexColor(previewInk, "#111318"),
+        mutedForeground: normalizeHexColor(previewSubtle, "#525866"),
+        primary: normalizeHexColor(previewAccent, "#2563eb"),
+        primaryForeground: previewBtnInk,
+        destructive: polarity === "dark" ? "#ff6b63" : "#c92a20",
+        destructiveForeground: polarity === "dark" ? "#1b0a09" : "#ffffff",
+        inputBorder: polarity === "dark" ? "#687387" : "#7e8696",
+      }),
+    [
+      polarity,
+      previewAccent,
+      previewBg,
+      previewBtnInk,
+      previewCard,
+      previewInk,
+      previewSidebar,
+      previewSubtle,
+    ],
+  );
+  const failedContrastCount = contrastReport.checks.filter(
+    (item) => !item.passed,
+  ).length;
 
   const updateColor = (index: 0 | 1 | 2 | 3, nextColor: string) => {
     setError(null);
@@ -351,12 +539,150 @@ export function CustomThemeStudioDialog({
                   />
                 ))}
               </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <span className="text-ui-caption text-foreground-subtle">
+                    基础风格包
+                  </span>
+                  <SelectField
+                    label="基础风格包"
+                    value={basePack}
+                    onValueChange={(next) => {
+                      if (next) setBasePack(next as StylePackId);
+                    }}
+                    options={BUILTIN_STYLE_PACKS.map((pack) => ({
+                      value: pack.id,
+                      label: pack.name,
+                    }))}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-ui-caption text-foreground-subtle">
+                    表面材质
+                  </span>
+                  <SelectField
+                    label="表面材质"
+                    value={surface}
+                    onValueChange={(next) => {
+                      if (next)
+                        setSurface(
+                          next as "__inherit__" | AppearanceThemeSurface,
+                        );
+                    }}
+                    options={SURFACE_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                    }))}
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-surface/35 px-3 py-2">
+                <button
+                  type="button"
+                  aria-expanded={showZoneOverrides}
+                  onClick={() => setShowZoneOverrides((prev) => !prev)}
+                  className="flex w-full items-center justify-between text-left text-ui-caption font-medium text-foreground-subtle hover:text-foreground"
+                >
+                  <span>分区色彩与画布覆写（可选）</span>
+                  {showZoneOverrides ? (
+                    <ChevronDownIcon className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronRightIcon className="size-3.5" aria-hidden="true" />
+                  )}
+                </button>
+                {showZoneOverrides ? (
+                  <div className="mt-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ui-caption text-foreground-subtle">
+                        侧栏背景覆写
+                      </span>
+                      <Input
+                        aria-label="侧栏背景覆写"
+                        placeholder="留空继承全局"
+                        value={zoneSidebarBg[polarity]}
+                        onChange={(event) =>
+                          setZoneSidebarBg((prev) => ({
+                            ...prev,
+                            [polarity]: event.currentTarget.value,
+                          }))
+                        }
+                        className="h-8 w-36 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-ui-caption text-foreground-subtle">
+                        对话背景覆写
+                      </span>
+                      <Input
+                        aria-label="对话背景覆写"
+                        placeholder="留空继承全局"
+                        value={zoneConvBg[polarity]}
+                        onChange={(event) =>
+                          setZoneConvBg((prev) => ({
+                            ...prev,
+                            [polarity]: event.currentTarget.value,
+                          }))
+                        }
+                        className="h-8 w-36 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <SelectField
+                        label="画布主题"
+                        value={
+                          polarity === "light"
+                            ? zoneCanvasLight
+                            : zoneCanvasDark
+                        }
+                        onValueChange={(next) => {
+                          if (!next) return;
+                          const cast = next as
+                            | "__inherit__"
+                            | AppearanceCanvasPresetId;
+                          if (polarity === "light") setZoneCanvasLight(cast);
+                          else setZoneCanvasDark(cast);
+                        }}
+                        options={CANVAS_ZONE_OPTIONS.map((opt) => ({
+                          value: opt.value,
+                          label: `画布：${opt.label}`,
+                        }))}
+                      />
+                      <SelectField
+                        label="图标笔触"
+                        value={zoneIcons}
+                        onValueChange={(next) => {
+                          if (next) setZoneIcons(next);
+                        }}
+                        options={ICON_PACK_OPTIONS.map((opt) => ({
+                          value: opt.value,
+                          label: opt.label,
+                        }))}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             <div className="flex min-w-0 flex-col gap-2">
-              <span className="text-ui-caption text-foreground-subtle">
-                实时工作台预览
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ui-caption text-foreground-subtle">
+                  实时工作台预览
+                </span>
+                {contrastReport.passed ? (
+                  <span className="inline-flex items-center gap-1 text-ui-xs font-medium text-success">
+                    <CheckCircle2Icon className="size-3.5" aria-hidden="true" />
+                    WCAG AA 通过
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-ui-xs font-medium text-warning">
+                    <ShieldAlertIcon className="size-3.5" aria-hidden="true" />
+                    {failedContrastCount} 项低对比度
+                  </span>
+                )}
+              </div>
               <div
                 className="flex h-64 min-w-0 overflow-hidden rounded-xl border border-border shadow-xs"
                 style={{ backgroundColor: previewBg, color: previewInk }}
@@ -479,7 +805,7 @@ export function CustomThemeStudioDialog({
               spellCheck={false}
               value={jsonText}
               onChange={(event) => setJsonDraft(event.currentTarget.value)}
-              placeholder='{"name":"极夜紫","swatches":{"light":["#f7f7fb","#efeff7","#ffffff","#7c3aed"],"dark":["#121118","#1a1824","#242131","#a78bfa"]}}'
+              placeholder='{"schemaVersion":1,"name":"松烟青","basePack":"kenfut-studio","swatches":{"light":["#f5f8f9","#ebf1f3","#ffffff","#0e7490"],"dark":["#0e1518","#141e22","#1b282e","#22d3ee"]}}'
               className="min-h-56 w-full resize-none rounded-xl border border-input-border bg-input p-3 font-mono text-ui-base text-foreground outline-none focus:border-border-hover"
             />
           </div>

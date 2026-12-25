@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { AppearanceSettings } from "@kenfutwork/shared";
+import {
+  type AppearanceSettings,
+  DEFAULT_APPEARANCE_SETTINGS,
+} from "@kenfutwork/shared";
 import { AppearanceProvider, useAppearance } from "@kenfutwork/ui";
 import {
   cleanup,
@@ -259,10 +262,10 @@ describe("ui-themes extensible skin system", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "编辑 我的主题" }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "星云紫" }));
+    await userEvent.click(screen.getByRole("button", { name: "松石青" }));
     await userEvent.click(screen.getByRole("button", { name: "保存并应用" }));
     expect(getUiTheme(getActiveUiThemeId())?.tokens?.dark).toMatchObject({
-      "--color-primary": "#a78bfa",
+      "--color-primary": "#22d3ee",
       "--color-border": "#334455",
     });
 
@@ -481,7 +484,7 @@ describe("ui-themes extensible skin system", () => {
       target: { value: draft },
     });
     await userEvent.click(screen.getByRole("tab", { name: "可视化配色" }));
-    await userEvent.click(screen.getByRole("button", { name: "星云紫" }));
+    await userEvent.click(screen.getByRole("button", { name: "松石青" }));
     await userEvent.click(jsonTab);
     expect(screen.getByLabelText("主题 JSON")).toHaveProperty("value", draft);
     await userEvent.click(screen.getByRole("tab", { name: "可视化配色" }));
@@ -1421,5 +1424,99 @@ describe("ui-themes extensible skin system", () => {
       document.documentElement.removeAttribute("data-kf-native-vibrancy");
       document.documentElement.removeAttribute("data-kf-wallpaper");
     }
+  });
+
+  it("设置页外观工坊与 AppearanceProvider 全维度双向同步（含结构变体、字体字号、独立深浅配对与服务端自建主题）", async () => {
+    const persistedSnapshots: AppearanceSettings[] = [];
+    const onThemeChange = vi.fn();
+    const onFontSizeChange = vi.fn();
+
+    render(
+      <AppearanceProvider
+        initialSettings={{
+          ...DEFAULT_APPEARANCE_SETTINGS,
+          customThemes: [
+            {
+              schemaVersion: 1,
+              id: "server-slate-pack",
+              name: "服务端石板",
+              tagline: "跨端同步验证",
+              basePack: "swiss-grid",
+              swatches: {
+                light: ["#f6f8fa", "#eef1f4", "#ffffff", "#0e7490"],
+                dark: ["#101418", "#151a20", "#1c222a", "#22d3ee"],
+              },
+            },
+          ],
+        }}
+        onPersist={(next) => {
+          persistedSnapshots.push(next);
+        }}
+      >
+        <ZCodeIntlProvider initialLocale="zh-CN">
+          <AppearanceSectionContent
+            codePreviewSettings={DEFAULT_CODE_PREVIEW_SETTINGS}
+            setCodePreviewSettings={vi.fn()}
+            theme="zai-light"
+            setTheme={onThemeChange}
+            uiFontSizePx={14}
+            setUiFontSizePx={onFontSizeChange}
+          />
+        </ZCodeIntlProvider>
+      </AppearanceProvider>,
+    );
+
+    // 服务端自建主题直接呈现在卡片网格中
+    expect(screen.getByTestId("ui-theme-card-server-slate-pack")).toBeTruthy();
+
+    // 切换圆角直角、高对比边框、静默动效、紧凑窄轨、浮卡、卡片气泡
+    await userEvent.click(screen.getByRole("button", { name: "直角" }));
+    await userEvent.click(screen.getByRole("button", { name: "高对比" }));
+    await userEvent.click(screen.getByRole("button", { name: "静默" }));
+    await userEvent.click(screen.getByRole("button", { name: "紧凑窄轨" }));
+    await userEvent.click(screen.getByRole("button", { name: "浮卡" }));
+    await userEvent.click(screen.getByRole("button", { name: "卡片气泡" }));
+
+    // 独立深色配对：仅深色设为 warm-paper，不影响浅色主题
+    await userEvent.click(screen.getByRole("button", { name: "仅深色" }));
+    await userEvent.click(screen.getByTestId("ui-theme-card-warm-paper"));
+
+    // 展开更多字体并写入正文字体
+    await userEvent.click(screen.getByRole("button", { name: "更多字体设置" }));
+    const textFontInput = screen.getByLabelText("正文字体");
+    fireEvent.change(textFontInput, { target: { value: "Inter" } });
+    fireEvent.blur(textFontInput);
+
+    // 切换界面字号同步至 AppearanceProvider
+    const fontSizeInput = screen.getByLabelText("界面字号");
+    fireEvent.change(fontSizeInput, { target: { value: "19" } });
+    fireEvent.blur(fontSizeInput);
+
+    const latest = persistedSnapshots.at(-1);
+    expect(latest).toBeDefined();
+    expect(latest?.geometry).toEqual({
+      radius: "sharp",
+      borderStyle: "contrast",
+      motion: "none",
+    });
+    expect(latest?.layout).toEqual({
+      density: "default",
+      sidebar: "rail",
+      panelChrome: "floating",
+      chatFlow: "cards",
+    });
+    expect(latest?.darkThemeId).toBe("warm-paper");
+    expect(latest?.lightThemeId).toBe("kenfut-studio");
+    expect(latest?.typography.textFontFamily).toBe("Inter");
+    expect(latest?.typography.baseFontSizePx).toBe(19);
+    expect(onFontSizeChange).toHaveBeenCalledWith(19);
+
+    // 恢复默认
+    await userEvent.click(screen.getByRole("button", { name: "恢复默认" }));
+    const afterReset = persistedSnapshots.at(-1);
+    expect(afterReset?.geometry.radius).toBe("default");
+    expect(afterReset?.layout.sidebar).toBe("list");
+    expect(afterReset?.layout.panelChrome).toBe("hairline");
+    expect(afterReset?.layout.chatFlow).toBe("document");
   });
 });

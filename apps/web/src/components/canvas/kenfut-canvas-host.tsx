@@ -899,6 +899,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       ref={containerRef}
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
+      data-kf-zone="canvas"
       data-workspace-canvas-surface="true"
       data-kfc-theme={resolvedCanvasTheme}
       data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
