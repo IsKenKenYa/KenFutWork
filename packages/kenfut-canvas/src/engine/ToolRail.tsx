@@ -87,7 +87,7 @@ export function ToolRail(props: ToolRailProps) {
     ariaLabel = "画布工具栏",
     storageKey = "kenfut-canvas:toolbar-offset",
   } = props;
-  const { registry } = useCanvasEngine();
+  const { registry, renderGlassChrome } = useCanvasEngine();
   const [collapsed, setCollapsed] = useState(false);
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
   const [offset, setOffset] = useState<Offset>(() => readOffset(storageKey));
@@ -200,12 +200,24 @@ export function ToolRail(props: ToolRailProps) {
     }
   };
 
+  const notifyGlassMeasure = () => {
+    if (!renderGlassChrome) return;
+    requestAnimationFrame(() => {
+      const hosts = rootRef.current?.querySelectorAll("[data-glass-host]");
+      if (!hosts) return;
+      for (const host of hosts) {
+        host.dispatchEvent(new Event("glass-measure"));
+      }
+    });
+  };
+
   const onGripUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
     event.currentTarget.releasePointerCapture?.(event.pointerId);
     writeOffset(storageKey, drag.last);
+    notifyGlassMeasure();
   };
 
   const onGripReset = (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -214,6 +226,7 @@ export function ToolRail(props: ToolRailProps) {
     setOffset(zero);
     setSide("right");
     writeOffset(storageKey, zero);
+    notifyGlassMeasure();
   };
 
   return (
@@ -230,8 +243,15 @@ export function ToolRail(props: ToolRailProps) {
         role="toolbar"
         aria-label={ariaLabel}
         aria-orientation="vertical"
+        data-glass-host={renderGlassChrome ? "" : undefined}
         className="kfc-rail__capsule"
       >
+        {renderGlassChrome?.({
+          surface: "hybrid",
+          floating: true,
+          swell: false,
+          pull: false,
+        })}
         <button
           type="button"
           className="kfc-rail__grip"
@@ -310,9 +330,18 @@ export function ToolRail(props: ToolRailProps) {
       <div
         role="menu"
         aria-label={openGroup?.label}
+        data-glass-host={renderGlassChrome && openGroup ? "" : undefined}
         className="kfc-rail__menu"
         data-open={Boolean(openGroup)}
       >
+        {openGroup
+          ? renderGlassChrome?.({
+              surface: "frosted",
+              floating: true,
+              swell: false,
+              pull: false,
+            })
+          : null}
         {openGroup ? (
           <div className="kfc-rail__menu-title">{openGroup.label}</div>
         ) : null}

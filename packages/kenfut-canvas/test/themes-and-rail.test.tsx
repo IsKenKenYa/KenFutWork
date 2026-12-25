@@ -224,4 +224,62 @@ describe("左侧工具栏", () => {
       "false",
     );
   });
+
+  it("宿主注入 renderGlassChrome 时为工具栏与视图栏挂载 data-glass-host，且未展开菜单不预挂玻璃层", () => {
+    const { registry, store } = setup();
+    const [first] = registry
+      .listNodeTypes()
+      .filter((d) => d.category !== "group");
+    if (!first) throw new Error("demo registry 缺少节点类型");
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          onThemeChange={() => {}}
+          renderGlassChrome={(opts) => (
+            <span
+              data-testid="mock-glass-layer"
+              data-surface={opts?.surface ?? "hybrid"}
+            />
+          )}
+        >
+          <ToolRail
+            ariaLabel="玻璃工具栏"
+            onAddNode={() => {}}
+            groups={[
+              {
+                id: "all",
+                label: "全部节点",
+                icon: () => null,
+                items: [{ type: first.type, label: first.label }],
+              },
+            ]}
+          />
+        </KenFutCanvas>
+      </div>,
+    );
+
+    const railToolbar = screen.getByRole("toolbar", { name: "玻璃工具栏" });
+    const viewbar = screen.getByRole("toolbar", { name: "视图控制" });
+    const themeBtn = screen.getByRole("button", { name: "画布主题" });
+    const helpBtn = screen.getByRole("button", { name: "快捷键说明" });
+    const closedMenu = screen.getByRole("menu", { hidden: true });
+
+    expect(railToolbar).toHaveAttribute("data-glass-host", "");
+    expect(viewbar).toHaveAttribute("data-glass-host", "");
+    expect(themeBtn).toHaveAttribute("data-glass-host", "");
+    expect(helpBtn).toHaveAttribute("data-glass-host", "");
+    expect(closedMenu).not.toHaveAttribute("data-glass-host");
+    expect(within(closedMenu).queryByTestId("mock-glass-layer")).toBeNull();
+
+    // 展开分组菜单后按需挂载 frosted 玻璃层
+    fireEvent.click(screen.getByRole("button", { name: "全部节点" }));
+    expect(closedMenu).toHaveAttribute("data-glass-host", "");
+    expect(within(closedMenu).getByTestId("mock-glass-layer")).toHaveAttribute(
+      "data-surface",
+      "frosted",
+    );
+  });
 });

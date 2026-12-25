@@ -46,7 +46,10 @@ import type {
 } from "../schema/index.js";
 import { CanvasContextMenu } from "./CanvasContextMenu.js";
 import { ConnectMenu } from "./ConnectMenu.js";
-import { CanvasEngineContext } from "./context.js";
+import {
+  CanvasEngineContext,
+  type CanvasGlassChromeRenderer,
+} from "./context.js";
 import { DefaultCanvasNode } from "./DefaultCanvasNode.js";
 import { KenFutEdge, type KenFutFlowEdge } from "./KenFutEdge.js";
 import { computeDagreLayout, findOpenPosition } from "./layout.js";
@@ -126,6 +129,8 @@ export interface KenFutCanvasProps {
   onAddNode?: (type: string, position?: CanvasPosition) => void;
   /** 提供后选中节点顶部快捷条显示「添加到对话」按钮 */
   onSendToChat?: (node: CanvasNode) => void;
+  /** 宿主可选注入的液态玻璃光学表面渲染器，让画布悬浮控件在液态玻璃模式下使用真实 WebGL2 折射。 */
+  renderGlassChrome?: CanvasGlassChromeRenderer | undefined;
   onSelectionChange?: (selection: {
     nodeIds: string[];
     edgeIds: string[];
@@ -1236,9 +1241,16 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         <button
           type="button"
           data-testid="kfc-offscreen-return"
+          data-glass-host={props.renderGlassChrome ? "" : undefined}
           className="kfc-offscreen-return nodrag nopan nowheel"
           onClick={() => void fitView({ padding: 0.16, duration: 220 })}
         >
+          {props.renderGlassChrome?.({
+            surface: "hybrid",
+            floating: true,
+            swell: true,
+            pull: true,
+          })}
           <Compass size={14} />
           <span>当前视窗没有节点 · 返回节点</span>
         </button>
@@ -1312,8 +1324,11 @@ export function KenFutCanvas(props: KenFutCanvasProps) {
       store: props.store,
       ...(props.registry ? { registry: props.registry } : {}),
       ...(props.adapter ? { adapter: props.adapter } : {}),
+      ...(props.renderGlassChrome
+        ? { renderGlassChrome: props.renderGlassChrome }
+        : {}),
     }),
-    [props.store, props.registry, props.adapter],
+    [props.store, props.registry, props.adapter, props.renderGlassChrome],
   );
 
   return (
