@@ -25,6 +25,167 @@ import {
 import { isWallpaperActive } from "./wallpapers.js";
 
 const KNOWN_CANVAS_PRESET_SET = new Set<string>(APPEARANCE_CANVAS_PRESET_IDS);
+const ZONE_OVERRIDE_STYLE_ID = "kf-zone-overrides";
+const SAFE_HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/u;
+
+/** 与 themes.css 中 [data-kf-neutral=...] 一致的中性灰阶表面基准，供对比度门禁校验。 */
+const NEUTRAL_PALETTE_SURFACES: Record<
+  Exclude<AppearanceSettings["neutralPalette"], "auto">,
+  Record<
+    ResolvedColorScheme,
+    { background: string; sidebar: string; card: string }
+  >
+> = {
+  slate: {
+    light: { background: "#f4f6fa", sidebar: "#ebf0f6", card: "#ffffff" },
+    dark: { background: "#0f141d", sidebar: "#131a26", card: "#1a2333" },
+  },
+  stone: {
+    light: { background: "#f6f4ef", sidebar: "#eeeae1", card: "#fcfbf8" },
+    dark: { background: "#171513", sidebar: "#1c1916", card: "#25221e" },
+  },
+  zinc: {
+    light: { background: "#f7f7f8", sidebar: "#f0f0f3", card: "#ffffff" },
+    dark: { background: "#121215", sidebar: "#17171b", card: "#202026" },
+  },
+  graphite: {
+    light: { background: "#f4f4f2", sidebar: "#ecece9", card: "#fbfbfa" },
+    dark: { background: "#141413", sidebar: "#191917", card: "#222220" },
+  },
+  pure: {
+    light: { background: "#ffffff", sidebar: "#f7f7f7", card: "#ffffff" },
+    dark: { background: "#0c0c0c", sidebar: "#111111", card: "#1a1a1a" },
+  },
+};
+
+function resolveThemeModeTokens(
+  themeId: string,
+  customThemes: readonly AppearanceCustomTheme[],
+  scheme: ResolvedColorScheme,
+): Record<string, string> | null {
+  const found = findThemeById(themeId, customThemes);
+  if (!found) return null;
+  if (found.kind === "builtin") {
+    const palette = found.pack.palettes[scheme];
+    return {
+      ...buildTokensFromSwatches(found.pack.swatches[scheme], scheme),
+      "--kf-bg": palette.background,
+      "--kf-sidebar": palette.sidebar,
+      "--kf-card": palette.card,
+      "--kf-popover": palette.card,
+      "--kf-fg": palette.foreground,
+      "--kf-fg-muted": palette.mutedForeground,
+      "--kf-primary": palette.primary,
+      "--kf-primary-hover": palette.primary,
+      "--kf-primary-fg": palette.primaryForeground,
+      "--kf-destructive": palette.destructive,
+      "--kf-destructive-fg": palette.destructiveForeground,
+      "--kf-input-border": palette.inputBorder,
+    };
+  }
+  return {
+    ...buildTokensFromSwatches(found.theme.swatches[scheme], scheme),
+    ...(found.theme.tokens?.[scheme] ?? {}),
+    ...(found.theme.zones?.global?.[scheme] ?? {}),
+  };
+}
+
+function buildZoneBridgeDeclarations(
+  tokens: Record<string, string>,
+  zone: "sidebar" | "conversation",
+): string {
+  const merged: Record<string, string> = { ...tokens };
+  if (tokens["--kf-bg"]) merged["--background"] = tokens["--kf-bg"];
+  if (tokens["--kf-sidebar"]) merged["--sidebar"] = tokens["--kf-sidebar"];
+  if (tokens["--kf-card"]) merged["--card"] = tokens["--kf-card"];
+  if (tokens["--kf-fg"]) merged["--foreground"] = tokens["--kf-fg"];
+  if (tokens["--kf-fg-muted"]) {
+    merged["--muted-foreground"] = tokens["--kf-fg-muted"];
+    merged["--color-foreground-subtle"] = tokens["--kf-fg-muted"];
+  }
+  if (tokens["--kf-border"]) {
+    merged["--border"] = tokens["--kf-border"];
+    merged["--color-border"] = tokens["--kf-border"];
+  }
+  if (tokens["--kf-primary"]) {
+    merged["--primary"] = tokens["--kf-primary"];
+    merged["--brand"] = tokens["--kf-primary"];
+  }
+  if (tokens["--kf-primary-fg"]) {
+    merged["--primary-foreground"] = tokens["--kf-primary-fg"];
+  }
+  if (tokens["--kf-accent"]) {
+    merged["--accent"] = tokens["--kf-accent"];
+  }
+  const declarations = Object.entries(merged)
+    .map(([key, value]) => `  ${key}: ${value};`)
+    .join("\n");
+  if (!declarations) return "";
+  const surfaceLines: string[] = [];
+  if (zone === "sidebar" && (merged["--kf-sidebar"] || merged["--kf-bg"])) {
+    surfaceLines.push("  background-color: var(--kf-sidebar, var(--kf-bg));");
+  }
+  if (zone === "conversation" && merged["--kf-bg"]) {
+    surfaceLines.push("  background-color: var(--kf-bg);");
+  }
+  if (merged["--kf-fg"]) {
+    surfaceLines.push("  color: var(--kf-fg);");
+  }
+  return `[data-kf-zone="${zone}"] {\n${declarations}${surfaceLines.length > 0 ? `\n${surfaceLines.join("\n")}` : ""}\n}`;
+}
+
+function resolveZoneTokenMap(
+  settings: AppearanceSettings,
+  scheme: ResolvedColorScheme,
+  zone: "sidebar" | "conversation",
+): Record<string, string> | null {
+  const activeThemeId = resolveActiveThemeId(settings, scheme);
+  const activeResolved = findThemeById(activeThemeId, settings.customThemes);
+  const packOverrideId = settings.zonePacks?.[zone] ?? null;
+  const activeZoneTokens =
+    activeResolved && activeResolved.kind !== "builtin"
+      ? activeResolved.theme.zones?.[zone]?.[scheme]
+      : undefined;
+
+  let result: Record<string, string> | null = null;
+  if (packOverrideId) {
+    const packTokens = resolveThemeModeTokens(
+      packOverrideId,
+      settings.customThemes,
+      scheme,
+    );
+    const packResolved = findThemeById(packOverrideId, settings.customThemes);
+    const packZoneTokens =
+      packResolved && packResolved.kind !== "builtin"
+        ? packResolved.theme.zones?.[zone]?.[scheme]
+        : undefined;
+    if (packTokens || packZoneTokens) {
+      result = {
+        ...(packTokens ?? {}),
+        ...(packZoneTokens ?? {}),
+      };
+    }
+  }
+  if (activeZoneTokens && Object.keys(activeZoneTokens).length > 0) {
+    result = { ...(result ?? {}), ...activeZoneTokens };
+  }
+  return result && Object.keys(result).length > 0 ? result : null;
+}
+
+/** 生成作用域限定在 [data-kf-zone="sidebar|conversation"] 的分区混搭与局部覆写样式。 */
+export function buildZoneOverrideCss(
+  settings: AppearanceSettings,
+  scheme: ResolvedColorScheme,
+): string {
+  const blocks: string[] = [];
+  for (const zone of ["sidebar", "conversation"] as const) {
+    const tokens = resolveZoneTokenMap(settings, scheme, zone);
+    if (!tokens) continue;
+    const rule = buildZoneBridgeDeclarations(tokens, zone);
+    if (rule) blocks.push(rule);
+  }
+  return blocks.join("\n");
+}
 
 export const APPEARANCE_STORAGE_KEY = "kenfutwork-appearance";
 export const APPEARANCE_CHANGE_EVENT = "kenfutwork:appearance-change";
@@ -174,6 +335,16 @@ export function applyAppearanceToDocument(
     root.removeAttribute("data-kf-surface");
   }
 
+  const iconPack =
+    resolved && resolved.kind !== "builtin"
+      ? resolved.theme.zones?.icons?.trim()
+      : undefined;
+  if (iconPack) {
+    root.setAttribute("data-kf-icon-pack", iconPack);
+  } else {
+    root.removeAttribute("data-kf-icon-pack");
+  }
+
   // 切离液态玻璃/毛玻璃材质时同步清理旧壳遗留的 data-ui-theme，防止视觉与光学检测残留。
   const effectiveGlassSurface =
     explicitSurface ??
@@ -315,6 +486,25 @@ export function applyAppearanceToDocument(
     root.style.removeProperty("--kenfutwork-font-mono");
   }
 
+  const zoneCss = buildZoneOverrideCss(settings, scheme);
+  const ownerDoc = root.ownerDocument;
+  if (ownerDoc?.head) {
+    const existingStyle = ownerDoc.getElementById(ZONE_OVERRIDE_STYLE_ID);
+    if (zoneCss) {
+      const styleEl =
+        existingStyle instanceof HTMLStyleElement
+          ? existingStyle
+          : ownerDoc.createElement("style");
+      styleEl.id = ZONE_OVERRIDE_STYLE_ID;
+      styleEl.textContent = zoneCss;
+      if (!styleEl.isConnected) {
+        ownerDoc.head.appendChild(styleEl);
+      }
+    } else if (existingStyle) {
+      existingStyle.remove();
+    }
+  }
+
   if (typeof document !== "undefined" && root === document.documentElement) {
     const metaThemeColor = document.querySelector<HTMLMetaElement>(
       'meta[name="theme-color"]',
@@ -350,7 +540,7 @@ export function resolveBootBackground(
   );
 }
 
-/** 计算画布当前应采用的 --kfc-* 主题 ID（跟随工作台或独立覆写）。 */
+/** 计算画布当前应采用的 --kfc-* 主题 ID（独立预设覆写 > 分区混搭画布包 > 活动主题 zones.canvas > 基础包默认映射）。 */
 export function resolveCanvasThemeId(
   settings: AppearanceSettings,
   scheme: ResolvedColorScheme,
@@ -362,6 +552,31 @@ export function resolveCanvasThemeId(
   ) {
     return settings.canvasSync.overrideThemeId;
   }
+
+  const zoneCanvasPackId = settings.zonePacks?.canvas;
+  if (zoneCanvasPackId) {
+    if (KNOWN_CANVAS_PRESET_SET.has(zoneCanvasPackId)) {
+      return zoneCanvasPackId;
+    }
+    const zoneFound = findThemeById(zoneCanvasPackId, settings.customThemes);
+    if (zoneFound) {
+      if (zoneFound.kind === "builtin") {
+        return zoneFound.pack.canvasThemeMap[scheme];
+      }
+      const mappedZoneCanvas =
+        scheme === "dark"
+          ? zoneFound.theme.zones?.canvas?.darkThemeId
+          : zoneFound.theme.zones?.canvas?.lightThemeId;
+      if (mappedZoneCanvas && KNOWN_CANVAS_PRESET_SET.has(mappedZoneCanvas)) {
+        return mappedZoneCanvas;
+      }
+      return (
+        getBuiltinStylePack(zoneFound.theme.basePack)?.canvasThemeMap[scheme] ??
+        (scheme === "dark" ? "graphite" : "paper")
+      );
+    }
+  }
+
   const activeId = resolveActiveThemeId(settings, scheme);
   const found = findThemeById(activeId, settings.customThemes);
   if (found && found.kind !== "builtin") {
@@ -382,7 +597,7 @@ export function resolveCanvasThemeId(
   );
 }
 
-/** 按主题引擎实际应用的最终配色（基础包 + 色板派生 + tokens + zones.global + 强调色覆写）执行 WCAG 对比度评估。 */
+/** 按主题引擎实际应用的最终配色（基础包 + 中性灰阶 + 色板派生 + tokens + zones + 分区混搭 + 强调色覆写）执行 WCAG 对比度评估。 */
 export function evaluateResolvedThemeContrast(
   settings: AppearanceSettings,
   scheme: ResolvedColorScheme,
@@ -393,7 +608,13 @@ export function evaluateResolvedThemeContrast(
     found?.kind === "builtin"
       ? found.pack
       : resolveBuiltinStylePack(found?.theme.basePack ?? DEFAULT_STYLE_PACK_ID);
-  const basePalette = basePack.palettes[scheme];
+  const neutralOverride =
+    settings.neutralPalette !== "auto"
+      ? NEUTRAL_PALETTE_SURFACES[settings.neutralPalette][scheme]
+      : null;
+  const basePalette = neutralOverride
+    ? { ...basePack.palettes[scheme], ...neutralOverride }
+    : basePack.palettes[scheme];
   const effectiveTokens: Record<string, string> =
     found && found.kind !== "builtin"
       ? {
@@ -402,9 +623,19 @@ export function evaluateResolvedThemeContrast(
           ...(found.theme.zones?.global?.[scheme] ?? {}),
         }
       : {};
-  const pickHex = (tokenKey: string, fallback: string): string => {
-    const candidate = effectiveTokens[tokenKey]?.trim();
-    return candidate && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/u.test(candidate)
+  const sidebarZoneTokens = resolveZoneTokenMap(settings, scheme, "sidebar");
+  const conversationZoneTokens = resolveZoneTokenMap(
+    settings,
+    scheme,
+    "conversation",
+  );
+  const pickHex = (
+    tokenKey: string,
+    fallback: string,
+    source: Record<string, string> = effectiveTokens,
+  ): string => {
+    const candidate = source[tokenKey]?.trim();
+    return candidate && SAFE_HEX_RE.test(candidate)
       ? normalizeAppearanceHexColor(candidate, fallback)
       : fallback;
   };
@@ -412,11 +643,26 @@ export function evaluateResolvedThemeContrast(
   const accent = settings.accentOverride
     ? normalizeAppearanceHexColor(settings.accentOverride)
     : primaryBase;
+  const resolvedBg = pickHex("--kf-bg", basePalette.background);
+  const resolvedFg = pickHex("--kf-fg", basePalette.foreground);
+  const resolvedSidebarBg = sidebarZoneTokens
+    ? pickHex(
+        "--kf-sidebar",
+        pickHex("--kf-bg", basePalette.sidebar, sidebarZoneTokens),
+        sidebarZoneTokens,
+      )
+    : pickHex("--kf-sidebar", basePalette.sidebar);
+  const resolvedConvBg = conversationZoneTokens
+    ? pickHex("--kf-bg", resolvedBg, conversationZoneTokens)
+    : resolvedBg;
+  const resolvedConvFg = conversationZoneTokens
+    ? pickHex("--kf-fg", resolvedFg, conversationZoneTokens)
+    : resolvedFg;
   return evaluatePaletteContrast({
-    background: pickHex("--kf-bg", basePalette.background),
-    sidebar: pickHex("--kf-sidebar", basePalette.sidebar),
+    background: resolvedConvBg,
+    sidebar: resolvedSidebarBg,
     card: pickHex("--kf-card", basePalette.card),
-    foreground: pickHex("--kf-fg", basePalette.foreground),
+    foreground: resolvedConvFg,
     mutedForeground: pickHex("--kf-fg-muted", basePalette.mutedForeground),
     primary: accent,
     primaryForeground: settings.accentOverride

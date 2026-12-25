@@ -13,6 +13,7 @@ import {
 import {
   applyAppearanceToDocument,
   buildAgentThemePrompt,
+  buildZoneOverrideCss,
   evaluateResolvedThemeContrast,
   exportThemePackJson,
   importThemePackJson,
@@ -351,5 +352,93 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
     root.setAttribute("data-ui-theme", "frosted-glass");
     applyAppearanceToDocument(solidOnLiquid, "light", root);
     expect(root.getAttribute("data-ui-theme")).toBeNull();
+  });
+
+  it("支持分区混搭（zonePacks）与自定义主题 zones.sidebar / zones.conversation / zones.icons 注入与清理", () => {
+    const root = document.createElement("div");
+    const mixSettings = mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
+      lightThemeId: "zoned-custom",
+      zonePacks: {
+        sidebar: "swiss-grid",
+        conversation: "warm-paper",
+        canvas: "swiss-grid",
+      },
+      customThemes: [
+        {
+          schemaVersion: 1,
+          id: "zoned-custom",
+          name: "分区自定义",
+          tagline: "测试分区注入",
+          basePack: "kenfut-studio",
+          swatches: {
+            light: ["#f7f8fa", "#eff1f5", "#ffffff", "#2e63fa"],
+            dark: ["#111317", "#15181f", "#1b2029", "#7ea2ff"],
+          },
+          zones: {
+            sidebar: { light: { "--kf-sidebar": "#e8edf5" } },
+            conversation: { light: { "--kf-bg": "#faf8f3" } },
+            icons: "thin",
+          },
+        },
+      ],
+    });
+
+    const css = buildZoneOverrideCss(mixSettings, "light");
+    expect(css).toContain('[data-kf-zone="sidebar"]');
+    expect(css).toContain("--kf-sidebar: #e8edf5");
+    expect(css).toContain('[data-kf-zone="conversation"]');
+    expect(css).toContain("--kf-bg: #faf8f3");
+    expect(resolveCanvasThemeId(mixSettings, "light")).toBe("swiss");
+
+    applyAppearanceToDocument(mixSettings, "light", root);
+    expect(root.getAttribute("data-kf-icon-pack")).toBe("thin");
+    const styleEl = document.getElementById("kf-zone-overrides");
+    expect(styleEl?.textContent).toContain("--kf-sidebar: #e8edf5");
+    expect(styleEl?.textContent).toContain("--kf-bg: #faf8f3");
+
+    // 切回默认主题后清空分区样式与图标属性
+    applyAppearanceToDocument(DEFAULT_APPEARANCE_SETTINGS, "light", root);
+    expect(root.getAttribute("data-kf-icon-pack")).toBeNull();
+    expect(document.getElementById("kf-zone-overrides")).toBeNull();
+  });
+
+  it("对比度评估纳入中性灰阶覆写与分区背景/正文色", () => {
+    const lowContrastZone = mergeAppearanceSettings(
+      DEFAULT_APPEARANCE_SETTINGS,
+      {
+        lightThemeId: "low-conv-zone",
+        customThemes: [
+          {
+            schemaVersion: 1,
+            id: "low-conv-zone",
+            name: "低对比对话区",
+            tagline: "验证对话分区对比度",
+            basePack: "kenfut-studio",
+            swatches: {
+              light: ["#f7f8fa", "#eff1f5", "#ffffff", "#2e63fa"],
+              dark: ["#111317", "#15181f", "#1b2029", "#7ea2ff"],
+            },
+            zones: {
+              conversation: {
+                light: {
+                  "--kf-bg": "#f5f5f5",
+                  "--kf-fg": "#e5e5e5",
+                },
+              },
+            },
+          },
+        ],
+      },
+    );
+    expect(evaluateResolvedThemeContrast(lowContrastZone, "light").passed).toBe(
+      false,
+    );
+
+    const neutralPure = mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
+      neutralPalette: "pure",
+    });
+    expect(evaluateResolvedThemeContrast(neutralPure, "dark").passed).toBe(
+      true,
+    );
   });
 });

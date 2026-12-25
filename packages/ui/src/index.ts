@@ -274,6 +274,7 @@ export {
   APPEARANCE_STORAGE_KEY,
   applyAppearanceToDocument,
   buildAgentThemePrompt,
+  buildZoneOverrideCss,
   evaluateResolvedThemeContrast,
   exportThemePackJson,
   findThemeById,

@@ -152,3 +152,14 @@
   backdrop-filter: saturate(160%) blur(var(--kf-backdrop-blur));
   -webkit-backdrop-filter: saturate(160%) blur(var(--kf-backdrop-blur));
 }
+
+/* ── 主题包图标笔触风格（zones.icons） ── */
+:root[data-kf-icon-pack="thin"] svg.lucide,
+[data-kf-icon-pack="thin"] svg.lucide {
+  stroke-width: 1.5;
+}
+
+:root[data-kf-icon-pack="bold"] svg.lucide,
+[data-kf-icon-pack="bold"] svg.lucide {
+  stroke-width: 2.25;
+}

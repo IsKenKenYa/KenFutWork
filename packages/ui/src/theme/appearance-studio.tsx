@@ -24,6 +24,7 @@ import { SettingsGroup, SettingsRow } from "../patterns/workbench.js";
 import { Button, SegmentedControl } from "../primitives/actions.js";
 import { Badge } from "../primitives/display.js";
 import { Input, Switch, Textarea } from "../primitives/fields.js";
+import { SelectField } from "../primitives/navigation.js";
 import { useOptionalAppearance } from "./appearance-context.js";
 import {
   buildAgentThemePrompt,
@@ -40,6 +41,7 @@ import {
   type ResolvedColorScheme,
   resolveBuiltinStylePack,
 } from "./style-packs.js";
+import { WallpaperSelector } from "./wallpapers.js";
 
 const CANVAS_PRESET_OPTIONS = [
   { value: "graphite", label: "石墨深色" },
@@ -109,6 +111,7 @@ export function AppearanceStudio({
         geometry: { ...DEFAULT_APPEARANCE_SETTINGS.geometry },
         layout: { ...DEFAULT_APPEARANCE_SETTINGS.layout },
         canvasSync: { ...DEFAULT_APPEARANCE_SETTINGS.canvasSync },
+        zonePacks: { ...DEFAULT_APPEARANCE_SETTINGS.zonePacks },
         wallpaper: { ...DEFAULT_APPEARANCE_SETTINGS.wallpaper },
       });
     }
@@ -415,7 +418,21 @@ export function AppearanceStudio({
         </div>
       </SettingsGroup>
 
-      {/* 2. 三项工作台壳层布局变体 */}
+      {/* 2. 背景壁纸 */}
+      <SettingsGroup
+        title="背景壁纸"
+        description="配合毛玻璃或液态玻璃主题呈现真实透视与折射效果"
+      >
+        <div className="py-3">
+          <WallpaperSelector
+            scheme={resolvedScheme}
+            wallpaper={settings.wallpaper}
+            onChange={(patch) => applyPatch({ wallpaper: patch })}
+          />
+        </div>
+      </SettingsGroup>
+
+      {/* 3. 三项工作台壳层布局变体与分区混搭 */}
       <SettingsGroup title="工作台壳层布局">
         <SettingsRow
           label="侧栏形态"
@@ -465,6 +482,54 @@ export function AppearanceStudio({
             />
           }
         />
+        {(
+          [
+            { key: "sidebar", label: "侧栏分区主题" },
+            { key: "conversation", label: "对话分区主题" },
+            { key: "canvas", label: "画布分区主题" },
+          ] as const
+        ).map(({ key, label }) => {
+          const currentZonePack = settings.zonePacks?.[key] ?? null;
+          const allZoneOptions = [
+            { value: "__global__", label: "跟随全局" },
+            ...BUILTIN_STYLE_PACKS.map((pack) => ({
+              value: pack.id,
+              label: pack.name,
+            })),
+            ...customThemes.map((item) => ({
+              value: item.id,
+              label: `${item.name}（自定）`,
+            })),
+            ...pluginThemes.map((item) => ({
+              value: item.id,
+              label: `${item.name}（插件）`,
+            })),
+          ];
+          return (
+            <SettingsRow
+              key={key}
+              label={label}
+              control={
+                <SelectField
+                  label={label}
+                  className="w-44"
+                  value={currentZonePack ?? "__global__"}
+                  onValueChange={(nextValue) =>
+                    applyPatch({
+                      zonePacks: {
+                        [key]:
+                          !nextValue || nextValue === "__global__"
+                            ? null
+                            : nextValue,
+                      },
+                    })
+                  }
+                  options={allZoneOptions}
+                />
+              }
+            />
+          );
+        })}
       </SettingsGroup>
 
       {/* 3. 字体与字号 */}
@@ -656,7 +721,7 @@ export function AppearanceStudio({
             <Textarea
               rows={6}
               aria-label="主题包 JSON"
-              placeholder='粘贴标准主题包 JSON（包含 "version": 1）'
+              placeholder='粘贴标准主题包 JSON（包含 "schemaVersion": 1）'
               value={jsonText}
               onChange={(event) => setJsonText(event.target.value)}
               className="font-mono text-xs"
