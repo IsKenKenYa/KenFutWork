@@ -189,10 +189,12 @@ export {
   TooltipTrigger,
 } from "./primitives/overlays.js";
 export {
+  type AppearanceActionsValue,
   type AppearanceContextValue,
   AppearanceProvider,
   type AppearanceProviderProps,
   useAppearance,
+  useAppearanceActions,
   useOptionalAppearance,
 } from "./theme/appearance-context.js";
 export {

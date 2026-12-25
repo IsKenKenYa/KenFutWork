@@ -24,21 +24,26 @@ import {
   subscribeLocalWallpaper,
 } from "./wallpapers.js";
 
-export interface AppearanceContextValue {
+export interface AppearanceActionsValue {
+  updateAppearance: (patch: AppearanceSettingsPatch) => void;
+  replaceAppearance: (next: AppearanceSettings) => void;
+  resetAppearance: () => void;
+}
+
+export interface AppearanceContextValue extends AppearanceActionsValue {
   settings: AppearanceSettings;
   resolvedScheme: ResolvedColorScheme;
   activeThemeId: string;
   canvasThemeId: string;
   /** 本机主动编辑计数（不含服务端水合 replaceAppearance），供宿主避免旧响应覆盖读取期编辑。 */
   localEditSeq: number;
-  updateAppearance: (patch: AppearanceSettingsPatch) => void;
-  replaceAppearance: (next: AppearanceSettings) => void;
-  resetAppearance: () => void;
 }
 
 const AppearanceContext = React.createContext<AppearanceContextValue | null>(
   null,
 );
+const AppearanceActionsContext =
+  React.createContext<AppearanceActionsValue | null>(null);
 
 function detectSystemPrefersDark(): boolean {
   if (
@@ -201,6 +206,15 @@ export function AppearanceProvider({
     updateAppearance(resetPatch);
   }, [updateAppearance]);
 
+  const actionsValue = React.useMemo<AppearanceActionsValue>(
+    () => ({
+      updateAppearance,
+      replaceAppearance,
+      resetAppearance,
+    }),
+    [replaceAppearance, resetAppearance, updateAppearance],
+  );
+
   const value = React.useMemo<AppearanceContextValue>(
     () => ({
       settings,
@@ -208,27 +222,34 @@ export function AppearanceProvider({
       activeThemeId,
       canvasThemeId,
       localEditSeq,
-      updateAppearance,
-      replaceAppearance,
-      resetAppearance,
+      ...actionsValue,
     }),
     [
+      actionsValue,
       activeThemeId,
       canvasThemeId,
       localEditSeq,
-      replaceAppearance,
-      resetAppearance,
       resolvedScheme,
       settings,
-      updateAppearance,
     ],
   );
 
   return (
-    <AppearanceContext.Provider value={value}>
-      {children}
-    </AppearanceContext.Provider>
+    <AppearanceActionsContext.Provider value={actionsValue}>
+      <AppearanceContext.Provider value={value}>
+        {children}
+      </AppearanceContext.Provider>
+    </AppearanceActionsContext.Provider>
   );
+}
+
+/** 仅读取稳定引用外观写操作，避免只触发修改的控件随主题状态变化重渲染。 */
+export function useAppearanceActions(): AppearanceActionsValue {
+  const ctx = React.useContext(AppearanceActionsContext);
+  if (!ctx) {
+    throw new Error("useAppearanceActions 必须在 AppearanceProvider 内使用");
+  }
+  return ctx;
 }
 
 /** 读取统一外观上下文；未挂载在 AppearanceProvider 内时立即抛出错误。 */
