@@ -1039,7 +1039,7 @@
   box-shadow: inset -1px 0 0 color-mix(in oklab, var(--kf-fg) 8%, transparent);
 }
 
-/* macOS 大屏渐进式顶部滚动边缘（scrollEdgeEffect 语义）：仅作用于任务态顶栏，保留草稿无接缝透明顶栏与报错横幅 */
+/* macOS 大屏渐进式顶部滚动边缘（scrollEdgeEffectStyle(.soft) 语义）：仅作用于任务态顶栏，保留草稿无接缝透明顶栏与报错横幅 */
 :root[data-ui-theme="liquid-glass"]
   [data-workspace-conversation-frame="true"]
   > header[data-workspace-header-variant="task"],
@@ -1049,10 +1049,86 @@
 :root[data-kf-surface="liquid"]
   [data-workspace-conversation-frame="true"]
   > header[data-workspace-header-variant="task"] {
-  background-color: color-mix(in oklab, var(--kf-panel) 62%, transparent);
-  backdrop-filter: saturate(185%) blur(18px);
-  -webkit-backdrop-filter: saturate(185%) blur(18px);
-  border-bottom-color: color-mix(in oklab, var(--kf-border) 72%, transparent);
+  position: relative;
+  z-index: 10;
+  background-color: color-mix(in oklab, var(--kf-panel) 58%, transparent);
+  backdrop-filter: saturate(190%) blur(20px);
+  -webkit-backdrop-filter: saturate(190%) blur(20px);
+  border-bottom-color: color-mix(in oklab, var(--kf-border) 64%, transparent);
+}
+
+:root[data-ui-theme="liquid-glass"]
+  [data-workspace-conversation-frame="true"]
+  > header[data-workspace-header-variant="task"]::after,
+:root[data-kf-pack="liquid-glass"]
+  [data-workspace-conversation-frame="true"]
+  > header[data-workspace-header-variant="task"]::after,
+:root[data-kf-surface="liquid"]
+  [data-workspace-conversation-frame="true"]
+  > header[data-workspace-header-variant="task"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 18px;
+  pointer-events: none;
+  z-index: 10;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--kf-bg) 42%, transparent),
+    transparent
+  );
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+}
+
+/* 桌面端启用 macOS NSGlassEffectView / Sidebar Vibrancy 且未铺设应用内壁纸时，透出系统原生 120Hz 窗口材质 */
+:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]),
+:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"]) body,
+:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"]),
+:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"]) body {
+  background: transparent;
+}
+
+:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"])
+  [data-desktop-window-frame="true"],
+:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"])
+  .kenfutwork-code-shell:not(.fixed),
+:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  [data-desktop-window-frame="true"],
+:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  .kenfutwork-code-shell:not(.fixed) {
+  background-color: transparent;
+  background-image: none;
+}
+
+:root[data-kf-native-vibrancy="liquid"]:not([data-kf-wallpaper="active"])
+  .kenfutwork-code-shell.fixed,
+:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  .kenfutwork-code-shell.fixed {
+  background-color: var(--kf-bg);
+}
+
+:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  .kenfutwork-code-shell:not(.fixed)
+  .bg-sidebar {
+  background-color: color-mix(in oklab, var(--kf-sidebar) 64%, transparent);
+}
+
+:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  .kenfutwork-code-shell:not(.fixed)
+  [data-workspace-conversation-frame="true"] {
+  background-color: color-mix(in oklab, var(--kf-bg) 56%, transparent);
+}
+
+:root[data-kf-native-vibrancy="frosted"]:not([data-kf-wallpaper="active"])
+  [data-workspace-conversation-frame="true"]
+  > [data-workspace-main-view]
+  > main.bg-background {
+  background-color: transparent;
 }
 
 :root[data-ui-theme="liquid-glass"]

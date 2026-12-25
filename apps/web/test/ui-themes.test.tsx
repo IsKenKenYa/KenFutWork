@@ -1,13 +1,21 @@
 import type { AppearanceSettings } from "@kenfutwork/shared";
-import { AppearanceProvider } from "@kenfutwork/ui";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { AppearanceProvider, useAppearance } from "@kenfutwork/ui";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ThemeProvider } from "next-themes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZCodeIntlProvider } from "../src/components/workbench/zcode/i18n/IntlProvider";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "../src/components/workbench/zcode/lib/codePreviewSettings";
 import { UI_FONT_SIZE_STORAGE_KEY } from "../src/components/workbench/zcode/lib/uiFontSize";
 import { AppearanceSectionContent } from "../src/components/workbench/zcode/settingsCodePreview";
 import { applyTheme } from "../src/components/workbench/zcode/useTheme";
+import { AppearanceBridge } from "../src/lib/instance-theme";
 import { THEME_BOOTSTRAP_SCRIPT } from "../src/lib/theme-bootstrap";
 import {
   DEFAULT_UI_THEME_ID,
@@ -670,5 +678,134 @@ describe("ui-themes extensible skin system", () => {
     );
 
     deleteCustomUiTheme("frosted-amber");
+  });
+
+  it("桌面端原生窗口材质同步器按当前激活主题与自定义 surface 优先级调用 set_window_material", async () => {
+    const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+    const tauriWindow = window as unknown as {
+      __TAURI_INTERNALS__?: {
+        invoke: (
+          cmd: string,
+          args?: Record<string, unknown>,
+        ) => Promise<unknown>;
+      };
+    };
+    const prevInternals = tauriWindow.__TAURI_INTERNALS__;
+    tauriWindow.__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        calls.push({ cmd, ...(args ? { args } : {}) });
+        return typeof args?.material === "string" ? args.material : null;
+      },
+    };
+
+    function Switcher() {
+      const { updateAppearance } = useAppearance();
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() =>
+              updateAppearance({
+                colorMode: "light",
+                lightThemeId: "liquid-glass",
+              })
+            }
+          >
+            切液态玻璃
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              updateAppearance({
+                colorMode: "light",
+                lightThemeId: "frosted-glass",
+              })
+            }
+          >
+            切毛玻璃
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              updateAppearance({
+                colorMode: "light",
+                lightThemeId: "custom-solid-on-liquid",
+                customThemes: [
+                  {
+                    schemaVersion: 1,
+                    id: "custom-solid-on-liquid",
+                    name: "实色覆盖液态基包",
+                    tagline: "surface 优先于 basePack",
+                    basePack: "liquid-glass",
+                    surface: "solid",
+                    swatches: {
+                      light: ["#f8f8f8", "#f0f0f0", "#ffffff", "#2563eb"],
+                      dark: ["#111111", "#1a1a1a", "#222222", "#60a5fa"],
+                    },
+                  },
+                ],
+              })
+            }
+          >
+            切实色覆写
+          </button>
+        </div>
+      );
+    }
+
+    try {
+      render(
+        <ThemeProvider attribute="class" defaultTheme="light">
+          <AppearanceBridge>
+            <Switcher />
+          </AppearanceBridge>
+        </ThemeProvider>,
+      );
+
+      await waitFor(() =>
+        expect(calls.at(-1)).toEqual({
+          cmd: "set_window_material",
+          args: { material: "solid" },
+        }),
+      );
+      expect(document.documentElement.dataset.kfNativeVibrancy).toBeUndefined();
+
+      await userEvent.click(screen.getByRole("button", { name: "切液态玻璃" }));
+      await waitFor(() =>
+        expect(document.documentElement.dataset.kfNativeVibrancy).toBe(
+          "liquid",
+        ),
+      );
+      expect(calls.at(-1)).toEqual({
+        cmd: "set_window_material",
+        args: { material: "liquid" },
+      });
+
+      await userEvent.click(screen.getByRole("button", { name: "切毛玻璃" }));
+      await waitFor(() =>
+        expect(document.documentElement.dataset.kfNativeVibrancy).toBe(
+          "frosted",
+        ),
+      );
+
+      // 自定义主题虽以 liquid-glass 为 basePack，但显式声明 surface: "solid" 时必须回落 solid 并清除透明属性。
+      await userEvent.click(screen.getByRole("button", { name: "切实色覆写" }));
+      await waitFor(() =>
+        expect(
+          document.documentElement.dataset.kfNativeVibrancy,
+        ).toBeUndefined(),
+      );
+      expect(calls.at(-1)).toEqual({
+        cmd: "set_window_material",
+        args: { material: "solid" },
+      });
+    } finally {
+      if (prevInternals === undefined) {
+        delete tauriWindow.__TAURI_INTERNALS__;
+      } else {
+        tauriWindow.__TAURI_INTERNALS__ = prevInternals;
+      }
+      delete document.documentElement.dataset.kfNativeVibrancy;
+    }
   });
 });

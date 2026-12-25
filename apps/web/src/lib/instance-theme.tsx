@@ -8,6 +8,7 @@ import {
 import {
   AppearanceProvider,
   applyAppearanceToDocument,
+  findThemeById,
   readCachedAppearance,
   registerLiquidGlassLoader,
   resolveColorScheme,
@@ -37,6 +38,73 @@ export function toNextTheme(
   return "system";
 }
 
+function invokeTauriWindowMaterial(
+  material: "liquid" | "frosted" | "solid",
+): Promise<string | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+  const internals = (
+    window as unknown as {
+      __TAURI_INTERNALS__?: {
+        invoke?: (
+          cmd: string,
+          args?: Record<string, unknown>,
+        ) => Promise<unknown>;
+      };
+    }
+  ).__TAURI_INTERNALS__;
+  if (typeof internals?.invoke !== "function") return Promise.resolve(null);
+  return internals
+    .invoke("set_window_material", { material })
+    .then((result) => (typeof result === "string" ? result : null))
+    .catch(() => null);
+}
+
+/** 桌面端原生窗口材质同步器：随全局外观材质切换 macOS NSGlassEffectView / Windows Mica。 */
+function DesktopNativeVibrancySync() {
+  const appearanceCtx = useOptionalAppearance();
+  const activeThemeId = appearanceCtx?.activeThemeId ?? null;
+  const customThemes = appearanceCtx?.settings.customThemes;
+
+  useEffect(() => {
+    if (!activeThemeId) return;
+    const resolved = findThemeById(activeThemeId, customThemes ?? []);
+    const basePackId =
+      resolved?.kind === "builtin"
+        ? resolved.pack.id
+        : (resolved?.theme.basePack ?? "kenfut-studio");
+    const explicitSurface =
+      resolved && resolved.kind !== "builtin"
+        ? resolved.theme.surface
+        : undefined;
+    const target: "liquid" | "frosted" | "solid" =
+      explicitSurface !== undefined
+        ? explicitSurface === "liquid"
+          ? "liquid"
+          : explicitSurface === "frosted"
+            ? "frosted"
+            : "solid"
+        : basePackId === "liquid-glass"
+          ? "liquid"
+          : basePackId === "frosted-glass"
+            ? "frosted"
+            : "solid";
+    let cancelled = false;
+    void invokeTauriWindowMaterial(target).then((applied) => {
+      if (cancelled || typeof document === "undefined") return;
+      if (applied === "liquid" || applied === "frosted") {
+        document.documentElement.dataset.kfNativeVibrancy = applied;
+      } else {
+        delete document.documentElement.dataset.kfNativeVibrancy;
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeThemeId, customThemes]);
+
+  return null;
+}
+
 /** 将 next-themes 的解析明暗桥接到全局 AppearanceProvider，作为全站唯一外观真相源。 */
 export function AppearanceBridge({
   children,
@@ -57,6 +125,7 @@ export function AppearanceBridge({
       overrideScheme={overrideScheme}
       applyToDocument={applyToDocument}
     >
+      {applyToDocument ? <DesktopNativeVibrancySync /> : null}
       {applyToDocument ? <WallpaperBackdrop /> : null}
       {children}
     </AppearanceProvider>
