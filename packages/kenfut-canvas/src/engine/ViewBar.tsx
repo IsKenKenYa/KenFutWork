@@ -382,7 +382,7 @@ export function ViewBar(props: ViewBarProps) {
             {renderGlassChrome?.({
               surface: "hybrid",
               floating: true,
-              swell: false,
+              swell: true,
               pull: false,
             })}
             <button

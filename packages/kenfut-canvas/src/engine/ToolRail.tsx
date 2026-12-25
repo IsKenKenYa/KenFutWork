@@ -249,7 +249,7 @@ export function ToolRail(props: ToolRailProps) {
         {renderGlassChrome?.({
           surface: "hybrid",
           floating: true,
-          swell: false,
+          swell: true,
           pull: false,
         })}
         <button
