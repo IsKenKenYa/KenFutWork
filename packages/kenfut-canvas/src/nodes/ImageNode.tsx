@@ -7,14 +7,14 @@ import {
   Sparkles,
 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
-import {
-  type ArrowAnnotation,
-  type ImageMaskEditorSavePayload,
-  LazyImageMaskEditor,
-  type MaskStroke,
-  type NumberedCallout,
-  type TextAnnotation,
-} from "../components/ImageMaskEditor.js";
+import type { ImageMaskEditorSavePayload } from "../components/ImageMaskEditor.js";
+import { LazyImageMaskEditor } from "../components/LazyImageMaskEditor.js";
+import type {
+  ArrowAnnotation,
+  MaskStroke,
+  NumberedCallout,
+  TextAnnotation,
+} from "../components/mask-export.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
 import { findOpenPosition } from "../engine/layout.js";

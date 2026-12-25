@@ -245,7 +245,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     adapter,
     nodeTypes,
     edgeTypes,
-    onlyRenderVisibleElements = false,
+    onlyRenderVisibleElements,
     showMiniMap = true,
     showControls = true,
     showBackground = true,
@@ -1148,7 +1148,11 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         onConnect={onConnect}
         onConnectEnd={onConnectEnd}
         isValidConnection={isValidConnection}
-        onlyRenderVisibleElements={onlyRenderVisibleElements}
+        onlyRenderVisibleElements={
+          onlyRenderVisibleElements ??
+          (typeof navigator === "undefined" ||
+            !/jsdom/i.test(navigator.userAgent))
+        }
         deleteKeyCode={null}
         fitView={false}
         proOptions={{ hideAttribution: true }}
