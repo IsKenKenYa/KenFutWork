@@ -126,12 +126,15 @@ export function useHostThemeMode(): FlowThemeMode {
   return mode;
 }
 
-/** 订阅宿主完整外观令牌快照（供独立插件 iframe 与外部内嵌面实时同步）。 */
-export function useHostAppearanceSnapshot(): HostAppearanceSnapshot {
+/** 订阅宿主完整外观令牌快照（供独立插件 iframe 与外部内嵌面实时同步；未打开面板时传 false 跳过监听）。 */
+export function useHostAppearanceSnapshot(
+  enabled = true,
+): HostAppearanceSnapshot {
   const [snapshot, setSnapshot] = useState<HostAppearanceSnapshot>(
     readHostAppearanceSnapshot,
   );
   useEffect(() => {
+    if (!enabled) return;
     const sync = () => setSnapshot(readHostAppearanceSnapshot());
     sync();
     const observer = new MutationObserver(sync);
@@ -144,6 +147,6 @@ export function useHostAppearanceSnapshot(): HostAppearanceSnapshot {
       observer.disconnect();
       window.removeEventListener(APPEARANCE_EVENT, sync);
     };
-  }, []);
+  }, [enabled]);
   return snapshot;
 }

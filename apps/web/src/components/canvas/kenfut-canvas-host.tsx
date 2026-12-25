@@ -243,25 +243,10 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     const hasPrevis = store
       .getState()
       .document.nodes.some((node) => node.type === PREVIS3D_NODE_TYPE);
+    // 仅在文档已有 3D 预演节点时加载 Three.js（新建或远端同步 3D 节点时各自调用 ensurePrevis3D），避免纯 2D 画布预载 600KB+ 3D 运行时。
     if (hasPrevis) {
       void ensurePrevis3D();
-      return;
     }
-    if (typeof window === "undefined") return;
-    const idleApi = window as unknown as {
-      requestIdleCallback?: (cb: () => void) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof idleApi.requestIdleCallback === "function") {
-      const id = idleApi.requestIdleCallback(() => {
-        void ensurePrevis3D();
-      });
-      return () => idleApi.cancelIdleCallback?.(id);
-    }
-    const timer = setTimeout(() => {
-      void ensurePrevis3D();
-    }, 50);
-    return () => clearTimeout(timer);
   }, [ensurePrevis3D, store]);
 
   useEffect(() => {

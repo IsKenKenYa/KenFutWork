@@ -251,7 +251,7 @@ export function PluginPanelOverlay({
   active?: boolean;
 }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
-  const hostAppearance = useHostAppearanceSnapshot();
+  const hostAppearance = useHostAppearanceSnapshot(Boolean(panel && active));
   /** 标题栏 chrome 态：normal 常规 / max 全屏。按钮同一条垂直中线、
    *  彼此只隔 4px（关闭 right-2 / 最大化 right-10 / 配置 right-18）。 */
   const [chrome, setChrome] = useState<"normal" | "max">("normal");

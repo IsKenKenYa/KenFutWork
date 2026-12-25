@@ -4,12 +4,17 @@
  * 不引入第三方库，用 React portal 渲染到 body，3 秒自动消失。
  * 调用方式：`import { toast } from "@zui/components/ui/toast.js"; toast("message");`
  */
-import { createRoot } from "react-dom/client";
-import { useEffect, useState } from "react";
-import { Info, TriangleAlert, X } from "lucide-react";
-import { cn } from "@zui/components/lib/utils.js";
 
-export type ToastPosition = "top-center" | "top-right" | "bottom-left" | "bottom-center";
+import { cn } from "@zui/components/lib/utils.js";
+import { Info, TriangleAlert, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+export type ToastPosition =
+  | "top-center"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-center";
 type ToastVariant = "default" | "update" | "info" | "warning";
 
 export interface ToastOptions {
@@ -39,9 +44,15 @@ export interface ToastItem {
   dedupeKey?: string;
 }
 
-export function upsertToastItem(items: readonly ToastItem[], item: ToastItem): ToastItem[] {
+export function upsertToastItem(
+  items: readonly ToastItem[],
+  item: ToastItem,
+): ToastItem[] {
   if (!item.dedupeKey) return [...items, item];
-  return [...items.filter((current) => current.dedupeKey !== item.dedupeKey), item];
+  return [
+    ...items.filter((current) => current.dedupeKey !== item.dedupeKey),
+    item,
+  ];
 }
 
 export function resolveToastStackClassName(position: ToastPosition): string {
@@ -96,14 +107,19 @@ function ToastContainer() {
       }
       // 挂载前的进度更新和既有去重必须同时生效，不能合入分享提示后又堆叠同一操作。
       setItems((prev) =>
-        upsertToastItem(prev, pendingUpdate ? { ...item, ...pendingUpdate } : item),
+        upsertToastItem(
+          prev,
+          pendingUpdate ? { ...item, ...pendingUpdate } : item,
+        ),
       );
     };
     removeToast = (id: number) => {
       setItems((prev) => prev.filter((item) => item.id !== id));
     };
     updateToastItem = (id: number, patch: ToastUpdate) => {
-      setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+      setItems((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+      );
     };
 
     return () => {
@@ -117,10 +133,16 @@ function ToastContainer() {
     setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const topCenterItems = items.filter((item) => item.position === "top-center" && !item.anchorId);
+  const topCenterItems = items.filter(
+    (item) => item.position === "top-center" && !item.anchorId,
+  );
   const topRightItems = items.filter((item) => item.position === "top-right");
-  const bottomLeftItems = items.filter((item) => item.position === "bottom-left");
-  const bottomCenterItems = items.filter((item) => item.position === "bottom-center");
+  const bottomLeftItems = items.filter(
+    (item) => item.position === "bottom-left",
+  );
+  const bottomCenterItems = items.filter(
+    (item) => item.position === "bottom-center",
+  );
   const anchoredTopCenterItems = new Map<string, ToastItem[]>();
   for (const item of items) {
     if (item.position !== "top-center" || !item.anchorId) continue;
@@ -146,13 +168,23 @@ function ToastContainer() {
       {/* 左下角 */}
       <div className={resolveToastStackClassName("bottom-left")}>
         {bottomLeftItems.map((item) => (
-          <ToastMessage key={item.id} item={item} onDone={handleRemove} isBottom />
+          <ToastMessage
+            key={item.id}
+            item={item}
+            onDone={handleRemove}
+            isBottom
+          />
         ))}
       </div>
       {/* 底部居中：保存和连通性等操作结果固定在窗口底部，不随设置内容滚动。 */}
       <div className={resolveToastStackClassName("bottom-center")}>
         {bottomCenterItems.map((item) => (
-          <ToastMessage key={item.id} item={item} onDone={handleRemove} isBottom />
+          <ToastMessage
+            key={item.id}
+            item={item}
+            onDone={handleRemove}
+            isBottom
+          />
         ))}
       </div>
       {[...anchoredTopCenterItems].map(([anchorId, anchorItems]) => (
@@ -167,7 +199,9 @@ function ToastContainer() {
   );
 }
 
-export function resolveToastAnchorLeft(rect: Pick<DOMRect, "left" | "width">): number {
+export function resolveToastAnchorLeft(
+  rect: Pick<DOMRect, "left" | "width">,
+): number {
   return rect.left + rect.width / 2;
 }
 
@@ -182,12 +216,15 @@ export function AnchoredToastStack({
 }) {
   const [left, setLeft] = useState<number | null>(null);
 
-  useEffect(() => {
-    let observedAnchor: HTMLElement | null = null;
-    const resizeObserver =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => syncPosition());
+  const hasItems = items.length > 0;
 
-    const syncPosition = () => {
+  useEffect(() => {
+    if (!hasItems) return;
+    let observedAnchor: HTMLElement | null = null;
+    let rafId: number | null = null;
+
+    const runSyncPosition = () => {
+      rafId = null;
       const anchor = document.getElementById(anchorId);
       if (anchor !== observedAnchor) {
         if (observedAnchor) resizeObserver?.unobserve(observedAnchor);
@@ -195,27 +232,47 @@ export function AnchoredToastStack({
         if (observedAnchor) resizeObserver?.observe(observedAnchor);
       }
       setLeft(
-        observedAnchor ? resolveToastAnchorLeft(observedAnchor.getBoundingClientRect()) : null,
+        observedAnchor
+          ? resolveToastAnchorLeft(observedAnchor.getBoundingClientRect())
+          : null,
       );
     };
-    syncPosition();
 
+    const scheduleSyncPosition = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(runSyncPosition);
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(scheduleSyncPosition);
+
+    runSyncPosition();
+
+    // 仅在存在活动提示时短时监听锚点定位，且用 rAF 合帧避免每次 DOM 变更同步触发强制重排。
     const mutationObserver =
-      typeof MutationObserver === "undefined" ? null : new MutationObserver(syncPosition);
-    mutationObserver?.observe(document.body, { childList: true, subtree: true });
-    window.addEventListener("resize", syncPosition);
-    document.addEventListener("scroll", syncPosition, {
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver(scheduleSyncPosition);
+    mutationObserver?.observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
+    window.addEventListener("resize", scheduleSyncPosition);
+    document.addEventListener("scroll", scheduleSyncPosition, {
       capture: true,
       passive: true,
     });
 
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
-      window.removeEventListener("resize", syncPosition);
-      document.removeEventListener("scroll", syncPosition, true);
+      window.removeEventListener("resize", scheduleSyncPosition);
+      document.removeEventListener("scroll", scheduleSyncPosition, true);
     };
-  }, [anchorId]);
+  }, [anchorId, hasItems]);
 
   return (
     <div
@@ -338,7 +395,9 @@ export function ToastMessageView({
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-ui-base font-medium text-foreground">{displayTitle}</div>
+            <div className="truncate text-ui-base font-medium text-foreground">
+              {displayTitle}
+            </div>
             {displayBody ? (
               <div className="mt-0.5 truncate text-ui-base leading-4 text-foreground-subtle">
                 {displayBody}
@@ -359,9 +418,15 @@ export function ToastMessageView({
         // 固定最小高度会在 12px 内容 padding 之外继续补高，产生额外上下留白。
         <div className="flex min-w-0 items-center gap-4 px-4">
           {item.variant === "warning" ? (
-            <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
+            <TriangleAlert
+              className="size-4 shrink-0 text-warning"
+              aria-hidden="true"
+            />
           ) : (
-            <Info className="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
+            <Info
+              className="size-4 shrink-0 text-foreground-subtle"
+              aria-hidden="true"
+            />
           )}
           <div className="flex min-w-0 flex-[1_0_0] items-start gap-4 py-3 text-sm">
             <div className="min-w-0 flex-1 leading-5">

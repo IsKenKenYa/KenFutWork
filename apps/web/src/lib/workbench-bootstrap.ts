@@ -60,7 +60,10 @@ function getSharedBootstrapCache(): SharedWorkbenchBootstrapCache {
  * 发起或复用工作台首屏聚合请求（`GET /api/workbench/bootstrap`）。
  * 若端点返回非 200（例如仅模拟单个接口的单元测试环境），静默返回 `null` 由各调用方回落单接口。
  */
-export function prefetchWorkbenchBootstrap(): Promise<WorkbenchBootstrapResponse | null> {
+export function prefetchWorkbenchBootstrap(options?: {
+  /** 启动期探测复用 bootstrap 替代 /api/instance 时，401 交由调用方统一处理，避免提前派发断连事件覆盖票据错误。 */
+  silentAuth?: boolean;
+}): Promise<WorkbenchBootstrapResponse | null> {
   const cache = getSharedBootstrapCache();
   const currentFetch = globalThis.fetch;
   const now = Date.now();
@@ -73,9 +76,11 @@ export function prefetchWorkbenchBootstrap(): Promise<WorkbenchBootstrapResponse
 
   const promise = (async (): Promise<WorkbenchBootstrapResponse | null> => {
     try {
-      const response = await serverFetch(
-        `${getServerBaseUrl()}/api/workbench/bootstrap`,
-      );
+      const response = options?.silentAuth
+        ? await fetch(`${getServerBaseUrl()}/api/workbench/bootstrap`, {
+            credentials: "include",
+          })
+        : await serverFetch(`${getServerBaseUrl()}/api/workbench/bootstrap`);
       if (!response.ok) return null;
       const parsed = workbenchBootstrapResponseSchema.safeParse(
         await response.json(),

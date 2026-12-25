@@ -80,9 +80,11 @@ it.each([
   expect(screen.getAllByText(label).length).toBeGreaterThan(0);
 });
 
-it("宿主扩展标签跟随原语言状态", () => {
+it("宿主扩展标签跟随原语言状态", async () => {
   renderCall("focus_window", false, "en-US");
-  expect(screen.getAllByText("Focus window").length).toBeGreaterThan(0);
+  expect((await screen.findAllByText("Focus window")).length).toBeGreaterThan(
+    0,
+  );
 });
 
 it.each([

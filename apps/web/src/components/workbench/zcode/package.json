@@ -43,7 +43,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.vendor.json && tsc -p tsconfig.host.json && vite build --config vite.design.config.mjs",
+    "build": "tsc -p tsconfig.vendor.json && tsc -p tsconfig.host.json",
     "typecheck": "tsc -p tsconfig.vendor.json && tsc -p tsconfig.host.json"
   },
   "dependencies": {
