@@ -34,7 +34,11 @@ const EMPTY_GLASS_POPUP_CONTEXT =
   React.createContext<LiquidGlassPopupHandle | null>(null);
 
 /** 与上游 GlassTabs 轨道保持一致：按压光效留给滑块透镜，轨道本身不抢镜。 */
-const GLASS_TRACK_OPTICS = Object.freeze({ pointerLight: false });
+const GLASS_TRACK_OPTICS = Object.freeze({
+  pointerLight: false,
+  cursorLight: false,
+  mirror: 0,
+});
 
 interface TabsValueContextValue {
   value: string | null;
@@ -730,6 +734,7 @@ interface RadioGroupBridgeContextValue {
 }
 const STATIC_MENU_GLASS_OPTICS = Object.freeze({
   cursorLight: false,
+  mirror: 0,
 });
 
 const RadioGroupBridgeContext =

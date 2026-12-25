@@ -834,6 +834,33 @@ function triggerLoadIfNeeded(active = activeSnapshot): void {
       mod.setGlassTempo?.("quick");
       mod.getGlassEngine?.()?.prepare();
       notifyListeners();
+      // 仅在浏览器空闲时预取扩展包（⌘K 命令搜索 / ConfirmDialog），消除首次打开中途卸载重挂与丢字。
+      if (
+        typeof window !== "undefined" &&
+        typeof WebGL2RenderingContext !== "undefined" &&
+        registeredExtendedLoader &&
+        !loadedExtendedKit &&
+        !loadExtendedPromise
+      ) {
+        const idle = (
+          window as unknown as {
+            requestIdleCallback?: (
+              cb: () => void,
+              opts?: { timeout: number },
+            ) => number;
+          }
+        ).requestIdleCallback;
+        const preload = () => {
+          if (isLiquidGlassDocumentActive()) {
+            void triggerExtendedLoadIfNeeded();
+          }
+        };
+        if (typeof idle === "function") {
+          idle(preload, { timeout: 1500 });
+        } else {
+          window.setTimeout(preload, 800);
+        }
+      }
     })
     .catch(() => {
       // 加载失败时保持 CSS 磨砂回退，允许后续重试。

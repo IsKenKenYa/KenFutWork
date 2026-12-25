@@ -82,8 +82,8 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
       visible: false,
       ambient: true,
       step: (dt, reduced) => {
-        still = reduced
-        if (reduced || !view.visible) return false
+        still = reduced || speed === 0
+        if (still || !view.visible) return false
         rate += ((hovered ? HOVER_SPEED : 1) - rate) * Math.min(1, dt * HOVER_ACCEL)
         offset += dt * speed * rate
         return true

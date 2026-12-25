@@ -817,6 +817,7 @@ const MORPH_TRIGGER_PRESERVE_TOKEN_RE =
 
 const STATIC_OVERLAY_GLASS_OPTICS = Object.freeze({
   cursorLight: false,
+  mirror: 0,
 });
 
 const POPOVER_GLASS_SKIP_CLASS_RE = /\bbg-transparent\b/;

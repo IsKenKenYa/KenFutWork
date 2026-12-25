@@ -91,6 +91,9 @@ function placeOf(position: string, freeX: number, freeY: number): [number, numbe
 
 const verdicts = new WeakMap<Drawable, { key: string; ok: boolean }>()
 
+let cleanProbeCanvas: HTMLCanvasElement | undefined
+let cleanProbeCtx: CanvasRenderingContext2D | null | undefined
+
 /**
  * Is this source safe to draw? One image without CORS (or an SVG, in some browsers)
  * taints the whole canvas and WebGL can then no longer read it, so each source is
@@ -101,16 +104,21 @@ function isClean(source: Drawable, key = '') {
   if (known && known.key === key) return known.ok
   let ok = false
   try {
-    const probe = document.createElement('canvas')
-    probe.width = probe.height = 1
-    const ctx = probe.getContext('2d', { willReadFrequently: true })
-    if (ctx) {
-      ctx.drawImage(source, 0, 0, 1, 1)
-      ctx.getImageData(0, 0, 1, 1)
+    if (!cleanProbeCanvas) {
+      cleanProbeCanvas = document.createElement('canvas')
+      cleanProbeCanvas.width = cleanProbeCanvas.height = 1
+      cleanProbeCtx = cleanProbeCanvas.getContext('2d', { willReadFrequently: true })
+    }
+    if (cleanProbeCtx) {
+      cleanProbeCtx.clearRect(0, 0, 1, 1)
+      cleanProbeCtx.drawImage(source, 0, 0, 1, 1)
+      cleanProbeCtx.getImageData(0, 0, 1, 1)
       ok = true
     }
   } catch {
-    // SecurityError: another origin without CORS. InvalidStateError: a broken image.
+    // 跨域资源污染当前探测画布后重置，避免影响后续干净资源判定。
+    cleanProbeCanvas = undefined
+    cleanProbeCtx = undefined
   }
   verdicts.set(source, { key, ok })
   return ok
@@ -198,6 +206,8 @@ let svgTaints = false
  */
 function drawSvg(ctx: CanvasRenderingContext2D, svg: SVGSVGElement, color: string, box: Box, onStale: (() => void) | undefined, cacheKey: string) {
   if (svgTaints) return
+  // 跳过节点数量过大的画布连线/图表整屏 SVG，避免克隆遍历与序列化卡住主线程。
+  if (svg.querySelectorAll('*').length > 40) return
   const key = `${color}|${cacheKey}|${Math.round(box.w)}x${Math.round(box.h)}`
   let entry = svgCache.get(svg)
   if (!entry || entry.key !== key) {
@@ -517,16 +527,21 @@ function drawText(
   else if (transform === 'lowercase') text = text.toLocaleLowerCase(lang)
   else if (transform === 'capitalize') text = text.replace(/(^|\s)(\S)/g, (_, gap: string, letter: string) => gap + letter.toUpperCase())
   const rtl = style.direction === 'rtl'
-  ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  const fontKey = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  ctx.font = fontKey
   if ('letterSpacing' in ctx) ctx.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing
   ctx.direction = rtl ? 'rtl' : 'ltr'
   ctx.textAlign = 'left'
   ctx.fillStyle = style.color
   ctx.textBaseline = 'alphabetic'
-  const metrics = ctx.measureText('Hgİş')
-  const ascent = metrics.fontBoundingBoxAscent
-  const descent = metrics.fontBoundingBoxDescent
-  const space = ctx.measureText(' ').width
+  let fm = fontMetricsCache.get(fontKey)
+  if (!fm) {
+    const metrics = ctx.measureText('Hgİş')
+    fm = { ascent: metrics.fontBoundingBoxAscent, descent: metrics.fontBoundingBoxDescent, space: ctx.measureText(' ').width }
+    if (fontMetricsCache.size > 128) fontMetricsCache.clear()
+    fontMetricsCache.set(fontKey, fm)
+  }
+  const { ascent, descent, space } = fm
   // Fill each line with as many words as fit (a single line takes them all).
   const words = text.split(' ')
   let next = 0
@@ -551,6 +566,7 @@ function drawText(
   return lines
 }
 
+const fontMetricsCache = new Map<string, { ascent: number; descent: number; space: number }>()
 let scratch: HTMLCanvasElement | undefined
 
 /**
@@ -568,18 +584,24 @@ function blurBackdrop(ctx: CanvasRenderingContext2D, box: Box, radius: Radius, b
   const w = Math.min(ctx.canvas.width, Math.ceil((box.x + box.w) * scale + matrix.e)) - left
   const h = Math.min(ctx.canvas.height, Math.ceil((box.y + box.h) * scaleY + matrix.f)) - top
   if (w < 1 || h < 1) return
-  const pad = Math.ceil(blurPx * scale * 3)
+  // 限制 CPU 软模糊核尺寸并在高半径时降采样处理，防止 2x DPR 下大面积卡片触发 40px+ 主线程阻塞。
+  const effectiveBlur = Math.min(blurPx, 8)
+  const down = effectiveBlur * scale > 4 ? 0.5 : 1
+  const sw = Math.max(1, Math.round(w * down))
+  const sh = Math.max(1, Math.round(h * down))
+  const pad = Math.ceil(effectiveBlur * scale * down * 3)
   scratch ??= document.createElement('canvas')
-  scratch.width = w + 2 * pad
-  scratch.height = h + 2 * pad
+  scratch.width = sw + 2 * pad
+  scratch.height = sh + 2 * pad
   const copy = scratch.getContext('2d')
   if (!copy) return
+  copy.imageSmoothingEnabled = down < 1
+  copy.drawImage(ctx.canvas, left, top, w, h, pad, pad, sw, sh)
   copy.imageSmoothingEnabled = false
-  copy.drawImage(ctx.canvas, left, top, w, h, pad, pad, w, h)
-  copy.drawImage(scratch, pad, pad, 1, h, 0, pad, pad, h)
-  copy.drawImage(scratch, pad + w - 1, pad, 1, h, pad + w, pad, pad, h)
-  copy.drawImage(scratch, 0, pad, w + 2 * pad, 1, 0, 0, w + 2 * pad, pad)
-  copy.drawImage(scratch, 0, pad + h - 1, w + 2 * pad, 1, 0, pad + h, w + 2 * pad, pad)
+  copy.drawImage(scratch, pad, pad, 1, sh, 0, pad, pad, sh)
+  copy.drawImage(scratch, pad + sw - 1, pad, 1, sh, pad + sw, pad, pad, sh)
+  copy.drawImage(scratch, 0, pad, sw + 2 * pad, 1, 0, 0, sw + 2 * pad, pad)
+  copy.drawImage(scratch, 0, pad + sh - 1, sw + 2 * pad, 1, 0, pad + sh, sw + 2 * pad, pad)
   ctx.save()
   ctx.beginPath()
   ctx.roundRect(box.x, box.y, box.w, box.h, radius)
@@ -587,8 +609,9 @@ function blurBackdrop(ctx: CanvasRenderingContext2D, box: Box, radius: Radius, b
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.globalAlpha = 1
   ctx.clearRect(left, top, w, h)
-  ctx.filter = `blur(${blurPx * scale}px)`
-  ctx.drawImage(scratch, left - pad, top - pad)
+  ctx.filter = `blur(${effectiveBlur * scale * down}px)`
+  const padOut = pad / down
+  ctx.drawImage(scratch, 0, 0, scratch.width, scratch.height, left - padOut, top - padOut, w + 2 * padOut, h + 2 * padOut)
   ctx.restore()
 }
 
@@ -833,6 +856,8 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
           children.push({ node, childStyle: null, layer: 1, z: 0 })
           continue
         }
+        // 在调用 getComputedStyle 与 getBoundingClientRect 前先执行 skip 判定，跳过无关大子树。
+        if (skip?.(node)) continue
         const childStyle = getComputedStyle(node)
         // Most siblings on the way down to the region lie outside it, and nothing of such a box is
         // painted (see `walk`): it is left out here, before its place among its siblings is worked
@@ -1044,6 +1069,9 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
     walk(deferred[i].element, deferred[i].opacity, true)
   }
   ctx.globalAlpha = 1
+  if (scratch && (scratch.width > 512 || scratch.height > 512)) {
+    scratch.width = scratch.height = 0
+  }
 }
 
 /**

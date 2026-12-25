@@ -394,6 +394,12 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     const put = (name: string, value: string) => {
       if (st.getPropertyValue(name) !== value) st.setProperty(name, value)
     }
+    // grow/morph 形态不使用逐项入场错峰，跳过每帧 querySelectorAll(ITEMS) 与样式遍历。
+    if (morphs || grows) {
+      put('--glass-out', out.toFixed(3))
+      if ('glassArriving' in content.dataset) delete content.dataset.glassArriving
+      return false
+    }
     const items = content.querySelectorAll<HTMLElement>(ITEMS)
     const count = items.length
     // The last place in the queue (--glass-i), read once per opening: past it the list is all
@@ -1482,9 +1488,27 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     // A scroll changes what lies behind, never the glass: colours and sizes are not read again.
     // (When it is the page that scrolls, the glass and what is behind it go by together.)
     const onScroll = (ev: Event) => {
-      if (!(ev.target instanceof Element)) for (const p of [...pages, panelPage]) if (p) p.scrolled = true
-      if (triggerView) triggerView.repaint = true
-      if (panelView) panelView.repaint = true
+      if (!triggerView?.visible && !panelView?.visible) return
+      const box = ev.target instanceof Element ? ev.target : null
+      if (!box) {
+        for (const p of [...pages, panelPage]) if (p) p.scrolled = true
+      } else {
+        let hit = box.contains(el) || (!!content && box.contains(content))
+        if (!hit) {
+          const br = box.getBoundingClientRect()
+          if (triggerView?.visible) {
+            const tr = el.getBoundingClientRect()
+            if (br.right > tr.left && br.left < tr.right && br.bottom > tr.top && br.top < tr.bottom) hit = true
+          }
+          if (!hit && panelView?.visible && content) {
+            const pr = content.getBoundingClientRect()
+            if (br.right > pr.left && br.left < pr.right && br.bottom > pr.top && br.top < pr.bottom) hit = true
+          }
+        }
+        if (!hit) return
+      }
+      if (triggerView?.visible) triggerView.repaint = true
+      if (panelView?.visible) panelView.repaint = true
       e.wake()
     }
     addEventListener('scroll', onScroll, { passive: true, capture: true })
@@ -1507,10 +1531,14 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       pressed = hovered = false
       e.remove(view)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
+      canvas.width = canvas.height = 0
       io.disconnect()
       ro.disconnect()
       removeEventListener('scroll', onScroll, { capture: true })
-      for (const p of pages) clearTimeout(p.timer)
+      for (const p of pages) {
+        clearTimeout(p.timer)
+        p.canvas.width = p.canvas.height = 0
+      }
       delete el.dataset.glassReady
       delete el.dataset.glassTone
       triggerView = null
@@ -1665,12 +1693,14 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       el.removeEventListener('pointerdown', onPick)
       el.removeEventListener('keydown', onKey)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
+      canvas.width = canvas.height = 0
       mo.disconnect()
       ro.disconnect()
       io.disconnect()
       delete el.dataset.glassTone
       panelView = null
       clearTimeout(page.timer)
+      page.canvas.width = page.canvas.height = 0
       panelPage = null
       panelDrawn = false
       content = null

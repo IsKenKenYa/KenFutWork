@@ -50,6 +50,11 @@ const INPUT_GLASS_SKIP_TYPES = new Set([
 ]);
 const INPUT_GLASS_SKIP_CLASS_RE =
   /\b(?:bg-transparent|border-0|border-none|sr-only|hidden)\b/;
+const INPUT_GLASS_OPTICS = Object.freeze({
+  cursorLight: false,
+  pointerLight: false,
+  mirror: 0,
+});
 
 function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null): void {
   if (typeof ref === "function") {
@@ -114,6 +119,7 @@ export function Input({
           swell={false}
           pull={false}
           disabled={Boolean(props.disabled)}
+          optics={INPUT_GLASS_OPTICS}
         />
         <input
           ref={(node) => {

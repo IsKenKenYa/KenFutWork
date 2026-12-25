@@ -1039,6 +1039,8 @@ export function GlassLayer({
         // A frosted face: its frost gathers, and its shadow reaches, this far past the glass.
         const kind = darkGlass ? tuneRef.current.surfacedDark : tuneRef.current.surfaced
         const face = kind && kind !== 'liquid' ? faceOf(kind, w, sh, darkGlass, tuneRef.current.floating, tuneRef.current.amount) : undefined
+        // 显式关闭 cursorLight 的静态表面同步关闭 hybrid 浅色面的光标跟踪光照。
+        if (face && tuned?.cursorLight === false) face.follow = undefined
         if (face && tuneRef.current.squircle) {
           face.squircle = true
           face.tint = dyed
@@ -1479,6 +1481,8 @@ export function GlassLayer({
       clearTimeout(letGo)
       clearTimeout(readLater)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
+      canvas.width = canvas.height = 0
+      page.canvas.width = page.canvas.height = 0
       io.disconnect()
       ro.disconnect()
       host.removeEventListener('glass-measure', dirty)

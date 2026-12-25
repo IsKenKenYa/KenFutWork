@@ -61,8 +61,12 @@ function LiquidGlassGroupLayer({
   );
 }
 
-/** 与上游 GlassTabs 轨道保持一致：按压光效留给滑块透镜，轨道本身不抢镜。 */
-const GLASS_TRACK_OPTICS = Object.freeze({ pointerLight: false });
+/** 与上游 GlassTabs 轨道保持一致：按压光效留给滑块透镜，轨道本身关闭光标追踪与周围镜像扫描。 */
+const GLASS_TRACK_OPTICS = Object.freeze({
+  pointerLight: false,
+  cursorLight: false,
+  mirror: 0,
+});
 
 /**
  * 全站唯一 Button 原语：

@@ -455,14 +455,18 @@ async function createRuntime() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
-    } else gl.bindTexture(gl.TEXTURE_2D, tex)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, layer)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, layer)
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, tex)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, layer)
+    }
     if (mipmapped) gl.generateMipmap(gl.TEXTURE_2D)
     return tex
   }
 
   const views = new Set<View>()
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const isMotionStill = () => reducedMotion.matches || document.documentElement.dataset.kfMotion === 'none'
 
   // The loop runs only while a control moves, a view is dirty or the cursor light changes;
   // at rest it stops completely, and whatever can change a control wakes it.
@@ -534,6 +538,14 @@ async function createRuntime() {
     v.dpr = dpr
     v.canvas.width = devW
     v.canvas.height = devH
+    if (v.bgTex) {
+      gl.deleteTexture(v.bgTex)
+      v.bgTex = null
+    }
+    if (v.fgTex) {
+      gl.deleteTexture(v.fgTex)
+      v.fgTex = null
+    }
     for (const c of [v.bgCanvas, v.fgCanvas]) {
       c.width = devW
       c.height = devH
@@ -542,10 +554,12 @@ async function createRuntime() {
 
   // Cursor light, shared by every view. `mix` fades in on the first move and out when the
   // pointer leaves the window, so touch-only or idle pages keep the original fixed lighting.
+  const CONTROL_RELIGHT_REACH = 320
   const pointer = { x: 0, y: 0, active: false, moved: false, mix: 0 }
   window.addEventListener(
     'pointermove',
     (e) => {
+      if (!views.size || e.pointerType !== 'mouse') return
       pointer.x = e.clientX
       pointer.y = e.clientY
       pointer.active = true
@@ -558,20 +572,25 @@ async function createRuntime() {
   window.addEventListener(
     'scroll',
     () => {
+      if (!views.size || !pointer.active) return
       pointer.moved = true
       wake()
     },
     { passive: true, capture: true },
   )
   document.documentElement.addEventListener('pointerleave', () => {
+    if (!views.size) return
     pointer.active = false
     pointer.moved = true
     wake()
   })
   // A control answers a press by writing to the refs its `step` reads, and tells no one:
   // any press or release on the page starts the loop, which stops again if nothing moved.
+  const wakeIfMounted = () => {
+    if (views.size) wake()
+  }
   for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'pointerout'] as const) {
-    window.addEventListener(type, wake, { passive: true, capture: true })
+    window.addEventListener(type, wakeIfMounted, { passive: true, capture: true })
   }
 
   // Pointer light (LIGHT in engine.ts), as the kit's own engine does it: a held pointer (or
@@ -753,15 +772,19 @@ async function createRuntime() {
 
     const bg = v.bgCanvas.getContext('2d')!
     const fg = v.fgCanvas.getContext('2d')!
-    for (const ctx of [bg, fg]) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.clearRect(0, 0, v.devW, v.devH)
-      ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
+    const hasFg = (spec.fgUnderLens ?? 0) > 0
+    bg.setTransform(1, 0, 0, 1, 0, 0)
+    bg.clearRect(0, 0, v.devW, v.devH)
+    bg.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
+    if (hasFg || !v.fgTex) {
+      fg.setTransform(1, 0, 0, 1, 0, 0)
+      fg.clearRect(0, 0, v.devW, v.devH)
+      fg.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
     }
     const lens = spec.draw(bg, fg, tokens, theme)
     if (alive) {
       v.bgTex = upload(v.bgTex, 0, v.bgCanvas, true)
-      v.fgTex = upload(v.fgTex, 1, v.fgCanvas, false)
+      if (hasFg || !v.fgTex) v.fgTex = upload(v.fgTex, 1, v.fgCanvas, false)
     }
 
     const u = v.u
@@ -813,21 +836,27 @@ async function createRuntime() {
   let last = 0
   function tick(now: number) {
     raf = 0
+    if (!views.size) {
+      last = 0
+      return
+    }
     const dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60
     last = now
+    const still = isMotionStill()
     const mixTarget = pointer.active ? 1 : 0
     const mixBefore = pointer.mix
-    pointer.mix = reducedMotion.matches ? mixTarget : pointer.mix + (mixTarget - pointer.mix) * Math.min(1, dt * 6)
+    pointer.mix = still ? mixTarget : pointer.mix + (mixTarget - pointer.mix) * Math.min(1, dt * 6)
     if (Math.abs(pointer.mix - mixTarget) < 0.002) pointer.mix = mixTarget
     const relight = pointer.moved || pointer.mix !== mixBefore
+    const fullReset = pointer.mix !== mixBefore && pointer.mix === 0
     pointer.moved = false
     let running = pointer.mix !== mixTarget
     for (const v of views) {
       const spec = v.spec()
-      const moving = spec.step?.(dt, reducedMotion.matches) ?? false
+      const moving = spec.step?.(dt, still) ?? false
       if (moving) running = true
       if (!v.visible) continue
-      const lit = pointerLight(v, spec, dt, reducedMotion.matches)
+      const lit = pointerLight(v, spec, dt, still)
       if (lit.moving) running = true
       if (moving || v.dirty || spec.alwaysRender) {
         const refresh = v.dirty
@@ -836,9 +865,12 @@ async function createRuntime() {
         // A naive view asks for another frame always.
         if (spec.alwaysRender) running = true
       } else if (relight && v.devW > 0) {
-        // Only the light moved: re-shade with the existing layers, no redraw or upload.
-        const spec = v.spec()
-        if ((spec.cursorLight && aimLight(v, spec)) || lit.changed) present(v)
+        const rect = !fullReset && beam.id === -1 ? v.canvas.getBoundingClientRect() : null
+        const near =
+          !rect ||
+          (Math.abs(pointer.x - (rect.left + rect.width * 0.5)) <= rect.width * 0.5 + CONTROL_RELIGHT_REACH &&
+            Math.abs(pointer.y - (rect.top + rect.height * 0.5)) <= rect.height * 0.5 + CONTROL_RELIGHT_REACH)
+        if ((near && spec.cursorLight && aimLight(v, spec)) || lit.changed) present(v)
       } else if (lit.changed && v.devW > 0) {
         present(v)
       }
@@ -891,6 +923,9 @@ async function createRuntime() {
           io.unobserve(canvas)
           gl.deleteTexture(view.bgTex)
           gl.deleteTexture(view.fgTex)
+          view.bgCanvas.width = view.bgCanvas.height = 0
+          view.fgCanvas.width = view.fgCanvas.height = 0
+          canvas.width = canvas.height = 0
         },
       }
     },

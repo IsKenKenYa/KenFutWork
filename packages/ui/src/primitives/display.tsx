@@ -39,6 +39,7 @@ const SURFACE_CLIPPING_RE = /\boverflow-(?:hidden|clip)\b/;
 const STATIC_SURFACE_GLASS_OPTICS = Object.freeze({
   cursorLight: false,
   pointerLight: false,
+  mirror: 0,
 });
 
 export function Surface({
