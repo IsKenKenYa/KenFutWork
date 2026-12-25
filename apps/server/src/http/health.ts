@@ -12,6 +12,7 @@ export async function registerHealthRoutes(
       ok: true,
       service: "kenfutwork-server",
       version: env.version,
+      servesUi: Boolean(env.webDist),
     });
 
     return reply.code(200).send(payload);

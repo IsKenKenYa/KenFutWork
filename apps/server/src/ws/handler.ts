@@ -98,10 +98,26 @@ async function authenticateAndBind(
    * 修法：在首个 await 之前**同步**挂捕获监听器（async 函数在首个 await 前同步执行，
    * 因此不存在间隙），鉴权成功并挂上真正处理器后回放缓冲。
    */
+  const MAX_EARLY_MESSAGES = 128;
+  const MAX_EARLY_BYTES = 256 * 1024;
   const earlyMessages: Array<Buffer | string> = [];
+  let earlyBytes = 0;
+  let earlyOverflow = false;
   let forwarding = false;
   const captureEarly = (raw: Buffer | string) => {
-    if (!forwarding) earlyMessages.push(raw);
+    if (forwarding || earlyOverflow) return;
+    const size =
+      typeof raw === "string" ? Buffer.byteLength(raw) : raw.byteLength;
+    if (
+      earlyMessages.length >= MAX_EARLY_MESSAGES ||
+      earlyBytes + size > MAX_EARLY_BYTES
+    ) {
+      earlyOverflow = true;
+      rejectConnection(1009, "鉴权期间缓冲消息超过上限");
+      return;
+    }
+    earlyBytes += size;
+    earlyMessages.push(raw);
   };
   socket.on("message", captureEarly);
 
@@ -173,7 +189,7 @@ async function authenticateAndBind(
     rejectConnection(1011, "本机服务暂时不可用");
     return;
   }
-  if (socket.readyState !== 1) {
+  if (earlyOverflow || socket.readyState !== 1) {
     releaseAuth();
     socket.off("message", captureEarly);
     earlyMessages.length = 0;

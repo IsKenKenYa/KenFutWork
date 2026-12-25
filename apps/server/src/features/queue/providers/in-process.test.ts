@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { createInProcessQueue } from "./in-process.js";
+import {
+  createInProcessQueue,
+  getInProcessQueueDiagnostics,
+} from "./in-process.js";
 
 const QUEUE = "image_generation_jobs";
 
@@ -182,5 +185,28 @@ describe("进程内队列（桌面 Provider）", () => {
     await expect(queue.send(QUEUE, { job_id: "after-close" })).rejects.toThrow(
       /已关闭/,
     );
+  });
+
+  it("readWithPoll 连续超时后必须摘除等待者，不得随轮询泄漏闭包", async () => {
+    const queue = createInProcessQueue();
+    for (let i = 0; i < 20; i += 1) {
+      await expect(queue.readWithPoll(QUEUE, 30, 1, 0.015, 5)).resolves.toEqual(
+        [],
+      );
+    }
+    expect(getInProcessQueueDiagnostics(queue)?.waiters).toBe(0);
+    await queue.shutdown();
+  });
+
+  it("archive 超过上限时裁剪最旧归档记录，保持内存有界", async () => {
+    const queue = createInProcessQueue();
+    for (let i = 0; i < 550; i += 1) {
+      const id = await queue.send(QUEUE, { job_id: `job-${i}` });
+      await queue.archive(QUEUE, id);
+    }
+    const stats = getInProcessQueueDiagnostics(queue);
+    expect(stats?.archived).toBeLessThanOrEqual(500);
+    expect(stats?.queued).toBe(0);
+    await queue.shutdown();
   });
 });

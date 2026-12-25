@@ -2847,7 +2847,8 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     successStatus: 200,
     responseSchema: healthResponseSchema,
     summary: "检查服务健康状态",
-    description: "健康探针，返回服务名 kenfutwork-server 与版本号。",
+    description:
+      "健康探针，返回服务名 kenfutwork-server、版本号及是否直接托管静态界面（servesUi）。",
   },
   // ---- image-models.ts / video-models.ts / model-catalog.ts / models.ts（模型）----
   {

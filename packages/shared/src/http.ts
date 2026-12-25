@@ -32,6 +32,8 @@ export const healthResponseSchema = z.object({
   ok: z.literal(true),
   service: z.literal("kenfutwork-server"),
   version: z.string().min(1),
+  /** 当前服务端是否直接托管静态 Web 界面（KENFUTWORK_WEB_DIST 已启用）。 */
+  servesUi: z.boolean().optional(),
 });
 
 export const runCancelResponseSchema = z.object({

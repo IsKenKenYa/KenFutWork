@@ -30,6 +30,25 @@ type QueuedMessage = {
   visibleAt: number;
 };
 
+const MAX_ARCHIVED_PER_QUEUE = 500;
+
+export interface InProcessQueueDiagnostics {
+  archived: number;
+  queued: number;
+  waiters: number;
+}
+
+const diagnosticsRegistry = new WeakMap<
+  QueueClient,
+  () => InProcessQueueDiagnostics
+>();
+
+export function getInProcessQueueDiagnostics(
+  client: QueueClient,
+): InProcessQueueDiagnostics | undefined {
+  return diagnosticsRegistry.get(client)?.();
+}
+
 export function createInProcessQueue(
   options: {
     /** 注入时钟，便于测试 vt/延迟；默认 `Date.now`。 */
@@ -88,7 +107,7 @@ export function createInProcessQueue(
   const find = (name: string, msgId: number): QueuedMessage | undefined =>
     queueOf(name).find((entry) => entry.msgId === msgId);
 
-  return {
+  const client: QueueClient = {
     async send(queue, payload, delaySeconds = 0) {
       if (closed) {
         throw new Error("队列已关闭，无法投递。");
@@ -141,18 +160,27 @@ export function createInProcessQueue(
           return [];
         }
 
-        // 等待投递通知或超时（不忙等）
+        // 等待投递通知或超时（不忙等）；超时时必须从 waiters 中摘除，避免空转泄漏闭包。
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(
-            resolve,
-            Math.min(remainingMs, pollIntervalMs),
-          );
-          const pending = waiters.get(queue) ?? [];
-          pending.push(() => {
+          const onWake = () => {
             clearTimeout(timer);
             resolve();
-          });
+          };
+          const pending = waiters.get(queue) ?? [];
+          pending.push(onWake);
           waiters.set(queue, pending);
+          const timer = setTimeout(
+            () => {
+              const current = waiters.get(queue);
+              if (current) {
+                const index = current.indexOf(onWake);
+                if (index !== -1) current.splice(index, 1);
+                if (current.length === 0) waiters.delete(queue);
+              }
+              resolve();
+            },
+            Math.min(remainingMs, pollIntervalMs),
+          );
         });
 
         if (closed) return [];
@@ -175,12 +203,28 @@ export function createInProcessQueue(
     },
 
     async archive(queue, msgId) {
-      const entry = find(queue, msgId);
+      const entries = queueOf(queue);
+      const entry = entries.find((item) => item.msgId === msgId);
       if (!entry) {
         return false;
       }
-      // 归档保留在列表里（不再可见），便于诊断；进程退出即随之消失
+      // 归档保留最近有限条用于诊断，超出上限按最旧顺序裁剪以防止长运行内存无限增长。
       entry.archivedAt = new Date(now()).toISOString();
+      let archivedCount = 0;
+      for (const item of entries) {
+        if (item.archivedAt) archivedCount += 1;
+      }
+      if (archivedCount > MAX_ARCHIVED_PER_QUEUE) {
+        let excess = archivedCount - MAX_ARCHIVED_PER_QUEUE;
+        for (let i = 0; i < entries.length && excess > 0; ) {
+          if (entries[i]?.archivedAt) {
+            entries.splice(i, 1);
+            excess -= 1;
+          } else {
+            i += 1;
+          }
+        }
+      }
       return true;
     },
 
@@ -201,4 +245,20 @@ export function createInProcessQueue(
       waiters.clear();
     },
   };
+
+  diagnosticsRegistry.set(client, () => {
+    let waiterCount = 0;
+    for (const pending of waiters.values()) waiterCount += pending.length;
+    let queued = 0;
+    let archived = 0;
+    for (const entries of queues.values()) {
+      for (const entry of entries) {
+        if (entry.archivedAt) archived += 1;
+        else queued += 1;
+      }
+    }
+    return { archived, queued, waiters: waiterCount };
+  });
+
+  return client;
 }
