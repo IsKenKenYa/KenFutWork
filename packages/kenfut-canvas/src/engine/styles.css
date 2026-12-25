@@ -2693,12 +2693,10 @@ span.kfc-edge-label {
     var(--kfc-shadow-float);
 }
 
+/* 平移缩放中的画布节点不再叠加全节点实时 backdrop-filter，保留通透底色与高光描边，避免数十节点同时触发合成层重绘。 */
 [data-kfc-host-linked="true"][data-kfc-surface="frosted"] .kfc-node__card,
 [data-kfc-host-linked="true"][data-kfc-surface="liquid"] .kfc-node__card {
-  backdrop-filter: saturate(185%)
-    blur(calc(var(--kfc-blur, 18px) / var(--kfc-hd-scale, 1)));
-  -webkit-backdrop-filter: saturate(185%)
-    blur(calc(var(--kfc-blur, 18px) / var(--kfc-hd-scale, 1)));
+  background-color: color-mix(in oklab, var(--kfc-surface) 88%, transparent);
 }
 
 [data-kfc-host-linked="true"][data-kfc-surface="frosted"]
