@@ -7,6 +7,10 @@ import * as React from "react";
 import { cn } from "../lib/utils";
 
 const CARD_CLIPPING_RE = /\boverflow-(?:hidden|clip)\b/;
+const OPTICAL_CARD_GLASS_OPTICS = Object.freeze({
+  cursorLight: false,
+  pointerLight: false,
+});
 
 /**
  * 遵循 Apple macOS Liquid Glass 内容层/控制层分离原则：
@@ -41,7 +45,11 @@ function Card({
       {...props}
     >
       {enableGlass ? (
-        <LiquidGlassSurfaceOverlay surface="frosted" swell={false} />
+        <LiquidGlassSurfaceOverlay
+          surface="frosted"
+          swell={false}
+          optics={OPTICAL_CARD_GLASS_OPTICS}
+        />
       ) : null}
       {children}
     </div>

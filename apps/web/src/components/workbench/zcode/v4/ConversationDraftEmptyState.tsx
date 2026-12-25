@@ -276,6 +276,7 @@ export function ConversationDraftEmptyState({
     >
       <div
         aria-hidden="true"
+        data-glass-skip=""
         className={cn(
           // 尺寸与位置（用户口径 2026-11-24「露出多一点」）：原先 25rem 且渐隐从 55%
           // 就开始，只剩上半截。改为 26rem、渐隐推到 72%，整块 K 的结构看得清，

@@ -42,6 +42,12 @@ function runAfterFrame(callback: () => void) {
   callback();
 }
 
+/** 输入壳作为静态承载面关闭指针跟踪光照与按压光斑，避免光标经过时反复重拍背景导致弹层掉帧。 */
+const COMPOSER_GLASS_OPTICS = Object.freeze({
+  cursorLight: false,
+  pointerLight: false,
+});
+
 export function ChatPromptEditor({
   workspacePath,
   workspaceIdentity,
@@ -361,7 +367,12 @@ export function ChatPromptEditor({
         )}
       >
         {liquidGlassActive ? (
-          <LiquidGlassSurfaceOverlay surface="frosted" floating swell={false} />
+          <LiquidGlassSurfaceOverlay
+            surface="frosted"
+            floating
+            swell={false}
+            optics={COMPOSER_GLASS_OPTICS}
+          />
         ) : null}
         {draggingOverlayHint ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-accent/55 backdrop-blur-sm">
