@@ -1583,6 +1583,14 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
       expect(menuEl?.className).toContain("rounded-3xl");
       expect(selectEl?.hasAttribute("data-glass-host")).toBe(true);
       expect(selectEl?.className).toContain("rounded-3xl");
+      expect(selectEl?.className).toContain("max-w-[calc(100vw-1rem)]");
+      const selectViewport = selectEl?.querySelector(
+        "[data-radix-select-viewport]",
+      );
+      expect(selectViewport?.className).toContain("min-w-0");
+      expect(selectViewport?.className).not.toContain(
+        "min-w-(--radix-select-trigger-width)",
+      );
       expect(popoverEl?.hasAttribute("data-glass-host")).toBe(true);
       expect(popoverEl?.className).toContain("rounded-[26px]");
     });

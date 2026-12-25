@@ -561,7 +561,7 @@ export function SelectContent({
       <SelectPrimitive.Viewport
         data-position={position}
         className={cn(
-          "flex flex-col gap-0.5 data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)",
+          "flex min-w-0 flex-col gap-0.5 data-[position=popper]:w-full",
           liquidGlass.active && "min-h-0 flex-1 overflow-y-auto",
         )}
       >
@@ -594,7 +594,7 @@ export function SelectContent({
           <GlassCard
             {...surfaceCard}
             className={cn(
-              "group/glass relative z-[60] flex max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) flex-col rounded-3xl p-1.5 text-sm text-neutral-900 outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag] dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
+              "group/glass relative z-[60] flex max-h-(--radix-select-content-available-height) max-w-[calc(100vw-1rem)] min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) flex-col rounded-3xl p-1.5 text-sm text-neutral-900 outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag] dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900",
               className,
               "overflow-visible!",
             )}
@@ -618,7 +618,7 @@ export function SelectContent({
         side={side}
         sideOffset={sideOffset}
         className={cn(
-          "relative z-[60] flex max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) flex-col duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
+          "relative z-[60] flex max-h-(--radix-select-content-available-height) max-w-[calc(100vw-1rem)] min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) flex-col duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
           liquidGlass.active
             ? "overflow-visible rounded-3xl border border-black/10 bg-white/80 p-1.5 text-neutral-900 shadow-[var(--kf-shadow-md)] dark:border-white/15 dark:bg-neutral-900/80 dark:text-white"
             : "overflow-x-hidden overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
