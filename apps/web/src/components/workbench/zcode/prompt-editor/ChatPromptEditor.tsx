@@ -46,6 +46,7 @@ function runAfterFrame(callback: () => void) {
 const COMPOSER_GLASS_OPTICS = Object.freeze({
   cursorLight: false,
   pointerLight: false,
+  mirror: 0,
 });
 
 export function ChatPromptEditor({

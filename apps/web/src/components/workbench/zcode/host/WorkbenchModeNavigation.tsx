@@ -19,7 +19,11 @@ import { ProjectDirectoryRecovery } from "./ProjectDirectoryRecovery";
 
 // 与 AboutSection 同一边界：Code 宿主的 Vite PNG 导入在运行时为 URL 字符串。
 const logoSrc = appLogoUrl as unknown as string;
-const GLASS_TRACK_OPTICS = Object.freeze({ pointerLight: false });
+const GLASS_TRACK_OPTICS = Object.freeze({
+  pointerLight: false,
+  cursorLight: false,
+  mirror: 0,
+});
 
 /** 展示顺序（用户口径）：Code → Design → Work → Flow，与可用性无关，缺档自动跳过。 */
 const MODE_ORDER: readonly HostWorkbenchMode[] = [

@@ -267,7 +267,12 @@ export function MediaModelPreferencePopover({
 
   if (GlassCard && surfaceCard) {
     return createPortal(
-      <div ref={popoverRef} style={floatingStyle} className="fixed z-[9999]">
+      <div
+        ref={popoverRef}
+        style={floatingStyle}
+        data-glass-skip=""
+        className="fixed z-[9999]"
+      >
         <GlassCard
           {...surfaceCard}
           className="group/glass w-[380px] rounded-[26px] p-1 text-neutral-900 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900 overflow-visible!"
@@ -283,6 +288,8 @@ export function MediaModelPreferencePopover({
     <div
       ref={popoverRef}
       style={floatingStyle}
+      data-slot="popover-content"
+      data-glass-skip=""
       className="fixed z-[9999] w-[380px] rounded-xl border-[0.5px] border-border bg-card p-1 shadow-card"
     >
       {content}

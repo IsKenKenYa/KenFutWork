@@ -1332,10 +1332,8 @@
 
 :root:where([data-kf-wallpaper="active"])
   .kenfutwork-code-shell:not(.fixed)
-  .bg-card {
-  background-color: color-mix(in oklab, var(--kf-card) 78%, transparent);
-  backdrop-filter: saturate(175%) blur(14px);
-  -webkit-backdrop-filter: saturate(175%) blur(14px);
+  .bg-card:not([data-glass-ready]):not([data-glass-host]):not([data-glass-popup]) {
+  background-color: color-mix(in oklab, var(--kf-card) 82%, transparent);
 }
 
 :root:where(
@@ -1446,14 +1444,12 @@
     [data-kf-surface="frosted"]
   )
   .kenfutwork-code-shell
-  .bg-card {
+  .bg-card:not([data-glass-ready]):not([data-glass-host]):not([data-glass-popup]) {
   background-color: color-mix(
     in oklab,
     var(--kf-card) var(--kf-surface-alpha),
     transparent
   );
-  backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
-  -webkit-backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
   box-shadow: var(--kf-shadow-sm);
 }
 

@@ -713,23 +713,32 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     : canvasTheme;
   const enableCanvasGlass = liquidGlassActive && followWorkbench;
 
+  const staticCanvasChromeOptics = useMemo(
+    () => Object.freeze({ cursorLight: false, mirror: 0 }),
+    [],
+  );
+
   const renderGlassChrome = useMemo<CanvasGlassChromeRenderer | undefined>(
     () =>
       enableCanvasGlass
-        ? (opts) => (
-            <LiquidGlassSurfaceOverlay
-              surface={opts?.surface ?? "hybrid"}
-              floating={opts?.floating ?? true}
-              swell={opts?.swell ?? false}
-              pull={opts?.pull ?? false}
-              {...(opts?.flash !== undefined ? { flash: opts.flash } : {})}
-              {...(opts?.restHeight !== undefined
-                ? { restHeight: opts.restHeight }
-                : {})}
-            />
-          )
+        ? (opts) => {
+            const swell = opts?.swell ?? false;
+            return (
+              <LiquidGlassSurfaceOverlay
+                surface={opts?.surface ?? "hybrid"}
+                floating={opts?.floating ?? true}
+                swell={swell}
+                pull={opts?.pull ?? false}
+                {...(!swell ? { optics: staticCanvasChromeOptics } : {})}
+                {...(opts?.flash !== undefined ? { flash: opts.flash } : {})}
+                {...(opts?.restHeight !== undefined
+                  ? { restHeight: opts.restHeight }
+                  : {})}
+              />
+            );
+          }
         : undefined,
-    [enableCanvasGlass],
+    [enableCanvasGlass, staticCanvasChromeOptics],
   );
 
   // 跟随工作台主题时由 @kenfutwork/ui Select 接管画布节点内选择器（液态玻璃下弹层使用原版 GlassCard，

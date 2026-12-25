@@ -125,7 +125,8 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
   const [cardTintAmount, setCardTintAmount] =
     useState<CardTintChoice>("default");
   const [adaptiveContrast, setAdaptiveContrast] = useState(true);
-  const [liveBackdrop, setLiveBackdrop] = useState(true);
+  // 默认静止展示，点击播放或手动切换「动态背景」后再启动持续实时重采样，避免进入预览页常驻空转。
+  const [liveBackdrop, setLiveBackdrop] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [presetChannel, setPresetChannel] = useState("studio");

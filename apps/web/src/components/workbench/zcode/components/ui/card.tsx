@@ -10,6 +10,7 @@ const CARD_CLIPPING_RE = /\boverflow-(?:hidden|clip)\b/;
 const OPTICAL_CARD_GLASS_OPTICS = Object.freeze({
   cursorLight: false,
   pointerLight: false,
+  mirror: 0,
 });
 
 /**

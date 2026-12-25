@@ -327,6 +327,7 @@ export function MentionPanel({
     return (
       <GlassCard
         {...surfaceCard}
+        data-glass-skip=""
         className="group/glass mb-1 rounded-[26px] p-1 text-neutral-900 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900 overflow-visible!"
         data-testid={TID_PROMPT_SUGGESTION_PANEL}
         data-trigger={trigger}
