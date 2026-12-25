@@ -941,10 +941,13 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
           const aged = now - page.at > 120
           const carried = rides && page.scrolled
           page.scrolled = false
-          const again = !!page.ctx && (page.stale || (key !== page.key && !rides) || (!moving && aged && !carried))
+          // 动画途中已有快照时延后异步图片/SVG 触发的过期重拍，避免展开动画中途反复触发 drawDom 与纹理上传。
+          const initial = !page.key
+          const deferredStale = page.stale && moving && !initial
+          const again = !!page.ctx && ((page.stale && (!moving || initial)) || (key !== page.key && !rides) || (!moving && aged && !carried))
           clearTimeout(page.timer)
           page.timer = 0
-          if (carried && aged && !again && !moving) {
+          if (((carried && aged && !moving) || deferredStale) && !again) {
             whenSettled(
               (timer) => (page.timer = timer),
               () => {
@@ -1596,7 +1599,8 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
         // While the two canvases draw one shape, this one takes the control's light of a press
         // (LIGHT) rather than none of its own: lit on one side of the seam only, the control's box showed as a lighter square.
         const lightOf = !s.parted && !s.morph && triggerView ? triggerView : undefined
-        if (s.grow) return { ...lensFor(box, s, page, dirty, s.card), ...single(s, box), reflection: s.parted ? undefined : mirrorOf(box, a.height), lightOf, left: L - c.left - s.edge.left, top: T - c.top - s.edge.top }
+        // 生长形态在数帧内即过渡为磨砂卡片面（card → 1，mirror = 0），省略大面积浮层首帧周围环境二次 DOM 扫描。
+        if (s.grow) return { ...lensFor(box, s, page, dirty, s.card), ...single(s, box), reflection: undefined, lightOf, left: L - c.left - s.edge.left, top: T - c.top - s.edge.top }
         return { ...lensFor(box, s, page, dirty, s.parted ? 1 : s.morph ? s.card : 0), ...alone, lightOf, left: L - c.left - s.edge.left, top: T - c.top - s.edge.top }
       },
       drawn: () => {

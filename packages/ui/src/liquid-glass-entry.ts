@@ -21,6 +21,7 @@ export {
 } from "./liquid-glass/controls/Switch";
 export {
   type GlassTempo,
+  getGlassEngine,
   glassTempo,
   QUICK,
   setGlassTempo,

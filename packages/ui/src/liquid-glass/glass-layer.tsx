@@ -843,6 +843,7 @@ export function GlassLayer({
           view.grow = 1
           if (colorT !== 1) view.dirty = true
           colorT = 1
+          view.ambient = false
           return false
         }
         const greeting = settle > 0
@@ -879,7 +880,9 @@ export function GlassLayer({
         view.grow = scale.x
         const fading = 1 - colorT > 0.004
         colorT = fading ? colorT + (1 - colorT) * Math.min(1, dt * 14) : 1
-        return a || b || c || d || e || greeting || nodding || nodDue || bend > 0 || fading || veiling || answering || (clear && live && view.visible)
+        const activeMotion = a || b || c || d || e || greeting || nodding || nodDue || bend > 0 || fading || veiling || answering
+        view.ambient = !activeMotion && clear && live && view.visible
+        return activeMotion || view.ambient
       },
       lens: (refresh) => {
         if (refresh) {

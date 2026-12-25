@@ -298,6 +298,8 @@ export type GlassView = {
    */
   around?: 'moving' | 'changed'
   visible: boolean
+  /** 持续背景动效标记（如滚动徽标、live 卡片），避免常驻循环阻塞其他控件的指针光照补帧。 */
+  ambient?: boolean
   /** Advance springs; return true while anything still moves. */
   step: (dt: number, reducedMotion: boolean) => boolean
   /** The shape to draw, or null to clear. `refresh`: re-read sizes and colours. */
@@ -2457,7 +2459,7 @@ function createEngine(): GlassEngine | null {
   gl.bindTexture(gl.TEXTURE_2D, blank.front)
   gl.activeTexture(gl.TEXTURE0)
   /** The page behind a still lens is read again this often while only the light moves (ms). */
-  const REPAINT_EVERY = 120
+  const REPAINT_EVERY = 240
   /**
    * While only the light moves, that is for what the pointer changes on the page (a hover under it,
    * and the hover it leaves behind): glass the pointer is not near reads nothing new, so it keeps the
@@ -3136,6 +3138,8 @@ function createEngine(): GlassEngine | null {
    */
   const draw = (v: GlassView, refresh: boolean, repaint: boolean, read?: GlassLens | null, kept = false, lightOnly = false) => {
     const m = read !== undefined ? read : v.lens(refresh)
+    // 不响应悬浮指针光照的静态玻璃面（如 GlassCard、输入框表面），在无按压的纯光标移动帧直接跳过重绘与背景快照。
+    if (lightOnly && beam.id === -1 && m && !m.cursorLight && !m.face?.follow) return
     let on = shown.get(v)
     if (!on) shown.set(v, (on = { sent: [], box: '' }))
     if (!m || m.width < 2 || m.height < 2) {
@@ -3619,6 +3623,10 @@ function createEngine(): GlassEngine | null {
     requestAnimationFrame(coast)
   }
 
+  /** Idle cursor-angle relighting only updates glass controls within this distance (CSS px) of the pointer. */
+  const RELIGHT_REACH = 320
+  let deferredRelight = false
+  let deferredReset = false
   let raf = 0
   let last = 0
   const frame = (now: number) => {
@@ -3632,11 +3640,13 @@ function createEngine(): GlassEngine | null {
     pointer.mix += (target - pointer.mix) * Math.min(1, dt * 6)
     if (Math.abs(pointer.mix - target) < 0.002) pointer.mix = target
     const relight = pointer.moved || pointer.mix !== before
+    const mixChanged = pointer.mix !== before
     pointer.moved = false
     let running = pointer.mix !== target
     busy = ranLast || running
     // Motion from outside the engine first: the glass it moves is measured and drawn after it, on this frame.
-    if (stepDrivers(dt)) running = busy = true
+    let anyAnimating = false
+    if (stepDrivers(dt)) running = busy = anyAnimating = true
     // Buttons melt into each other (COHESION): they are drawn after the rest, once every one has
     // been measured, so each melts into the others as they are on this frame.
     const melting = COHESION.on
@@ -3653,6 +3663,7 @@ function createEngine(): GlassEngine | null {
     let waiting = false
     let regroup = meltsChanged
     meltsChanged = false
+    const steppedViews: { v: GlassView; moving: boolean; glowing: boolean; melts: boolean; fading: boolean }[] = []
     for (const v of views) {
       const stepped = v.step(dt, still)
       // After the view's own springs: its `grow` is this frame's.
@@ -3663,13 +3674,20 @@ function createEngine(): GlassEngine | null {
       const flashing = stepFlash(v, dt, still)
       const glowing = lit || flashing
       if (moving || glowing) running = busy = true
+      if (v.visible && ((moving && !v.ambient) || glowing)) anyAnimating = true
       const melts = melting && v.button === true
       if (melts && v.visible !== shownButtons.has(v)) regroup = true
       // Its picture of the surroundings is on its way to the next (MIRROR.fade): it is drawn on
       // this frame too, and puts itself back for as long as that lasts. (Glass out of sight is
       // not drawn: its fade is over by the time it is seen again.)
-      let fading = turning.delete(v)
+      const fading = turning.delete(v)
       if (!v.visible) continue
+      steppedViews.push({ v, moving, glowing, melts, fading })
+    }
+    const fullReset = (mixChanged && pointer.mix === 0) || (!anyAnimating && deferredReset)
+    for (const item of steppedViews) {
+      const { v, moving, glowing, melts } = item
+      let { fading } = item
       const again = v.repaint === true
       // What surrounds it has changed (`around`): its picture of that is due, and the glass is
       // drawn for it as for a fade, with the layers it has. Glass that mirrors nothing has none.
@@ -3688,14 +3706,31 @@ function createEngine(): GlassEngine | null {
         // Nothing but that fade: the page's picture is not read again for it.
         const kept = !(moving || glowing || v.dirty || again || relight)
         const refresh = v.dirty
+        // Only the light moved: the layers are as they were, so they are not painted again.
+        const lightOnly = !(moving || glowing || refresh || again || fading)
+        // 动画进行中暂缓空闲控件的纯指针角度重绘，避免工作台旁路控件与弹层争夺帧预算；
+        // 静止状态下仅对指针附近范围的控件执行角度微调，降低跨屏无效 WebGL2→2D 回读拷贝。
+        if (lightOnly && beam.id === -1) {
+          if (anyAnimating) {
+            deferredRelight = true
+            if (mixChanged && pointer.mix === 0) deferredReset = true
+            continue
+          }
+          // 仅在指针移出窗口完全归零（含延后补帧）时同步远端按钮回到默认角度；其余移动与淡入帧只更新指针附近控件。
+          if (!fullReset) {
+            const s = lights.get(v)
+            if (s && (Math.abs(pointer.x - s.sx) > s.hx + RELIGHT_REACH || Math.abs(pointer.y - s.sy) > s.hy + RELIGHT_REACH)) {
+              continue
+            }
+          }
+        }
         v.dirty = false
         v.repaint = false
-        // Only the light moved: the layers are as they were, so they are not painted again.
-        const lightOnly = !(moving || glowing || refresh || again)
         if (melts) due.push({ v, refresh, repaint: moving || refresh || again, kept, lightOnly })
         else draw(v, refresh, moving || refresh || again, undefined, kept, lightOnly)
       }
     }
+    if (!anyAnimating && relight) deferredReset = false
     if (melting && (due.length || regroup)) {
       const lensOf = new Map<GlassView, GlassLens | null>()
       for (const d of due) lensOf.set(d.v, d.v.lens(d.refresh))
@@ -3717,6 +3752,11 @@ function createEngine(): GlassEngine | null {
     if (running) for (const a of pictured) a.busy = true
     pictured.length = 0
     ranLast = running
+    if (!anyAnimating && deferredRelight) {
+      deferredRelight = false
+      pointer.moved = true
+      wake()
+    }
     if (running) wake()
     else {
       if (!raf) last = 0

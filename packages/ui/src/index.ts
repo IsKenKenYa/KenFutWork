@@ -118,6 +118,7 @@ export {
 export {
   dismissGlassToast,
   dispatchGlassToast,
+  hasHardwareWebGL2,
   isLiquidGlassDocumentActive,
   type LiquidGlassCardAdapterProps,
   type LiquidGlassCheckboxAdapterProps,
@@ -132,6 +133,7 @@ export {
   loadLiquidGlassExtendedKit,
   registerLiquidGlassExtendedLoader,
   registerLiquidGlassLoader,
+  resetLiquidGlassHardwareProbeForTest,
   useLiquidGlassExtendedRuntime,
   useLiquidGlassRuntime,
 } from "./primitives/liquid-glass-bridge.js";

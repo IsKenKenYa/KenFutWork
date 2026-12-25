@@ -274,7 +274,12 @@ export function DialogContent({
           {...props}
         >
           {GlassLayer ? (
-            <GlassLayer surface="frosted" floating swell={false} />
+            <GlassLayer
+              surface="frosted"
+              floating
+              swell={false}
+              optics={STATIC_OVERLAY_GLASS_OPTICS}
+            />
           ) : null}
           {children}
           {closeButton}
@@ -701,7 +706,12 @@ export function SheetContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="frosted" floating swell={false} />
+          <GlassLayer
+            surface="frosted"
+            floating
+            swell={false}
+            optics={STATIC_OVERLAY_GLASS_OPTICS}
+          />
         ) : null}
         {enableGlass ? (
           <div
@@ -804,6 +814,10 @@ export function Popover({
 
 const MORPH_TRIGGER_PRESERVE_TOKEN_RE =
   /^(?:\[app-region:no-drag\]|shrink(?:-\d+)?|grow(?:-\d+)?|flex(?:-[^\s]+)?|gap-[^\s]+|justify-[^\s]+|self-[^\s]+|-?m[xytrbl]?-[^\s]+|min-w-[^\s]+|max-w-[^\s]+)$/;
+
+const STATIC_OVERLAY_GLASS_OPTICS = Object.freeze({
+  cursorLight: false,
+});
 
 const POPOVER_GLASS_SKIP_CLASS_RE = /\bbg-transparent\b/;
 
@@ -1063,7 +1077,12 @@ export function PopoverContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="frosted" floating swell={false} />
+          <GlassLayer
+            surface="frosted"
+            floating
+            swell={false}
+            optics={STATIC_OVERLAY_GLASS_OPTICS}
+          />
         ) : null}
         {enableGlass ? (
           <GlassFloatingSurfaceContext.Provider value={true}>
@@ -1225,7 +1244,12 @@ export function ContextMenuContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="frosted" floating swell={false} />
+          <GlassLayer
+            surface="frosted"
+            floating
+            swell={false}
+            optics={STATIC_OVERLAY_GLASS_OPTICS}
+          />
         ) : null}
         {liquidGlass.active ? (
           <div
@@ -1381,7 +1405,12 @@ export function ContextMenuSubContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="frosted" floating swell={false} />
+          <GlassLayer
+            surface="frosted"
+            floating
+            swell={false}
+            optics={STATIC_OVERLAY_GLASS_OPTICS}
+          />
         ) : null}
         {liquidGlass.active ? (
           <div

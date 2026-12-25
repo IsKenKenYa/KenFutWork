@@ -80,6 +80,7 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
       ctx,
       dirty: true,
       visible: false,
+      ambient: true,
       step: (dt, reduced) => {
         still = reduced
         if (reduced || !view.visible) return false

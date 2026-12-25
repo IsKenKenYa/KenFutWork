@@ -55,9 +55,11 @@ import {
 } from "./fields.js";
 import {
   dispatchGlassToast,
+  hasHardwareWebGL2,
   isLiquidGlassDocumentActive,
   registerLiquidGlassExtendedLoader,
   registerLiquidGlassLoader,
+  resetLiquidGlassHardwareProbeForTest,
 } from "./liquid-glass-bridge.js";
 import {
   Accordion,
@@ -2136,5 +2138,67 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
 
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");
+  });
+
+  it("液态玻璃运行时加载后自动启用 quick 节奏并导出着色器预热入口，且支持硬件 WebGL2 门禁自动降级", async () => {
+    const entry = await import("../liquid-glass-entry.js");
+    expect(typeof entry.getGlassEngine).toBe("function");
+    expect(typeof entry.setGlassTempo).toBe("function");
+
+    // 1. 运行时加载完成后，全局动效节奏应切到 quick（避免默认慢速空胶囊拖延）
+    resetLiquidGlassHardwareProbeForTest();
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    await waitFor(() => {
+      expect(entry.glassTempo()).toBe("quick");
+      expect(document.documentElement.dataset.glassTempo).toBe("quick");
+    });
+
+    // 2. 非液态玻璃主题不得触发硬件 WebGL2 探测或写入 data-kf-webgl-hw
+    document.documentElement.setAttribute("data-kf-pack", "kenfut-studio");
+    resetLiquidGlassHardwareProbeForTest();
+    expect(isLiquidGlassDocumentActive()).toBe(false);
+    expect(document.documentElement.dataset.kfWebglHw).toBeUndefined();
+
+    // 3. 当会话缓存标记无硬件 WebGL2（软件渲染器降级）时，isLiquidGlassDocumentActive 自动回退为 false
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    resetLiquidGlassHardwareProbeForTest();
+    window.sessionStorage.setItem("kf-webgl2-hw-v1", "off");
+    expect(hasHardwareWebGL2()).toBe(false);
+    expect(document.documentElement.dataset.kfWebglHw).toBe("off");
+    expect(isLiquidGlassDocumentActive()).toBe(false);
+
+    // 4. 当会话缓存标记具备硬件 WebGL2 时正常启用
+    resetLiquidGlassHardwareProbeForTest();
+    window.sessionStorage.setItem("kf-webgl2-hw-v1", "on");
+    expect(hasHardwareWebGL2()).toBe(true);
+    expect(document.documentElement.dataset.kfWebglHw).toBe("on");
+    expect(isLiquidGlassDocumentActive()).toBe(true);
+
+    // 5. 浏览器存在 WebGL2RenderingContext 但创建硬件上下文失败（failIfMajorPerformanceCaveat 返回 null）时自动降级并缓存 off
+    resetLiquidGlassHardwareProbeForTest();
+    const hadWebGL2 = "WebGL2RenderingContext" in globalThis;
+    const origWebGL2 = (globalThis as Record<string, unknown>)
+      .WebGL2RenderingContext;
+    const getContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(null);
+    try {
+      (globalThis as Record<string, unknown>).WebGL2RenderingContext =
+        function MockWebGL2() {};
+      expect(hasHardwareWebGL2()).toBe(false);
+      expect(window.sessionStorage.getItem("kf-webgl2-hw-v1")).toBe("off");
+      expect(isLiquidGlassDocumentActive()).toBe(false);
+    } finally {
+      getContextSpy.mockRestore();
+      if (hadWebGL2) {
+        (globalThis as Record<string, unknown>).WebGL2RenderingContext =
+          origWebGL2;
+      } else {
+        delete (globalThis as Record<string, unknown>).WebGL2RenderingContext;
+      }
+      resetLiquidGlassHardwareProbeForTest();
+      document.documentElement.removeAttribute("data-kf-pack");
+    }
   });
 });

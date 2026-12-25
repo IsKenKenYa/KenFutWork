@@ -537,6 +537,8 @@ export interface LiquidGlassSweepOptions {
 }
 
 export interface LiquidGlassRuntimeKit {
+  getGlassEngine?: () => { prepare: () => void } | null;
+  setGlassTempo?: (tempo: "default" | "quick") => void;
   GlassLayer: React.ComponentType<LiquidGlassLayerAdapterProps>;
   GlassLens: React.ComponentType<LiquidGlassLensAdapterProps>;
   GlassCard?: React.ComponentType<LiquidGlassCardAdapterProps>;
@@ -701,14 +703,123 @@ function notifyListeners(): void {
   }
 }
 
-/** 判定当前文档是否处于液态玻璃光学模式（仅在对应主题包或显式 liquid 材质时启用）。 */
+const HW_WEBGL2_CACHE_KEY = "kf-webgl2-hw-v1";
+const SOFTWARE_GPU_RENDERER_RE =
+  /swiftshader|llvmpipe|softpipe|software|basic render driver|warp|mesa offscreen|gdi generic/i;
+
+let hardwareWebglChecked = false;
+let hardwareWebglSupported = true;
+
+function readCachedHardwareWebglFlag(): boolean | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const cached = window.sessionStorage.getItem(HW_WEBGL2_CACHE_KEY);
+    if (cached === "on") return true;
+    if (cached === "off") return false;
+  } catch {
+    // 隐私模式或禁用 storage 时跳过缓存
+  }
+  return null;
+}
+
+function commitHardwareWebglFlag(supported: boolean): boolean {
+  hardwareWebglChecked = true;
+  hardwareWebglSupported = supported;
+  const flag = supported ? "on" : "off";
+  if (
+    typeof document !== "undefined" &&
+    document.documentElement.dataset.kfWebglHw !== flag
+  ) {
+    document.documentElement.dataset.kfWebglHw = flag;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(HW_WEBGL2_CACHE_KEY, flag);
+    } catch {
+      // 隐私模式或禁用 storage 时忽略写入
+    }
+  }
+  return supported;
+}
+
+/**
+ * 检测浏览器是否具备硬件加速 WebGL2（排除 SwiftShader / llvmpipe / WARP 等纯 CPU 软件渲染器）。
+ * 仅在主题实际进入液态玻璃模式时惰性探测一次并写入 sessionStorage，非玻璃主题零 WebGL 上下文开销。
+ */
+export function hasHardwareWebGL2(): boolean {
+  if (typeof document === "undefined") return false;
+  if (hardwareWebglChecked) return hardwareWebglSupported;
+  const cached = readCachedHardwareWebglFlag();
+  if (cached !== null) {
+    return commitHardwareWebglFlag(cached);
+  }
+  // 无 WebGL2 宿主（如 jsdom 单元测试环境）保持原行为，由上游引擎自行降级，不阻断组件结构测试。
+  if (typeof WebGL2RenderingContext === "undefined") {
+    hardwareWebglChecked = true;
+    hardwareWebglSupported = true;
+    return true;
+  }
+  let supported = true;
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl2", {
+      failIfMajorPerformanceCaveat: true,
+      alpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+    });
+    if (!gl) {
+      supported = false;
+    } else {
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      if (dbg) {
+        const renderer = String(
+          gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "",
+        );
+        if (SOFTWARE_GPU_RENDERER_RE.test(renderer)) {
+          supported = false;
+        }
+      }
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  } catch {
+    supported = false;
+  }
+  return commitHardwareWebglFlag(supported);
+}
+
+/** 仅供单元测试重置硬件 WebGL2 探测缓存。 */
+export function resetLiquidGlassHardwareProbeForTest(): void {
+  hardwareWebglChecked = false;
+  hardwareWebglSupported = true;
+  if (typeof document !== "undefined") {
+    delete document.documentElement.dataset.kfWebglHw;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.removeItem(HW_WEBGL2_CACHE_KEY);
+    } catch {
+      // 忽略 storage 不可用
+    }
+  }
+}
+
+/** 判定当前文档是否处于液态玻璃光学模式（仅在对应主题包或显式 liquid 材质且具备硬件 WebGL2 时启用）。 */
 export function isLiquidGlassDocumentActive(): boolean {
   if (typeof document === "undefined") return false;
   const root = document.documentElement;
-  if (root.getAttribute("data-kf-surface") === "liquid") return true;
-  const pack = root.getAttribute("data-kf-pack");
-  if (pack) return pack === "liquid-glass";
-  return root.getAttribute("data-ui-theme") === "liquid-glass";
+  let wantsLiquidGlass = false;
+  if (root.getAttribute("data-kf-surface") === "liquid") {
+    wantsLiquidGlass = true;
+  } else {
+    const pack = root.getAttribute("data-kf-pack");
+    wantsLiquidGlass = pack
+      ? pack === "liquid-glass"
+      : root.getAttribute("data-ui-theme") === "liquid-glass";
+  }
+  if (!wantsLiquidGlass) return false;
+  return hasHardwareWebGL2();
 }
 
 function triggerLoadIfNeeded(active = activeSnapshot): void {
@@ -719,6 +830,9 @@ function triggerLoadIfNeeded(active = activeSnapshot): void {
   loadPromise = loader()
     .then((mod) => {
       loadedKit = mod;
+      // 统一启用敏捷动效节奏（弹出约 250ms、收回约 200ms），并在点击前预编译链接 FACE 着色器消除首帧卡顿。
+      mod.setGlassTempo?.("quick");
+      mod.getGlassEngine?.()?.prepare();
       notifyListeners();
     })
     .catch(() => {

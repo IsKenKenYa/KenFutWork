@@ -36,6 +36,10 @@ export const surfaceVariants = cva(
 );
 
 const SURFACE_CLIPPING_RE = /\boverflow-(?:hidden|clip)\b/;
+const STATIC_SURFACE_GLASS_OPTICS = Object.freeze({
+  cursorLight: false,
+  pointerLight: false,
+});
 
 export function Surface({
   className,
@@ -85,6 +89,7 @@ export function Surface({
     return (
       <GlassCard
         surface="frosted"
+        adaptive={false}
         data-slot="surface"
         data-variant={variant}
         data-padding={padding}
@@ -114,6 +119,7 @@ export function Surface({
           surface="frosted"
           floating={variant === "elevated" || variant === "glass"}
           swell={false}
+          optics={STATIC_SURFACE_GLASS_OPTICS}
         />
       ) : null}
       {children}

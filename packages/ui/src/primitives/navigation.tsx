@@ -627,7 +627,12 @@ export function SelectContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="frosted" floating swell={false} />
+          <GlassLayer
+            surface="frosted"
+            floating
+            swell={false}
+            optics={STATIC_MENU_GLASS_OPTICS}
+          />
         ) : null}
         {viewport}
       </SelectPrimitive.Content>
@@ -723,6 +728,10 @@ interface RadioGroupBridgeContextValue {
   selectRegistryRef: React.RefObject<Map<string, RadioItemSelectHandler>>;
   currentValue: string | undefined;
 }
+const STATIC_MENU_GLASS_OPTICS = Object.freeze({
+  cursorLight: false,
+});
+
 const RadioGroupBridgeContext =
   React.createContext<RadioGroupBridgeContextValue | null>(null);
 
@@ -1019,7 +1028,12 @@ export function DropdownMenuContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="frosted" floating swell={false} />
+          <GlassLayer
+            surface="frosted"
+            floating
+            swell={false}
+            optics={STATIC_MENU_GLASS_OPTICS}
+          />
         ) : null}
         {liquidGlass.active ? (
           <div
@@ -1403,7 +1417,12 @@ export function DropdownMenuSubContent({
         {...props}
       >
         {GlassLayer ? (
-          <GlassLayer surface="frosted" floating swell={false} />
+          <GlassLayer
+            surface="frosted"
+            floating
+            swell={false}
+            optics={STATIC_MENU_GLASS_OPTICS}
+          />
         ) : null}
         {liquidGlass.active ? (
           <div
