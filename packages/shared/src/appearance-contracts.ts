@@ -96,7 +96,7 @@ export const APPEARANCE_THEME_ZONES = [
 
 export const APPEARANCE_FONT_SIZE_LIMITS = {
   min: 12,
-  max: 18,
+  max: 20,
   default: 14,
 } as const;
 
@@ -338,6 +338,15 @@ export const appearanceCanvasSyncSchema = z.object({
 
 export type AppearanceCanvasSync = z.infer<typeof appearanceCanvasSyncSchema>;
 
+/** 分区混搭绑定：每个视觉大区可独立选用任意内置/自定义/插件主题 ID，null 表示跟随全局主题。 */
+export const appearanceZonePacksSchema = z.object({
+  sidebar: appearanceThemeIdSchema.nullable().default(null),
+  conversation: appearanceThemeIdSchema.nullable().default(null),
+  canvas: appearanceThemeIdSchema.nullable().default(null),
+});
+
+export type AppearanceZonePacks = z.infer<typeof appearanceZonePacksSchema>;
+
 export const appearanceWallpaperPresetIdSchema = z.enum(
   APPEARANCE_WALLPAPER_PRESET_IDS,
 );
@@ -407,6 +416,11 @@ export const DEFAULT_APPEARANCE_SETTINGS = {
     followWorkbench: true,
     overrideThemeId: null as string | null,
   },
+  zonePacks: {
+    sidebar: null as string | null,
+    conversation: null as string | null,
+    canvas: null as string | null,
+  },
   wallpaper: {
     kind: "none" as AppearanceWallpaperKind,
     presetId: "none" as AppearanceWallpaperPresetId,
@@ -436,6 +450,9 @@ export const appearanceSettingsSchema = z.object({
   layout: appearanceLayoutSchema.default(DEFAULT_APPEARANCE_SETTINGS.layout),
   canvasSync: appearanceCanvasSyncSchema.default(
     DEFAULT_APPEARANCE_SETTINGS.canvasSync,
+  ),
+  zonePacks: appearanceZonePacksSchema.default(
+    DEFAULT_APPEARANCE_SETTINGS.zonePacks,
   ),
   wallpaper: appearanceWallpaperSchema.default(
     DEFAULT_APPEARANCE_SETTINGS.wallpaper,
@@ -488,6 +505,13 @@ export const appearanceSettingsPatchSchema = z
       .object({
         followWorkbench: z.boolean().optional(),
         overrideThemeId: z.string().trim().min(1).max(48).nullable().optional(),
+      })
+      .optional(),
+    zonePacks: z
+      .object({
+        sidebar: appearanceThemeIdSchema.nullable().optional(),
+        conversation: appearanceThemeIdSchema.nullable().optional(),
+        canvas: appearanceThemeIdSchema.nullable().optional(),
       })
       .optional(),
     wallpaper: z
@@ -655,6 +679,22 @@ export function mergeAppearanceSettings(
                 : {}),
               ...(patch.canvasSync.overrideThemeId !== undefined
                 ? { overrideThemeId: patch.canvasSync.overrideThemeId }
+                : {}),
+            },
+          }
+        : {}),
+      ...(patch.zonePacks !== undefined
+        ? {
+            zonePacks: {
+              ...current.zonePacks,
+              ...(patch.zonePacks.sidebar !== undefined
+                ? { sidebar: patch.zonePacks.sidebar }
+                : {}),
+              ...(patch.zonePacks.conversation !== undefined
+                ? { conversation: patch.zonePacks.conversation }
+                : {}),
+              ...(patch.zonePacks.canvas !== undefined
+                ? { canvas: patch.zonePacks.canvas }
                 : {}),
             },
           }

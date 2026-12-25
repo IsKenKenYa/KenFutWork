@@ -35,7 +35,7 @@ describe("appearance-contracts", () => {
     }
   });
 
-  it("字号越界与小数被拒绝，边界值 12 与 18 被接受", () => {
+  it("字号越界与小数被拒绝，边界值 12 与 20 被接受", () => {
     expect(
       appearanceSettingsSchema.parse({
         typography: { baseFontSizePx: APPEARANCE_FONT_SIZE_LIMITS.min },
@@ -45,9 +45,9 @@ describe("appearance-contracts", () => {
       appearanceSettingsSchema.parse({
         typography: { baseFontSizePx: APPEARANCE_FONT_SIZE_LIMITS.max },
       }).typography.baseFontSizePx,
-    ).toBe(18);
+    ).toBe(20);
 
-    for (const invalid of [11, 19, 14.5, Number.NaN]) {
+    for (const invalid of [11, 21, 14.5, Number.NaN]) {
       expect(
         appearanceSettingsPatchSchema.safeParse({
           typography: { baseFontSizePx: invalid },
@@ -178,6 +178,7 @@ describe("appearance-contracts", () => {
     const merged = mergeAppearanceSettings(base, {
       layout: { sidebar: "rail", chatFlow: "cards" },
       canvasSync: { followWorkbench: false, overrideThemeId: "darkroom" },
+      zonePacks: { sidebar: "swiss-grid", conversation: "warm-paper" },
     });
 
     expect(merged.lightThemeId).toBe("warm-paper");
@@ -191,7 +192,21 @@ describe("appearance-contracts", () => {
       followWorkbench: false,
       overrideThemeId: "darkroom",
     });
+    expect(merged.zonePacks).toEqual({
+      sidebar: "swiss-grid",
+      conversation: "warm-paper",
+      canvas: null,
+    });
     expect(merged.customThemes).toHaveLength(1);
+
+    const clearedSidebarZone = mergeAppearanceSettings(merged, {
+      zonePacks: { sidebar: null },
+    });
+    expect(clearedSidebarZone.zonePacks).toEqual({
+      sidebar: null,
+      conversation: "warm-paper",
+      canvas: null,
+    });
   });
 
   it("损坏或空数据库记录安全回落为默认外观配置", () => {
