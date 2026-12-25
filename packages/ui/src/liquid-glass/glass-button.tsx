@@ -29,7 +29,8 @@ import {
 } from "react";
 
 import type { GlassTempo } from "./engine";
-import { GlassLayer, type GlassMaterial, GlassSwap } from "./glass-layer";
+import { GlassSwap } from "./glass-lab-helpers";
+import { GlassLayer, type GlassMaterial } from "./glass-layer";
 import {
   DEFAULT_SURFACE,
   type GlassSurface,

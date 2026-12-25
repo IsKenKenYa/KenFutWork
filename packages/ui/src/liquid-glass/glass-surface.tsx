@@ -50,13 +50,7 @@
 
 import { createContext, type ReactNode, useContext } from "react";
 
-import {
-  clamp,
-  type GlassFace,
-  type GlassLens,
-  lerp,
-  type Rgb,
-} from "./engine";
+import { clamp, type GlassFace, lerp, type Rgb } from "./overlay-math";
 
 export type GlassSurface = "liquid" | "frosted" | "hybrid";
 
@@ -153,7 +147,13 @@ export function labelsOn(color: Rgb, alpha: number): "light" | "dark" | null {
 export function frameOf(
   dark: boolean,
   body = 1,
-): NonNullable<GlassLens["frame"]> {
+): {
+  shine: number;
+  sheen: number;
+  hairline: number;
+  hairlineCap: number;
+  body: number;
+} {
   const { shine, sheen, hairline, hairlineCap } = dark
     ? FROSTED.dark
     : FROSTED.light;

@@ -12,17 +12,10 @@ import {
   useState,
 } from "react";
 
-import { drawTrack, scaleOptics } from "./glass/draw";
-import {
-  PRESS,
-  pressedLens,
-  type Spring,
-  saturate,
-  sliderOptics,
-  stepSpring,
-} from "./glass/physics";
+import { clamp, lerp, SPRINGS, type Spring, stepSpring } from "../overlay-math";
+import { drawTrack } from "./glass/draw";
 import { glassTokens } from "./glass/tokens";
-import { useGlassCanvas } from "./glass/useGlassCanvas";
+import { useUnifiedControlGlass } from "./glass/useUnifiedControlGlass";
 import { focusRing, type Theme } from "./shared";
 
 type ForwardedSwitchControlProps = Omit<
@@ -124,12 +117,13 @@ export function Switch({
   } | null>(null);
   const pointerToggled = useRef(false);
 
-  const { canvasRef, failed } = useGlassCanvas(
+  const { canvasRef, failed } = useUnifiedControlGlass(
     {
       width: (TRACK.w + MARGIN.x * 2) * unit,
       height: (TRACK.h + MARGIN.top + MARGIN.bottom) * unit,
       unit,
       cursorLight: true,
+      theme,
       step(dt, reduced) {
         const s = sim.current;
         const target = s.dragPos ?? (on ? 1 : 0);
@@ -148,13 +142,13 @@ export function Switch({
         const b = stepSpring(
           s.press,
           s.pressed || travelling ? 1 : 0,
-          PRESS.omega,
-          PRESS.zeta,
+          SPRINGS.press.omega,
+          SPRINGS.press.zeta,
           dt,
         );
         return a || b;
       },
-      draw(bg, _fg, tokens) {
+      draw(bg, tokens) {
         const s = sim.current;
         drawTrack(bg, {
           x: MARGIN.x * unit,
@@ -164,31 +158,30 @@ export function Switch({
           fillEnd: (MARGIN.x + TRACK.w) * unit,
           track: tokens.track,
           accent: color ?? tokens.accent,
-          fillOpacity: saturate(s.pos.x),
+          fillOpacity: clamp(s.pos.x),
         });
         const k = (KNOB.h * lensScale) / 120;
-        const o = {
-          ...scaleOptics(sliderOptics, k),
-          refraction,
-          cornerRadius: 999,
-        };
-        const lens = pressedLens(
-          s.press.x,
-          KNOB,
-          { w: KNOB.w * lensScale, h: KNOB.h * lensScale },
-          1,
-          o,
-        );
+        const p = clamp(s.press.x, -0.12, 1.15);
+        const pc = clamp(s.press.x);
+        const hx = lerp(KNOB.w / 2, (KNOB.w * lensScale) / 2, p);
+        const hy = lerp(KNOB.h / 2, (KNOB.h * lensScale) / 2, p);
+        const frost = 1 - pc;
+        const clear = pc;
         return {
-          ...lens,
           x: MARGIN.x + PAD + KNOB.w / 2 + s.pos.x * travel,
           y: MARGIN.top + TRACK.h / 2,
-          stretchX: 1,
-          stretchY: 1,
-          shiftX: 0,
-          // The resting knob stays a white pill in both themes.
+          hx,
+          hy,
+          radius: Math.min(hx, hy) - 1,
+          bevel: Math.max(lerp(KNOB.h * 0.42, 62 * k, pc), 2),
+          refract: lerp(6 * k, refraction, pc) * lerp(0.06, 1, clear),
+          disp: 0.12 * clear,
+          frost,
+          rim: 0.55 * lerp(0.04, 1, clear),
+          caustic: 0.08 * clear,
+          inner: 0.1 * clear,
+          topRefl: 0.3 * clear,
           frostCenter: "#ffffff",
-          frostEdge: "#e9ebef",
         };
       },
     },
@@ -218,7 +211,7 @@ export function Switch({
     const dx = localX(e) - d.startX;
     if (!d.moved && Math.abs(dx) < 3) return;
     d.moved = true;
-    sim.current.dragPos = saturate(d.startPos + dx / (travel * unit));
+    sim.current.dragPos = clamp(d.startPos + dx / (travel * unit));
   };
   const onPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
     const d = drag.current;

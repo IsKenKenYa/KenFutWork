@@ -59,6 +59,12 @@ export {
   type GlassInputSize,
 } from "./glass-input";
 export {
+  followGlass,
+  GlassReveal,
+  GlassSwap,
+  useGlassTempo,
+} from "./glass-lab-helpers";
+export {
   GlassPopover,
   GlassPopoverClose,
   type GlassPopoverCloseProps,

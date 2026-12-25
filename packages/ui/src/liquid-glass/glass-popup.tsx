@@ -97,7 +97,8 @@ import {
   TEMPO_CSS,
   tempoOf,
 } from "./engine";
-import { type GlassOptics, GlassStyles, whenSettled } from "./glass-layer";
+import { whenSettled } from "./glass-lab-helpers";
+import { type GlassOptics, GlassStyles } from "./glass-layer";
 import {
   DEFAULT_SURFACE,
   FROSTED,

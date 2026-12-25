@@ -13,17 +13,10 @@ import {
   useState,
 } from "react";
 
-import { roundRect, scaleOptics } from "./glass/draw";
-import {
-  PRESS,
-  pressedLens,
-  type Spring,
-  saturate,
-  sliderOptics,
-  stepSpring,
-} from "./glass/physics";
+import { clamp, lerp, SPRINGS, type Spring, stepSpring } from "../overlay-math";
+import { roundRect } from "./glass/draw";
 import { type GlassTokens, glassTokens } from "./glass/tokens";
-import { useGlassCanvas } from "./glass/useGlassCanvas";
+import { useUnifiedControlGlass } from "./glass/useUnifiedControlGlass";
 import { focusRing, type Theme } from "./shared";
 
 type ForwardedCheckboxControlProps = Omit<
@@ -107,11 +100,12 @@ export function useGlassCap({
     height: (BOX + MARGIN.top + MARGIN.bottom) * unit,
   };
 
-  const { canvasRef, failed } = useGlassCanvas(
+  const { canvasRef, failed } = useUnifiedControlGlass(
     {
       ...size,
       unit,
       cursorLight: true,
+      theme,
       step(dt, reduced) {
         const s = sim.current;
         if (reduced) {
@@ -123,13 +117,13 @@ export function useGlassCap({
         const b = stepSpring(
           s.press,
           pressed() ? 1 : 0,
-          PRESS.omega,
-          PRESS.zeta,
+          SPRINGS.press.omega,
+          SPRINGS.press.zeta,
           dt,
         );
         return a || b;
       },
-      draw(bg, _fg, tokens) {
+      draw(bg, tokens) {
         const s = sim.current;
         const x = MARGIN.x * unit;
         const y = MARGIN.top * unit;
@@ -138,37 +132,36 @@ export function useGlassCap({
         roundRect(bg, x, y, box, box, r);
         bg.fillStyle = tokens.well;
         bg.fill();
-        const p = saturate(s.fill.x);
-        if (p > 0) {
+        const pFill = clamp(s.fill.x);
+        if (pFill > 0) {
           bg.save();
-          bg.globalAlpha = p;
+          bg.globalAlpha = pFill;
           roundRect(bg, x, y, box, box, r);
           bg.fillStyle = color ?? tokens.accent;
           bg.fill();
-          drawMark(bg, p, x + box / 2, y + box / 2, box, tokens);
+          drawMark(bg, pFill, x + box / 2, y + box / 2, box, tokens);
           bg.restore();
         }
-        const scaled = scaleOptics(sliderOptics, (BOX * CAP * swell) / 120);
-        const o = {
-          ...scaled,
-          restRefraction: scaled.refraction * REST_BEND,
-          cornerRadius: radius * CAP * swell,
-        };
-        const lens = pressedLens(
-          s.press.x,
-          { w: BOX * CAP, h: BOX * CAP },
-          { w: BOX * CAP * swell, h: BOX * CAP * swell },
-          0,
-          o,
-        );
-        lens.radius = radius * (lens.hy / (BOX / 2));
+        const k = (BOX * CAP * swell) / 120;
+        const p = clamp(s.press.x, -0.12, 1.15);
+        const pc = clamp(s.press.x);
+        const restHalf = (BOX * CAP) / 2;
+        const hx = lerp(restHalf, restHalf * swell, p);
+        const hy = lerp(restHalf, restHalf * swell, p);
         return {
-          ...lens,
           x: MARGIN.x + BOX / 2,
           y: MARGIN.top + BOX / 2,
-          stretchX: 1,
-          stretchY: 1,
-          shiftX: 0,
+          hx,
+          hy,
+          radius: radius * (hy / (BOX / 2)),
+          bevel: Math.max(lerp(BOX * CAP * 0.42, 62 * k, pc), 2),
+          refract: lerp(37 * k * REST_BEND, 37 * k, pc),
+          disp: 0.12,
+          frost: 0,
+          rim: 0.55,
+          caustic: 0.08,
+          inner: 0.1,
+          topRefl: 0.3,
         };
       },
     },
@@ -327,6 +320,10 @@ export function Checkbox({
       }}
       onPointerCancel={(e) => {
         userOnPointerCancel?.(e);
+        pressedRef.current = false;
+      }}
+      onBlur={(e) => {
+        controlRest.onBlur?.(e);
         pressedRef.current = false;
       }}
       className={`relative shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}

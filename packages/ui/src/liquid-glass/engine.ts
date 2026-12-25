@@ -1,72 +1,29 @@
-export type Rgb = [number, number, number];
-export type Rgba = [number, number, number, number];
+import {
+  computeAdaptiveGlassDpr,
+  type GlassFace,
+  type GlassTempo,
+  MAX_GLASS_VIEW_PIXELS,
+  onGlassTempo,
+  type Rgb,
+  type Rgba,
+  setGlassTempo,
+  TEMPO_CSS,
+  tempoOf,
+} from "./overlay-math";
 
-/** 大屏高 DPI 单视图设备像素预算上限（约 950×950 物理像素），避免巨型弹窗/抽屉占用过多 GPU 填充率与显存。 */
-export const MAX_GLASS_VIEW_PIXELS = 900_000;
-
-/** 根据视图尺寸与屏幕 DPR 计算自适应采样倍率：中小交互控件保持原生最高 2x 锐度，大面积浮层平滑降采样且不低于 1x。 */
-export function computeAdaptiveGlassDpr(
-  width: number,
-  height: number,
-  devicePixelRatio = 1,
-): number {
-  const baseDpr = Math.min(Math.max(1, devicePixelRatio || 1), 2);
-  const cssArea = Math.max(1, width * height);
-  if (cssArea * baseDpr * baseDpr <= MAX_GLASS_VIEW_PIXELS) {
-    return baseDpr;
-  }
-  return Math.max(1, Math.sqrt(MAX_GLASS_VIEW_PIXELS / cssArea));
-}
-
-/** One frame of one glass shape. Lengths in CSS px; origin = the canvas's top-left. */
-/**
- * A frosted face, in place of the kit's own light, rim and shadow (GlassLens.face; its numbers and
- * their source are in glass-surface.tsx). Lengths in CSS px.
- */
-export type GlassFace = {
-  dark: boolean;
-  /** The frost is averaged as colour^gamma: over 1 it leans to the lighter detail, under 1 to the darker. */
-  gamma: number;
-  /** The tone of what shows through, on its luma: lift + luma × (gain − curve × luma); then its saturation. */
-  lift: number;
-  gain: number;
-  curve: number;
-  saturation: number;
-  /** How deep the rim bends, and by how much at the very edge (a share of the glass's shorter half). */
-  bezel: number;
-  pull: number;
-  /** The line of light on the rim, the sheen inside it, the dark hairline outside it, and how much of that is left at the top and the bottom. */
-  shine: number;
-  sheen: number;
-  hairline: number;
-  hairlineCap: number;
-  /** The light on the rim comes from the pointer's side while there is one, by this much (0–1); else from straight above. */
-  follow?: number;
-  /**
-   * The light on it is the kit's own, drawn by the same code as on `liquid`,
-   * and none of the face's (`hybrid` on a dark page). The number is how much its own colour would cover
-   * it there (GlassLens.refraction.frost): what the rim mirrors goes by that.
-   */
-  kitLight?: number;
-  /**
-   * Under 1 the face is laid over the lens's own glass, by this much, on the body and not on a blob
-   * melted into it (a control whose surface is coming out of it, GlassPopup). Left out, it is the whole glass.
-   */
-  share?: number;
-  /** With `share`: how far past the body it fades out over a blob melted into it, in CSS px (default 3). */
-  spread?: number;
-  /** Its frost, a gaussian deviation in CSS px (default: `refraction.blur`). 0: what lies behind is sharp. */
-  frost?: number;
-  /** How far the rim parts the colours of what it bends (a share of the bend at the very edge). Left out, not at all. */
-  split?: number;
-  /** A dark layer over what shows through, under the light (0–1). */
-  dim?: number;
-  /** Coloured glass: its colour, and how much of it (it keeps some of the light and dark behind it). */
-  tint?: { color: Rgb; alpha: number };
-  /** Corners that ease into the edges (a squircle, as Apple's are) in place of circular ones. */
-  squircle?: boolean;
-  shadow: { y: number; sigma: number; alpha: number };
+export {
+  computeAdaptiveGlassDpr,
+  type GlassFace,
+  type GlassTempo,
+  MAX_GLASS_VIEW_PIXELS,
+  onGlassTempo,
+  type Rgb,
+  type Rgba,
+  setGlassTempo,
+  TEMPO_CSS,
+  tempoOf,
 };
+
 /** A frosted face catches colour from this far round it (CSS px, with room for the softness it is read with). */
 const FACE_REACH = 84;
 export type GlassLens = {
@@ -817,7 +774,6 @@ export const HANDED_ON = new WeakSet<Event>();
  * disclosure by 300, a label that changes by 250. Only the time changes, never the shape. The page's tempo is `setGlassTempo`'s
  * (it also marks <html data-glass-tempo>); a component's `tempo` prop overrides it for that one.
  */
-export type GlassTempo = "default" | "quick";
 /** What `quick` plays the motions at. Popups: × their pace. Menu: its spring times (seconds). */
 export const QUICK = {
   /** The stretch (Select, Dropdown Menu): 2.12 × as fast opening (in place by 250 ms), 1.12 × closing (gone by 200 ms). */
@@ -827,36 +783,8 @@ export const QUICK = {
   /** The growing menu (Menu): MENU.open and MENU.close in place of Glass HQ's 0.42 and 0.32. */
   menu: { open: 0.4, close: 0.27 },
 };
-let tempoNow: GlassTempo = "default";
-const tempoListeners = new Set<() => void>();
 /** The page's tempo. */
-export const glassTempo = () => tempoNow;
-/** Sets the page's tempo, for every component that has no `tempo` of its own. */
-export function setGlassTempo(tempo: GlassTempo) {
-  tempoNow = tempo;
-  if (typeof document !== "undefined") {
-    if (tempo === "quick")
-      document.documentElement.dataset.glassTempo = "quick";
-    else delete document.documentElement.dataset.glassTempo;
-  }
-  for (const l of tempoListeners) {
-    l();
-  }
-}
-/** Told whenever the page's tempo changes (for React: useGlassTempo in glass-layer.tsx). */
-export function onGlassTempo(listener: () => void) {
-  tempoListeners.add(listener);
-  return () => void tempoListeners.delete(listener);
-}
-/** A component's tempo: its own `tempo` prop, else the page's. */
-export const tempoOf = (own?: GlassTempo) => own ?? tempoNow;
-/**
- * The CSS times `quick` changes, as custom properties: a label or an icon that changes (GlassSwap,
- * Action Button's letters, a popup control's label). The nearest `data-glass-tempo` decides, so a
- * component's own `tempo` wins over the page's.
- */
-export const TEMPO_CSS = `[data-glass-tempo=quick]{--glass-swap-time:.25s;--glass-swap-ease:cubic-bezier(0.23,1,0.32,1);--glass-letter-time:.25s;--glass-letter-ease:cubic-bezier(0.23,1,0.32,1)}
-[data-glass-tempo=default]{--glass-swap-time:.38s;--glass-swap-ease:cubic-bezier(.2,.8,.2,1);--glass-letter-time:.4s;--glass-letter-ease:ease-out}`;
+export const glassTempo = () => tempoOf();
 
 /** A rubber band: a short pull follows almost one to one, a long one nears `limit` and never reaches it. */
 export function rubberBand(offset: number, limit: number, resistance = 0.55) {

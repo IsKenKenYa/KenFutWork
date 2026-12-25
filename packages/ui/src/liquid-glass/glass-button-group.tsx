@@ -57,11 +57,10 @@ import type { GlassTempo } from "./engine";
 import {
   followGlass,
   GLASS_REVEAL,
-  GlassLayer,
-  type GlassMaterial,
   GlassReveal,
   GlassSwap,
-} from "./glass-layer";
+} from "./glass-lab-helpers";
+import { GlassLayer, type GlassMaterial } from "./glass-layer";
 import { GlassPopupAnchor, GlassPopupContext } from "./glass-popup";
 import {
   DEFAULT_SURFACE,
