@@ -353,6 +353,9 @@ export interface LiquidGlassSearchAdapterProps {
   limit?: number;
   material?: "clear" | "tinted";
   surface?: "liquid" | "frosted" | "hybrid";
+  tint?: number;
+  blur?: number;
+  optics?: Record<string, unknown>;
   tempo?: "default" | "quick";
   className?: string;
 }

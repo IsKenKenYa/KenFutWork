@@ -321,4 +321,35 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
     expect(root.style.getPropertyValue("--kf-wallpaper-opacity")).toBe("");
     expect(root.style.getPropertyValue("--kf-wallpaper-blur")).toBe("");
   });
+
+  it("自定义主题显式覆盖 surface 为 solid 时同步清理遗留的 data-ui-theme 玻璃属性", () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-ui-theme", "liquid-glass");
+    const solidOnLiquid = mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
+      lightThemeId: "solid-on-liquid",
+      customThemes: [
+        {
+          schemaVersion: 1,
+          id: "solid-on-liquid",
+          name: "实色覆盖液态基包",
+          tagline: "验证旧玻璃属性清理",
+          basePack: "liquid-glass",
+          surface: "solid",
+          swatches: {
+            light: ["#f8f8f8", "#f0f0f0", "#ffffff", "#2563eb"],
+            dark: ["#111111", "#1a1a1a", "#222222", "#60a5fa"],
+          },
+        },
+      ],
+    });
+
+    applyAppearanceToDocument(solidOnLiquid, "light", root);
+    expect(root.getAttribute("data-kf-pack")).toBe("liquid-glass");
+    expect(root.getAttribute("data-kf-surface")).toBe("solid");
+    expect(root.getAttribute("data-ui-theme")).toBeNull();
+
+    root.setAttribute("data-ui-theme", "frosted-glass");
+    applyAppearanceToDocument(solidOnLiquid, "light", root);
+    expect(root.getAttribute("data-ui-theme")).toBeNull();
+  });
 });

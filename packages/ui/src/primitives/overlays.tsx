@@ -195,6 +195,10 @@ export function DialogContent({
   const liquidGlass = useLiquidGlassRuntime();
   const blocksGlassLayer =
     typeof className === "string" && DIALOG_BLOCKS_GLASS_RE.test(className);
+  const isFramelessGlassHost =
+    disableGlass &&
+    typeof className === "string" &&
+    /\bbg-transparent\b/.test(className);
   const enableGlass = liquidGlass.active && !disableGlass && !blocksGlassLayer;
   const GlassCard = enableGlass ? liquidGlass.kit?.GlassCard : undefined;
   const surfaceCard = enableGlass ? liquidGlass.kit?.SURFACE_CARD : undefined;
@@ -256,6 +260,8 @@ export function DialogContent({
           data-slot="dialog-content"
           data-size={size}
           data-glass-host={enableGlass ? "" : undefined}
+          data-glass-frameless={isFramelessGlassHost ? "true" : undefined}
+          data-glass-skip={isFramelessGlassHost ? "" : undefined}
           {...(shouldKeepMounted ? { forceMount: true as const } : {})}
           className={cn(
             "fixed top-1/2 left-1/2 z-50 grid max-h-[min(88dvh,820px)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--kf-radius-xl)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",

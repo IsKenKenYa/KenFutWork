@@ -170,11 +170,23 @@ export function applyAppearanceToDocument(
     root.removeAttribute("data-kf-surface");
   }
 
-  // 切离液态玻璃主题时同步清理旧壳遗留的 data-ui-theme="liquid-glass"，防止视觉与光学检测残留。
+  // 切离液态玻璃/毛玻璃材质时同步清理旧壳遗留的 data-ui-theme，防止视觉与光学检测残留。
+  const effectiveGlassSurface =
+    explicitSurface ??
+    (basePackId === "liquid-glass"
+      ? "liquid"
+      : basePackId === "frosted-glass"
+        ? "frosted"
+        : "solid");
   if (
-    basePackId !== "liquid-glass" &&
-    explicitSurface !== "liquid" &&
+    effectiveGlassSurface !== "liquid" &&
     root.getAttribute("data-ui-theme") === "liquid-glass"
+  ) {
+    root.removeAttribute("data-ui-theme");
+  }
+  if (
+    effectiveGlassSurface !== "frosted" &&
+    root.getAttribute("data-ui-theme") === "frosted-glass"
   ) {
     root.removeAttribute("data-ui-theme");
   }

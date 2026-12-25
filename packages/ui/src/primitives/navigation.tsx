@@ -2014,9 +2014,26 @@ export interface SearchFieldProps {
   arrive?: boolean | undefined;
   empty?: React.ReactNode | undefined;
   limit?: number | undefined;
+  surface?: "liquid" | "frosted" | "hybrid" | undefined;
+  tint?: number | undefined;
+  blur?: number | undefined;
+  optics?: Record<string, unknown> | undefined;
   tempo?: "default" | "quick" | undefined;
   className?: string | undefined;
 }
+
+// 液态玻璃搜索默认启用光学折射材质：兼顾边缘折射色散通透感与展开列表覆盖正文/图片时的 WCAG 4.5:1 可读对比度。
+const DEFAULT_GLASS_SEARCH_OPTICS: Record<string, unknown> = Object.freeze({
+  refraction: 1.25,
+  dispersion: 0.16,
+  rim: 1.05,
+  inner: 0.4,
+  reflection: 0.5,
+  caustic: 0.4,
+  mirror: 0.4,
+  saturation: 1.55,
+  dark: { tint: 0.62 },
+});
 
 function matchesSearchItem(item: SearchFieldItem, normalized: string): boolean {
   if (!normalized) return true;
@@ -2044,6 +2061,10 @@ export function SearchField({
   arrive,
   empty = "无匹配结果",
   limit = 50,
+  surface,
+  tint,
+  blur,
+  optics,
   tempo,
   className,
 }: SearchFieldProps) {
@@ -2107,6 +2128,14 @@ export function SearchField({
   }, [normalizedQuery, activeLayer]);
 
   if (GlassSearch) {
+    const resolvedSurface = surface ?? "liquid";
+    const resolvedTint =
+      tint ?? (resolvedSurface === "liquid" ? 0.58 : undefined);
+    const resolvedBlur =
+      blur ?? (resolvedSurface === "liquid" ? 4.5 : undefined);
+    const resolvedOptics =
+      optics ??
+      (resolvedSurface === "liquid" ? DEFAULT_GLASS_SEARCH_OPTICS : undefined);
     return (
       <GlassSearch
         layers={layers}
@@ -2120,6 +2149,10 @@ export function SearchField({
         {...(arrive !== undefined ? { arrive } : {})}
         empty={empty}
         limit={limit}
+        surface={resolvedSurface}
+        {...(resolvedTint !== undefined ? { tint: resolvedTint } : {})}
+        {...(resolvedBlur !== undefined ? { blur: resolvedBlur } : {})}
+        {...(resolvedOptics !== undefined ? { optics: resolvedOptics } : {})}
         {...(tempo !== undefined ? { tempo } : {})}
         {...(className !== undefined ? { className } : {})}
       />

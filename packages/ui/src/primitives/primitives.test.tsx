@@ -1856,6 +1856,31 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     });
     expect(toastId).toBeTruthy();
 
+    // 无框透明弹窗（如 ⌘K 液态玻璃命令搜索外壳）标记 data-glass-frameless + data-glass-skip，避免被 CSS 叠白底或拍入 dom-snapshot
+    cleanup();
+    render(
+      <Dialog open>
+        <DialogContent
+          disableGlass
+          showCloseButton={false}
+          overlayClassName="bg-transparent"
+          className="border-0 bg-transparent p-0 shadow-none"
+        >
+          <DialogTitle className="sr-only">无框液态搜索</DialogTitle>
+          <span>无框液态搜索内容</span>
+        </DialogContent>
+      </Dialog>,
+    );
+    const framelessContent = document.querySelector(
+      '[data-slot="dialog-content"]',
+    );
+    expect(framelessContent?.getAttribute("data-glass-frameless")).toBe("true");
+    expect(framelessContent?.hasAttribute("data-glass-skip")).toBe(true);
+    const framelessOverlay = document.querySelector(
+      '[data-slot="dialog-overlay"]',
+    );
+    expect(framelessOverlay?.className).toContain("bg-transparent");
+
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");
   });

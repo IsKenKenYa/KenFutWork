@@ -48,3 +48,26 @@
   --kfc-font-ui: var(--kf-font-sans);
   --kfc-font-mono: var(--kf-font-mono);
 }
+
+/* 启用壁纸或桌面原生材质时，跟随工作台的画布不再重绘第二套渐变底图，保持全窗口背景连续（直接清 background-image，避免被内联 --kfc-bg-image 压过） */
+[data-kf-root]:where(
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  :where(
+    [data-kfc-follow-workbench="true"],
+    [data-kfc-follow-workbench="true"] [data-kfc-theme]
+  ) {
+  --kfc-bg-image: none;
+}
+
+[data-kf-root]:where(
+    [data-kf-wallpaper="active"],
+    [data-kf-native-vibrancy="liquid"],
+    [data-kf-native-vibrancy="frosted"]
+  )
+  [data-kfc-follow-workbench="true"]
+  .kfc-canvas-root[data-kfc-host-linked="true"] {
+  background-image: none;
+}

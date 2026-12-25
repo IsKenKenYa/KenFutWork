@@ -378,7 +378,7 @@
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
     [data-slot="settings-group"]
-  ) {
+  ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]) {
   background-color: color-mix(
     in oklab,
     var(--kf-card) var(--kf-surface-alpha),
@@ -448,9 +448,10 @@
   --kf-card: #ffffff;
   --kf-popover: #ffffff;
   --kf-input: #ffffff;
-  --kf-surface: color-mix(in oklab, #121721 3.5%, transparent);
-  --kf-surface-hover: color-mix(in oklab, #121721 7%, transparent);
-  --kf-selected: color-mix(in oklab, #1c2432 10%, transparent);
+  --kf-surface: color-mix(in oklab, #d9e1ec 42%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #cfd9e7 56%, transparent);
+  --kf-selected: color-mix(in oklab, #c5d1e3 64%, transparent);
+  --glass-tint: #ffffff;
 
   --kf-fg: #121721;
   --kf-fg-muted: #4b5566;
@@ -512,9 +513,9 @@
   --kf-card: #1a212e;
   --kf-popover: #202838;
   --kf-input: #131822;
-  --kf-surface: color-mix(in oklab, #f2f5fa 5.5%, transparent);
-  --kf-surface-hover: color-mix(in oklab, #f2f5fa 10.5%, transparent);
-  --kf-selected: color-mix(in oklab, #f4f7fb 15%, transparent);
+  --kf-surface: color-mix(in oklab, #232c3d 48%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #2b364a 62%, transparent);
+  --kf-selected: color-mix(in oklab, #334057 72%, transparent);
 
   --kf-fg: #f2f5fa;
   --kf-fg-muted: #a2aec2;
@@ -552,7 +553,7 @@
     [data-slot="context-menu-content"],
     [data-slot="context-menu-sub-content"],
     [data-slot="settings-group"]
-  ):not([data-glass-popup]):not([data-glass-ready]) {
+  ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]) {
   background-color: color-mix(
     in oklab,
     var(--kf-card) var(--kf-surface-alpha),
@@ -767,7 +768,7 @@
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
     [data-slot="settings-group"]
-  ) {
+  ):not([data-glass-frameless]) {
   background-color: var(--kf-card);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -847,6 +848,7 @@
 [data-kf-scope="light"][data-kf-surface="liquid"] {
   --kf-backdrop-blur: 22px;
   --kf-surface-alpha: 68%;
+  --glass-tint: #ffffff;
   --kf-bg-gradient: radial-gradient(
       ellipse 60% 42% at 18% 10%,
       rgba(255, 255, 255, 0.95),
@@ -887,7 +889,7 @@
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
     [data-slot="settings-group"]
-  ),
+  ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]),
 [data-kf-surface="liquid"]
   :where(
     [data-slot="surface"],
@@ -896,7 +898,7 @@
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
     [data-slot="settings-group"]
-  ) {
+  ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]) {
   background-color: color-mix(
     in oklab,
     var(--kf-card) var(--kf-surface-alpha),
