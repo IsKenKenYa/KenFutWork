@@ -143,10 +143,11 @@ impl ServerSpawnConfig {
     }
 }
 
-/// 探活结果（结构体而非裸 bool：后续可挂 version 等字段）。
+/// 探活结果：含健康标志与 `/api/health` 报告的 `servesUi`（旧服务或外部服务无该字段时为 None）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HealthStatus {
     pub healthy: bool,
+    pub serves_ui: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -176,8 +177,8 @@ pub fn probe_health(port: u16, timeout: Duration) -> Result<HealthStatus, ProbeE
     let deadline = Instant::now() + timeout;
     let mut interval = PROBE_INITIAL_INTERVAL;
     loop {
-        if health_once(port) {
-            return Ok(HealthStatus { healthy: true });
+        if let Some(status) = health_once(port) {
+            return Ok(status);
         }
         if Instant::now() >= deadline {
             return Err(ProbeError { port, timeout });
@@ -187,21 +188,40 @@ pub fn probe_health(port: u16, timeout: Duration) -> Result<HealthStatus, ProbeE
     }
 }
 
-fn health_once(port: u16) -> bool {
-    let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else {
-        return false;
-    };
+fn parse_serves_ui(response_text: &str) -> Option<bool> {
+    let (_, body) = response_text.split_once("\r\n\r\n")?;
+    let parsed: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+    parsed.get("servesUi").and_then(serde_json::Value::as_bool)
+}
+
+fn health_once(port: u16) -> Option<HealthStatus> {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let request = format!("GET {HEALTH_PATH} HTTP/1.0\r\nhost: 127.0.0.1\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
-        return false;
+        return None;
     }
-    let mut buffer = [0u8; 128];
-    let Ok(read) = stream.read(&mut buffer) else {
-        return false;
-    };
-    // 状态行形如 "HTTP/1.1 200 OK"：找 " 200"（4 字节窗口）
-    read > 0 && buffer[..read].windows(4).any(|w| w == b" 200")
+    let mut response = Vec::with_capacity(512);
+    let mut chunk = [0u8; 256];
+    while response.len() < 1024 {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => response.extend_from_slice(&chunk[..read]),
+        }
+    }
+    if response.is_empty() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&response);
+    let status_line = text.lines().next()?;
+    if !status_line.contains(" 200") {
+        return None;
+    }
+    Some(HealthStatus {
+        healthy: true,
+        serves_ui: parse_serves_ui(&text),
+    })
 }
 
 /// 端口当前是否**可被我们绑定**（无人监听才算空闲；别人绑了 0.0.0.0 也算占用）。
@@ -238,6 +258,7 @@ fn ui_once(port: u16) -> bool {
         return false;
     };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let request = "GET / HTTP/1.0\r\nhost: 127.0.0.1\r\naccept: text/html\r\n\r\n";
     if stream.write_all(request.as_bytes()).is_err() {
         return false;
@@ -345,14 +366,40 @@ fn open_spawn_log(data_dir: &std::path::Path) -> Option<std::fs::File> {
  */
 pub fn ensure_server_running(config: ServerSpawnConfig) -> Result<ServerLaunch, LifecycleError> {
     reject_occupied_owned_port(&config)?;
-    if health_once(config.port) {
+    if health_once(config.port).is_some() {
         return Ok(ServerLaunch::Reused);
     }
 
     let mut handle = spawn_server(&config)?;
-    match probe_health(config.port, config.health_timeout) {
-        Ok(_) => Ok(ServerLaunch::Spawned(handle)),
-        Err(probe) => Err(probe_failure(&config, &mut handle, probe)),
+    let deadline = Instant::now() + config.health_timeout;
+    let mut interval = PROBE_INITIAL_INTERVAL;
+    loop {
+        if health_once(config.port).is_some() {
+            return Ok(ServerLaunch::Spawned(handle));
+        }
+        // 每轮检查子进程是否已提前退出，崩溃时毫秒级返回错误，避免盲等整个 90s 超时窗口。
+        if let Ok(Some(status)) = handle.child.try_wait() {
+            return Err(LifecycleError::ProbeChildExited {
+                probe: ProbeError {
+                    port: config.port,
+                    timeout: config.health_timeout,
+                },
+                child_status: status.to_string(),
+                log_path: config.data_dir.join("logs").join("server-spawn.log"),
+            });
+        }
+        if Instant::now() >= deadline {
+            return Err(probe_failure(
+                &config,
+                &mut handle,
+                ProbeError {
+                    port: config.port,
+                    timeout: config.health_timeout,
+                },
+            ));
+        }
+        sleep_until_deadline(interval, deadline);
+        interval = next_probe_interval(interval);
     }
 }
 
@@ -485,7 +532,7 @@ impl ServerLifecycle {
                 )));
             }
             reject_occupied_owned_port(&config)?;
-            if !config.require_owned && health_once(config.port) {
+            if !config.require_owned && health_once(config.port).is_some() {
                 return Ok(None);
             }
             let handle = spawn_server(&config)?;
@@ -499,12 +546,32 @@ impl ServerLifecycle {
             if self.is_stopping() {
                 return Err(LifecycleError::Stopped);
             }
-            if health_once(config.port) {
+            if health_once(config.port).is_some() {
                 return if self.is_stopping() {
                     Err(LifecycleError::Stopped)
                 } else {
                     Ok(Some(pid))
                 };
+            }
+            // 每轮检查托管子进程是否已崩溃退出，避免端口无响应时盲等 90 秒。
+            {
+                let mut state = self.state();
+                if state.stopping {
+                    return Err(LifecycleError::Stopped);
+                }
+                if let Some(handle) = state.handle.as_mut() {
+                    if let Ok(Some(status)) = handle.child.try_wait() {
+                        let _ = state.handle.take();
+                        return Err(LifecycleError::ProbeChildExited {
+                            probe: ProbeError {
+                                port: config.port,
+                                timeout: config.health_timeout,
+                            },
+                            child_status: status.to_string(),
+                            log_path: config.data_dir.join("logs").join("server-spawn.log"),
+                        });
+                    }
+                }
             }
             if Instant::now() >= deadline {
                 let mut state = self.state();
@@ -705,5 +772,22 @@ mod tests {
             "探活超时不应大幅超过截止时间，实际耗时 {:?}",
             elapsed
         );
+    }
+
+    #[test]
+    fn health_probe_parses_serves_ui_flag_when_present() {
+        assert_eq!(
+            parse_serves_ui("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"ok\":true,\"servesUi\":true}"),
+            Some(true)
+        );
+        assert_eq!(
+            parse_serves_ui("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"ok\":true,\"servesUi\":false}"),
+            Some(false)
+        );
+        assert_eq!(
+            parse_serves_ui("HTTP/1.1 200 OK\r\n\r\n{\"ok\":true}"),
+            None
+        );
+        assert_eq!(parse_serves_ui("HTTP/1.1 200 OK\r\n\r\nOK"), None);
     }
 }

@@ -231,8 +231,12 @@ fn launch_packaged_server(
         let port = SERVER_PORT + offset;
         // 先判断端口是否空闲（本地绑定耗时不足 1ms），空闲时直接拉起服务端，避免先空等探活超时。
         if !port_is_free(port) {
-            if probe_health(port, Duration::from_millis(300)).is_ok() {
-                if probe_serves_ui(port, Duration::from_secs(2)) {
+            if let Ok(status) = probe_health(port, Duration::from_millis(300)) {
+                let serves_ui = match status.serves_ui {
+                    Some(flag) => flag,
+                    None => probe_serves_ui(port, Duration::from_secs(2)),
+                };
+                if serves_ui {
                     log_line(data_dir, &format!("端口 {port} 已有本工作台服务端，复用"));
                     return Ok((port, None));
                 }
@@ -243,11 +247,15 @@ fn launch_packaged_server(
                 continue;
             }
             // 在听但还没健康：可能正在启动，给一小段宽限
-            if probe_health(port, Duration::from_secs(3)).is_ok()
-                && probe_serves_ui(port, Duration::from_secs(2))
-            {
-                log_line(data_dir, &format!("端口 {port} 稍后健康，复用"));
-                return Ok((port, None));
+            if let Ok(status) = probe_health(port, Duration::from_secs(3)) {
+                let serves_ui = match status.serves_ui {
+                    Some(flag) => flag,
+                    None => probe_serves_ui(port, Duration::from_secs(2)),
+                };
+                if serves_ui {
+                    log_line(data_dir, &format!("端口 {port} 稍后健康，复用"));
+                    return Ok((port, None));
+                }
             }
             log_line(data_dir, &format!("端口 {port} 不可用，换端口"));
             continue;
@@ -264,7 +272,14 @@ fn launch_packaged_server(
         );
         match owner.ensure_running(config) {
             Ok(launch) => {
-                if !probe_serves_ui(port, Duration::from_secs(10)) {
+                let serves_ui = match probe_health(port, Duration::from_millis(300))
+                    .ok()
+                    .and_then(|status| status.serves_ui)
+                {
+                    Some(flag) => flag,
+                    None => probe_serves_ui(port, Duration::from_secs(10)),
+                };
+                if !serves_ui {
                     owner.stop_current(SHUTDOWN_GRACE);
                     return Err(format!(
                         "本机服务在端口 {port} 起来了，但它没有托管界面（KENFUTWORK_WEB_DIST 无效）。"
@@ -327,63 +342,6 @@ fn navigate_main_window(app: &tauri::AppHandle, url: &str) {
                 &app.path().app_data_dir().unwrap_or_default(),
                 &format!("窗口跳转失败：{error}"),
             ),
-        }
-    }
-}
-
-/**
- * 启动中页面（打包态第一屏）。
- *
- * **为什么必须有**：服务端起来要时间（内嵌 Postgres 首启动要 initdb，慢的时候几十秒）。
- * 以前 `setup` 里**同步**等健康检查（最多 90 秒）——主线程被占住，窗口连重绘都轮不上，
- * 用户看到的就是长时间白屏（2026-09-19 用户报「启动很久 + 白屏」）。现在服务端改到后台
- * 线程去起，窗口先画这一页，起来了再跳转到服务端托管的 UI。
- *
- * 用 `eval` 注入而不是另做 HTML 资源：壳自带的 UI 是 `frontendDist`（web 静态导出），
- * 往里塞文件会被下一次前端构建覆盖；注入在这里与前端构建解耦，也不会漏发布。
- */
-const SPLASH_SCRIPT: &str = r##"(() => {
-  const paint = () => {
-    if (!document.body) return false;
-    // 静态启动页（`_splash.html`）已经在位：它是主路径，别再盖一层
-    if (document.body.dataset.kfwSplash === "1") return true;
-    if (window.__kfwSplash) return true;
-    window.__kfwSplash = true;
-    document.title = "KenFutWork 正在启动";
-    // 用应用图标本身（静态导出里的 /app-icon.png）：换标时这里跟着换，不内联旧 logo
-    const logo = '<img src="/app-icon.png" width="52" height="52" alt="" />';
-    document.body.innerHTML =
-      '<div style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;'
-      + 'justify-content:center;gap:16px;background:#fff;color:#2f3459;'
-      + 'font:14px/1.6 system-ui,-apple-system,\'Segoe UI\',sans-serif">'
-      + '<div style="display:flex;align-items:center;gap:10px">' + logo
-      + '<span style="font-family:'Momo Trust Display',system-ui,sans-serif;font-size:24px;'
-      + 'background:linear-gradient(90deg,#2e63fa,#214ada);-webkit-background-clip:text;'
-      + 'background-clip:text;color:transparent">KenFutWork</span></div>'
-      + '<div style="width:180px;height:3px;border-radius:999px;background:#e6e7ef;overflow:hidden">'
-      + '<div style="width:40%;height:100%;border-radius:999px;background:#2e63fa;'
-      + 'animation:kfwSlide 1.2s ease-in-out infinite"></div></div>'
-      + '<div id="kfw-splash-note" style="color:#6b6f85">正在启动本机服务…</div>'
-      + '</div>'
-      + '<style>@keyframes kfwSlide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}</style>';
-    setTimeout(() => {
-      const note = document.getElementById("kfw-splash-note");
-      if (note) note.textContent = "首次启动要在本机初始化数据库，可能要几十秒，请稍候…";
-    }, 8000);
-    return true;
-  };
-  if (!paint()) document.addEventListener("DOMContentLoaded", paint, { once: true });
-})();"##;
-
-/// 在窗口里画启动中页面（失败就算了：这不是主流程，起来了照样会跳转）。
-fn show_startup_splash(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        // 窗口文档可能还没就绪：脚本自己带 DOMContentLoaded 兜底，这里多重试几次
-        for _ in 0..5 {
-            if window.eval(SPLASH_SCRIPT).is_ok() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(200));
         }
     }
 }
@@ -452,7 +410,6 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_dialog::init())
         // Tauri的invoke_handler会覆盖前一个；全部命令在唯一入口装配。
         .invoke_handler(tauri::generate_handler![
             ping,
@@ -523,14 +480,8 @@ pub fn run() {
             // 信号处理必须先注册，不能让服务端spawn早于退出路径。
             #[cfg(unix)]
             register_signal_shutdown(app.handle().clone());
-            // **服务端在后台线程里起**：这条路径上有两段慢活——内嵌 Postgres 首启动要
-            // `initdb`、服务端 SEA 冷启动要几秒到几十秒。以前 `setup` 里同步等健康检查，
-            // 主线程被占住，窗口连重绘都不做 → 用户看到的是一大片白屏。
-            // 现在：先画启动中页面（打包态才画，dev 形态窗口归 devUrl），后台起服务，
-            // 起来了再把它叫到主线程跳转。
-            // 源码开发和发行包都先留在启动页，不能在API/票据就绪前挂载准入守卫。
-            // 同一URL只添加#connect不保证WebView重载，提前打开会永久保留首次连接错误。
-            show_startup_splash(app.handle());
+            // 静态启动页（_splash.html）已由 tauri.conf.json 直接加载，setup 主线程零等待，
+            // 立即在后台拉起服务端并在就绪后跳转主窗口。
             let handle = app.handle().clone();
             let thread_data_dir = data_dir.clone();
             std::thread::spawn(move || {

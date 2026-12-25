@@ -255,7 +255,7 @@ fn move_directory(
             "当前服务由外部进程管理，无法停库移动。请由桌面应用启动本机服务后再试。".into(),
         );
     }
-    let ready = desktop_access::local_request(
+    let ready = desktop_access::local_request_long_poll(
         &source,
         port,
         "/api/instance/data-location/prepare",

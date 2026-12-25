@@ -16,8 +16,10 @@
 
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -112,6 +114,45 @@ function collectLatest({ dir, suffix, doneMessage }) {
   return target;
 }
 
+const PG_REQUIRED_TEMPLATE_SUBDIRS = [
+  "pg_notify",
+  "pg_replslot",
+  "pg_stat_tmp",
+  "pg_snapshots",
+  "pg_serial",
+  "pg_twophase",
+  "pg_tblspc",
+  "pg_dynshmem",
+  "pg_commit_ts",
+  "pg_logical/snapshots",
+  "pg_logical/mappings",
+  "pg_wal/archive_status",
+  "pg_wal/summaries",
+];
+
+/** 补齐 tauri 资源收集器剥离的 Postgres 17 模板空目录，避免 .app 首次启动缺目录。 */
+function restorePgTemplateEmptyDirs(appPath) {
+  const templateDir = join(
+    appPath,
+    "Contents",
+    "Resources",
+    "app",
+    "pg",
+    "template",
+  );
+  if (!existsSync(join(templateDir, "PG_VERSION"))) return 0;
+  let restored = 0;
+  for (const rel of PG_REQUIRED_TEMPLATE_SUBDIRS) {
+    const dir = join(templateDir, rel);
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      restored += 1;
+    }
+  }
+  chmodSync(templateDir, 0o700);
+  return restored;
+}
+
 if (process.platform === "win32") {
   const setupExe = collectLatest({
     dir: join(bundleBase, "nsis"),
@@ -158,6 +199,12 @@ if (process.platform === "win32") {
   if (!existsSync(appPath)) {
     console.error(`[collect] 没找到应用包：${appDir}（先跑 tauri build）`);
     process.exit(1);
+  }
+  const restoredPgDirs = restorePgTemplateEmptyDirs(appPath);
+  if (restoredPgDirs > 0) {
+    console.log(
+      `[collect] 已补齐 .app 内嵌 Postgres 模板缺失空目录 ${restoredPgDirs} 个`,
+    );
   }
   // 沿用已有有效身份；只为未签名/ad-hoc包补Resources，不能把证书签名降级。
   const seal = ensureMacosAppSeal(appPath);
