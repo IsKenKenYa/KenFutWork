@@ -2,6 +2,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { faceOf, HYBRID } from "./glass-surface";
+import * as coreExports from "./index";
 import {
   computeAdaptiveGlassDpr,
   GlassBadge,
@@ -17,7 +19,7 @@ import {
   GlassTabs,
   MAX_GLASS_VIEW_PIXELS,
   useGlassSurface,
-} from "./index";
+} from "./lab";
 
 afterEach(() => {
   cleanup();
@@ -156,5 +158,30 @@ describe("@kenfutwork/ui/liquid-glass 可选液态玻璃光学组件", () => {
     ).toBeLessThanOrEqual(MAX_GLASS_VIEW_PIXELS * 1.02);
 
     expect(computeAdaptiveGlassDpr(1600, 1200, 2)).toBe(1);
+  });
+
+  it("核心子包仅导出运行时原语（排除实验室包装组件），且 hybrid 材质启用 RGB 色散与增强深色高光", () => {
+    expect("GlassLayer" in coreExports).toBe(true);
+    expect("GlassLens" in coreExports).toBe(true);
+    expect("GlassSwitch" in coreExports).toBe(true);
+    expect("GlassCheckbox" in coreExports).toBe(true);
+    expect("GlassDialog" in coreExports).toBe(false);
+    expect("GlassPopover" in coreExports).toBe(false);
+    expect("GlassButton" in coreExports).toBe(false);
+
+    const darkHybrid = faceOf("hybrid", 280, 48, true);
+    expect(darkHybrid.split).toBe(HYBRID.split);
+    expect(darkHybrid.shine).toBeGreaterThan(0.45);
+    expect(darkHybrid.sheen).toBeGreaterThan(0.1);
+  });
+
+  it("构建产物 index.js 与 lab.js 经代码分割共享同一 GlassSurfaceProvider，不产生双引擎与双 Context", async () => {
+    const coreDist = await import("../../dist/liquid-glass/index.js");
+    const labDist = await import("../../dist/liquid-glass/lab.js");
+    expect(coreDist.GlassSurfaceProvider).toBe(labDist.GlassSurfaceProvider);
+    expect(coreDist.useGlassSurface).toBe(labDist.useGlassSurface);
+    expect(coreDist.GlassLayer).toBe(labDist.GlassLayer);
+    expect("GlassDialog" in coreDist).toBe(false);
+    expect("GlassDialog" in labDist).toBe(true);
   });
 });

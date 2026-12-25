@@ -53,6 +53,10 @@ type View = {
   fgCanvas: HTMLCanvasElement;
   bgTex: WebGLTexture | null;
   fgTex: WebGLTexture | null;
+  bgTexW: number;
+  bgTexH: number;
+  fgTexW: number;
+  fgTexH: number;
   u: ReturnType<typeof createUniforms>;
   devW: number;
   devH: number;
@@ -503,14 +507,16 @@ async function createRuntime() {
   }
   alive = setUp();
 
-  /** Uploads a layer into its texture (made on first use), the backdrop with its mipmaps for the blur. */
+  /** Uploads a layer into its texture (made on first use), reusing GPU storage via texSubImage2D when dimensions match. */
   function upload(
     tex: WebGLTexture | null,
     unit: number,
     layer: HTMLCanvasElement,
     mipmapped: boolean,
+    sameSize: boolean,
   ) {
     gl.activeTexture(gl.TEXTURE0 + unit);
+    const created = !tex;
     if (!tex) {
       tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -523,7 +529,26 @@ async function createRuntime() {
         mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR,
       );
     } else gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, layer);
+    if (!created && sameSize) {
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        layer,
+      );
+    } else {
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA8,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        layer,
+      );
+    }
     if (mipmapped) gl.generateMipmap(gl.TEXTURE_2D);
     return tex;
   }
@@ -532,10 +557,12 @@ async function createRuntime() {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   // The loop runs only while a control moves, a view is dirty or the cursor light changes;
-  // at rest it stops completely, and whatever can change a control wakes it.
+  // at rest or while the tab is hidden it stops completely.
   let raf = 0;
   const wake = () => {
-    if (!raf && views.size > 0) raf = requestAnimationFrame(tick);
+    if (!raf && views.size > 0 && !document.hidden) {
+      raf = requestAnimationFrame(tick);
+    }
   };
 
   // A lost context takes the program and every texture with it. When it comes back they are
@@ -558,6 +585,7 @@ async function createRuntime() {
   glCanvas.addEventListener("webglcontextrestored", () => {
     for (const v of views) {
       v.bgTex = v.fgTex = null;
+      v.bgTexW = v.bgTexH = v.fgTexW = v.fgTexH = 0;
       v.dirty = true;
     }
     glW = glCanvas.width;
@@ -578,7 +606,7 @@ async function createRuntime() {
     }
     wake();
   });
-  // Theme switches anywhere re-render every view.
+  // 合并单一根节点属性监听（取消 subtree: true 全树监听），并在标签页切回前台时恢复重绘。
   const themeChanged = () => {
     for (const v of views) {
       v.dirty = true;
@@ -587,13 +615,10 @@ async function createRuntime() {
   };
   new MutationObserver(themeChanged).observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["data-theme"],
-    subtree: true,
+    attributeFilter: ["class", "data-theme", "data-kf-pack", "data-kf-surface"],
   });
-  // class="dark" is only watched on <html> (a subtree class watch would fire on every re-render).
-  new MutationObserver(themeChanged).observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["class"],
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && views.size > 0) themeChanged();
   });
 
   function resizeLayers(v: View, spec: GlassViewSpec) {
@@ -880,8 +905,16 @@ async function createRuntime() {
     }
     const lens = spec.draw(bg, fg, tokens, theme);
     if (alive) {
-      v.bgTex = upload(v.bgTex, 0, v.bgCanvas, true);
-      v.fgTex = upload(v.fgTex, 1, v.fgCanvas, false);
+      const bgSame =
+        v.bgTexW === v.bgCanvas.width && v.bgTexH === v.bgCanvas.height;
+      v.bgTex = upload(v.bgTex, 0, v.bgCanvas, true, bgSame);
+      v.bgTexW = v.bgCanvas.width;
+      v.bgTexH = v.bgCanvas.height;
+      const fgSame =
+        v.fgTexW === v.fgCanvas.width && v.fgTexH === v.fgCanvas.height;
+      v.fgTex = upload(v.fgTex, 1, v.fgCanvas, false, fgSame);
+      v.fgTexW = v.fgCanvas.width;
+      v.fgTexH = v.fgCanvas.height;
     }
 
     const u = v.u;
@@ -973,7 +1006,7 @@ async function createRuntime() {
         present(v);
       }
     }
-    if (running) raf = requestAnimationFrame(tick);
+    if (running && !document.hidden) raf = requestAnimationFrame(tick);
     else last = 0;
   }
   wake();
@@ -993,6 +1026,10 @@ async function createRuntime() {
         fgCanvas: makeLayer(),
         bgTex: null,
         fgTex: null,
+        bgTexW: 0,
+        bgTexH: 0,
+        fgTexW: 0,
+        fgTexH: 0,
         u: createUniforms(),
         devW: 0,
         devH: 0,

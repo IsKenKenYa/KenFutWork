@@ -1108,15 +1108,16 @@ export function drawDom(
     if (display === "none" || style.visibility === "hidden") return;
     const opacity = parentOpacity * Number(style.opacity);
     if (opacity < 0.01) return;
+    if (isBackdropPass && found) {
+      // 固定视口壁纸随页面滚动不移动，标记 loose 避免 page.rigid 将旧视口切片拖入滚动缓存。
+      found.loose = true;
+    }
     const position =
       isDeferred || isBackdropPass || element === root ? "" : style.position;
     if (position === "fixed" || position === "sticky") {
       deferred.push({ element, opacity: parentOpacity });
       found?.pinned.push(element);
       return;
-    }
-    if (isBackdropPass && found) {
-      found.loose = true;
     }
     const drawChildren = () => {
       // 在根容器自身底色绘完后、常规文档子树绘制前，先以顶层无裁切坐标系绘制全部全屏背景壁纸层，

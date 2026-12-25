@@ -5077,11 +5077,6 @@ function createEngine(): GlassEngine | null {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && !dead && views.size > 0) invalidateAll();
   });
-  new MutationObserver(invalidateAll).observe(document.body, {
-    attributes: true,
-    attributeFilter: ["data-theme"],
-    subtree: true,
-  });
   window
     .matchMedia("(prefers-color-scheme: dark)")
     .addEventListener("change", invalidateAll);

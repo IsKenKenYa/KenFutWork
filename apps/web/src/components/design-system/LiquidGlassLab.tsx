@@ -20,7 +20,7 @@ import {
   GlassSurfaceProvider,
   GlassSwitch,
   GlassTabs,
-} from "@kenfutwork/ui/liquid-glass";
+} from "@kenfutwork/ui/liquid-glass-lab";
 import {
   BellIcon,
   CompassIcon,

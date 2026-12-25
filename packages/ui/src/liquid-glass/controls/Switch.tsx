@@ -124,73 +124,76 @@ export function Switch({
   } | null>(null);
   const pointerToggled = useRef(false);
 
-  const { canvasRef, failed } = useGlassCanvas({
-    width: (TRACK.w + MARGIN.x * 2) * unit,
-    height: (TRACK.h + MARGIN.top + MARGIN.bottom) * unit,
-    unit,
-    cursorLight: true,
-    step(dt, reduced) {
-      const s = sim.current;
-      const target = s.dragPos ?? (on ? 1 : 0);
-      if (reduced) {
-        s.pos = { x: target, v: 0 };
-        s.press = { x: s.pressed ? 1 : 0, v: 0 };
-        return false;
-      }
-      // The knob swells into the clear lens while it crosses the track, then settles.
-      const travelling =
-        s.dragPos === null && Math.abs(s.pos.x - target) > 0.08;
-      const a =
-        s.dragPos !== null
-          ? stepSpring(s.pos, target, 40, 1, dt)
-          : stepSpring(s.pos, target, 15, 1 - knobBounce, dt);
-      const b = stepSpring(
-        s.press,
-        s.pressed || travelling ? 1 : 0,
-        PRESS.omega,
-        PRESS.zeta,
-        dt,
-      );
-      return a || b;
+  const { canvasRef, failed } = useGlassCanvas(
+    {
+      width: (TRACK.w + MARGIN.x * 2) * unit,
+      height: (TRACK.h + MARGIN.top + MARGIN.bottom) * unit,
+      unit,
+      cursorLight: true,
+      step(dt, reduced) {
+        const s = sim.current;
+        const target = s.dragPos ?? (on ? 1 : 0);
+        if (reduced) {
+          s.pos = { x: target, v: 0 };
+          s.press = { x: s.pressed ? 1 : 0, v: 0 };
+          return false;
+        }
+        // The knob swells into the clear lens while it crosses the track, then settles.
+        const travelling =
+          s.dragPos === null && Math.abs(s.pos.x - target) > 0.08;
+        const a =
+          s.dragPos !== null
+            ? stepSpring(s.pos, target, 40, 1, dt)
+            : stepSpring(s.pos, target, 15, 1 - knobBounce, dt);
+        const b = stepSpring(
+          s.press,
+          s.pressed || travelling ? 1 : 0,
+          PRESS.omega,
+          PRESS.zeta,
+          dt,
+        );
+        return a || b;
+      },
+      draw(bg, _fg, tokens) {
+        const s = sim.current;
+        drawTrack(bg, {
+          x: MARGIN.x * unit,
+          y: (MARGIN.top + TRACK.h / 2) * unit,
+          length: w,
+          height: h,
+          fillEnd: (MARGIN.x + TRACK.w) * unit,
+          track: tokens.track,
+          accent: color ?? tokens.accent,
+          fillOpacity: saturate(s.pos.x),
+        });
+        const k = (KNOB.h * lensScale) / 120;
+        const o = {
+          ...scaleOptics(sliderOptics, k),
+          refraction,
+          cornerRadius: 999,
+        };
+        const lens = pressedLens(
+          s.press.x,
+          KNOB,
+          { w: KNOB.w * lensScale, h: KNOB.h * lensScale },
+          1,
+          o,
+        );
+        return {
+          ...lens,
+          x: MARGIN.x + PAD + KNOB.w / 2 + s.pos.x * travel,
+          y: MARGIN.top + TRACK.h / 2,
+          stretchX: 1,
+          stretchY: 1,
+          shiftX: 0,
+          // The resting knob stays a white pill in both themes.
+          frostCenter: "#ffffff",
+          frostEdge: "#e9ebef",
+        };
+      },
     },
-    draw(bg, _fg, tokens) {
-      const s = sim.current;
-      drawTrack(bg, {
-        x: MARGIN.x * unit,
-        y: (MARGIN.top + TRACK.h / 2) * unit,
-        length: w,
-        height: h,
-        fillEnd: (MARGIN.x + TRACK.w) * unit,
-        track: tokens.track,
-        accent: color ?? tokens.accent,
-        fillOpacity: saturate(s.pos.x),
-      });
-      const k = (KNOB.h * lensScale) / 120;
-      const o = {
-        ...scaleOptics(sliderOptics, k),
-        refraction,
-        cornerRadius: 999,
-      };
-      const lens = pressedLens(
-        s.press.x,
-        KNOB,
-        { w: KNOB.w * lensScale, h: KNOB.h * lensScale },
-        1,
-        o,
-      );
-      return {
-        ...lens,
-        x: MARGIN.x + PAD + KNOB.w / 2 + s.pos.x * travel,
-        y: MARGIN.top + TRACK.h / 2,
-        stretchX: 1,
-        stretchY: 1,
-        shiftX: 0,
-        // The resting knob stays a white pill in both themes.
-        frostCenter: "#ffffff",
-        frostEdge: "#e9ebef",
-      };
-    },
-  });
+    [on, disabled, size, color, theme, unit, knobBounce, refraction, lensScale],
+  );
 
   const localX = (e: PointerEvent<HTMLButtonElement>) =>
     e.clientX - e.currentTarget.getBoundingClientRect().left;

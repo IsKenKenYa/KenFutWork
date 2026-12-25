@@ -118,10 +118,10 @@ export const FROSTED = {
     lift: 30 / 255,
     gain: 0.83,
     curve: 0.405,
-    saturation: 1.3,
-    shine: 0.275,
-    sheen: 0.0825,
-    hairline: 0.46,
+    saturation: 1.35,
+    shine: 0.34,
+    sheen: 0.11,
+    hairline: 0.48,
     hairlineCap: 0,
   },
   /** The drop shadow: how far down, its deviation and its strength, under a control, a panel and glass that floats. */
@@ -163,7 +163,9 @@ export function frameOf(
 /** `hybrid`, over `frosted`: how much its light follows the pointer, and how much brighter that light is. On a dark page its body stays darker over bright colour, so that white text reads there (4.5:1). */
 export const HYBRID = {
   follow: 1,
-  shine: 1.5,
+  shine: 1.55,
+  /** 边缘轻微物理 RGB 色散（媲美原生 macOS 26 Liquid Glass 折射高光边，同时克制不花哨）。 */
+  split: 0.14,
   dark: { gain: 0.62, curve: 0.34 },
 };
 
@@ -208,6 +210,7 @@ export function faceOf(
         }
       : undefined),
     ...(hybrid && dark ? HYBRID.dark : undefined),
+    ...(hybrid ? { split: HYBRID.split } : undefined),
     shine: tone.shine * (hybrid ? HYBRID.shine : 1),
     ...(bare ? (dark ? CLEAR.dark : CLEAR.light) : undefined),
     dark,

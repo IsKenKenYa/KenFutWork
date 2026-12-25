@@ -680,7 +680,8 @@ export function GlassLayer({
   const amount = looked?.amount ?? 0.5;
   const dye = looked?.color ?? "";
   const adaptive = !!looked?.adaptive;
-  const squircle = !!looked;
+  // Apple macOS 26 / iOS 26 液态玻璃连续 G² 超椭圆圆角（squircle）：hybrid 与 clear 表面默认启用。
+  const squircle = surfaced === "hybrid" || surfaced === "clear" || !!looked;
   const tint = ownTint ?? 0.6;
   const blur = ownBlur ?? 0;
   // Over text the glass covers more, unless its owner says how much (see OVER_TEXT).
