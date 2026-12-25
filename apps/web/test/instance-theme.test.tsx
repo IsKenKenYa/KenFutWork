@@ -14,6 +14,13 @@ const host = vi.hoisted(() => ({
   setTheme: vi.fn(),
   fetchSettings: vi.fn(),
   updateSettings: vi.fn(),
+  fetchPluginThemes: vi.fn(async () => ({ themes: [] })),
+  uploadWallpaper: vi.fn(async () => ({
+    url: "/api/instance/settings/wallpaper?v=test",
+    contentType: "image/png",
+    bytes: 64,
+  })),
+  deleteWallpaper: vi.fn(async () => undefined),
 }));
 
 vi.mock("next-themes", () => ({
@@ -30,6 +37,9 @@ vi.mock("../src/lib/local-instance-context", () => ({
 vi.mock("../src/lib/server-api", () => ({
   fetchInstanceSettings: host.fetchSettings,
   updateInstanceSettings: host.updateSettings,
+  fetchPluginThemes: host.fetchPluginThemes,
+  uploadInstanceWallpaper: host.uploadWallpaper,
+  deleteInstanceWallpaper: host.deleteWallpaper,
 }));
 
 afterEach(() => {
@@ -39,6 +49,8 @@ afterEach(() => {
   host.setTheme.mockReset();
   host.fetchSettings.mockReset();
   host.updateSettings.mockReset();
+  host.fetchPluginThemes.mockReset();
+  host.fetchPluginThemes.mockResolvedValue({ themes: [] });
   localStorage.clear();
 });
 

@@ -16,6 +16,7 @@ import {
   parseFlowInbound,
   resolveFlowEntry,
 } from "@kenfutwork/shared";
+import { useOptionalAppearance } from "@kenfutwork/ui";
 import {
   Select,
   SelectContent,
@@ -330,9 +331,24 @@ function FlowCanvasEmbed({
   generation: number;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const appearanceCtx = useOptionalAppearance();
   const themeMode = useHostThemeMode();
   const themeModeRef = useRef(themeMode);
   themeModeRef.current = themeMode;
+  const kfThemeSnapshot = useMemo(
+    () => ({
+      type: "kf-theme/v1" as const,
+      scheme: themeMode,
+      pack: appearanceCtx?.activeThemeId ?? "kenfut-studio",
+      radius: appearanceCtx?.settings.geometry.radius ?? "default",
+      density: appearanceCtx?.settings.layout.density ?? "default",
+      wallpaperActive:
+        (appearanceCtx?.settings.wallpaper.kind ?? "none") !== "none",
+    }),
+    [appearanceCtx, themeMode],
+  );
+  const kfThemeSnapshotRef = useRef(kfThemeSnapshot);
+  kfThemeSnapshotRef.current = kfThemeSnapshot;
   // 首帧外观只取挂载时的值：改 src 会让 iframe 重新加载，之后的切换走主题消息。
   const [frameSrc] = useState(() =>
     withFlowThemeHint(frontendUrl, readHostThemeMode()),
@@ -385,6 +401,7 @@ function FlowCanvasEmbed({
           buildFlowTheme(FLOW_EMBED_PROTOCOL_VERSION, themeModeRef.current),
           flowOrigin,
         );
+        frame.postMessage(kfThemeSnapshotRef.current, flowOrigin);
         setConnected(false);
         void fetchIdentityTicket(projectId).then((hostToken) => {
           const target = frameRef.current?.contentWindow;
@@ -441,7 +458,8 @@ function FlowCanvasEmbed({
       buildFlowTheme(FLOW_EMBED_PROTOCOL_VERSION, themeMode),
       flowOrigin,
     );
-  }, [flowOrigin, themeMode]);
+    frame.postMessage(kfThemeSnapshot, flowOrigin);
+  }, [flowOrigin, kfThemeSnapshot, themeMode]);
 
   // 站内导航把手（握手前点击是 no-op，flow 会按默认页落地）；注册进共享状态，
   // 壳侧栏的 flow 导航项经 flowSurfaceState 驱动这里的 iframe 路由。

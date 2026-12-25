@@ -672,6 +672,54 @@ export async function updateInstanceSettings(
   return (await response.json()) as InstanceSettingsResponse;
 }
 
+export async function uploadInstanceWallpaper(
+  accessToken: string | null | undefined,
+  dataUrl: string,
+): Promise<{ url: string; contentType: string; bytes: number }> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/instance/settings/wallpaper`,
+    {
+      method: "POST",
+      headers: authJsonHeaders(accessToken),
+      body: JSON.stringify({ dataUrl }),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as {
+    url: string;
+    contentType: string;
+    bytes: number;
+  };
+}
+
+export async function deleteInstanceWallpaper(
+  accessToken: string | null | undefined,
+): Promise<void> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/instance/settings/wallpaper`,
+    {
+      method: "DELETE",
+      headers: authHeaders(accessToken),
+    },
+  );
+  if (!response.ok && response.status !== 404) {
+    return handleErrorResponse(response);
+  }
+}
+
+export async function fetchPluginThemes(
+  accessToken: string | null | undefined,
+): Promise<import("@kenfutwork/shared").PluginThemesResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/plugins/themes`,
+    {
+      headers: authHeaders(accessToken),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as import("@kenfutwork/shared").PluginThemesResponse;
+}
+
 // --- Permissions API（DEC-4 权限档位/审批）---
 
 /** 权限设置（R5-3）：常规档 / 自动化档 / 自定义规则 / 工具策略 / 浏览器控制开关。 */

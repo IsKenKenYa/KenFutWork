@@ -41,6 +41,13 @@ vi.mock("../src/lib/local-instance-context", () => ({
 vi.mock("../src/lib/server-api", () => ({
   fetchInstanceSettings: mockHost.fetchSettings,
   updateInstanceSettings: mockHost.updateSettings,
+  fetchPluginThemes: vi.fn(async () => ({ themes: [] })),
+  uploadInstanceWallpaper: vi.fn(async () => ({
+    url: "/api/instance/settings/wallpaper?v=test",
+    contentType: "image/png",
+    bytes: 64,
+  })),
+  deleteInstanceWallpaper: vi.fn(async () => undefined),
 }));
 
 afterEach(() => {
