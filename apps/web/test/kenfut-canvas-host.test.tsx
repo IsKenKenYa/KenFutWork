@@ -3894,7 +3894,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     expect(screen.queryByTestId("style-lock-active-indicator")).toBeNull();
   });
 
-  it("液态玻璃模式下画布顶栏严禁玻璃套玻璃、分段切换单行不折行，并向画布工具栏与视图栏注入玻璃宿主", () => {
+  it("液态玻璃模式下画布顶栏严禁玻璃套玻璃、分段切换单行不折行，并向画布工具栏与视图栏注入玻璃宿主", async () => {
     document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
     document.documentElement.setAttribute("data-kf-surface", "liquid");
     const portalSlot = document.createElement("div");
@@ -3952,6 +3952,20 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
           .getByRole("toolbar", { name: "视图控制" })
           .hasAttribute("data-glass-host"),
       ).toBe(true);
+
+      // 快捷新建文本节点并展开后，节点内选择器由 @kenfutwork/ui Select 接管，严禁残留系统原生 <select>
+      fireEvent.click(screen.getByRole("button", { name: "文本" }));
+      const textTypeTrigger = await screen.findByRole("combobox", {
+        name: "文本类型",
+      });
+      expect(host.querySelector("select")).toBeNull();
+      expect(textTypeTrigger.getAttribute("data-slot")).toBe("select-trigger");
+      expect(textTypeTrigger.hasAttribute("data-glass-host")).toBe(false);
+      fireEvent.keyDown(textTypeTrigger, { key: "ArrowDown" });
+      const listbox = await screen.findByRole("listbox");
+      expect(listbox.hasAttribute("data-glass-host")).toBe(true);
+      fireEvent.click(await screen.findByRole("option", { name: "Markdown" }));
+      expect(textTypeTrigger.textContent).toContain("Markdown");
     } finally {
       portalSlot.remove();
       document.documentElement.removeAttribute("data-kf-pack");

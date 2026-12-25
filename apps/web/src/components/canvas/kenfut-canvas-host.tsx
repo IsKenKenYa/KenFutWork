@@ -5,6 +5,7 @@ import "@kenfut/canvas/styles.css";
 import {
   type CanvasGlassChromeRenderer,
   type CanvasNode,
+  type CanvasSelectRenderer,
   type CanvasStoreApi,
   canvasThemeTokensToCssVars,
   createCanvasStore,
@@ -41,6 +42,11 @@ import {
   LiquidGlassSurfaceOverlay,
   SegmentedControl,
   type SegmentedControlOption,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Surface,
   useLiquidGlassRuntime,
 } from "@/components/ui";
@@ -586,6 +592,81 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     [enableCanvasGlass],
   );
 
+  // 跟随工作台主题时由 @kenfutwork/ui Select 接管画布节点内选择器（液态玻璃下弹层使用原版 GlassCard，
+  // 触发器保持 ghost 轻量化避免在 React Flow 缩放视口内嵌套 WebGL2 画布）；独立画布预设时回落至画布自带主题浮层。
+  const renderCanvasSelect = useMemo<CanvasSelectRenderer | undefined>(
+    () =>
+      followWorkbench
+        ? ({
+            id,
+            ariaLabel,
+            value,
+            onValueChange,
+            options,
+            placeholder,
+            disabled,
+            className,
+          }) => {
+            const seen = new Set<string>();
+            const normalizedOptions: Array<{
+              value: string;
+              label: string;
+              disabled?: boolean | undefined;
+            }> = [];
+            for (const opt of options) {
+              if (seen.has(opt.value)) continue;
+              seen.add(opt.value);
+              normalizedOptions.push(opt);
+            }
+            if (value !== "" && !seen.has(value)) {
+              normalizedOptions.unshift({ value, label: value });
+            }
+            return (
+              <Select
+                value={value}
+                onValueChange={onValueChange}
+                items={normalizedOptions}
+                {...(disabled !== undefined ? { disabled } : {})}
+              >
+                <SelectTrigger
+                  id={id}
+                  variant="ghost"
+                  aria-label={ariaLabel}
+                  chevronClassName="inline-flex items-center kfc-select__chevron"
+                  className={
+                    className
+                      ? `kfc-select kfc-select--trigger nodrag nopan [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:flex-1 [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:text-left ${className}`
+                      : "kfc-select kfc-select--trigger nodrag nopan [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:flex-1 [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:text-left"
+                  }
+                >
+                  <SelectValue placeholder={placeholder ?? "请选择"} />
+                </SelectTrigger>
+                <SelectContent className="z-[120] max-h-[min(16rem,var(--radix-select-content-available-height))] min-w-[max(var(--radix-select-trigger-width),8rem)]">
+                  {normalizedOptions.length === 0 ? (
+                    <div className="px-2.5 py-2 text-center text-xs text-[var(--kf-fg-muted)]">
+                      暂无可选项
+                    </div>
+                  ) : (
+                    normalizedOptions.map((opt) => (
+                      <SelectItem
+                        key={opt.value}
+                        value={opt.value}
+                        {...(opt.disabled !== undefined
+                          ? { disabled: opt.disabled }
+                          : {})}
+                      >
+                        {opt.label}
+                      </SelectItem>
+                    ))
+                  )}
+                </SelectContent>
+              </Select>
+            );
+          }
+        : undefined,
+    [followWorkbench],
+  );
+
   const floatingBarTopPx = Math.max(56, (topClearancePx ?? 36) + 20);
   const hostCanvasLayoutStyle = useMemo(
     () =>
@@ -809,6 +890,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           onThemeChange={setCanvasTheme}
           onAddNode={(type, position) => void addCanvasNode(type, position)}
           {...(renderGlassChrome ? { renderGlassChrome } : {})}
+          {...(renderCanvasSelect ? { renderSelect: renderCanvasSelect } : {})}
           {...(onSendToChat ? { onSendToChat } : {})}
           {...(previsNodeCard ? { nodeTypes: previsNodeCard } : {})}
           onSelectionChange={handleCanvasSelectionChange}
