@@ -14,6 +14,9 @@ import {
 import {
   BUILTIN_STYLE_PACKS,
   buildTokensFromSwatches as buildKfTokensFromSwatches,
+  listPluginThemes,
+  registerPluginTheme,
+  unregisterPluginTheme,
 } from "@kenfutwork/ui";
 
 export interface UiThemeSwatches {
@@ -691,10 +694,29 @@ export function importUiThemeJson(rawJson: string): UiThemeDefinition {
 }
 
 export function listUiThemes(): UiThemeDefinition[] {
+  const mergedPlugins = new Map<string, UiThemeDefinition>();
+  for (const pt of listPluginThemes()) {
+    mergedPlugins.set(pt.id, {
+      id: pt.id,
+      name: pt.name,
+      tagline: pt.tagline,
+      basePack: pt.basePack,
+      ...(pt.surface ? { surface: pt.surface } : {}),
+      ...(pt.zones ? { zones: pt.zones } : {}),
+      ...(pt.author ? { author: pt.author } : {}),
+      ...(pt.version ? { version: pt.version } : {}),
+      swatches: pt.swatches,
+      ...(pt.tokens ? { tokens: pt.tokens } : {}),
+      source: "plugin",
+    });
+  }
+  for (const [id, item] of pluginThemes) {
+    mergedPlugins.set(id, item);
+  }
   return [
     ...BUILTIN_UI_THEMES,
     ...readCustomUiThemes(),
-    ...pluginThemes.values(),
+    ...mergedPlugins.values(),
   ];
 }
 
@@ -702,7 +724,8 @@ export function getUiTheme(id: string): UiThemeDefinition | undefined {
   return (
     BUILTIN_UI_THEMES.find((item) => item.id === id) ??
     readCustomUiThemes().find((item) => item.id === id) ??
-    pluginThemes.get(id)
+    pluginThemes.get(id) ??
+    listUiThemes().find((item) => item.id === id)
   );
 }
 
@@ -733,6 +756,31 @@ export function registerUiTheme(definition: UiThemeDefinition): () => void {
     source: "plugin",
   };
   pluginThemes.set(normalized.id, normalized);
+  try {
+    registerPluginTheme({
+      schemaVersion: 1,
+      id: normalized.id,
+      name: normalized.name,
+      tagline: normalized.tagline,
+      basePack: normalized.basePack ?? DEFAULT_STYLE_PACK_ID,
+      ...(normalized.surface ? { surface: normalized.surface } : {}),
+      ...(normalized.zones ? { zones: normalized.zones } : {}),
+      ...(normalized.author ? { author: normalized.author } : {}),
+      ...(normalized.version ? { version: normalized.version } : {}),
+      swatches: {
+        light: [...normalized.swatches.light] as [
+          string,
+          string,
+          string,
+          string,
+        ],
+        dark: [...normalized.swatches.dark] as [string, string, string, string],
+      },
+      ...(normalized.tokens ? { tokens: normalized.tokens } : {}),
+    });
+  } catch {
+    // 若与 @kenfutwork/ui 内置包重名则保留本地注册不抛错。
+  }
   if (getActiveUiThemeId() === normalized.id) {
     applyCurrentUiTheme();
   }
@@ -745,7 +793,9 @@ export function unregisterUiTheme(id: string): void {
     getActiveUiThemeId() === id ||
     (typeof document !== "undefined" &&
       document.documentElement.getAttribute("data-ui-theme") === id);
-  if (!pluginThemes.delete(id)) return;
+  const removedLocal = pluginThemes.delete(id);
+  unregisterPluginTheme(id);
+  if (!removedLocal) return;
   if (wasActive) {
     // 卸载当前激活的插件主题时仅回到默认主题，不覆盖用户其它持久化偏好。
     applyUiTheme(DEFAULT_UI_THEME_ID, detectResolvedColorScheme());
@@ -973,6 +1023,21 @@ export function applyUiTheme(
 }
 
 export function applyCurrentUiTheme(colorScheme?: "light" | "dark"): void {
+  // 若本地未写入历史 kenfutwork-ui-theme 且根节点已由 AppearanceProvider 管理 data-kf-pack，
+  // 禁止用默认 zcode-classic 覆盖服务端下发的主题包与显式 surface 材质。
+  if (typeof window !== "undefined" && typeof document !== "undefined") {
+    let savedLegacy: string | null = null;
+    try {
+      savedLegacy = window.localStorage.getItem(UI_THEME_STORAGE_KEY);
+    } catch {
+      savedLegacy = null;
+    }
+    if (!savedLegacy && document.documentElement.hasAttribute("data-kf-pack")) {
+      applyUiFonts(readUiFontPreferences());
+      applyUiLayout(readUiLayoutPreferences());
+      return;
+    }
+  }
   applyUiTheme(
     getActiveUiThemeId(),
     colorScheme ?? detectResolvedColorScheme(),

@@ -106,19 +106,9 @@
   width: 100% !important;
 }
 
-.kenfutwork-code-shell *:focus,
-.kenfutwork-code-shell *:focus-visible {
-  outline: none !important;
-  box-shadow: none !important;
-  -webkit-box-shadow: none !important;
-}
-
-@media (forced-colors: active) {
-  .kenfutwork-code-shell *:focus,
-  .kenfutwork-code-shell *:focus-visible {
-    outline: none !important;
-    box-shadow: none !important;
-  }
+/* 仅抑制指针点击产生的默认外框；键盘 :focus-visible 焦点环遵循 WCAG 2.1 与 motion.css 规范，不得全局抹除。 */
+.kenfutwork-code-shell *:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .side-pane-open-tab-shell {
@@ -832,13 +822,9 @@
   --color-tag: #263248;
 }
 
-/* ── 存量与自定义皮肤反向镜像到 --kf-* 令牌，确保 @kenfutwork/ui 组件在全部皮肤下色彩一致 ── */
-:root[data-ui-theme]:not([data-ui-theme="kenfut-studio"]):not([data-ui-theme="swiss-grid"]):not([data-ui-theme="frosted-glass"]):not([data-ui-theme="liquid-glass"]):not([data-ui-theme="warm-paper"]),
-:root.dark[data-ui-theme]:not([data-ui-theme="kenfut-studio"]):not([data-ui-theme="swiss-grid"]):not([data-ui-theme="frosted-glass"]):not([data-ui-theme="liquid-glass"]):not([data-ui-theme="warm-paper"]),
+/* ── 存量皮肤反向镜像到 --kf-* 令牌（仅限历史皮肤，不覆盖六套 KenFut 内置风格包） ── */
 :root[data-ui-theme="deepseek-harness"],
 :root.dark[data-ui-theme="deepseek-harness"],
-:root[data-ui-theme="warm-paper"],
-:root.dark[data-ui-theme="warm-paper"],
 :root[data-ui-theme="nordic-slate"],
 :root.dark[data-ui-theme="nordic-slate"] {
   --kf-bg: var(--background);
@@ -853,7 +839,7 @@
   --kf-fg-subtle: var(--color-foreground-subtle);
   --kf-border: var(--border);
   --kf-border-strong: var(--color-border-hover);
-  --kf-input-border: var(--border);
+  --kf-input-border: var(--input-border, var(--border));
   --kf-primary: var(--primary);
   --kf-primary-hover: var(--primary);
   --kf-primary-fg: var(--primary-foreground);
@@ -868,13 +854,19 @@
 /* 仅对纯色存量皮肤及未声明玻璃/渐变材质的自定义皮肤清空背景渐变，不误伤玻璃/渐变自定义主题 */
 :root[data-ui-theme="deepseek-harness"],
 :root[data-ui-theme="nordic-slate"],
-:root[data-ui-theme="warm-paper"],
 :root[data-ui-theme]:not([data-kf-pack="kenfut-studio"]):not([data-kf-pack="frosted-glass"]):not([data-kf-pack="liquid-glass"]):not([data-kf-surface="gradient"]):not([data-kf-surface="frosted"]):not([data-kf-surface="liquid"]) {
   --kf-bg-gradient: none;
 }
 
-/* ── KenFut DesignSystem 内置风格包单源桥接（直接消费 packages/ui/src/styles/themes.css 的 --kf-* 令牌） ── */
+/* ── KenFut DesignSystem 六套内置风格包单源桥接（直接消费 packages/ui/src/styles/themes.css 的 --kf-* 令牌） ── */
+:root[data-kf-pack="kenfut-studio"],
+:root[data-kf-pack="warm-paper"],
+:root[data-kf-pack="swiss-grid"],
+:root[data-kf-pack="frosted-glass"],
+:root[data-kf-pack="liquid-glass"],
+:root[data-kf-pack="zcode-classic"],
 :root[data-ui-theme="kenfut-studio"],
+:root[data-ui-theme="warm-paper"],
 :root[data-ui-theme="swiss-grid"],
 :root[data-ui-theme="frosted-glass"],
 :root[data-ui-theme="liquid-glass"] {
@@ -896,6 +888,8 @@
   --color-popover-header: var(--kf-bg-alt);
   --input: var(--kf-input);
   --color-input: var(--kf-input);
+  --input-border: var(--kf-input-border);
+  --color-input-border: var(--kf-input-border);
   --color-surface: var(--kf-surface);
   --color-surface-hover: var(--kf-surface-hover);
   --muted: var(--kf-bg-alt);
@@ -929,6 +923,7 @@
   --color-tag: var(--kf-bg-alt);
 }
 
+:root[data-kf-pack="swiss-grid"],
 :root[data-ui-theme="swiss-grid"] {
   --radius: 0px;
   --radius-sm: 0px;
@@ -938,6 +933,8 @@
   --radius-2xl: 0px;
 }
 
+:root[data-kf-pack="frosted-glass"],
+:root[data-kf-pack="liquid-glass"],
 :root[data-ui-theme="frosted-glass"],
 :root[data-ui-theme="liquid-glass"] {
   --radius: var(--kf-radius-md);
@@ -1489,7 +1486,18 @@
   }
 }
 
-/* 可选圆角风格与界面密度（默认不设属性，保持 ZCode 原有尺度零改动）。 */
+/* 可选圆角风格与界面密度（同时响应 data-kf-* 与历史 data-ui-* 属性）。 */
+:root[data-kf-radius="sharp"],
+:root[data-ui-radius="sharp"] {
+  --radius: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+}
+
+:root[data-kf-radius="compact"],
 :root[data-ui-radius="compact"] {
   --radius: 0.375rem;
   --radius-sm: 0.25rem;
@@ -1499,6 +1507,7 @@
   --radius-2xl: 0.75rem;
 }
 
+:root[data-kf-radius="soft"],
 :root[data-ui-radius="soft"] {
   --radius: 0.875rem;
   --radius-sm: 0.5rem;
@@ -1508,10 +1517,12 @@
   --radius-2xl: 1.5rem;
 }
 
+:root[data-kf-density="compact"],
 :root[data-ui-density="compact"] {
   --spacing: 0.225rem;
 }
 
+:root[data-kf-density="spacious"],
 :root[data-ui-density="spacious"] {
   --spacing: 0.275rem;
 }

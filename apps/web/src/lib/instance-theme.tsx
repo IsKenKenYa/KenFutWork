@@ -63,46 +63,76 @@ function invokeTauriWindowMaterial(
     .catch(() => null);
 }
 
-/** 桌面端原生窗口材质同步器：随全局外观材质切换 macOS NSGlassEffectView / Windows Mica。 */
+/** 桌面端原生窗口材质同步器：随全局外观材质切换 macOS NSGlassEffectView。 */
 function DesktopNativeVibrancySync() {
   const appearanceCtx = useOptionalAppearance();
   const activeThemeId = appearanceCtx?.activeThemeId ?? null;
   const customThemes = appearanceCtx?.settings.customThemes;
 
   useEffect(() => {
-    if (!activeThemeId) return;
-    const resolved = findThemeById(activeThemeId, customThemes ?? []);
-    const basePackId =
-      resolved?.kind === "builtin"
-        ? resolved.pack.id
-        : (resolved?.theme.basePack ?? "kenfut-studio");
-    const explicitSurface =
-      resolved && resolved.kind !== "builtin"
-        ? resolved.theme.surface
-        : undefined;
-    const target: "liquid" | "frosted" | "solid" =
-      explicitSurface !== undefined
-        ? explicitSurface === "liquid"
+    if (typeof document === "undefined") return;
+    let cancelled = false;
+    let lastTarget: "liquid" | "frosted" | "solid" | null = null;
+
+    const resolveTarget = (): "liquid" | "frosted" | "solid" => {
+      const root = document.documentElement;
+      const domSurface = root.getAttribute("data-kf-surface");
+      if (domSurface === "liquid") return "liquid";
+      if (domSurface === "frosted") return "frosted";
+      if (domSurface === "solid" || domSurface === "gradient") return "solid";
+      const domPack = root.getAttribute("data-kf-pack");
+      if (domPack === "liquid-glass") return "liquid";
+      if (domPack === "frosted-glass") return "frosted";
+      const domLegacy = root.getAttribute("data-ui-theme");
+      if (domLegacy === "liquid-glass") return "liquid";
+      if (domLegacy === "frosted-glass") return "frosted";
+      if (!activeThemeId) return "solid";
+      const resolved = findThemeById(activeThemeId, customThemes ?? []);
+      const basePackId =
+        resolved?.kind === "builtin"
+          ? resolved.pack.id
+          : (resolved?.theme.basePack ?? "kenfut-studio");
+      const explicitSurface =
+        resolved && resolved.kind !== "builtin"
+          ? resolved.theme.surface
+          : undefined;
+      if (explicitSurface !== undefined) {
+        return explicitSurface === "liquid"
           ? "liquid"
           : explicitSurface === "frosted"
             ? "frosted"
-            : "solid"
-        : basePackId === "liquid-glass"
-          ? "liquid"
-          : basePackId === "frosted-glass"
-            ? "frosted"
             : "solid";
-    let cancelled = false;
-    void invokeTauriWindowMaterial(target).then((applied) => {
-      if (cancelled || typeof document === "undefined") return;
-      if (applied === "liquid" || applied === "frosted") {
-        document.documentElement.dataset.kfNativeVibrancy = applied;
-      } else {
-        delete document.documentElement.dataset.kfNativeVibrancy;
       }
+      return basePackId === "liquid-glass"
+        ? "liquid"
+        : basePackId === "frosted-glass"
+          ? "frosted"
+          : "solid";
+    };
+
+    const sync = () => {
+      const target = resolveTarget();
+      if (target === lastTarget) return;
+      lastTarget = target;
+      void invokeTauriWindowMaterial(target).then((applied) => {
+        if (cancelled || typeof document === "undefined") return;
+        if (applied === "liquid" || applied === "frosted") {
+          document.documentElement.dataset.kfNativeVibrancy = applied;
+        } else {
+          delete document.documentElement.dataset.kfNativeVibrancy;
+        }
+      });
+    };
+
+    sync();
+    const mo = new MutationObserver(sync);
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-kf-pack", "data-kf-surface", "data-ui-theme"],
     });
     return () => {
       cancelled = true;
+      mo.disconnect();
     };
   }, [activeThemeId, customThemes]);
 

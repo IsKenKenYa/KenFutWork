@@ -146,46 +146,46 @@
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.93 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --success: oklch(0.60 0.15 145);
+    --background: var(--kf-bg, oklch(1 0 0));
+    --foreground: var(--kf-fg, oklch(0.145 0 0));
+    --card: var(--kf-card, oklch(1 0 0));
+    --card-foreground: var(--kf-fg, oklch(0.145 0 0));
+    --popover: var(--kf-popover, oklch(1 0 0));
+    --popover-foreground: var(--kf-fg, oklch(0.145 0 0));
+    --primary: var(--kf-primary, oklch(0.205 0 0));
+    --primary-foreground: var(--kf-primary-fg, oklch(0.985 0 0));
+    --secondary: var(--kf-bg-alt, oklch(0.97 0 0));
+    --secondary-foreground: var(--kf-fg, oklch(0.205 0 0));
+    --muted: var(--kf-bg-alt, oklch(0.97 0 0));
+    --muted-foreground: var(--kf-fg-muted, oklch(0.556 0 0));
+    --accent: var(--kf-accent, oklch(0.93 0 0));
+    --accent-foreground: var(--kf-accent-fg, oklch(0.205 0 0));
+    --destructive: var(--kf-destructive, oklch(0.577 0.245 27.325));
+    --success: var(--kf-success, oklch(0.60 0.15 145));
     --success-foreground: oklch(0.985 0 0);
-    --warning: oklch(0.75 0.15 85);
+    --warning: var(--kf-warning, oklch(0.75 0.15 85));
     --warning-foreground: oklch(0.985 0 0);
-    --info: oklch(0.65 0.1 250);
+    --info: var(--kf-info, oklch(0.65 0.1 250));
     --info-foreground: oklch(0.985 0 0);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.64 0 0);
-    --border-light: oklch(0.94 0 0);
-    --input-border: oklch(0.84 0 0);
+    --border: var(--kf-border, oklch(0.922 0 0));
+    --input: var(--kf-input, oklch(0.922 0 0));
+    --ring: var(--kf-focus-ring, oklch(0.64 0 0));
+    --border-light: var(--kf-border, oklch(0.94 0 0));
+    --input-border: var(--kf-input-border, oklch(0.84 0 0));
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --radius: var(--kf-radius-md, 0.625rem);
+    --sidebar: var(--kf-sidebar, oklch(0.985 0 0));
+    --sidebar-foreground: var(--kf-fg, oklch(0.145 0 0));
+    --sidebar-primary: var(--kf-primary, oklch(0.205 0 0));
+    --sidebar-primary-foreground: var(--kf-primary-fg, oklch(0.985 0 0));
+    --sidebar-accent: var(--kf-accent, oklch(0.97 0 0));
+    --sidebar-accent-foreground: var(--kf-accent-fg, oklch(0.205 0 0));
+    --sidebar-border: var(--kf-border, oklch(0.922 0 0));
+    --sidebar-ring: var(--kf-focus-ring, oklch(0.708 0 0));
     /**
      * 品牌色：与**当前应用图标**的蓝渐变一致（`docs/design/logo/GPT生成.png` →
      * `apps/desktop/src-tauri/icons/`，取色 #2e63fa → #214ada，这里用其浅端）。
@@ -209,49 +209,44 @@
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    /* 主按钮原来是近纯白实底，在深底上过曝刺眼。换成品牌浅岚实底 + 深色字，
-       既保持足够对比度，也让暗色主操作有品牌识别度，不再是一块白板。 */
-    --primary: oklch(0.78 0.09 260);
-    --primary-foreground: oklch(0.145 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    /* 图标与次要文字：0.708 在深底上偏灰，提到 0.76 让线性图标轮廓更清楚。 */
-    --muted-foreground: oklch(0.76 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --success: oklch(0.65 0.15 145);
+    --background: var(--kf-bg, oklch(0.145 0 0));
+    --foreground: var(--kf-fg, oklch(0.985 0 0));
+    --card: var(--kf-card, oklch(0.205 0 0));
+    --card-foreground: var(--kf-fg, oklch(0.985 0 0));
+    --popover: var(--kf-popover, oklch(0.205 0 0));
+    --popover-foreground: var(--kf-fg, oklch(0.985 0 0));
+    --primary: var(--kf-primary, oklch(0.78 0.09 260));
+    --primary-foreground: var(--kf-primary-fg, oklch(0.145 0 0));
+    --secondary: var(--kf-bg-alt, oklch(0.269 0 0));
+    --secondary-foreground: var(--kf-fg, oklch(0.985 0 0));
+    --muted: var(--kf-bg-alt, oklch(0.269 0 0));
+    --muted-foreground: var(--kf-fg-muted, oklch(0.76 0 0));
+    --accent: var(--kf-accent, oklch(0.269 0 0));
+    --accent-foreground: var(--kf-accent-fg, oklch(0.985 0 0));
+    --destructive: var(--kf-destructive, oklch(0.704 0.191 22.216));
+    --success: var(--kf-success, oklch(0.65 0.15 145));
     --success-foreground: oklch(0.145 0 0);
-    --warning: oklch(0.80 0.12 85);
+    --warning: var(--kf-warning, oklch(0.80 0.12 85));
     --warning-foreground: oklch(0.145 0 0);
-    --info: oklch(0.70 0.08 250);
+    --info: var(--kf-info, oklch(0.70 0.08 250));
     --info-foreground: oklch(0.145 0 0);
-    /* 深色边框/输入框边界原先 10%/15% 在 #0a0a0a 上只有约 1.3:1，控件轮廓读不出；
-       提到 16% 保装饰线轻量，输入类单独再提亮到 34% 达到 3:1。 */
-    --border: oklch(1 0 0 / 16%);
-    --input: oklch(1 0 0 / 22%);
-    /* 焦点环与 hover 也跟品牌色走，键盘导航在暗色下更容易定位。 */
-    --ring: oklch(0.72 0.1 260);
+    --border: var(--kf-border, oklch(1 0 0 / 16%));
+    --input: var(--kf-input, oklch(1 0 0 / 22%));
+    --input-border: var(--kf-input-border, oklch(1 0 0 / 34%));
+    --ring: var(--kf-focus-ring, oklch(0.72 0.1 260));
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 16%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --sidebar: var(--kf-sidebar, oklch(0.205 0 0));
+    --sidebar-foreground: var(--kf-fg, oklch(0.985 0 0));
+    --sidebar-primary: var(--kf-primary, oklch(0.488 0.243 264.376));
+    --sidebar-primary-foreground: var(--kf-primary-fg, oklch(0.985 0 0));
+    --sidebar-accent: var(--kf-accent, oklch(0.269 0 0));
+    --sidebar-accent-foreground: var(--kf-accent-fg, oklch(0.985 0 0));
+    --sidebar-border: var(--kf-border, oklch(1 0 0 / 16%));
+    --sidebar-ring: var(--kf-focus-ring, oklch(0.556 0 0));
     /* 品牌色浅色端 #575E96 在深底上过暗，深色模式换浅岚（与暗色字标同色） */
     --brand: #7ea2ff;
     --wordmark-gradient: linear-gradient(

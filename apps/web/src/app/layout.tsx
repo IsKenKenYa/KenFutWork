@@ -40,6 +40,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     >
       <head>
         <meta name="color-scheme" content="light dark" />
+        <meta name="theme-color" content="#f5f6f8" />
       </head>
       <body className="min-h-screen bg-background font-sans antialiased">
         {/* 首帧主题：先落主题类与底色，避免持久化深色实例刷新时闪白（见 lib/theme-bootstrap）。 */}

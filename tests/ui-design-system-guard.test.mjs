@@ -149,11 +149,16 @@ test("@kenfutwork/ui 严禁 transition-all 与全局禁用键盘焦点环", () =
     }
   }
 
-  const globalsCss = stripComments(
-    readFileSync(path.join(rootDir, "apps/web/src/app/globals.css"), "utf8"),
-  );
-  if (/outline\s*:\s*none\s*!important/iu.test(globalsCss)) {
-    focusViolations.push("apps/web/src/app/globals.css");
+  for (const appCssPath of [
+    "apps/web/src/app/globals.css",
+    "apps/web/src/app/code-shell.css",
+  ]) {
+    const appCss = stripComments(
+      readFileSync(path.join(rootDir, appCssPath), "utf8"),
+    );
+    if (/outline\s*:\s*none\s*!important/iu.test(appCss)) {
+      focusViolations.push(appCssPath);
+    }
   }
 
   assert.deepEqual(
