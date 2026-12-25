@@ -1376,20 +1376,27 @@ export function DataGridPanel({
             {canEdit ? " · 双击编辑" : ""}
           </div>
           <div className="flex items-center gap-2">
-            <select
-              aria-label="每页行数"
-              value={pageSize}
-              onChange={(e) => {
+            <Select
+              value={String(pageSize)}
+              onValueChange={(value) => {
                 setPage(1);
-                setPageSize(Number(e.target.value));
+                setPageSize(Number(value));
               }}
-              className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground"
             >
-              <option value={25}>25 行/页</option>
-              <option value={50}>50 行/页</option>
-              <option value={100}>100 行/页</option>
-              <option value={200}>200 行/页</option>
-            </select>
+              <SelectTrigger
+                size="sm"
+                aria-label="每页行数"
+                className="h-7 min-w-[92px] text-xs"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="z-[130]">
+                <SelectItem value="25">25 行/页</SelectItem>
+                <SelectItem value="50">50 行/页</SelectItem>
+                <SelectItem value="100">100 行/页</SelectItem>
+                <SelectItem value="200">200 行/页</SelectItem>
+              </SelectContent>
+            </Select>
             <button
               type="button"
               disabled={page <= 1 || isLoading}

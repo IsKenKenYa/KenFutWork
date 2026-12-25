@@ -747,26 +747,29 @@ export function RedisBrowserPanel({
               className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
             />
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <Select
                 value={newKeyType}
-                onChange={(e) =>
+                onValueChange={(value) =>
                   setNewKeyType(
-                    e.target.value as
-                      | "string"
-                      | "hash"
-                      | "list"
-                      | "set"
-                      | "zset",
+                    value as "string" | "hash" | "list" | "set" | "zset",
                   )
                 }
-                className="rounded border border-border bg-background px-2 py-1.5"
               >
-                <option value="string">string</option>
-                <option value="hash">hash (JSON 对象)</option>
-                <option value="list">list (JSON 数组)</option>
-                <option value="set">set (JSON 数组)</option>
-                <option value="zset">zset (member/score 数组)</option>
-              </select>
+                <SelectTrigger
+                  size="sm"
+                  aria-label="Redis 键类型"
+                  className="h-8 w-full text-xs"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="z-[130]">
+                  <SelectItem value="string">string</SelectItem>
+                  <SelectItem value="hash">hash (JSON 对象)</SelectItem>
+                  <SelectItem value="list">list (JSON 数组)</SelectItem>
+                  <SelectItem value="set">set (JSON 数组)</SelectItem>
+                  <SelectItem value="zset">zset (member/score 数组)</SelectItem>
+                </SelectContent>
+              </Select>
               <input
                 type="number"
                 value={newKeyTtl}

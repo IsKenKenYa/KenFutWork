@@ -35,7 +35,7 @@ vi.mock("../src/lib/server-api.js", () => ({
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 describe("设置 → 子智能体", () => {
@@ -155,7 +155,10 @@ describe("设置 → 子智能体", () => {
       });
     render(<SubagentsSection accessToken="tok" />);
     const modelSelect = await screen.findByLabelText("代码调研模型");
-    await userEvent.selectOptions(modelSelect, "inst-1:deepseek-flash");
+    await userEvent.click(modelSelect);
+    await userEvent.click(
+      await screen.findByRole("option", { name: /DeepSeek Flash/ }),
+    );
     expect(updateInstanceSettings).toHaveBeenNthCalledWith(1, "tok", {
       subagentModelOverrides: {
         reviewer: { model: "inst-2:gpt-6.2-sol", reasoningLevel: "high" },
@@ -163,7 +166,8 @@ describe("设置 → 子智能体", () => {
       },
     });
     const reasoningSelect = screen.getByLabelText("代码调研思考档位");
-    await userEvent.selectOptions(reasoningSelect, "low");
+    await userEvent.click(reasoningSelect);
+    await userEvent.click(await screen.findByRole("option", { name: "low" }));
     expect(updateInstanceSettings).toHaveBeenNthCalledWith(2, "tok", {
       subagentModelOverrides: {
         reviewer: { model: "inst-2:gpt-6.2-sol", reasoningLevel: "high" },
@@ -239,9 +243,9 @@ describe("设置 → 子智能体", () => {
     const exploreSelect = await screen.findByLabelText("代码调研模型");
     const reviewerSelect = screen.getByLabelText("代码审查模型");
 
-    const savingPromise = userEvent.selectOptions(
-      exploreSelect,
-      "inst-1:deepseek-flash",
+    await userEvent.click(exploreSelect);
+    const savingPromise = userEvent.click(
+      await screen.findByRole("option", { name: /DeepSeek Flash/ }),
     );
     await waitFor(() => {
       expect(exploreSelect).toBeDisabled();

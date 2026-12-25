@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import DesignSystemPage from "../src/app/design-system/page";
@@ -35,12 +41,46 @@ beforeAll(() => {
       disconnect() {}
     };
   }
+  if (typeof globalThis.IntersectionObserver === "undefined") {
+    globalThis.IntersectionObserver = class IntersectionObserver {
+      root = null;
+      rootMargin = "";
+      thresholds = [];
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+  }
+  if (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia !== "function"
+  ) {
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  }
   if (typeof Element !== "undefined") {
     if (typeof Element.prototype.setPointerCapture !== "function") {
       Element.prototype.setPointerCapture = () => {};
     }
     if (typeof Element.prototype.releasePointerCapture !== "function") {
       Element.prototype.releasePointerCapture = () => {};
+    }
+    if (typeof Element.prototype.getAnimations !== "function") {
+      Element.prototype.getAnimations = () => [];
+    }
+    if (typeof Element.prototype.scrollIntoView !== "function") {
+      Element.prototype.scrollIntoView = () => {};
     }
   }
 });
@@ -60,8 +100,20 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
     ).toBeTruthy();
     expect(screen.getByText("WCAG 对比度全部通过")).toBeTruthy();
 
-    // 默认 KenFut 工坊下，液态玻璃光学实验室尚未加载
+    // 默认 KenFut 工坊下，液态玻璃光学实验室尚未加载，但全部 22 组多主题原语均可交互
     expect(screen.getByText("按需加载 · 0 KB 首屏占用")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "演示多层搜索" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "折射与采样精度" })).toBeTruthy();
+    expect(
+      screen.getByText("22 组多主题基础原语已全部接入同一设计系统。"),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("tab", { name: "动效" }));
+    expect(
+      screen.getByText("液态玻璃下切换明暗模式可体验全屏光带扫屏转场。"),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "AlertDialog" }));
+    expect(screen.getByText("应用主题更改？")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "取消" }));
 
     // 切换瑞士网格风格包与深色模式，并验证同步到 documentElement 以便 Portal 浮层共享主题色
     await user.click(screen.getByRole("button", { name: /瑞士网格/ }));
@@ -166,7 +218,9 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
         screen.getByRole("button", { name: "导入 / 导出主题包" }),
       );
       await user.click(screen.getByRole("button", { name: "复制 JSON" }));
-      expect(screen.getByRole("alert").textContent).toContain("复制失败");
+      expect(
+        within(screen.getByRole("dialog")).getByRole("alert").textContent,
+      ).toContain("复制失败");
     } finally {
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,

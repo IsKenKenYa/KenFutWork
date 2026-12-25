@@ -30,6 +30,7 @@ import { useStore } from "zustand";
 import {
   Badge,
   Button,
+  Checkbox,
   Input,
   Select,
   SelectContent,
@@ -461,15 +462,20 @@ export function CanvasListView(props: CanvasListViewProps) {
             className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-primary/30 bg-primary/5 px-3 py-1.5 text-xs"
           >
             <div className="flex items-center gap-3">
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
+              <div className="inline-flex items-center gap-1.5">
+                <Checkbox
+                  id="canvas-list-select-all"
                   checked={allFilteredSelected}
-                  onChange={toggleSelectAllFiltered}
+                  onCheckedChange={toggleSelectAllFiltered}
                   aria-label="全选当前列表"
                 />
-                <span>已选 {validSelectedIds.length} 项</span>
-              </label>
+                <label
+                  htmlFor="canvas-list-select-all"
+                  className="cursor-pointer select-none"
+                >
+                  已选 {validSelectedIds.length} 项
+                </label>
+              </div>
               {batchResult ? (
                 <Badge
                   variant={batchResult.failed > 0 ? "warning" : "success"}

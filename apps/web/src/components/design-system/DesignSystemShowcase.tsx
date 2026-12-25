@@ -10,7 +10,20 @@ import {
   mergeAppearanceSettings,
 } from "@kenfutwork/shared";
 import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+  ActionButton,
   ActionIcon,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
   applyAppearanceToDocument,
   Badge,
   BUILTIN_STYLE_PACKS,
@@ -18,6 +31,7 @@ import {
   buildAgentThemePrompt,
   Checkbox,
   ConfirmDialog,
+  DateReel,
   Dialog,
   DialogBody,
   DialogContent,
@@ -32,6 +46,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  dispatchGlassToast,
   EmptyState,
   evaluateResolvedThemeContrast,
   exportThemePackJson,
@@ -39,6 +54,7 @@ import {
   findThemeById,
   GlassGroup,
   GlassGroupDivider,
+  GlassToasterHost,
   getBuiltinStylePack,
   Input,
   importThemePackJson,
@@ -47,16 +63,23 @@ import {
   Label,
   LiquidGlassSurfaceOverlay,
   Popover,
+  PopoverClose,
   PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
   PopoverTrigger,
   Progress,
   type ResolvedColorScheme,
+  registerLiquidGlassExtendedLoader,
   registerLiquidGlassLoader,
   resolveBuiltinStylePack,
   resolveCanvasThemeId,
+  SearchField,
   SegmentedControl,
   Select,
   SelectContent,
+  SelectField,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -70,8 +93,12 @@ import {
   SheetTitle,
   SheetTrigger,
   Skeleton,
+  Slider,
+  SlideToConfirm,
   Surface,
   Switch,
+  TabBar,
+  TabBarPanel,
   Table,
   TableBody,
   TableCaption,
@@ -88,6 +115,7 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
+  triggerPageSweep,
   useLiquidGlassRuntime,
   WallpaperBackdrop,
   WallpaperSelector,
@@ -122,6 +150,9 @@ import { copyTextToClipboard } from "../../lib/chat-menu";
 const LazyLiquidGlassLab = lazy(() => import("./LiquidGlassLab"));
 
 registerLiquidGlassLoader(() => import("@kenfutwork/ui/liquid-glass"));
+registerLiquidGlassExtendedLoader(
+  () => import("@kenfutwork/ui/liquid-glass-lab"),
+);
 
 type PreviewMode = "code" | "design" | "flow";
 
@@ -134,7 +165,19 @@ export function DesignSystemShowcase() {
   const [previewMode, setPreviewMode] = useState<PreviewMode>("code");
   const [dialogSize, setDialogSize] = useState<DialogSize | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [alertOpen, setAlertOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState("claude-sonnet-4");
+  const [selectedProvider, setSelectedProvider] = useState<string | null>(
+    "anthropic",
+  );
+  const [sliderDemoValue, setSliderDemoValue] = useState(64);
+  const [reelDateValue, setReelDateValue] = useState<string | null>(
+    "2026-12-25",
+  );
+  const [tabBarSection, setTabBarSection] = useState<
+    "overview" | "tokens" | "motion"
+  >("overview");
+  const [demoNotice, setDemoNotice] = useState<string | null>(null);
   const [autoFollowCanvas, setAutoFollowCanvas] = useState(true);
   const [strictContrast, setStrictContrast] = useState(true);
   const [providerUrl, setProviderUrl] = useState("https://api.example.test/v1");
@@ -364,6 +407,7 @@ export function DesignSystemShowcase() {
 
   return (
     <TooltipProvider>
+      <GlassToasterHost side="bottom" align="end" />
       <WallpaperBackdrop
         wallpaper={settings.wallpaper}
         scheme={scheme}
@@ -415,7 +459,13 @@ export function DesignSystemShowcase() {
                 ariaLabel="明暗模式"
                 size="sm"
                 value={scheme}
-                onValueChange={setScheme}
+                onValueChange={(nextScheme) => {
+                  if (nextScheme === scheme) return;
+                  void triggerPageSweep({
+                    from: "top",
+                    change: () => setScheme(nextScheme),
+                  });
+                }}
                 options={[
                   {
                     value: "light",
@@ -1223,6 +1273,9 @@ export function DesignSystemShowcase() {
                   <Badge variant="warning">待核验</Badge>
                   <Badge variant="destructive">已阻断</Badge>
                   <Badge variant="info">同步中</Badge>
+                  <Badge flow variant="info">
+                    New
+                  </Badge>
                   <Kbd>⌘</Kbd>
                   <Kbd>K</Kbd>
                 </div>
@@ -1276,6 +1329,256 @@ export function DesignSystemShowcase() {
                     </div>
                   </TabsContent>
                 </Tabs>
+              </Surface>
+
+              <Surface padding="md" className="grid gap-4">
+                <h3 className="text-sm font-semibold">
+                  异步动作、滑块、防误触与日期滚轮
+                </h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ActionButton
+                    pendingLabel="同步中"
+                    successLabel="已同步"
+                    resetAfter={2200}
+                    onAction={async () => {
+                      await new Promise((resolve) => setTimeout(resolve, 420));
+                    }}
+                  >
+                    同步主题包
+                  </ActionButton>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const dispatched = dispatchGlassToast({
+                        title: `当前主题：${activeThemeName}`,
+                        description: "多主题下自动适配对应通知外观",
+                        variant: "success",
+                        duration: 3000,
+                      });
+                      if (!dispatched) {
+                        setDemoNotice(`已发送通知：${activeThemeName}`);
+                      }
+                    }}
+                  >
+                    触发通知
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setAlertOpen(true)}
+                  >
+                    AlertDialog
+                  </Button>
+                  <Popover glassBehavior="morph">
+                    <PopoverTrigger asChild>
+                      <Button variant="outline" size="sm">
+                        Morph 浮层
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent>
+                      <PopoverHeader>
+                        <PopoverTitle>光学变形浮层</PopoverTitle>
+                        <PopoverDescription>
+                          由按钮本体展开，非玻璃主题保持标准浮层卡片。
+                        </PopoverDescription>
+                      </PopoverHeader>
+                      <div className="mt-3 flex justify-end">
+                        <PopoverClose>完成</PopoverClose>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                  <DropdownMenu glassBehavior="stretch">
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="sm">
+                        Stretch 菜单
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      <DropdownMenuItem onSelect={openExportDialog}>
+                        导出配置
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={openAgentThemeDialog}>
+                        生成主题指令
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+                {demoNotice ? (
+                  <p
+                    role="status"
+                    className="text-xs text-[var(--kf-fg-muted)]"
+                  >
+                    {demoNotice}
+                  </p>
+                ) : null}
+
+                <div className="grid gap-1.5">
+                  <div className="flex items-center justify-between text-xs text-[var(--kf-fg-muted)]">
+                    <span>折射与采样精度</span>
+                    <span className="font-mono tabular-nums">
+                      {sliderDemoValue}%
+                    </span>
+                  </div>
+                  <Slider
+                    aria-label="折射与采样精度"
+                    min={0}
+                    max={100}
+                    step={2}
+                    value={sliderDemoValue}
+                    onValueChange={setSliderDemoValue}
+                  />
+                </div>
+
+                <SlideToConfirm
+                  size="sm"
+                  pendingLabel="清理中"
+                  successLabel="已重置"
+                  resetAfter={2200}
+                  onConfirm={async () => {
+                    await new Promise((resolve) => setTimeout(resolve, 360));
+                  }}
+                >
+                  向右滑动重置演示状态
+                </SlideToConfirm>
+
+                <div className="grid gap-1.5">
+                  <div className="flex items-center justify-between text-xs text-[var(--kf-fg-muted)]">
+                    <span>计划发布日期（DateReel）</span>
+                    <span className="font-mono tabular-nums">
+                      {reelDateValue ?? "未选择"}
+                    </span>
+                  </div>
+                  <DateReel
+                    mode="date"
+                    aria-label="计划发布日期"
+                    value={reelDateValue}
+                    onValueChange={setReelDateValue}
+                  />
+                </div>
+              </Surface>
+
+              <Surface padding="md" className="grid gap-4">
+                <h3 className="text-sm font-semibold">
+                  多层搜索、分组选择、折叠面板与分区栏
+                </h3>
+                <SearchField
+                  label="演示多层搜索"
+                  placeholder="搜索风格包或快捷命令…"
+                  onAction={(item, layer) => {
+                    if (layer.value === "themes") {
+                      selectThemePack(item.value);
+                    } else if (item.value === "export") {
+                      openExportDialog();
+                    } else if (item.value === "agent") {
+                      openAgentThemeDialog();
+                    }
+                  }}
+                  layers={[
+                    {
+                      value: "themes",
+                      label: "风格包",
+                      icon: <SparklesIcon className="size-3.5" />,
+                      items: BUILTIN_STYLE_PACKS.map((pack) => ({
+                        value: pack.id,
+                        label: pack.name,
+                        description: pack.tagline,
+                      })),
+                    },
+                    {
+                      value: "actions",
+                      label: "快捷操作",
+                      icon: <WrenchIcon className="size-3.5" />,
+                      items: [
+                        {
+                          value: "export",
+                          label: "导出当前主题包 JSON",
+                          keywords: ["json", "export"],
+                        },
+                        {
+                          value: "agent",
+                          label: "用 Agent 生成变种主题",
+                          keywords: ["agent", "theme"],
+                        },
+                      ],
+                    },
+                  ]}
+                />
+
+                <SelectField
+                  label="可搜索分组选择器"
+                  placeholder="选择供应商"
+                  search="筛选供应商"
+                  value={selectedProvider}
+                  onValueChange={setSelectedProvider}
+                  options={[
+                    { value: "anthropic", label: "Anthropic", group: "国际" },
+                    { value: "openai", label: "OpenAI", group: "国际" },
+                    { value: "deepseek", label: "DeepSeek", group: "国产" },
+                    { value: "qwen", label: "通义千问", group: "国产" },
+                  ]}
+                />
+
+                <Accordion type="single" collapsible defaultValue="ds-q1">
+                  <AccordionItem value="ds-q1">
+                    <AccordionTrigger>
+                      如何保持多主题与液态玻璃兼容？
+                    </AccordionTrigger>
+                    <AccordionContent>
+                      全部控件经由 @kenfutwork/ui
+                      统一出口封装：非玻璃主题零开销使用语义令牌，液态玻璃主题按需加载原版
+                      WebGL2 光学组件。
+                    </AccordionContent>
+                  </AccordionItem>
+                  <AccordionItem value="ds-q2">
+                    <AccordionTrigger>
+                      如何自定义并分发主题包？
+                    </AccordionTrigger>
+                    <AccordionContent>
+                      可通过上方导出标准 JSON 或交由 Agent
+                      按分区规范生成变种，并直接导入生效。
+                    </AccordionContent>
+                  </AccordionItem>
+                </Accordion>
+
+                <TabBar
+                  aria-label="设计系统分区"
+                  value={tabBarSection}
+                  onValueChange={setTabBarSection}
+                  items={[
+                    {
+                      value: "overview",
+                      label: "总览",
+                      icon: <LayoutGridIcon className="size-4" />,
+                    },
+                    {
+                      value: "tokens",
+                      label: "令牌",
+                      icon: <SlidersHorizontalIcon className="size-4" />,
+                    },
+                    {
+                      value: "motion",
+                      label: "动效",
+                      icon: <SparklesIcon className="size-4" />,
+                    },
+                  ]}
+                >
+                  <TabBarPanel value="overview">
+                    <p className="text-xs text-[var(--kf-fg-muted)]">
+                      22 组多主题基础原语已全部接入同一设计系统。
+                    </p>
+                  </TabBarPanel>
+                  <TabBarPanel value="tokens">
+                    <p className="text-xs text-[var(--kf-fg-muted)]">
+                      所有色彩、圆角、阴影与密度均源自统一 CSS 变量。
+                    </p>
+                  </TabBarPanel>
+                  <TabBarPanel value="motion">
+                    <p className="text-xs text-[var(--kf-fg-muted)]">
+                      液态玻璃下切换明暗模式可体验全屏光带扫屏转场。
+                    </p>
+                  </TabBarPanel>
+                </TabBar>
               </Surface>
             </div>
           </section>
@@ -1574,6 +1877,23 @@ export function DesignSystemShowcase() {
           destructive
           onConfirm={() => setConfirmOpen(false)}
         />
+
+        <AlertDialog open={alertOpen} onOpenChange={setAlertOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>应用主题更改？</AlertDialogTitle>
+              <AlertDialogDescription>
+                所有弹窗与浮层将立即同步至当前风格包与色彩模式。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>取消</AlertDialogCancel>
+              <AlertDialogAction onClick={() => setAlertOpen(false)}>
+                应用
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </TooltipProvider>
   );

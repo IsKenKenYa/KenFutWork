@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HexColorPicker } from "react-colorful";
-
+import { Button, Input, Surface } from "@/components/ui";
 import { cn } from "../../lib/utils";
 
 interface ColorPickerPopoverProps {
@@ -90,20 +90,21 @@ export function ColorPickerPopover({
   if (!open) return null;
 
   return (
-    <div
+    <Surface
       ref={containerRef}
+      variant="elevated"
+      padding="sm"
       className={cn(
-        "absolute z-50 w-[260px] rounded-2xl border bg-popover p-3 shadow-lg",
-        "flex flex-col gap-2.5",
+        "absolute z-50 flex w-[260px] flex-col gap-2.5 rounded-2xl shadow-lg",
       )}
     >
       {/* Name input */}
-      <input
+      <Input
         type="text"
+        size="sm"
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder="颜色名称"
-        className="w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-sm outline-none focus:border-muted-foreground/60"
       />
 
       {/* Color picker */}
@@ -114,38 +115,31 @@ export function ColorPickerPopover({
       {/* Preview + hex input */}
       <div className="flex items-center gap-2">
         <div
-          className="h-8 w-8 shrink-0 rounded-lg border"
+          className="h-8 w-8 shrink-0 rounded-lg border border-border"
           style={{ backgroundColor: hex }}
         />
-        <div className="flex items-center gap-0.5 rounded-lg border px-2 py-1 text-sm flex-1">
+        <div className="flex flex-1 items-center gap-0.5 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] px-2 py-1 text-sm">
           <span className="text-muted-foreground">#</span>
           <input
             type="text"
+            aria-label="十六进制色值"
             value={hexInput}
             onChange={handleHexInputChange}
             maxLength={6}
-            className="w-full bg-transparent outline-none uppercase font-mono text-sm"
+            className="w-full bg-transparent font-mono text-sm uppercase outline-none"
           />
         </div>
       </div>
 
       {/* Actions */}
       <div className="flex justify-end gap-2 pt-1">
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={handleSave}
-          className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
-        >
+        <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+          取消
+        </Button>
+        <Button type="button" size="sm" onClick={handleSave}>
           {mode === "create" ? "添加" : "保存"}
-        </button>
+        </Button>
       </div>
-    </div>
+    </Surface>
   );
 }

@@ -30,6 +30,7 @@ import {
   Input,
   SegmentedControl,
   type SegmentedControlOption,
+  Slider,
   Surface,
 } from "@/components/ui";
 
@@ -956,15 +957,15 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
               {formatSeconds(playheadSec)} / {formatSeconds(previewDuration)}
             </span>
-            <input
-              type="range"
+            <Slider
               aria-label="播放进度"
+              size="sm"
               min={0}
               max={previewDuration > 0 ? previewDuration : 1}
               step={0.1}
               value={Math.min(Math.max(0, playheadSec), previewDuration || 1)}
               disabled={previewDuration <= 0}
-              onChange={(event) => handleSeek(Number(event.target.value))}
+              onValueChange={handleSeek}
               className="min-w-0 flex-1"
             />
           </div>
@@ -1077,7 +1078,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1.5">
                 <span className="text-muted-foreground">入点（秒）</span>
                 <Input
                   type="number"
@@ -1093,23 +1094,23 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   }
                   className="w-16 px-1.5 tabular-nums"
                 />
-                <input
-                  type="range"
+                <Slider
                   aria-label="片段入点"
+                  size="sm"
                   min={0}
                   max={Math.max(0, selectedClip.endSec - MIN_CLIP_DURATION)}
                   step={0.5}
                   value={selectedClip.startSec}
-                  onChange={(event) =>
+                  onValueChange={(next) =>
                     updateClipRange(selectedClip.id, {
-                      startSec: Number(event.target.value),
+                      startSec: next,
                     })
                   }
                   className="w-20"
                 />
-              </label>
+              </div>
 
-              <label className="inline-flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1.5">
                 <span className="text-muted-foreground">出点（秒）</span>
                 <Input
                   type="number"
@@ -1130,21 +1131,21 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   }
                   className="w-16 px-1.5 tabular-nums"
                 />
-                <input
-                  type="range"
+                <Slider
                   aria-label="片段出点"
+                  size="sm"
                   min={selectedClip.startSec + MIN_CLIP_DURATION}
                   max={sliderMaxEnd}
                   step={0.5}
                   value={selectedClip.endSec}
-                  onChange={(event) =>
+                  onValueChange={(next) =>
                     updateClipRange(selectedClip.id, {
-                      endSec: Number(event.target.value),
+                      endSec: next,
                     })
                   }
                   className="w-20"
                 />
-              </label>
+              </div>
             </div>
 
             <div className="flex items-center gap-1">

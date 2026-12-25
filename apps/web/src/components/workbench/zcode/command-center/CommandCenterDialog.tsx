@@ -1,5 +1,23 @@
 /* eslint-disable max-lines -- 聚合命令、任务、文件三类搜索结果，后续可按 result section 拆分。 */
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  SearchField,
+  type SearchFieldItem,
+  type SearchFieldLayer,
+  useLiquidGlassExtendedRuntime,
+  useLiquidGlassRuntime,
+} from "@kenfutwork/ui";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { unpackWorkspaceFileEntries } from "@zcode/shared/workspaceFileEntriesCodec";
 import { fetchWorkspaceFileEntriesPacked } from "@zui/workspace-file-search/fetchWorkspaceFileEntries.js";
 import { Command as CommandPrimitive } from "cmdk";
@@ -27,6 +45,7 @@ import { cn } from "@zui/components/lib/utils.js";
 import { toast } from "@zui/components/ui/toast.js";
 import { useGlobalTaskList } from "@zui/hooks/useGlobalTaskList.js";
 import { useServices } from "@zui/hooks/useServices.js";
+import { useBaseWorkspaceServices } from "@zui/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@zui/lib/fileDisplay.js";
 import { formatTaskRelativeTime } from "@zui/lib/taskListItemPresentation.js";
@@ -428,8 +447,16 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
   onOpenCodeViewer: (source: CodeViewerSource) => void;
 }) {
   const { fileService } = useServices();
+  const baseServices = useBaseWorkspaceServices();
   const { intl } = useZCodeIntl();
+  const liquidGlass = useLiquidGlassRuntime();
+  const liquidGlassExtended = useLiquidGlassExtendedRuntime(open && liquidGlass.active);
   const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
+  const glassOverlayRef = useRef<HTMLDivElement | null>(null);
+  const glassQueryRef = useRef("");
+  const glassLayerRef = useRef<string | null>(null);
+  const glassWorkspaceFilesRef = useRef<WorkspaceFileEntry[] | null>(null);
+  const glassTaskLookupRef = useRef<Map<string, TaskSearchResultRow>>(new Map());
   const [rawQuery, setRawQuery] = useState("");
   const [manualScope, setManualScope] = useState<CommandCenterSearchScope>("all");
   const [expandedSections, setExpandedSections] = useState<Set<CommandCenterSectionId>>(
@@ -560,7 +587,22 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
     setWorkspaceFilesError(null);
     setWorkspaceFilesLoading(false);
     setLoadedWorkspaceKey(null);
+    glassWorkspaceFilesRef.current = null;
   }, [workspaceKey]);
+
+  const glassSearchReady = Boolean(liquidGlassExtended.kit?.GlassSearch);
+
+  useEffect(() => {
+    if (!open || !liquidGlass.active) {
+      glassQueryRef.current = "";
+      glassLayerRef.current = null;
+      return;
+    }
+    const rafId = requestAnimationFrame(() => {
+      glassOverlayRef.current?.querySelector<HTMLInputElement>('[role="combobox"]')?.focus();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [glassSearchReady, liquidGlass.active, open]);
 
   useEffect(() => {
     if (!searchFiles || loadedWorkspaceKey === workspaceKey) {
@@ -598,20 +640,21 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
   }, [fileService, loadedWorkspaceKey, searchFiles, workspaceAbsPath, workspaceKey]);
 
   const rememberSearch = useCallback(
-    (scope: CommandCenterSearchScope = activeScope) => {
-      if (!hasSearchQuery) {
+    (scope: CommandCenterSearchScope = activeScope, queryOverride?: string) => {
+      const effectiveQuery = (queryOverride ?? searchQuery).trim();
+      if (!effectiveQuery) {
         return;
       }
 
       setHistoryEntries(
         pushCommandCenterSearchHistory({
           workspaceKey,
-          query: searchQuery,
+          query: effectiveQuery,
           scope,
         }),
       );
     },
-    [activeScope, hasSearchQuery, searchQuery, workspaceKey],
+    [activeScope, searchQuery, workspaceKey],
   );
 
   const closeDialog = useCallback(() => {
@@ -619,8 +662,8 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
   }, [onOpenChange]);
 
   const runCommand = useCallback(
-    (command: QuickPickCommand) => {
-      rememberSearch("commands");
+    (command: QuickPickCommand, queryOverride?: string) => {
+      rememberSearch("commands", queryOverride);
       closeDialog();
       void Promise.resolve(command.run()).catch((error) => {
         logger.error("[CommandCenter] 命令执行失败", {
@@ -641,13 +684,14 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
   );
 
   const selectTask = useCallback(
-    (row: TaskSearchResultRow) => {
-      rememberSearch("conversations");
+    (row: TaskSearchResultRow, queryOverride?: string) => {
+      const effectiveQuery = (queryOverride ?? searchQuery).trim();
+      rememberSearch("conversations", effectiveQuery);
       onSearchResultHighlightRequest?.({
         taskId: row.task.taskId,
         workspacePath: row.task.workspacePath,
         workspaceIdentity: row.task.workspaceIdentity,
-        query: searchQuery,
+        query: effectiveQuery,
         snippet: row.searchSnippet?.trim() || row.task.searchSnippet?.trim() || undefined,
         snippetIndex: row.snippetIndex,
       });
@@ -658,8 +702,8 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
   );
 
   const selectFile = useCallback(
-    (entry: WorkspaceFileEntry) => {
-      rememberSearch("files");
+    (entry: WorkspaceFileEntry, queryOverride?: string) => {
+      rememberSearch("files", queryOverride);
       onOpenCodeViewer({
         type: "file",
         title: entry.name,
@@ -976,6 +1020,234 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
         );
     }
   };
+
+  const glassSearchLayers = useMemo<SearchFieldLayer[]>(() => {
+    if (!open || !liquidGlass.active) {
+      return [];
+    }
+    const untitled = intl.formatMessage({ id: "taskList.untitled" });
+    const commandItems: SearchFieldItem[] = effectiveCommands.map((command) => {
+      const Icon = QUICK_PICK_ICON_BY_KIND[command.icon];
+      return {
+        value: command.id,
+        label: intl.formatMessage({ id: command.titleId }),
+        ...(command.shortcut ? { description: command.shortcut } : {}),
+        ...(command.keywords.length > 0 ? { keywords: command.keywords } : {}),
+        ...(command.disabled ? { disabled: true } : {}),
+        icon: <Icon className="size-3.5" />,
+      };
+    });
+    const recentTaskItems: SearchFieldItem[] = recentTaskRows.slice(0, 12).map((task) => {
+      const taskKey = `${task.workspaceIdentity?.trim() || task.workspacePath}:${task.taskId}`;
+      return {
+        value: taskKey,
+        label: getTaskTitle(task, untitled),
+        description: formatTaskRelativeTime(task.updatedAt, intl),
+        icon: <MessageSquareIcon className="size-3.5" />,
+      };
+    });
+    const recentFileItems: SearchFieldItem[] = recentChangeRows.slice(0, 12).map((file) => {
+      const relativePath = toWorkspaceRelativePath(workspaceAbsPath, file.path);
+      return {
+        value: file.path,
+        label: getPathLeaf(relativePath) || relativePath,
+        description: `${relativePath} (+${file.added} -${file.removed})`,
+        icon: <FileIcon className="size-3.5" />,
+      };
+    });
+    const workspaceScopes = effectiveWorkspaceTabs.map((tab) => ({
+      workspacePath: tab.workspacePath,
+      ...(tab.workspaceIdentity ? { workspaceIdentity: tab.workspaceIdentity } : {}),
+    }));
+
+    return [
+      {
+        value: "commands",
+        label: intl.formatMessage({ id: "commandCenter.scope.commands" }),
+        icon: <RocketIcon className="size-3.5" />,
+        items: commandItems,
+      },
+      {
+        value: "conversations",
+        label: intl.formatMessage({ id: "commandCenter.scope.conversations" }),
+        icon: <MessagesSquareIcon className="size-3.5" />,
+        items: recentTaskItems,
+        search: async (query, signal) => {
+          const controller = baseServices.windowControllerService;
+          if (!controller || workspaceScopes.length === 0) {
+            return [];
+          }
+          const result = await controller.listTaskList({
+            kind: "active",
+            workspaceScopes,
+            sortBy: "updated",
+            search: query,
+            limit: 30,
+          });
+          if (signal.aborted) {
+            return [];
+          }
+          const rows = buildTaskResultRows({ tasks: result.items, query });
+          const nextLookup = new Map<string, TaskSearchResultRow>();
+          const items: SearchFieldItem[] = [];
+          for (const row of rows) {
+            // 与 recentTaskItems 使用同一任务键去重，避免最近任务在搜索结果中重复出现。
+            const taskKey = `${row.task.workspaceIdentity?.trim() || row.task.workspacePath}:${row.task.taskId}`;
+            if (nextLookup.has(taskKey)) continue;
+            nextLookup.set(taskKey, row);
+            const workspaceLabel =
+              workspaceLabelByKey.get(
+                row.task.workspaceIdentity?.trim() || row.task.workspacePath,
+              ) ?? row.task.workspacePath;
+            items.push({
+              value: taskKey,
+              label: getTaskTitle(row.task, untitled),
+              description: row.searchSnippet?.trim() || workspaceLabel,
+              icon: <MessageSquareIcon className="size-3.5" />,
+            });
+          }
+          glassTaskLookupRef.current = nextLookup;
+          return items;
+        },
+      },
+      {
+        value: "files",
+        label: intl.formatMessage({ id: "commandCenter.scope.files" }),
+        icon: <FileIcon className="size-3.5" />,
+        items: recentFileItems,
+        search: async (query, signal) => {
+          let entries = glassWorkspaceFilesRef.current;
+          if (!entries) {
+            const packed = await fetchWorkspaceFileEntriesPacked(fileService, workspaceAbsPath);
+            if (signal.aborted) {
+              return [];
+            }
+            entries = unpackWorkspaceFileEntries(packed, workspaceAbsPath);
+            glassWorkspaceFilesRef.current = entries;
+          }
+          return filterWorkspaceFileEntries(entries, query)
+            .slice(0, 30)
+            .map((entry) => ({
+              value: entry.path,
+              label: entry.name,
+              description: getWorkspaceFileDirectory(entry) || entry.relativePath,
+              icon: <FileIcon className="size-3.5" />,
+            }));
+        },
+      },
+    ];
+  }, [
+    baseServices.windowControllerService,
+    effectiveCommands,
+    effectiveWorkspaceTabs,
+    fileService,
+    intl,
+    liquidGlass.active,
+    open,
+    recentChangeRows,
+    recentTaskRows,
+    workspaceAbsPath,
+    workspaceLabelByKey,
+  ]);
+
+  const handleGlassSearchAction = useCallback(
+    (item: SearchFieldItem, layer: SearchFieldLayer) => {
+      const currentQuery = glassQueryRef.current.trim();
+      if (layer.value === "commands") {
+        const matched = effectiveCommands.find((command) => command.id === item.value);
+        if (matched) {
+          runCommand(matched, currentQuery);
+        }
+        return;
+      }
+      if (layer.value === "conversations") {
+        const matchedRow = glassTaskLookupRef.current.get(item.value);
+        if (matchedRow) {
+          selectTask(matchedRow, currentQuery);
+          return;
+        }
+        const matchedRecent = recentTaskRows.find(
+          (task) =>
+            `${task.workspaceIdentity?.trim() || task.workspacePath}:${task.taskId}` ===
+            item.value,
+        );
+        if (matchedRecent) {
+          if (currentQuery) {
+            selectTask({ key: item.value, task: matchedRecent }, currentQuery);
+          } else {
+            selectRecentTask(matchedRecent);
+          }
+        }
+        return;
+      }
+      if (layer.value === "files") {
+        const matchedChange = recentChangeRows.find((file) => file.path === item.value);
+        if (matchedChange && !currentQuery) {
+          selectRecentChange(matchedChange);
+          return;
+        }
+        selectFile(
+          {
+            name: getPathLeaf(item.value) || item.label,
+            path: item.value,
+            relativePath: toWorkspaceRelativePath(workspaceAbsPath, item.value),
+            type: "file",
+          },
+          currentQuery,
+        );
+      }
+    },
+    [
+      effectiveCommands,
+      recentChangeRows,
+      recentTaskRows,
+      runCommand,
+      selectFile,
+      selectRecentChange,
+      selectRecentTask,
+      selectTask,
+      workspaceAbsPath,
+    ],
+  );
+
+  if (liquidGlass.active) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          ref={glassOverlayRef}
+          disableGlass
+          showCloseButton={false}
+          aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            if (glassQueryRef.current.trim().length > 0 || glassLayerRef.current !== null) {
+              event.preventDefault();
+            }
+          }}
+          className="top-[14vh] w-full max-w-xl translate-y-0 overflow-visible border-0 bg-transparent p-0 shadow-none ring-0 sm:max-w-xl"
+        >
+          <DialogTitle className="sr-only">
+            {intl.formatMessage({ id: "quickPick.title" })}
+          </DialogTitle>
+          <SearchField
+            arrive
+            tempo="quick"
+            label={intl.formatMessage({ id: "quickPick.title" })}
+            placeholder={intl.formatMessage({ id: "commandCenter.placeholder" })}
+            empty={intl.formatMessage({ id: "commandCenter.noResults" })}
+            layers={glassSearchLayers}
+            onQueryChange={(nextQuery) => {
+              glassQueryRef.current = nextQuery;
+            }}
+            onLayerChange={(nextLayer) => {
+              glassLayerRef.current = nextLayer;
+            }}
+            onAction={handleGlassSearchAction}
+            className="w-full max-w-none"
+          />
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <CommandDialog

@@ -5,6 +5,7 @@
  * 调用方式：`import { toast } from "@zui/components/ui/toast.js"; toast("message");`
  */
 
+import { dismissGlassToast, dispatchGlassToast } from "@kenfutwork/ui";
 import { cn } from "@zui/components/lib/utils.js";
 import { Info, TriangleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -78,8 +79,65 @@ let updateToastItem: ((id: number, patch: ToastUpdate) => void) | null = null;
 const pendingToastIds = new Set<number>();
 const pendingToastUpdates = new Map<number, ToastUpdate>();
 const dismissedBeforeMountToastIds = new Set<number>();
+const glassToastRecords = new Map<
+  number,
+  { glassId: string; item: ToastItem }
+>();
+const glassToastByDedupeKey = new Map<string, number>();
 const DEFAULT_TOAST_DURATION_MS = 3000;
 const TOAST_TRANSITION_DURATION_MS = 200;
+
+function mapToastVariantToGlass(
+  variant: ToastVariant | undefined,
+): "default" | "info" | "warning" {
+  if (variant === "warning") return "warning";
+  if (variant === "info" || variant === "update") return "info";
+  return "default";
+}
+
+function dispatchToGlassToaster(item: ToastItem): string | null {
+  if (item.anchorId) return null;
+  if (item.dedupeKey) {
+    const prevNumericId = glassToastByDedupeKey.get(item.dedupeKey);
+    if (prevNumericId !== undefined && prevNumericId !== item.id) {
+      const prevRecord = glassToastRecords.get(prevNumericId);
+      if (prevRecord) {
+        dismissGlassToast(prevRecord.glassId);
+        glassToastRecords.delete(prevNumericId);
+      }
+      glassToastByDedupeKey.delete(item.dedupeKey);
+    }
+  }
+  const lines = item.message.split("\n");
+  const title = lines[0] ?? item.message;
+  const description =
+    lines.length > 1 ? lines.slice(1).join("\n") : undefined;
+  const normalizedDuration =
+    !Number.isFinite(item.durationMs) || item.durationMs <= 0
+      ? Number.POSITIVE_INFINITY
+      : item.durationMs;
+  const glassId = dispatchGlassToast({
+    title,
+    ...(description ? { description } : {}),
+    variant: mapToastVariantToGlass(item.variant),
+    duration: normalizedDuration,
+    ...(item.actionLabel && item.onAction
+      ? {
+          action: {
+            label: item.actionLabel,
+            onAction: item.onAction,
+          },
+        }
+      : {}),
+  });
+  if (glassId) {
+    glassToastRecords.set(item.id, { glassId, item });
+    if (item.dedupeKey) {
+      glassToastByDedupeKey.set(item.dedupeKey, item.id);
+    }
+  }
+  return glassId;
+}
 
 function ensureHost() {
   if (addToast) {
@@ -467,12 +525,25 @@ export function ToastMessageView({
   );
 }
 
-export function toast(message: string, options?: ToastOptions): number {
+function enqueueStandardToast(item: ToastItem): void {
   ensureHost();
   // ensureHost 是同步的，但 addToast 在下一帧 React 渲染后才可用
   // 用 requestAnimationFrame 保证 container 已挂载
+  pendingToastIds.add(item.id);
+  const tryAdd = () => {
+    if (addToast) {
+      const pendingUpdate = pendingToastUpdates.get(item.id);
+      pendingToastUpdates.delete(item.id);
+      addToast(pendingUpdate ? { ...item, ...pendingUpdate } : item);
+    } else {
+      requestAnimationFrame(tryAdd);
+    }
+  };
+  tryAdd();
+}
+
+export function toast(message: string, options?: ToastOptions): number {
   const id = nextId++;
-  pendingToastIds.add(id);
   const durationMs = options?.durationMs ?? DEFAULT_TOAST_DURATION_MS;
   const position = options?.position ?? "top-center";
   const variant = options?.variant ?? "default";
@@ -482,35 +553,48 @@ export function toast(message: string, options?: ToastOptions): number {
   const dismissLabel = options?.dismissLabel;
   const anchorId = options?.anchorId;
   const dedupeKey = options?.dedupeKey;
-  const tryAdd = () => {
-    if (addToast) {
-      const item: ToastItem = {
-        id,
-        message,
-        durationMs,
-        position,
-        variant,
-        actionLabel,
-        onAction,
-        dismissible,
-        dismissLabel,
-        anchorId,
-        dedupeKey,
-      };
-      const pendingUpdate = pendingToastUpdates.get(id);
-      pendingToastUpdates.delete(id);
-      addToast(pendingUpdate ? { ...item, ...pendingUpdate } : item);
-    } else {
-      requestAnimationFrame(tryAdd);
-    }
+  const item: ToastItem = {
+    id,
+    message,
+    durationMs,
+    position,
+    variant,
+    actionLabel,
+    onAction,
+    dismissible,
+    dismissLabel,
+    anchorId,
+    dedupeKey,
   };
+  // 液态玻璃主题激活且非锚定提示时，委托全局挂载的上游原版 GlassToaster。
+  if (dispatchToGlassToaster(item) !== null) {
+    return id;
+  }
 
-  tryAdd();
+  enqueueStandardToast(item);
   return id;
 }
 
 /** 更新已有 Toast，适合把同一长耗时操作的阶段变化收敛到一个提示中。 */
 export function updateToast(id: number, patch: ToastUpdate): void {
+  const glassRecord = glassToastRecords.get(id);
+  if (glassRecord) {
+    dismissGlassToast(glassRecord.glassId);
+    glassToastRecords.delete(id);
+    if (
+      glassRecord.item.dedupeKey &&
+      glassToastByDedupeKey.get(glassRecord.item.dedupeKey) === id
+    ) {
+      glassToastByDedupeKey.delete(glassRecord.item.dedupeKey);
+    }
+    const updatedItem: ToastItem = { ...glassRecord.item, ...patch };
+    if (dispatchToGlassToaster(updatedItem) !== null) {
+      return;
+    }
+    // 若已切出液态玻璃主题或新增 anchorId，把更新后的通知转投常规宿主，避免丢失。
+    enqueueStandardToast(updatedItem);
+    return;
+  }
   if (pendingToastIds.has(id)) {
     pendingToastUpdates.set(id, {
       ...(pendingToastUpdates.get(id) ?? {}),
@@ -522,6 +606,18 @@ export function updateToast(id: number, patch: ToastUpdate): void {
 }
 
 export function dismissToast(id: number): void {
+  const glassRecord = glassToastRecords.get(id);
+  if (glassRecord) {
+    dismissGlassToast(glassRecord.glassId);
+    glassToastRecords.delete(id);
+    if (
+      glassRecord.item.dedupeKey &&
+      glassToastByDedupeKey.get(glassRecord.item.dedupeKey) === id
+    ) {
+      glassToastByDedupeKey.delete(glassRecord.item.dedupeKey);
+    }
+    return;
+  }
   if (pendingToastIds.has(id)) {
     pendingToastUpdates.delete(id);
     dismissedBeforeMountToastIds.add(id);
