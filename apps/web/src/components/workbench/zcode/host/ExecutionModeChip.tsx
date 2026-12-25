@@ -300,7 +300,7 @@ export function ExecutionModeChip({
   const current = modes.find((entry) => entry.id === mode);
   const ModeIcon = executionModeIcons[mode] ?? WorkflowIcon;
   return (
-    <DropdownMenu>
+    <DropdownMenu glassBehavior="grow">
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"

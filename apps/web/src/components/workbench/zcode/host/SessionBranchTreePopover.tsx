@@ -1,3 +1,4 @@
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
 import { Input } from "@zui/components/ui/input.js";
@@ -51,6 +52,7 @@ export function SessionBranchTreePopover({
   onBranchSwitched,
   className,
 }: SessionBranchTreePopoverProps) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const [open, setOpen] = useState(false);
   const [tree, setTree] = useState<SessionBranchTree | null>(null);
   const [loading, setLoading] = useState(false);
@@ -176,7 +178,7 @@ export function SessionBranchTreePopover({
     : (syncedGitBranch ?? "main");
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover glassBehavior="morph" open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -216,8 +218,12 @@ export function SessionBranchTreePopover({
       <PopoverContent
         align={align}
         side="bottom"
-        sideOffset={6}
-        className="w-64 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
+        {...(!liquidGlassActive ? { sideOffset: 6 } : {})}
+        className={
+          liquidGlassActive
+            ? "w-64! p-2!"
+            : "w-64 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
+        }
       >
         <div className="flex items-center justify-between gap-2 px-2 py-1">
           <div className="flex min-w-0 items-center gap-1.5">

@@ -1,7 +1,17 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { CheckIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui";
 import { useAgentModel } from "@/hooks/use-agent-model";
 import { fetchModels } from "@/lib/server-api";
 
@@ -15,9 +25,6 @@ type ModelOption = {
 // Sparkle icon SVG path from design spec
 const SPARKLE_ICON_PATH =
   "M7.314 1.451a5.527 5.527 0 0 0 5.519 5.242v.614a5.527 5.527 0 0 0-5.519 5.242l-.007.284h-.614l-.007-.284a5.527 5.527 0 0 0-5.519-5.242v-.614a5.527 5.527 0 0 0 5.519-5.242l.007-.284h.614zm4.31 8.125c.042.835.733 1.5 1.58 1.5v.176c-.847 0-1.538.664-1.58 1.5l-.002.081h-.176l-.002-.081a1.58 1.58 0 0 0-1.579-1.5v-.176c.846 0 1.537-.665 1.58-1.5l.001-.08h.176zM7 4.204A6.6 6.6 0 0 1 4.205 7 6.6 6.6 0 0 1 7 9.795 6.6 6.6 0 0 1 9.794 7 6.6 6.6 0 0 1 7 4.204";
-
-const CHECK_PATH =
-  "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 1 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0";
 
 const KNOWN_PROVIDERS = new Set([
   "openai",
@@ -58,10 +65,7 @@ function ProviderLogo({ provider }: { provider: string }) {
 
 export function AgentModelSelector({ compact }: { compact?: boolean } = {}) {
   const { model, setModel } = useAgentModel();
-  const [open, setOpen] = useState(false);
   const [models, setModels] = useState<ModelOption[]>([]);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
 
   // Fetch available models（带凭证时并入 BYOK 实例目录；失败回退匿名目录）
   useEffect(() => {
@@ -76,182 +80,72 @@ export function AgentModelSelector({ compact }: { compact?: boolean } = {}) {
     void load();
   }, []);
 
-  // Close on outside click
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (
-        popoverRef.current &&
-        !popoverRef.current.contains(e.target as Node) &&
-        btnRef.current &&
-        !btnRef.current.contains(e.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [open]);
-
   const isActive = model !== null;
   const selectedModel = models.find((m) => m.id === model);
   const displayLabel = selectedModel ? selectedModel.name : "自动";
-
-  // Auto-positioning popover (above or below based on available space)
-  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
-  useLayoutEffect(() => {
-    if (!open || !btnRef.current) return;
-    const rect = btnRef.current.getBoundingClientRect();
-    const popoverHeight = 360;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openAbove = spaceBelow < popoverHeight && rect.top > spaceBelow;
-
-    if (openAbove) {
-      setPopoverStyle({
-        position: "fixed",
-        bottom: window.innerHeight - rect.top + 8,
-        left: rect.left,
-        zIndex: 9999,
-      });
-    } else {
-      setPopoverStyle({
-        position: "fixed",
-        top: rect.bottom + 8,
-        left: rect.left,
-        zIndex: 9999,
-      });
-    }
-  }, [open]);
-
-  // Deduplicate provider list from actual models
   const providers = [...new Set(models.map((m) => m.provider))];
 
   return (
-    <>
-      <button
-        ref={btnRef}
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className={`flex items-center justify-center gap-1 box-border rounded-full border-[0.5px] cursor-pointer font-inter transition-[border-color,background-color] duration-100 ease-in-out ${
-          compact ? "h-8 px-2.5" : "h-8 px-3"
-        } ${
-          isActive
-            ? "border-accent bg-accent/10 text-foreground hover:bg-accent/20 active:bg-accent/30"
-            : "border-border text-foreground hover:bg-muted"
-        } bg-transparent`}
-      >
-        <svg
-          aria-hidden="true"
-          xmlns="http://www.w3.org/2000/svg"
-          width="14"
-          height="14"
-          fill="none"
-          viewBox="0 0 14 14"
-          className="[&_path]:fill-current"
+    <DropdownMenu glassBehavior="grow">
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={`rounded-full font-inter ${
+            compact ? "h-8 px-2.5 text-[11px]" : "h-8 px-3 text-xs"
+          } ${isActive ? "border-accent bg-accent/10" : ""}`}
         >
-          <path fill="currentColor" d={SPARKLE_ICON_PATH} />
-        </svg>
-        <span className={compact ? "text-[11px]" : "text-xs"}>
-          {displayLabel}
-        </span>
-      </button>
-      {open &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            ref={popoverRef}
-            style={popoverStyle}
-            className="w-56 rounded-xl border border-border bg-popover p-2 shadow-lg"
+          <svg
+            aria-hidden="true"
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            fill="none"
+            viewBox="0 0 14 14"
+            className="[&_path]:fill-current"
           >
-            <div className="mb-2 px-2 text-xs font-medium text-muted-foreground">
-              模型
-            </div>
-            {/* Auto option */}
-            <button
-              type="button"
-              onClick={() => {
-                setModel(null);
-                setOpen(false);
-              }}
-              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors ${
-                !isActive
-                  ? "bg-accent/10 text-accent-foreground"
-                  : "hover:bg-muted"
-              }`}
-            >
-              <span className="flex-1 text-left">自动（工作区默认）</span>
-              {!isActive && (
-                <svg
-                  aria-hidden="true"
-                  className="h-3 w-3 text-accent-foreground"
-                  viewBox="0 0 16 16"
-                  fill="currentColor"
-                >
-                  <path d={CHECK_PATH} />
-                </svg>
-              )}
-            </button>
-            {/* Group by provider */}
-            {providers.map((provider) => {
-              const providerModels = models.filter(
-                (m) => m.provider === provider,
-              );
-              if (providerModels.length === 0) return null;
-              return (
-                <div key={provider} className="mt-2">
-                  <div className="flex items-center gap-1.5 px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
-                    <ProviderLogo provider={provider} />
-                    {provider === "openai"
-                      ? "OpenAI"
-                      : provider === "google"
-                        ? "Google"
-                        : KNOWN_PROVIDERS.has(provider)
-                          ? provider
-                          : "我的供应商"}
-                  </div>
-                  {providerModels.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        setModel(m.id);
-                        setOpen(false);
-                      }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors ${
-                        model === m.id
-                          ? "bg-accent/10 text-accent-foreground"
-                          : "hover:bg-muted"
-                      }`}
-                    >
-                      <span className="flex-1 text-left">{m.name}</span>
-                      {model === m.id && (
-                        <svg
-                          aria-hidden="true"
-                          className="h-3 w-3 text-accent-foreground"
-                          viewBox="0 0 16 16"
-                          fill="currentColor"
-                        >
-                          <path d={CHECK_PATH} />
-                        </svg>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              );
-            })}
-          </div>,
-          document.body,
-        )}
-    </>
+            <path fill="currentColor" d={SPARKLE_ICON_PATH} />
+          </svg>
+          <span>{displayLabel}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56">
+        <DropdownMenuLabel>模型</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => setModel(null)}>
+          <span className="flex-1 text-left">自动（工作区默认）</span>
+          {!isActive ? <CheckIcon className="size-3.5 shrink-0" /> : null}
+        </DropdownMenuItem>
+        {providers.map((provider) => {
+          const providerModels = models.filter((m) => m.provider === provider);
+          if (providerModels.length === 0) return null;
+          return (
+            <DropdownMenuGroup key={provider}>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="flex items-center gap-1.5 uppercase tracking-wider">
+                <ProviderLogo provider={provider} />
+                <span>
+                  {provider === "openai"
+                    ? "OpenAI"
+                    : provider === "google"
+                      ? "Google"
+                      : KNOWN_PROVIDERS.has(provider)
+                        ? provider
+                        : "我的供应商"}
+                </span>
+              </DropdownMenuLabel>
+              {providerModels.map((m) => (
+                <DropdownMenuItem key={m.id} onSelect={() => setModel(m.id)}>
+                  <span className="flex-1 truncate text-left">{m.name}</span>
+                  {model === m.id ? (
+                    <CheckIcon className="size-3.5 shrink-0" />
+                  ) : null}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

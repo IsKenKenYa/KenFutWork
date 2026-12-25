@@ -20,7 +20,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button, GlassGroup, useLiquidGlassRuntime } from "@/components/ui";
+import {
+  Button,
+  ButtonGroup,
+  ButtonGroupItem,
+  GlassGroup,
+  useLiquidGlassRuntime,
+} from "@/components/ui";
 import { PluginPanelButtons } from "@/lib/plugin-panels";
 import { useWebSocket } from "../hooks/use-websocket";
 import {
@@ -789,27 +795,35 @@ export function CanvasWorkspaceEditor({
               </Button>
             )}
           />
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            data-testid="sync-folder-canvases"
-            disabled={syncingFolder}
-            onClick={() => void handleSyncFolderCanvases()}
-            title="扫描项目 .kenfutwork/canvases 目录并同步新画布"
-            aria-label="扫描本地画布"
+          <ButtonGroup
+            size="sm"
+            aria-label="同步本地画布"
             className={
               liquidGlassActive
-                ? "size-9 shrink-0 rounded-full text-foreground"
-                : "size-8 shrink-0 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-muted-foreground shadow-[var(--kfc-shadow-float)] hover:bg-accent hover:text-foreground"
+                ? "h-9 shrink-0"
+                : "h-8 shrink-0 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0 text-muted-foreground shadow-[var(--kfc-shadow-float)]"
             }
           >
-            <FolderSync
+            <ButtonGroupItem
+              reveal="扫描本地画布"
+              data-testid="sync-folder-canvases"
+              disabled={syncingFolder}
+              onClick={() => void handleSyncFolderCanvases()}
+              title="扫描项目 .kenfutwork/canvases 目录并同步新画布"
+              aria-label="扫描本地画布"
               className={
-                syncingFolder ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"
+                liquidGlassActive
+                  ? "h-7 min-w-7 text-foreground"
+                  : "size-8 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
               }
-            />
-          </Button>
+            >
+              <FolderSync
+                className={
+                  syncingFolder ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"
+                }
+              />
+            </ButtonGroupItem>
+          </ButtonGroup>
           {folderSyncFeedback && (
             <span
               role="status"

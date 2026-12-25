@@ -350,7 +350,7 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
               <GlassPopoverContent>
                 <GlassPopoverTitle>原版液态浮层</GlassPopoverTitle>
                 <GlassPopoverDescription>
-                  浮层直接从触发按钮融展而出，不覆盖上游光学常数。
+                  按钮融展 · 原版光学常数
                 </GlassPopoverDescription>
                 <div className="mt-3 flex justify-end">
                   <GlassPopoverClose variant="solid">关闭</GlassPopoverClose>
@@ -369,8 +369,7 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
               <GlassDialogContent>
                 <GlassDialogTitle>应用液态玻璃主题？</GlassDialogTitle>
                 <GlassDialogDescription>
-                  所有桌面端与浏览器窗口均使用同一套原版 React 液态玻璃组件，无
-                  WebGL2 时自动呈现纯 CSS 磨砂外观。
+                  统一 React 液态玻璃组件 · 自动磨砂
                 </GlassDialogDescription>
                 <GlassDialogFooter>
                   <GlassDialogClose>取消</GlassDialogClose>
@@ -392,7 +391,7 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
               />
               <GlassCheckbox
                 label="底图连续动态折射"
-                description="关闭后静止底图仅在变更时重绘，零空转开销"
+                description="关闭后静止底图仅变更时重绘"
                 theme={scheme}
                 checked={liveBackdrop}
                 onChange={setLiveBackdrop}

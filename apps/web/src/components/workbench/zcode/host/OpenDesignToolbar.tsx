@@ -261,7 +261,7 @@ export function OpenDesignToolbar({
       >
         <FolderInput className="size-3" />
       </ToolbarIconButton>
-      <DropdownMenu modal={false}>
+      <DropdownMenu glassBehavior="stretch" modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
@@ -275,34 +275,41 @@ export function OpenDesignToolbar({
             <History className="size-3" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-h-72 overflow-auto">
-          <DropdownMenuItem onSelect={() => onSelectVersion(null)}>
-            <span className="flex-1">当前版本</span>
-            {activeVersionId === null ? <Check className="size-3.5" /> : null}
-          </DropdownMenuItem>
-          {versionsLoading ? (
-            <DropdownMenuItem disabled>读取中…</DropdownMenuItem>
-          ) : (versions ?? []).length === 0 ? (
-            <DropdownMenuItem disabled>没有历史版本</DropdownMenuItem>
-          ) : (
-            (versions ?? []).map((version) => (
-              <DropdownMenuItem
-                key={version.id}
-                onSelect={() => onSelectVersion(version.id)}
-              >
-                <span className="flex-1">
-                  V{version.version} · {formatVersionTime(version.createdAt)}
-                </span>
-                {activeVersionId === version.id ? (
-                  <Check className="size-3.5" />
-                ) : null}
-              </DropdownMenuItem>
-            ))
-          )}
+        <DropdownMenuContent align="end">
+          <div className="max-h-72 overflow-y-auto">
+            <DropdownMenuItem onSelect={() => onSelectVersion(null)}>
+              <span className="flex-1">当前版本</span>
+              {activeVersionId === null ? <Check className="size-3.5" /> : null}
+            </DropdownMenuItem>
+            {versionsLoading ? (
+              <DropdownMenuItem disabled>读取中…</DropdownMenuItem>
+            ) : (versions ?? []).length === 0 ? (
+              <DropdownMenuItem disabled>没有历史版本</DropdownMenuItem>
+            ) : (
+              (versions ?? []).map((version) => (
+                <DropdownMenuItem
+                  key={version.id}
+                  onSelect={() => onSelectVersion(version.id)}
+                >
+                  <span className="flex-1">
+                    V{version.version} · {formatVersionTime(version.createdAt)}
+                  </span>
+                  {activeVersionId === version.id ? (
+                    <Check className="size-3.5" />
+                  ) : null}
+                </DropdownMenuItem>
+              ))
+            )}
+          </div>
         </DropdownMenuContent>
       </DropdownMenu>
       {/* 下载与分享合并成一个菜单（用户口径） */}
-      <DropdownMenu modal={false} open={shareMenuOpen} onOpenChange={onShare}>
+      <DropdownMenu
+        glassBehavior="stretch"
+        modal={false}
+        open={shareMenuOpen}
+        onOpenChange={onShare}
+      >
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
@@ -366,7 +373,7 @@ export function OpenDesignToolbar({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <DropdownMenu modal={false}>
+      <DropdownMenu glassBehavior="stretch" modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
@@ -433,7 +440,7 @@ export function OpenDesignToolbar({
             <House className="size-3" />
           </ToolbarIconButton>
         ) : null}
-        <DropdownMenu modal={false}>
+        <DropdownMenu glassBehavior="stretch" modal={false}>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
@@ -519,7 +526,7 @@ export function OpenDesignToolbar({
         </div>
         {markdownMode ? null : (
           <>
-            <DropdownMenu modal={false}>
+            <DropdownMenu glassBehavior="stretch" modal={false}>
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"

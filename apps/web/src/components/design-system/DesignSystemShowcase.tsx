@@ -28,6 +28,9 @@ import {
   Badge,
   BUILTIN_STYLE_PACKS,
   Button,
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
   buildAgentThemePrompt,
   Checkbox,
   ConfirmDialog,
@@ -52,8 +55,6 @@ import {
   exportThemePackJson,
   FormField,
   findThemeById,
-  GlassGroup,
-  GlassGroupDivider,
   GlassToasterHost,
   getBuiltinStylePack,
   Input,
@@ -121,10 +122,12 @@ import {
   WallpaperSelector,
 } from "@kenfutwork/ui";
 import {
+  ArrowLeftIcon,
   ArrowUpIcon,
   BoxesIcon,
   CheckIcon,
   ChevronDownIcon,
+  ClockIcon,
   CopyIcon,
   DownloadIcon,
   FolderIcon,
@@ -479,10 +482,8 @@ export function DesignSystemShowcase() {
                   },
                 ]}
               />
-              <GlassGroup aria-label="快捷操作">
-                <Button
-                  variant="outline"
-                  size="sm"
+              <ButtonGroup size="sm" aria-label="快捷操作">
+                <ButtonGroupItem
                   onClick={() => {
                     setSettings(DEFAULT_APPEARANCE_SETTINGS);
                     setScheme("light");
@@ -492,12 +493,12 @@ export function DesignSystemShowcase() {
                 >
                   <RotateCcwIcon aria-hidden="true" className="size-3.5" />
                   重置默认
-                </Button>
-                <GlassGroupDivider />
-                <Button variant="outline" size="sm" asChild>
+                </ButtonGroupItem>
+                <ButtonGroupSeparator />
+                <ButtonGroupItem asChild>
                   <Link href="/workbench">返回工作台</Link>
-                </Button>
-              </GlassGroup>
+                </ButtonGroupItem>
+              </ButtonGroup>
             </nav>
           </div>
         </header>
@@ -1074,6 +1075,66 @@ export function DesignSystemShowcase() {
                     <TooltipContent>统一标准高度与等宽描边</TooltipContent>
                   </Tooltip>
                 </div>
+                <Separator />
+                <div className="grid gap-2">
+                  <span className="text-xs font-medium text-[var(--kf-fg-muted)]">
+                    嵌套按钮组（相邻融合、图标展开与连体菜单）
+                  </span>
+                  <ButtonGroup
+                    size="sm"
+                    aria-label="嵌套液态按钮组示例"
+                    className="flex-wrap"
+                  >
+                    <ButtonGroup size="sm">
+                      <ButtonGroupItem
+                        reveal="返回"
+                        onClick={() => setDemoNotice("触发嵌套按钮组：返回")}
+                      >
+                        <ArrowLeftIcon aria-hidden="true" />
+                      </ButtonGroupItem>
+                    </ButtonGroup>
+                    <ButtonGroup size="sm">
+                      <ButtonGroupItem
+                        onClick={() => setDemoNotice("触发嵌套按钮组：归档")}
+                      >
+                        归档
+                      </ButtonGroupItem>
+                      <ButtonGroupSeparator />
+                      <ButtonGroupItem
+                        onClick={() => setDemoNotice("触发嵌套按钮组：标记")}
+                      >
+                        标记
+                      </ButtonGroupItem>
+                    </ButtonGroup>
+                    <ButtonGroup size="sm">
+                      <ButtonGroupItem
+                        reveal="稍后提醒"
+                        onClick={() =>
+                          setDemoNotice("触发嵌套按钮组：稍后提醒")
+                        }
+                      >
+                        <ClockIcon aria-hidden="true" />
+                      </ButtonGroupItem>
+                    </ButtonGroup>
+                    <DropdownMenu glassBehavior="stretch">
+                      <ButtonGroup size="sm">
+                        <DropdownMenuTrigger asChild>
+                          <ButtonGroupItem aria-label="更多按钮组操作">
+                            <MoreHorizontalIcon aria-hidden="true" />
+                          </ButtonGroupItem>
+                        </DropdownMenuTrigger>
+                      </ButtonGroup>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={openExportDialog}>
+                          导出主题包 JSON
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={openAgentThemeDialog}>
+                          从 Agent 生成变种
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </ButtonGroup>
+                </div>
               </Surface>
 
               <Surface padding="md" className="grid gap-4">
@@ -1380,7 +1441,7 @@ export function DesignSystemShowcase() {
                       <PopoverHeader>
                         <PopoverTitle>光学变形浮层</PopoverTitle>
                         <PopoverDescription>
-                          由按钮本体展开，非玻璃主题保持标准浮层卡片。
+                          按钮融展 · 多主题适配
                         </PopoverDescription>
                       </PopoverHeader>
                       <div className="mt-3 flex justify-end">
@@ -1525,9 +1586,7 @@ export function DesignSystemShowcase() {
                       如何保持多主题与液态玻璃兼容？
                     </AccordionTrigger>
                     <AccordionContent>
-                      全部控件经由 @kenfutwork/ui
-                      统一出口封装：非玻璃主题零开销使用语义令牌，液态玻璃主题按需加载原版
-                      WebGL2 光学组件。
+                      统一组件出口 · 按需加载 WebGL2
                     </AccordionContent>
                   </AccordionItem>
                   <AccordionItem value="ds-q2">
@@ -1535,8 +1594,7 @@ export function DesignSystemShowcase() {
                       如何自定义并分发主题包？
                     </AccordionTrigger>
                     <AccordionContent>
-                      可通过上方导出标准 JSON 或交由 Agent
-                      按分区规范生成变种，并直接导入生效。
+                      标准 JSON 导出 · Agent 生成变种
                     </AccordionContent>
                   </AccordionItem>
                 </Accordion>
@@ -1565,17 +1623,17 @@ export function DesignSystemShowcase() {
                 >
                   <TabBarPanel value="overview">
                     <p className="text-xs text-[var(--kf-fg-muted)]">
-                      22 组多主题基础原语已全部接入同一设计系统。
+                      22 组多主题基础原语
                     </p>
                   </TabBarPanel>
                   <TabBarPanel value="tokens">
                     <p className="text-xs text-[var(--kf-fg-muted)]">
-                      所有色彩、圆角、阴影与密度均源自统一 CSS 变量。
+                      统一语义 CSS 令牌变量
                     </p>
                   </TabBarPanel>
                   <TabBarPanel value="motion">
                     <p className="text-xs text-[var(--kf-fg-muted)]">
-                      液态玻璃下切换明暗模式可体验全屏光带扫屏转场。
+                      明暗切换光带扫屏转场
                     </p>
                   </TabBarPanel>
                 </TabBar>
@@ -1883,7 +1941,7 @@ export function DesignSystemShowcase() {
             <AlertDialogHeader>
               <AlertDialogTitle>应用主题更改？</AlertDialogTitle>
               <AlertDialogDescription>
-                所有弹窗与浮层将立即同步至当前风格包与色彩模式。
+                弹窗与浮层即时同步当前主题
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

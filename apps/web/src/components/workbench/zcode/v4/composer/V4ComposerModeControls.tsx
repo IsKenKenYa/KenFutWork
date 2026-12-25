@@ -1,6 +1,7 @@
 // 已修改（KenFutWork）：切换权限档时同步会话/草稿的审批模式，并在初始化与退出规划时与当前权限档保持一致；
 // 本机智能体插件启用时，在同一面板右侧并列展示第三列「智能体」，不再在输入工具条单独占位。
 import type { RegisteredHarnessProviderSummary } from "@kenfutwork/shared";
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_V4_COMPOSER_INPUT,
@@ -94,6 +95,7 @@ function V4ComposerModeSwitchImpl({
   onSelectAgentRef?: ((agentRef: string) => void) | undefined;
   onRequestNewChatWithAgent?: ((agentRef: string) => void) | undefined;
 }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const { intl } = useZCodeIntl();
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
   const { tier, save } = usePermissionTier();
@@ -335,6 +337,7 @@ function V4ComposerModeSwitchImpl({
   return (
     <div className="flex min-w-0 items-center gap-1">
       <DropdownMenu
+        glassBehavior="grow"
         open={activeConfigPicker === "mode"}
         onOpenChange={(open) => onConfigPickerOpenChange("mode", open)}
       >
@@ -382,7 +385,11 @@ function V4ComposerModeSwitchImpl({
         <DropdownMenuContent
           side="top"
           sideOffset={4}
-          className="w-auto max-w-[min(32rem,calc(100vw-2rem))]"
+          className={
+            liquidGlassActive
+              ? "w-auto max-w-[min(42rem,calc(100vw-2rem))]"
+              : "w-auto max-w-[min(32rem,calc(100vw-2rem))]"
+          }
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!isCoarseTouchDevice())
@@ -395,7 +402,7 @@ function V4ComposerModeSwitchImpl({
         >
           {/* 并列面板：左列执行方式、中列权限，智能体团队插件启用时右侧并列第三列智能体（超出时独立滚动）。 */}
           <div className="flex items-stretch gap-1 p-1">
-            <div className="w-28 shrink-0">
+            <div className={liquidGlassActive ? "w-36 shrink-0" : "w-28 shrink-0"}>
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 执行方式
               </div>
@@ -411,7 +418,12 @@ function V4ComposerModeSwitchImpl({
                       key={mode.id}
                       value={mode.id}
                       disabled={disabled}
-                      className="min-h-9 pl-2 pr-7"
+                      className={cn(
+                        "min-h-9",
+                        liquidGlassActive
+                          ? "h-9! gap-1.5! px-2.5! text-sm! [&>span:last-child]:pl-2!"
+                          : "pl-2 pr-7",
+                      )}
                     >
                       <ModeIcon className="size-4 shrink-0" />
                       <span className="truncate">{mode.label}</span>
@@ -424,7 +436,7 @@ function V4ComposerModeSwitchImpl({
               className="my-1 w-px self-stretch bg-border"
               aria-hidden="true"
             />
-            <div className="w-36 shrink-0">
+            <div className={liquidGlassActive ? "w-44 shrink-0" : "w-36 shrink-0"}>
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 权限
               </div>
@@ -442,7 +454,12 @@ function V4ComposerModeSwitchImpl({
                       key={entry.value}
                       value={entry.value}
                       disabled={disabled || tierSaving}
-                      className="min-h-9 items-center pl-2 pr-7"
+                      className={cn(
+                        "min-h-9 items-center",
+                        liquidGlassActive
+                          ? "h-9! gap-1.5! px-2.5! text-sm! [&>span:last-child]:pl-2!"
+                          : "pl-2 pr-7",
+                      )}
                     >
                       <TierIcon className="size-4 shrink-0" />
                       <span className="truncate">{entry.label}</span>
@@ -457,7 +474,13 @@ function V4ComposerModeSwitchImpl({
                   className="my-1 w-px self-stretch bg-border"
                   aria-hidden="true"
                 />
-                <div className="flex w-48 shrink-0 flex-col">
+                <div
+                  className={
+                    liquidGlassActive
+                      ? "flex w-56 shrink-0 flex-col"
+                      : "flex w-48 shrink-0 flex-col"
+                  }
+                >
                   <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                     智能体
                   </div>
@@ -478,7 +501,15 @@ function V4ComposerModeSwitchImpl({
                             key={ref}
                             value={ref}
                             disabled={disabled || agentSaving}
-                            className="min-h-9 pl-2 pr-7"
+                            closeOnClick={
+                              !(hasMessages && ref !== effectiveAgentRef)
+                            }
+                            className={cn(
+                              "min-h-9",
+                              liquidGlassActive
+                                ? "h-9! gap-1.5! px-2.5! text-sm! [&>span:last-child]:pl-2!"
+                                : "pl-2 pr-7",
+                            )}
                             onSelect={(event) => {
                               if (hasMessages && ref !== effectiveAgentRef) {
                                 event.preventDefault();

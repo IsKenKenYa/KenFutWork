@@ -1118,7 +1118,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {showTaskViewFilter ? (
-              <DropdownMenu>
+              <DropdownMenu glassBehavior="grow">
                 <ControlHintTooltip
                   title={intl.formatMessage({
                     id: "workspaceSidebar.taskViewOptions",

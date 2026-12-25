@@ -4,7 +4,12 @@ import type { CanvasNode, CanvasStoreApi } from "@kenfut/canvas";
 import { Eye, EyeOff, FolderOpen, Layers, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Button, GlassGroup, useLiquidGlassRuntime } from "@/components/ui";
+import {
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
+  useLiquidGlassRuntime,
+} from "@/components/ui";
 import {
   CanvasFilesPanel,
   type CanvasFilesPanelProps,
@@ -131,63 +136,58 @@ export function CanvasInspector({
   };
 
   const triggerBar = (
-    <GlassGroup
+    <ButtonGroup
+      size="sm"
       aria-label="画布检查器"
       className={
         liquidGlassActive
-          ? "h-9 shrink-0 gap-0.5 px-1"
+          ? "h-9 shrink-0"
           : "h-8 shrink-0 gap-0.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
       }
     >
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="图层"
+      <ButtonGroupItem
+        reveal="图层"
         aria-pressed={tab === "layers"}
         aria-controls="canvas-inspector"
         className={
           liquidGlassActive
-            ? "size-7 rounded-full text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--kf-selected)] aria-pressed:text-foreground"
-            : "size-7 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+            ? "h-7 min-w-7 text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--kf-selected)] aria-pressed:text-foreground"
+            : "size-7 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-0 text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
         }
         onClick={() => toggleTab("layers")}
       >
         <Layers className="size-4" />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="素材"
+      </ButtonGroupItem>
+      <ButtonGroupItem
+        reveal="素材"
         aria-pressed={tab === "files"}
         aria-controls="canvas-inspector"
         className={
           liquidGlassActive
-            ? "size-7 rounded-full text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--kf-selected)] aria-pressed:text-foreground"
-            : "size-7 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+            ? "h-7 min-w-7 text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--kf-selected)] aria-pressed:text-foreground"
+            : "size-7 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-0 text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
         }
         onClick={() => toggleTab("files")}
       >
         <FolderOpen className="size-4" />
-      </Button>
-      {tab && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="收起"
-          className={
-            liquidGlassActive
-              ? "size-7 rounded-full text-muted-foreground hover:text-foreground"
-              : "size-7 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] text-muted-foreground hover:bg-accent hover:text-foreground"
-          }
-          onClick={() => setTab(null)}
-        >
-          <X className="size-4" />
-        </Button>
-      )}
-    </GlassGroup>
+      </ButtonGroupItem>
+      {tab ? (
+        <>
+          <ButtonGroupSeparator />
+          <ButtonGroupItem
+            reveal="收起"
+            className={
+              liquidGlassActive
+                ? "h-7 min-w-7 text-muted-foreground hover:text-foreground"
+                : "size-7 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
+            }
+            onClick={() => setTab(null)}
+          >
+            <X className="size-4" />
+          </ButtonGroupItem>
+        </>
+      ) : null}
+    </ButtonGroup>
   );
 
   return (

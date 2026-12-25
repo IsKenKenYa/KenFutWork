@@ -549,7 +549,11 @@ export function WorkspaceHeaderTitleSection({
       </h1>
       <div className="flex min-w-0 shrink-0 items-center gap-1">
         {!isDraftNewTask ? (
-          <DropdownMenu open={taskMenuOpen} onOpenChange={setTaskMenuOpen}>
+          <DropdownMenu
+            glassBehavior="grow"
+            open={taskMenuOpen}
+            onOpenChange={setTaskMenuOpen}
+          >
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"

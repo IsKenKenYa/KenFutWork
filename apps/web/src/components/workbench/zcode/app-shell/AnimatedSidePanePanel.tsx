@@ -823,7 +823,11 @@ export function AnimatedSidePanePanel({
   );
 
   const addTabMenu = (
-    <DropdownMenu open={isAddMenuOpen} onOpenChange={setIsAddMenuOpen}>
+    <DropdownMenu
+      glassBehavior="stretch"
+      open={isAddMenuOpen}
+      onOpenChange={setIsAddMenuOpen}
+    >
       <DropdownMenuTrigger asChild>
         <Button
           type="button"

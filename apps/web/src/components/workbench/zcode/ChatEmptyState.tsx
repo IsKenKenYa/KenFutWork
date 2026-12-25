@@ -263,7 +263,7 @@ export function ChatEmptyWorkspacePreviewMenu({
       : Folder;
 
   return (
-    <DropdownMenu>
+    <DropdownMenu glassBehavior="grow">
       <div
         className={cn(
           "group/workspace-chip relative flex min-w-0 items-center rounded-full hover:bg-surface-hover focus-within:bg-surface-hover",

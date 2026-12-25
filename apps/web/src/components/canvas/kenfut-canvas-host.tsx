@@ -35,8 +35,9 @@ import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import {
   Badge,
-  Button,
-  GlassGroup,
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
   LiquidGlassSurfaceOverlay,
   SegmentedControl,
   type SegmentedControlOption,
@@ -614,18 +615,16 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
                 "h-8 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)] [&_[data-slot=segmented-control-item]]:h-7 [&_[data-slot=segmented-control-item]]:rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]",
             })}
       />
-      <GlassGroup
+      <ButtonGroup
+        size="sm"
         aria-label="画布工具面板"
         className={
           liquidGlassActive
-            ? "h-9 shrink-0 gap-0.5 px-1"
+            ? "h-9 shrink-0"
             : "h-8 shrink-0 gap-0.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
         }
       >
-        <Button
-          type="button"
-          size="sm"
-          variant={assetLibraryOpen ? "default" : "ghost"}
+        <ButtonGroupItem
           aria-pressed={assetLibraryOpen}
           data-testid="toggle-asset-library"
           onClick={() =>
@@ -641,8 +640,8 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           className={
             assetLibraryOpen
               ? liquidGlassActive
-                ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium"
-                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
+                ? "h-7 shrink-0 gap-1.5 rounded-full bg-[var(--kf-primary)] px-2.5 text-xs font-medium text-[var(--kf-primary-fg)]"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
               : liquidGlassActive
                 ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                 : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -661,11 +660,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           >
             {mediaAssetCount}
           </Badge>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={storyboardOpen ? "default" : "ghost"}
+        </ButtonGroupItem>
+        <ButtonGroupSeparator />
+        <ButtonGroupItem
           aria-pressed={storyboardOpen}
           data-testid="toggle-storyboard-studio"
           onClick={() =>
@@ -681,8 +678,8 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           className={
             storyboardOpen
               ? liquidGlassActive
-                ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium"
-                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
+                ? "h-7 shrink-0 gap-1.5 rounded-full bg-[var(--kf-primary)] px-2.5 text-xs font-medium text-[var(--kf-primary-fg)]"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
               : liquidGlassActive
                 ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                 : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -690,11 +687,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         >
           <Clapperboard className="h-3.5 w-3.5" />
           <span>分镜工坊</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={styleLockOpen ? "default" : "ghost"}
+        </ButtonGroupItem>
+        <ButtonGroupSeparator />
+        <ButtonGroupItem
           aria-pressed={styleLockOpen}
           data-testid="toggle-style-lock"
           onClick={() =>
@@ -710,8 +705,8 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           className={
             styleLockOpen
               ? liquidGlassActive
-                ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium"
-                : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
+                ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-full bg-[var(--kf-primary)] px-2.5 text-xs font-medium text-[var(--kf-primary-fg)]"
+                : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
               : liquidGlassActive
                 ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                 : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -729,8 +724,8 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
               <span className="sr-only">已锁定</span>
             </>
           )}
-        </Button>
-      </GlassGroup>
+        </ButtonGroupItem>
+      </ButtonGroup>
     </>
   );
 

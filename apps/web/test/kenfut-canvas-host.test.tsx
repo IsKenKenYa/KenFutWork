@@ -3923,7 +3923,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       const viewSwitch = within(portalSlot).getByRole("tablist", {
         name: "工作区视图切换",
       });
-      const toolsGroup = within(portalSlot).getByRole("group", {
+      const toolsGroup = within(portalSlot).getByRole("toolbar", {
         name: "画布工具面板",
       });
       expect(viewSwitch.hasAttribute("data-glass-host")).toBe(true);
