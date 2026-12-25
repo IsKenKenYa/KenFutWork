@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   createDemoCanvasDocument,
@@ -281,5 +281,103 @@ describe("左侧工具栏", () => {
       "data-surface",
       "frosted",
     );
+  });
+
+  it("节点选择器不再渲染系统原生 select，支持独立主题化浮层、键盘导航与宿主 renderSelect 注入", () => {
+    const { registry, store } = setup();
+    const textNode = store
+      .getState()
+      .document.nodes.find((n) => n.type === "text");
+    if (!textNode) throw new Error("demo 文档缺少 text 节点");
+
+    const { container, rerender } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          theme="riso"
+          renderGlassChrome={(opts) => (
+            <span
+              data-testid="select-glass-layer"
+              data-surface={opts?.surface ?? "frosted"}
+            />
+          )}
+        />
+      </div>,
+    );
+
+    act(() => {
+      store.getState().setFocusedNode(textNode.id);
+    });
+
+    // 禁止出现系统原生 <select>
+    expect(container.querySelector("select")).toBeNull();
+    const trigger = screen.getByRole("combobox", { name: "文本类型" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    // 键盘展开并按 ArrowDown + Enter 切换到 Markdown；期间按 Delete 不得误删当前选中节点
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const listbox = screen.getByRole("listbox", { name: "文本类型" });
+    expect(listbox).toHaveAttribute("data-kfc-theme", "riso");
+    expect(listbox).toHaveAttribute("data-glass-host", "");
+    expect(within(listbox).getByTestId("select-glass-layer")).toHaveAttribute(
+      "data-surface",
+      "frosted",
+    );
+
+    fireEvent.keyDown(trigger, { key: "Delete" });
+    expect(
+      store.getState().document.nodes.some((n) => n.id === textNode.id),
+    ).toBe(true);
+
+    // 展开态点击关联 <label> 应干净收起而不会立刻重开
+    const fieldLabel = container.querySelector<HTMLLabelElement>(
+      `label[for="${trigger.id}"]`,
+    );
+    expect(fieldLabel).not.toBeNull();
+    if (fieldLabel) {
+      fireEvent.pointerDown(fieldLabel);
+      fireEvent.click(fieldLabel);
+    }
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(
+      store.getState().document.nodes.find((n) => n.id === textNode.id)?.data
+        .params?.textType,
+    ).toBe("markdown");
+
+    // 宿主注入 renderSelect 时直接委托宿主选择器
+    const hostSelectSpy = vi.fn();
+    rerender(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          theme="riso"
+          renderSelect={(selectProps) => (
+            <button
+              type="button"
+              data-testid="host-injected-select"
+              onClick={() => {
+                hostSelectSpy(selectProps.value);
+                selectProps.onValueChange("script");
+              }}
+            >
+              {selectProps.ariaLabel}:{selectProps.value}
+            </button>
+          )}
+        />
+      </div>,
+    );
+    fireEvent.click(screen.getByTestId("host-injected-select"));
+    expect(hostSelectSpy).toHaveBeenCalledWith("markdown");
+    expect(
+      store.getState().document.nodes.find((n) => n.id === textNode.id)?.data
+        .params?.textType,
+    ).toBe("script");
   });
 });

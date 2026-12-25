@@ -7,6 +7,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
+import {
+  CanvasSelect,
+  type CanvasSelectOption,
+} from "../components/CanvasSelect.js";
 import type { ImageMaskEditorSavePayload } from "../components/ImageMaskEditor.js";
 import { LazyImageMaskEditor } from "../components/LazyImageMaskEditor.js";
 import type {
@@ -24,6 +28,13 @@ import { runNodeGeneration } from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
 import { NodeShell, ParamSection } from "./NodeShell.js";
+
+const IMAGE_NODE_ASPECT_OPTIONS: readonly CanvasSelectOption[] = [
+  { value: "1:1", label: "1:1" },
+  { value: "16:9", label: "16:9" },
+  { value: "9:16", label: "9:16" },
+  { value: "4:3", label: "4:3" },
+];
 
 export const imageNodeDefinition: NodeTypeDefinition = {
   type: "image",
@@ -455,21 +466,18 @@ export const ImageNode = memo(function ImageNode(props: NodeProps) {
                       updateParam({ modelId: nextModel })
                     }
                   />
-                  <label className="kfc-field">
-                    <span>比例</span>
-                    <select
-                      className="kfc-select"
+                  <div className="kfc-field">
+                    <label htmlFor={`kfc-img-aspect-${id}`}>比例</label>
+                    <CanvasSelect
+                      id={`kfc-img-aspect-${id}`}
+                      ariaLabel="比例"
                       value={aspectRatio}
-                      onChange={(e) =>
-                        updateParam({ aspectRatio: e.target.value })
+                      onValueChange={(next) =>
+                        updateParam({ aspectRatio: next })
                       }
-                    >
-                      <option value="1:1">1:1</option>
-                      <option value="16:9">16:9</option>
-                      <option value="9:16">9:16</option>
-                      <option value="4:3">4:3</option>
-                    </select>
-                  </label>
+                      options={IMAGE_NODE_ASPECT_OPTIONS}
+                    />
+                  </div>
                 </div>
                 <label className="kfc-field">
                   <span>种子</span>

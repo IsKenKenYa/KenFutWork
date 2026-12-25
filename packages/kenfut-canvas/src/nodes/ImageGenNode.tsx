@@ -1,6 +1,10 @@
 import type { NodeProps } from "@xyflow/react";
 import { Sparkles, Square, Wand2 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
+import {
+  CanvasSelect,
+  type CanvasSelectOption,
+} from "../components/CanvasSelect.js";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -19,6 +23,20 @@ import {
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
 import { NodeShell, ParamSection } from "./NodeShell.js";
+
+const IMAGE_GEN_ASPECT_OPTIONS: readonly CanvasSelectOption[] = [
+  { value: "1:1", label: "1:1" },
+  { value: "16:9", label: "16:9" },
+  { value: "9:16", label: "9:16" },
+  { value: "4:3", label: "4:3" },
+  { value: "3:4", label: "3:4" },
+];
+
+const IMAGE_GEN_COUNT_OPTIONS: readonly CanvasSelectOption[] = [
+  { value: "1", label: "1" },
+  { value: "2", label: "2" },
+  { value: "4", label: "4" },
+];
 
 function collectImageOutputs(
   outputs: Record<string, NodeOutputItem>,
@@ -352,34 +370,26 @@ export const ImageGenNode = memo(function ImageGenNode(props: NodeProps) {
             summary={`${aspectRatio} · ${count} 张`}
           >
             <div className="kfc-grid-2">
-              <label className="kfc-field">
-                <span>比例</span>
-                <select
-                  className="kfc-select"
+              <div className="kfc-field">
+                <label htmlFor={`kfc-imggen-aspect-${id}`}>比例</label>
+                <CanvasSelect
+                  id={`kfc-imggen-aspect-${id}`}
+                  ariaLabel="比例"
                   value={aspectRatio}
-                  onChange={(e) => updateParam({ aspectRatio: e.target.value })}
-                >
-                  <option value="1:1">1:1</option>
-                  <option value="16:9">16:9</option>
-                  <option value="9:16">9:16</option>
-                  <option value="4:3">4:3</option>
-                  <option value="3:4">3:4</option>
-                </select>
-              </label>
-              <label className="kfc-field">
-                <span>张数</span>
-                <select
-                  className="kfc-select"
-                  value={count}
-                  onChange={(e) =>
-                    updateParam({ count: Number(e.target.value) })
-                  }
-                >
-                  <option value={1}>1</option>
-                  <option value={2}>2</option>
-                  <option value={4}>4</option>
-                </select>
-              </label>
+                  onValueChange={(next) => updateParam({ aspectRatio: next })}
+                  options={IMAGE_GEN_ASPECT_OPTIONS}
+                />
+              </div>
+              <div className="kfc-field">
+                <label htmlFor={`kfc-imggen-count-${id}`}>张数</label>
+                <CanvasSelect
+                  id={`kfc-imggen-count-${id}`}
+                  ariaLabel="张数"
+                  value={String(count)}
+                  onValueChange={(next) => updateParam({ count: Number(next) })}
+                  options={IMAGE_GEN_COUNT_OPTIONS}
+                />
+              </div>
             </div>
           </ParamSection>
           <DriverParamsFields

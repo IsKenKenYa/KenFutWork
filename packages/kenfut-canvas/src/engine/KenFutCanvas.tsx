@@ -49,6 +49,7 @@ import { ConnectMenu } from "./ConnectMenu.js";
 import {
   CanvasEngineContext,
   type CanvasGlassChromeRenderer,
+  type CanvasSelectRenderer,
 } from "./context.js";
 import { DefaultCanvasNode } from "./DefaultCanvasNode.js";
 import { KenFutEdge, type KenFutFlowEdge } from "./KenFutEdge.js";
@@ -131,6 +132,8 @@ export interface KenFutCanvasProps {
   onSendToChat?: (node: CanvasNode) => void;
   /** 宿主可选注入的液态玻璃光学表面渲染器，让画布悬浮控件在液态玻璃模式下使用真实 WebGL2 折射。 */
   renderGlassChrome?: CanvasGlassChromeRenderer | undefined;
+  /** 宿主可选注入的下拉选择器渲染器，让画布节点内选择器与宿主设计系统（含液态玻璃）保持一致。 */
+  renderSelect?: CanvasSelectRenderer | undefined;
   onSelectionChange?: (selection: {
     nodeIds: string[];
     edgeIds: string[];
@@ -200,7 +203,11 @@ function isEditableElement(target: EventTarget | null): boolean {
     return true;
   }
   if (target.isContentEditable) return true;
-  return target.closest('[contenteditable="true"]') !== null;
+  if (target.closest('[contenteditable="true"]') !== null) return true;
+  return (
+    target.closest('[role="combobox"], [role="listbox"], [role="option"]') !==
+    null
+  );
 }
 
 function toFlowNode(
@@ -1327,8 +1334,15 @@ export function KenFutCanvas(props: KenFutCanvasProps) {
       ...(props.renderGlassChrome
         ? { renderGlassChrome: props.renderGlassChrome }
         : {}),
+      ...(props.renderSelect ? { renderSelect: props.renderSelect } : {}),
     }),
-    [props.store, props.registry, props.adapter, props.renderGlassChrome],
+    [
+      props.store,
+      props.registry,
+      props.adapter,
+      props.renderGlassChrome,
+      props.renderSelect,
+    ],
   );
 
   return (

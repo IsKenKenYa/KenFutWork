@@ -1,6 +1,10 @@
 import type { NodeProps } from "@xyflow/react";
 import { Square, Video, Wand2 } from "lucide-react";
 import { memo } from "react";
+import {
+  CanvasSelect,
+  type CanvasSelectOption,
+} from "../components/CanvasSelect.js";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -19,6 +23,17 @@ import {
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
 import { NodeShell, ParamSection } from "./NodeShell.js";
+
+const VIDEO_DURATION_OPTIONS: readonly CanvasSelectOption[] = [
+  { value: "5", label: "5 秒" },
+  { value: "10", label: "10 秒" },
+];
+
+const VIDEO_ASPECT_OPTIONS: readonly CanvasSelectOption[] = [
+  { value: "16:9", label: "16:9" },
+  { value: "9:16", label: "9:16" },
+  { value: "1:1", label: "1:1" },
+];
 
 export const videoGenNodeDefinition: NodeTypeDefinition = {
   type: "video-gen",
@@ -295,33 +310,28 @@ export const VideoGenNode = memo(function VideoGenNode(props: NodeProps) {
           >
             <div className="kfc-expanded-stack">
               <div className="kfc-grid-2">
-                <label className="kfc-field">
-                  <span>时长</span>
-                  <select
-                    className="kfc-select"
-                    value={durationSec}
-                    onChange={(e) =>
-                      updateParam({ durationSec: Number(e.target.value) })
+                <div className="kfc-field">
+                  <label htmlFor={`kfc-vid-duration-${id}`}>时长</label>
+                  <CanvasSelect
+                    id={`kfc-vid-duration-${id}`}
+                    ariaLabel="时长"
+                    value={String(durationSec)}
+                    onValueChange={(next) =>
+                      updateParam({ durationSec: Number(next) })
                     }
-                  >
-                    <option value={5}>5 秒</option>
-                    <option value={10}>10 秒</option>
-                  </select>
-                </label>
-                <label className="kfc-field">
-                  <span>比例</span>
-                  <select
-                    className="kfc-select"
+                    options={VIDEO_DURATION_OPTIONS}
+                  />
+                </div>
+                <div className="kfc-field">
+                  <label htmlFor={`kfc-vid-aspect-${id}`}>比例</label>
+                  <CanvasSelect
+                    id={`kfc-vid-aspect-${id}`}
+                    ariaLabel="比例"
                     value={aspectRatio}
-                    onChange={(e) =>
-                      updateParam({ aspectRatio: e.target.value })
-                    }
-                  >
-                    <option value="16:9">16:9</option>
-                    <option value="9:16">9:16</option>
-                    <option value="1:1">1:1</option>
-                  </select>
-                </label>
+                    onValueChange={(next) => updateParam({ aspectRatio: next })}
+                    options={VIDEO_ASPECT_OPTIONS}
+                  />
+                </div>
               </div>
               <label className="kfc-checkbox-field kfc-checkbox-field--compact">
                 <input

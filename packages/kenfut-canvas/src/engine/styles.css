@@ -1453,6 +1453,7 @@ span.kfc-edge-label {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
   font-size: 11px;
   color: var(--kfc-text-muted);
 }
@@ -1502,10 +1503,169 @@ span.kfc-edge-label {
 .kfc-select {
   -webkit-appearance: none;
   appearance: none;
-  padding-right: 26px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b93a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
+  cursor: pointer;
+}
+
+.kfc-select--trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px 0 10px;
+  text-align: left;
+  background-image: none;
+}
+
+.kfc-select--trigger[data-placeholder] {
+  color: var(--kfc-text-muted);
+}
+
+.kfc-select--trigger:hover:not(:disabled) {
+  background: var(--kfc-surface);
+  border-color: var(--kfc-border-hover);
+}
+
+.kfc-select--trigger[data-state="open"] {
+  background: var(--kfc-surface);
+  border-color: var(--kfc-border-hover);
+}
+
+.kfc-select--trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.kfc-select__label {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kfc-select__label--placeholder {
+  color: var(--kfc-text-muted);
+}
+
+.kfc-select__chevron {
+  flex-shrink: 0;
+  color: var(--kfc-text-muted);
+  transition: transform var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-select--trigger[data-state="open"] .kfc-select__chevron {
+  transform: rotate(180deg);
+}
+
+.kfc-select-popover {
+  position: fixed;
+  z-index: 10000;
+  box-sizing: border-box;
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: var(--kfc-radius);
+  background: var(--kfc-surface);
+  color: var(--kfc-text);
+  box-shadow: var(--kfc-shadow-float);
+  padding: 4px;
+  backdrop-filter: blur(18px);
+}
+
+.kfc-select-popover[data-glass-host] {
+  border-radius: 22px;
+  padding: 6px;
+  border-color: color-mix(in srgb, var(--kfc-border) 60%, transparent);
+  background: color-mix(in srgb, var(--kfc-surface) 78%, transparent);
+  overflow: visible;
+}
+
+.kfc-select-popover__list {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.kfc-select-popover__empty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--kfc-text-muted);
+  text-align: center;
+}
+
+.kfc-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--kfc-radius-sm);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-select-popover[data-glass-host] .kfc-select-option {
+  border-radius: 14px;
+  padding: 6px 10px;
+  font-weight: 500;
+}
+
+.kfc-select-option:hover:not(:disabled),
+.kfc-select-option[data-highlighted="true"]:not(:disabled) {
+  background: var(--kfc-field-bg);
+}
+
+.kfc-select-popover[data-glass-host] .kfc-select-option:hover:not(:disabled),
+.kfc-select-popover[data-glass-host]
+  .kfc-select-option[data-highlighted="true"]:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.kfc-select-option[data-selected="true"] {
+  font-weight: 600;
+  color: var(--kfc-text);
+}
+
+.kfc-select-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.kfc-select-option__label {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kfc-select-option__check {
+  flex-shrink: 0;
+  color: var(--kfc-accent);
+}
+
+.kfc-checkbox-field input[type="checkbox"] {
+  accent-color: var(--kfc-accent);
+  cursor: pointer;
+}
+
+.kfc-field input[type="range"] {
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--kfc-accent);
   cursor: pointer;
 }
 
@@ -1528,6 +1688,12 @@ span.kfc-edge-label {
   outline: none;
   background: var(--kfc-surface);
   border-color: var(--kfc-border-hover);
+}
+
+.kfc-select--trigger:focus-visible {
+  outline: 2px solid var(--kfc-border-active);
+  outline-offset: 2px;
+  border-color: var(--kfc-border-active);
 }
 
 .kfc-action-row {

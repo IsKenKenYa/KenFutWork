@@ -1,3 +1,4 @@
+export * from "./CanvasSelect.js";
 export type {
   ImageMaskEditorProps,
   ImageMaskEditorSavePayload,

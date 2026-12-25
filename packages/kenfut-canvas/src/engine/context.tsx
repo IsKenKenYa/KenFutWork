@@ -15,11 +15,32 @@ export type CanvasGlassChromeRenderer = (
   options?: CanvasGlassChromeOptions,
 ) => ReactNode;
 
+export interface CanvasSelectOption {
+  value: string;
+  label: string;
+  disabled?: boolean | undefined;
+}
+
+export interface CanvasSelectProps {
+  id?: string | undefined;
+  ariaLabel?: string | undefined;
+  value: string;
+  onValueChange: (value: string) => void;
+  options: readonly CanvasSelectOption[];
+  placeholder?: string | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
+}
+
+/** 宿主可选注入的下拉选择器渲染函数，保持独立画布包对外部 UI 库零依赖。 */
+export type CanvasSelectRenderer = (props: CanvasSelectProps) => ReactNode;
+
 export interface CanvasEngineContextValue {
   store: CanvasStoreApi;
   registry?: NodeRegistry;
   adapter?: KenFutCanvasHostAdapter;
   renderGlassChrome?: CanvasGlassChromeRenderer;
+  renderSelect?: CanvasSelectRenderer;
 }
 
 export const CanvasEngineContext =
@@ -49,4 +70,8 @@ export function useCanvasAdapter(): KenFutCanvasHostAdapter | undefined {
 
 export function useCanvasGlassChrome(): CanvasGlassChromeRenderer | undefined {
   return useContext(CanvasEngineContext)?.renderGlassChrome;
+}
+
+export function useCanvasSelectRenderer(): CanvasSelectRenderer | undefined {
+  return useContext(CanvasEngineContext)?.renderSelect;
 }
