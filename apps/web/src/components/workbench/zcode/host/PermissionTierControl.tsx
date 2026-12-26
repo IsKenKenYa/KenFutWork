@@ -213,6 +213,16 @@ export function tierToCodeMode(
   }
 }
 
+/** 已有会话按实际授权显示。自定义规则与自动审查共用 build 审批模式。 */
+export function sessionPermissionTier(
+  mode: string,
+  defaultTier: PermissionTier,
+): PermissionTier {
+  if (mode === "yolo") return "full-access";
+  if (mode === "edit") return "auto-approve";
+  return tierToCodeMode(defaultTier) === "build" ? defaultTier : "default";
+}
+
 /**
  * composer 会话设置的权限三档：变更前确认 / 自动审批 / 完全访问。
  *

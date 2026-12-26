@@ -1352,11 +1352,18 @@ export function SessionPane({
   const composerBindingRef = useRef({ sessionId, workspaceKey });
   composerBindingRef.current = { sessionId, workspaceKey };
   const configCommandBarrier = useMemo(() => createConfigCommandBarrier(), []);
+  const pendingPermissionRef = useRef<{
+    sessionId: string;
+    mode: string;
+    accepted: Promise<boolean>;
+  } | null>(null);
   // 软审核不是阻塞交互，不能隐藏 Composer 或禁用选区引用。
   const blockingInteractionId =
     snapshot?.pendingInteractions.find(
       (interaction) => interaction.payload.kind !== "workspaceHookReview",
     )?.interactionId ?? null;
+  const [permissionMenuTarget, setPermissionMenuTarget] =
+    useState<HTMLDivElement | null>(null);
   const selectionSideChatKey = sessionId
     ? buildSelectionSideChatKey(workspaceKey, sessionId)
     : null;
@@ -1451,8 +1458,14 @@ export function SessionPane({
   ]);
   const recommendStartPlan = useStartPlanRecommendation(modelSelectionView);
   const createSubmissionFromComposer = useCallback(() => {
+    const permission =
+      pendingPermissionRef.current?.sessionId === sessionId
+        ? pendingPermissionRef.current
+        : null;
     const config = createComposerSubmissionConfig(
-      draftConfigRef.current,
+      permission
+        ? { ...draftConfigRef.current, mode: permission.mode }
+        : draftConfigRef.current,
       modelSelectionView,
     );
     if (!config) return null;
@@ -1462,14 +1475,19 @@ export function SessionPane({
         workspacePath,
         ...(workspaceIdentity ? { workspaceIdentity } : {}),
       });
-    return workContext
+    const submission = workContext
       ? Object.freeze({ ...config, workContext: structuredClone(workContext) })
       : config;
+    // 点击后只等当时的权限选择，模型、计划和工作目标都沿用点击时的值。
+    return permission
+      ? permission.accepted.then((ok) => (ok ? submission : null))
+      : submission;
   }, [
     composerDraft.workContext,
     draftConfigRef,
     modelSelectionView,
     platform,
+    sessionId,
     workspacePath,
     workspaceIdentity,
   ]);
@@ -2931,8 +2949,8 @@ export function SessionPane({
           onAcceptedSelection?.();
         return ack;
       };
-      // 进入 barrier 前已经冻结；等待配置/附件期间不再回读 Composer 或 Session。
-      let submission = options?.submission ?? null;
+      let submission = (await options?.submission) ?? null;
+      if (options?.submission && !submission) return "blocked" as const;
       const heldQueueDisposition = options?.heldQueueDisposition;
       const expectedHeldQueueItemIds = options?.expectedHeldQueueItemIds;
       const readyAttachments = options?.attachments ?? [];
@@ -3415,8 +3433,7 @@ export function SessionPane({
             ? createSubmissionFromComposer()
             : options.submission,
       };
-      // followupMode 仍通过 Session CAS 同步；模型和模式已封装进 Submission，不再
-      // 依赖“配置命令先到、sendText 后到”的跨命令时序。
+      // 同一会话的权限选择和发送按点击顺序执行。
       return configCommandBarrier.enqueue(async () => {
         try {
           return await dispatchSendTextAfterConfig(
@@ -4116,12 +4133,56 @@ export function SessionPane({
     ],
   );
 
-  // 模式与模型一样属于下一次 Submission；选择时只更新 Composer。
-  const handleSwitchMode = useCallback(
-    (mode: string) => {
-      handleDraftSwitchMode(mode);
+  // 只有用户在根会话明确选择权限时才发命令。加载默认档和编辑规划仍只更新草稿。
+  const applyPermission = useCallback(
+    async (mode: string) => {
+      const current = snapshotRef.current;
+      if (!sessionId || current?.sessionId !== sessionId) {
+        toast("请等待会话加载后重新选择权限");
+        return false;
+      }
+      try {
+        const ack = await dispatchCommand(
+          "switchCollaborationMode",
+          { mode },
+          sessionId,
+          current.revision,
+          current.logEpoch,
+        );
+        if (
+          ack.status === "accepted" ||
+          ack.status === "noop" ||
+          ack.status === "duplicate"
+        ) {
+          handleDraftSwitchMode(mode, true);
+          return true;
+        }
+        toast(ack.message ?? "请重新选择会话权限");
+      } catch (error) {
+        logger.warn("[v4-pane] 会话权限更新失败", { error: String(error) });
+        toast("请刷新会话确认权限");
+      }
+      return false;
     },
-    [handleDraftSwitchMode],
+    [dispatchCommand, handleDraftSwitchMode, sessionId],
+  );
+
+  const handleApplyPermission = useCallback(
+    async (mode: string) => {
+      if (!sessionId) return false;
+      const accepted = configCommandBarrier.enqueue(() =>
+        applyPermission(mode),
+      );
+      const change = { sessionId, mode, accepted };
+      pendingPermissionRef.current = change;
+      try {
+        return await accepted;
+      } finally {
+        if (pendingPermissionRef.current === change)
+          pendingPermissionRef.current = null;
+      }
+    },
+    [applyPermission, configCommandBarrier, sessionId],
   );
 
   // context usage 面板的压缩入口（命令文本 = "/compact"，复用 slash 解析路径）。
@@ -5055,7 +5116,7 @@ export function SessionPane({
   const composerNode = readOnly ? null : (
     <ConversationComposer
       key="conversation-composer"
-      // Snapshot 仍服务用量、路由与运行态；工具栏的 mode/model 只读下方 Composer Draft。
+      // 运行中的权限取自当前会话，其余发送选项读取草稿。
       snapshot={snapshot}
       sessionId={sessionId}
       // 草稿 taskId 仍为 null，但 prewarm 已经拥有独立 AgentRuntime。
@@ -5087,6 +5148,7 @@ export function SessionPane({
       }
       centered={isDraft}
       blockingRequestId={blockingInteractionId}
+      permissionMenuTarget={permissionMenuTarget}
       listenAddToChatEvents={focused}
       // Q5 外部插入按 host 语义放开到 Live 会话：右栏浏览器拾取的坐标引用
       // 就是要填进当前会话的下一条消息输入框（上游只有草稿在用，故原本只放行草稿）。
@@ -5123,7 +5185,14 @@ export function SessionPane({
       onStop={handleStopFromButton}
       onSelectModel={handleSelectModel}
       onSelectThought={handleSelectThought}
-      onSwitchMode={handleSwitchMode}
+      onSwitchMode={handleDraftSwitchMode}
+      onApplyPermission={
+        sessionId &&
+        !selectionSideChat &&
+        (!rootSessionId || rootSessionId === sessionId)
+          ? handleApplyPermission
+          : undefined
+      }
       onSyncDefaultMode={handleDraftSyncDefaultMode}
       onOpenRunningBackgroundWorks={
         sessionId && runningBackgroundWorkCount > 0
@@ -5269,6 +5338,12 @@ export function SessionPane({
       {sessionId && snapshot ? (
         <V4InteractionDialogs
           key="conversation-interactions"
+          permissionHeaderActions={
+            <div
+              className="ml-auto empty:hidden"
+              ref={setPermissionMenuTarget}
+            />
+          }
           sessionId={sessionId}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}

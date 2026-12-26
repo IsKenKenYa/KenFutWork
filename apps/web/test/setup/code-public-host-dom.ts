@@ -19,6 +19,17 @@ export async function installCodePublicHostDom() {
     pretendToBeVisual: true,
   });
   const browserWindow = dom.window;
+  // JSDOM 缺少选区测量，Lexical 恢复光标时使用选区所在元素的尺寸。
+  if (!browserWindow.Range.prototype.getBoundingClientRect) {
+    browserWindow.Range.prototype.getBoundingClientRect = function () {
+      const node = this.commonAncestorContainer;
+      const element =
+        node instanceof browserWindow.Element ? node : node.parentElement;
+      return (
+        element ?? browserWindow.document.documentElement
+      ).getBoundingClientRect();
+    };
+  }
   // JSDOM未实现PointerEvent时，只补鼠标型指针字段；产品PointerSensor保持原实现。
   const pointerEvent =
     browserWindow.PointerEvent ??
@@ -49,6 +60,7 @@ export async function installCodePublicHostDom() {
     "HTMLFormElement",
     "SVGElement",
     "Node",
+    "Text",
     "NodeFilter",
     "Document",
     "DocumentFragment",

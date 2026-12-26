@@ -207,14 +207,19 @@ const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = {
   status: "loading",
 };
 
+type CapturedSubmission =
+  | ComposerSubmissionConfig
+  | Promise<ComposerSubmissionConfig | null>
+  | null;
+
 export interface ConversationComposerSendOptions {
   /** 点击发送时的 Task 控制事实，等待附件和配置期间保持原值。 */
   taskControl?: ConversationTaskControl | null;
   executionMode?: import("@kenfutwork/shared").ExecutionMode;
   /** 草稿首发时绑定的本机智能体标识（`first-party` 可省略）。 */
   agentRef?: string;
-  /** 点击发送时复制的配置；null 表示未完成选择，Host 不得从 Session 补齐。 */
-  submission?: ComposerSubmissionConfig | null;
+  /** 点击时保存配置。正在切换权限时等本次回执，未确认则取消发送。 */
+  submission?: CapturedSubmission;
   heldQueueDisposition?: "clearQueueAndSend" | "keepQueueAndSend";
   /** 发送确认框打开时看到的暂停队列 ID；CLI 用它拦截跨端增删竞态。 */
   expectedHeldQueueItemIds?: readonly string[];
@@ -439,7 +444,7 @@ interface ConversationComposerProps {
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
   /** 当前 Composer 是否能构造完整 Submission；空模型或空 Reasoning 时为 false。 */
   submissionReady?: boolean;
-  createSubmissionFromComposer?: () => ComposerSubmissionConfig | null;
+  createSubmissionFromComposer?: () => CapturedSubmission;
   /** 仅供发送埋点冻结模型维度；包含草稿初始化 config 与显式 intent 的合并值。 */
   telemetryDraftConfig?: Partial<SessionConfigState>;
   /**
@@ -454,6 +459,7 @@ interface ConversationComposerProps {
    * v4 bottom dock 阻塞交互 id。存在时 composer 只隐藏不卸载，保留草稿、附件与编辑器实例。
    */
   blockingRequestId?: string | null;
+  permissionMenuTarget?: HTMLDivElement | null;
   disabled?: boolean;
   /**
    * 是否在新建任务 / 切换会话 / 挂载后自动把光标聚焦到输入框（默认开）。
@@ -504,6 +510,7 @@ interface ConversationComposerProps {
     modelContext: { provider: string; model: string },
   ) => void;
   onSwitchMode: (mode: string) => void;
+  onApplyPermission?: ((mode: string) => Promise<boolean>) | undefined;
   onSyncDefaultMode?: (mode: string) => void;
   /** 打开当前 session 的 Status panel，并直达 Running 明细。 */
   onOpenRunningBackgroundWorks?: () => void;
@@ -579,6 +586,7 @@ function ConversationComposerImpl({
   contextHeader,
   centered = false,
   blockingRequestId = null,
+  permissionMenuTarget = null,
   disabled = false,
   autoFocusEnabled = true,
   workspacePath,
@@ -602,6 +610,7 @@ function ConversationComposerImpl({
   onSelectModel,
   onSelectThought,
   onSwitchMode,
+  onApplyPermission,
   onSyncDefaultMode,
   onOpenRunningBackgroundWorks,
   backgroundWorkOpenTarget = "panel",
@@ -2677,11 +2686,22 @@ function ConversationComposerImpl({
           onConfigPickerOpenChange={handleConfigPickerOpenChange}
           executionModeController={executionModeController}
           onSwitchMode={onSwitchMode}
+          onApplyPermission={onApplyPermission}
+          permissionMenuTarget={permissionMenuTarget}
+          sessionMode={
+            snapshot?.sessionId === sessionId && composerPhase === "running"
+              ? snapshot?.config.mode
+              : draftConfig?.mode
+          }
           onSyncDefaultMode={onSyncDefaultMode}
           sessionId={sessionId}
           draftMode={draftConfig?.mode}
           draftModeSource={composerDraft.modeSource}
-          planEnabled={draftConfig?.planEnabled ?? snapshot?.config.planEnabled}
+          planEnabled={
+            composerPhase === "running" && snapshot?.config.planEnabled
+              ? true
+              : (draftConfig?.planEnabled ?? snapshot?.config.planEnabled)
+          }
           hasMessages={(snapshot?.rows.totalCount ?? 0) > 0}
           isGroupChat={Boolean(activeGroupChat)}
           selectedAgentRef={selectedAgentRef}
@@ -2708,6 +2728,7 @@ function ConversationComposerImpl({
       activeConfigPicker,
       activeGroupChat,
       canStop,
+      composerPhase,
       disabled,
       handleConfigPickerOpenChange,
       handleRequestNewChatWithAgent,
@@ -2718,6 +2739,8 @@ function ConversationComposerImpl({
       runningSubagentCount,
       executionModeController,
       onSwitchMode,
+      onApplyPermission,
+      permissionMenuTarget,
       onSyncDefaultMode,
       draftConfig?.mode,
       draftConfig?.planEnabled,
@@ -2725,6 +2748,8 @@ function ConversationComposerImpl({
       selectedAgentRef,
       sessionId,
       snapshot?.backgroundWorks,
+      snapshot?.sessionId,
+      snapshot?.config.mode,
       snapshot?.config.planEnabled,
       snapshot?.rows.totalCount,
       workspaceIdentity,

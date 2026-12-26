@@ -12,6 +12,7 @@ import { useExecutionModeController } from "@zui/host/ExecutionModeChip.js";
 import {
   type PermissionTier,
   PermissionTierSection,
+  sessionPermissionTier,
   tierToCodeMode,
 } from "@zui/host/PermissionTierControl.js";
 import { createComposerSubmissionConfig } from "@zui/v4/composer/composerSubmissionConfig.js";
@@ -201,6 +202,14 @@ it("tierToCodeMode 准确映射五种权限档", () => {
   expect(tierToCodeMode("custom")).toBe("build");
   // 自动审查：写入与有副作用命令必须进入审批链，由模型先判，再弹人工请求。
   expect(tierToCodeMode("auto-review")).toBe("build");
+});
+
+it("会话按正在使用的权限显示并保留同档位的自定义策略", () => {
+  expect(sessionPermissionTier("build", "full-access")).toBe("default");
+  expect(sessionPermissionTier("yolo", "default")).toBe("full-access");
+  expect(sessionPermissionTier("edit", "full-access")).toBe("auto-approve");
+  expect(sessionPermissionTier("build", "auto-review")).toBe("auto-review");
+  expect(sessionPermissionTier("build", "custom")).toBe("custom");
 });
 
 it("编排器快捷菜单隐藏自动审查档，全局为自动审查档时触发器仍正常展示并保持 build", async () => {

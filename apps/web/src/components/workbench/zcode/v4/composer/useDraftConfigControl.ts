@@ -97,7 +97,7 @@ interface DraftConfigControl {
   ) => () => void;
   handleDraftSelectModel: (modelProvider: string, model: string) => void;
   handleDraftSelectThought: (thought: string) => void;
-  handleDraftSwitchMode: (mode: string) => void;
+  handleDraftSwitchMode: (mode: string, confirmed?: boolean) => void;
   handleDraftSyncDefaultMode: (mode: string) => void;
 }
 
@@ -467,7 +467,7 @@ export function useDraftConfigControl(params: {
   );
 
   const handleDraftSwitchMode = useCallback(
-    (mode: string) => {
+    (mode: string, confirmed = false) => {
       if (mode === "plan" || mode === "plan-off") {
         updateComposerDraft((current) => ({
           ...current,
@@ -479,15 +479,32 @@ export function useDraftConfigControl(params: {
       }
       // 模式与模型同属当前 scope；不再写全局偏好，避免别的任务反向覆盖。
       const parsed = submissionModeSchema.safeParse(mode);
-      if (parsed.success)
-        updateComposerDraft((current) => ({
-          ...current,
-          mode: parsed.data,
-          modeSource: "explicit",
-          initializeFromNewTask: undefined,
-        }));
+      if (!parsed.success) return;
+      const update = (current: V4ComposerDraft): V4ComposerDraft => ({
+        ...current,
+        mode: parsed.data,
+        modeSource: "explicit",
+        initializeFromNewTask: undefined,
+      });
+      // 权限回执可能在切换会话后到达，只更新原会话仍存在的草稿。
+      if (confirmed && stateRef.current.scopeKey !== scopeKey) {
+        const saved = readV4ComposerDraft(
+          workspacePath,
+          workspaceIdentity,
+          scopeId,
+        );
+        if (saved)
+          persistV4ComposerDraft(
+            workspacePath,
+            workspaceIdentity,
+            scopeId,
+            update(saved),
+          );
+        return;
+      }
+      updateComposerDraft(update);
     },
-    [updateComposerDraft],
+    [updateComposerDraft, scopeKey, workspacePath, workspaceIdentity, scopeId],
   );
 
   const handleDraftSyncDefaultMode = useCallback(

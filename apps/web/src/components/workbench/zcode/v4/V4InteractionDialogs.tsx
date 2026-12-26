@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { ZCodeElicitationRequest, ZCodePermissionOption, ZCodeProvider } from "@zcode/shared";
 import type { ConversationSnapshot } from "@zcode/shared/zcode-protocol-v4";
 import { ElicitationDialog } from "@zui/ElicitationDialog.js";
@@ -33,6 +33,7 @@ interface V4InteractionDialogsProps {
   remoteSessionId?: string;
   provider?: ZCodeProvider;
   snapshot: ConversationSnapshot | null;
+  permissionHeaderActions?: ReactNode;
   onCommandSettled?: (commandId: string) => void;
   onPlanInteractionAccepted?: (interactionId: string) => void;
 }
@@ -96,6 +97,7 @@ export function V4InteractionDialogs({
   remoteSessionId,
   provider,
   snapshot,
+  permissionHeaderActions,
   onCommandSettled,
   onPlanInteractionAccepted,
 }: V4InteractionDialogsProps) {
@@ -325,6 +327,7 @@ export function V4InteractionDialogs({
       // 连续 permission 会复用输入框焦点状态，按 interaction 重建。
       <PermissionDialog
         key={pending.interactionId}
+        headerActions={permissionHeaderActions}
         request={request}
         workspacePath={workspacePath}
         provider={provider}
@@ -371,6 +374,7 @@ export function V4InteractionDialogs({
       <ElicitationDialog
         key={buildV4ElicitationProgressKey(elicitationRequest)}
         request={elicitationRequest}
+        headerActions={isExitPlanMode ? permissionHeaderActions : null}
         initialFormDraft={
           botElicitationProgress?.requestId === elicitationRequest.requestId
             ? undefined

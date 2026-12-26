@@ -41,6 +41,7 @@ export type PublicFixture = {
 export type OriginalSessionView = {
   client: CodeHttpChannelClient;
   view: ReturnType<typeof render>;
+  showSession(sessionId: string): void;
   dispose(): void;
   releaseDom(): void;
 };
@@ -69,31 +70,37 @@ export async function renderOriginalSession(
   try {
     await client.connect();
     await client.openWorkspace(host.workspacePath, host.projectId);
+    let sessionId = host.sessionId;
     client.setViewerContextResolver(() => ({
       kind: "task",
-      taskId: host.sessionId,
+      taskId: sessionId,
     }));
     releaseServices = workspace.bindCodeWorkspaceServices(client);
     const scope = {
       workspacePath: host.workspacePath,
       workspaceIdentity: JSON.stringify([host.projectId, host.workspacePath]),
     };
-    const view = render(
+    const paneTree = () => (
       <Providers client={client}>
         <conversation.V4PaneConversationProvider scope={scope}>
           <pane.SessionPane
             paneId="actual-queue-pane"
-            sessionId={host.sessionId}
-            rootSessionId={host.sessionId}
+            sessionId={sessionId}
+            rootSessionId={sessionId}
             {...scope}
           />
         </conversation.V4PaneConversationProvider>
-      </Providers>,
+      </Providers>
     );
+    const view = render(paneTree());
     let disposed = false;
     return {
       client,
       view,
+      showSession(id) {
+        sessionId = id;
+        view.rerender(paneTree());
+      },
       releaseDom,
       dispose() {
         if (disposed) return;

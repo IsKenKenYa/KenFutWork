@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
 import type { ZCodeElicitationQuestion, ZCodeElicitationRequest } from "@zcode/shared";
 import type { InteractionAutoResolution } from "@zcode/shared/zcode-protocol-v4";
@@ -21,6 +22,7 @@ import { useZCodeIntl } from "./i18n/IntlProvider";
 
 interface ElicitationDialogProps {
   request: ZCodeElicitationRequest;
+  headerActions?: ReactNode;
   autoResolution?: InteractionAutoResolution;
   onRespond: (
     requestId: string,
@@ -338,6 +340,7 @@ export function ElicitationDialog(props: ElicitationDialogProps) {
 
 function ElicitationDialogContent({
   request,
+  headerActions,
   autoResolution,
   onRespond,
   onFirstInteraction,
@@ -1019,6 +1022,7 @@ function ElicitationDialogContent({
                 ) : null}
               </div>
               <div className="flex items-center gap-1 text-ui-base font-medium leading-tight text-foreground-subtlest">
+                {headerActions}
                 {countdownButton}
                 <Button
                   type="button"

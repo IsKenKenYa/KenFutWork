@@ -31,6 +31,7 @@ import {
   type PermissionTier,
   permissionTierIcons,
   permissionTierLabel,
+  sessionPermissionTier,
   tierToCodeMode,
   usePermissionTier,
 } from "@zui/host/PermissionTierControl.js";
@@ -50,6 +51,7 @@ import {
 import type { V4ComposerToolbarProps } from "@zui/v4/composer/V4ComposerToolbar.js";
 import { ChevronDownIcon, WorkflowIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 function noop(): void {}
 
@@ -67,6 +69,9 @@ function V4ComposerModeSwitchImpl({
   onConfigPickerOpenChange,
   executionModeController,
   onSwitchMode,
+  onApplyPermission,
+  permissionMenuTarget,
+  sessionMode,
   onSyncDefaultMode,
   sessionId = null,
   draftMode,
@@ -84,6 +89,9 @@ function V4ComposerModeSwitchImpl({
   /** 执行方式控制器（composer 持有唯一策略状态，菜单只借用它的读与写）。 */
   executionModeController: ExecutionModeController;
   onSwitchMode?: ((mode: string) => void) | undefined;
+  onApplyPermission?: ((mode: string) => Promise<boolean>) | undefined;
+  permissionMenuTarget?: HTMLDivElement | null;
+  sessionMode?: string | undefined;
   onSyncDefaultMode?: ((mode: string) => void) | undefined;
   sessionId?: string | null | undefined;
   draftMode?: string | undefined;
@@ -98,7 +106,7 @@ function V4ComposerModeSwitchImpl({
   const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const { intl } = useZCodeIntl();
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
-  const { tier, save } = usePermissionTier();
+  const { tier: defaultTier, save } = usePermissionTier();
   const [tierSaving, setTierSaving] = useState(false);
   const pluginEnabled = useLocalAgentsPluginEnabled();
   const [agents, setAgents] = useState<RegisteredHarnessProviderSummary[]>([]);
@@ -113,11 +121,18 @@ function V4ComposerModeSwitchImpl({
     select: selectExecutionMode,
   } = executionModeController;
   const inPlanMode = executionMode === "plan" || planEnabled === true;
+  const applyPermission =
+    sessionId && !isGroupChat && selectedAgentRef === "first-party"
+      ? onApplyPermission
+      : undefined;
+  const tier =
+    applyPermission && sessionMode && defaultTier
+      ? sessionPermissionTier(sessionMode, defaultTier)
+      : defaultTier;
   const inPlanRef = useRef(inPlanMode);
   inPlanRef.current = inPlanMode;
   const tierChangedInPlanRef = useRef(false);
-  /** 权限档保存序号：保存完成时只有最新一次请求允许改会话模式。 */
-  const tierSaveSeqRef = useRef(0);
+  const savingTierRef = useRef(false);
   const prevExecutionModeRef = useRef(executionMode);
   const initialTierSyncedScopeRef = useRef<string | null>(null);
   const scopeKey = sessionId ?? "__draft__";
@@ -284,33 +299,32 @@ function V4ComposerModeSwitchImpl({
     [tier],
   );
   const selectTier = useCallback(
-    (next: PermissionTier) => {
-      tierSaveSeqRef.current += 1;
-      const seq = tierSaveSeqRef.current;
+    async (next: PermissionTier) => {
+      if (savingTierRef.current) return;
+      savingTierRef.current = true;
       setTierSaving(true);
-      // 先落盘再动会话模式：保存失败不能留下「模式已切、档位没存」的错位，
-      // 也不能在规划期间留下待应用的修改标记。
-      void save(next)
-        .then((ok) => {
-          if (!ok || seq !== tierSaveSeqRef.current) return;
-          if (inPlanRef.current) {
-            tierChangedInPlanRef.current = true;
-          } else {
-            onSwitchMode?.(tierToCodeMode(next));
-          }
-        })
-        .finally(() => {
-          if (seq === tierSaveSeqRef.current) setTierSaving(false);
-        });
+      try {
+        const mode = tierToCodeMode(next);
+        if (applyPermission) {
+          await applyPermission(mode);
+          return;
+        }
+        if (!(await save(next)) || prevScopeKeyRef.current !== scopeKey) return;
+        if (inPlanRef.current) tierChangedInPlanRef.current = true;
+        else onSwitchMode?.(mode);
+      } finally {
+        savingTierRef.current = false;
+        setTierSaving(false);
+      }
     },
-    [onSwitchMode, save],
+    [applyPermission, onSwitchMode, save, scopeKey],
   );
   const cycle = useCallback(() => {
     // 保存中的快捷键不再排队：重复触发会连续写权限档。
     if (tierSaving) return;
     const next = getNextConfigSelectValue(modeOption);
     if (next) {
-      selectTier(next as PermissionTier);
+      void selectTier(next as PermissionTier);
     }
   }, [modeOption, selectTier, tierSaving]);
   useToolbarShortcutBindings({
@@ -334,7 +348,9 @@ function V4ComposerModeSwitchImpl({
   const modeSummaryLabel = currentMode
     ? `${currentMode.label} · ${selectedLabel}`
     : selectedLabel;
-  return (
+  // 审批卡会隐藏输入区，原菜单随卡片移动，保留同一份选择与快捷键。
+  const target = applyPermission ? permissionMenuTarget : null;
+  const menu = (
     <div className="flex min-w-0 items-center gap-1">
       <DropdownMenu
         glassBehavior="grow"
@@ -391,6 +407,7 @@ function V4ComposerModeSwitchImpl({
               : "w-auto max-w-[min(32rem,calc(100vw-2rem))]"
           }
           onCloseAutoFocus={(event) => {
+            if (target) return;
             event.preventDefault();
             if (!isCoarseTouchDevice())
               document
@@ -440,19 +457,14 @@ function V4ComposerModeSwitchImpl({
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 权限
               </div>
-              <DropdownMenuRadioGroup
-                value={tier ?? ""}
-                onValueChange={(next) => {
-                  selectTier(next as PermissionTier);
-                }}
-                aria-label="权限"
-              >
+              <DropdownMenuRadioGroup value={tier ?? ""} aria-label="权限">
                 {permissions.map((entry) => {
                   const TierIcon = permissionTierIcons[entry.value];
                   return (
                     <DropdownMenuRadioItem
                       key={entry.value}
                       value={entry.value}
+                      onSelect={() => void selectTier(entry.value)}
                       disabled={disabled || tierSaving}
                       className={cn(
                         "min-h-9 items-center",
@@ -565,5 +577,6 @@ function V4ComposerModeSwitchImpl({
       </DropdownMenu>
     </div>
   );
+  return target ? createPortal(menu, target) : menu;
 }
 export const V4ComposerModeSwitch = memo(V4ComposerModeSwitchImpl);
