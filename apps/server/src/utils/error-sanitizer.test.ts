@@ -8,6 +8,16 @@ import {
 } from "./error-sanitizer.js";
 
 describe("error-sanitizer 的面向用户错误透传", () => {
+  it("DeepSeek Harness 缺少 ACP 时提示更新，保留本机诊断", () => {
+    const error = new Error(
+      'DeepSeek Harness 已退出（1）：Error: dsh: profile "acp" does not exist',
+    );
+    expect(sanitizeErrorForClient(error)).toBe(
+      "请更新 DeepSeek Harness 至支持 ACP 的版本。",
+    );
+    expect(describeErrorDetail(error)).toContain('profile "acp"');
+  });
+
   it.each(["spawn_failed", "enforcement_unavailable"] as const)(
     "命令启动失败时说明出错位置并保留本机诊断信息 %s",
     (code) => {

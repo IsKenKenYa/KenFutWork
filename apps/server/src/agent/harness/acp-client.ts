@@ -23,6 +23,8 @@ import type {
   StreamEvent,
 } from "@kenfutwork/shared";
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
+import { renderInstanceHeaders } from "../../providers/instance-headers.js";
+import { ClientFacingRunError } from "../../utils/error-sanitizer.js";
 import {
   type AgentProviderContext,
   type AgentProviderInput,
@@ -45,6 +47,15 @@ import {
 
 const MAX_STDERR_CHARS = 4_000;
 
+export interface AcpHostProvider {
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+  protocol?: string;
+  useResponsesApi?: boolean;
+  headers?: Record<string, string> | undefined;
+}
+
 export interface AcpDriverSpec {
   id: string;
   displayName: string;
@@ -63,23 +74,18 @@ export interface AcpDriverSpec {
   /** 支持的认证模式。 */
   authModes: readonly HarnessAuthMode[];
   /** 宿主供应商注入模式：把供应商基地址、API Key、模型与协议映射为子进程 env。 */
-  hostProviderEnv?: (input: {
-    baseUrl?: string;
-    apiKey?: string;
-    model?: string;
-    protocol?: string;
-  }) => Record<string, string | undefined>;
+  hostProviderEnv?: (
+    input: AcpHostProvider,
+  ) => Record<string, string | undefined>;
   /**
    * 宿主供应商启动前准备（如隔离临时配置目录或注入 OPENCODE_CONFIG_CONTENT）：
    * 用于原生配置文件优先级高于环境变量的 CLI，避免误读用户自有配置或泄露宿主密钥。
    */
-  prepareHostProviderLaunch?: (input: {
-    baseUrl?: string;
-    apiKey?: string;
-    model?: string;
-    protocol?: string;
-    env: Record<string, string | undefined>;
-  }) =>
+  prepareHostProviderLaunch?: (
+    input: AcpHostProvider & {
+      env: Record<string, string | undefined>;
+    },
+  ) =>
     | Promise<{
         env?: Record<string, string | undefined>;
         unsetEnv?: readonly string[];
@@ -122,12 +128,7 @@ export interface AcpDriverRuntimeOptions {
   explicitCliPath?: string;
   customArgs?: readonly string[];
   authMode?: HarnessAuthMode;
-  hostProvider?: {
-    baseUrl?: string;
-    apiKey?: string;
-    model?: string;
-    protocol?: string;
-  };
+  hostProvider?: AcpHostProvider;
   model?: string;
   env?: NodeJS.ProcessEnv;
 }
@@ -156,12 +157,9 @@ export function resolveCliRequestedModel(input: {
 }
 
 /** 通用宿主供应商环境变量映射：按供应商协议注入 Anthropic 或 OpenAI 兼容变量。 */
-export function buildDefaultHostProviderEnv(hostProvider: {
-  baseUrl?: string;
-  apiKey?: string;
-  model?: string;
-  protocol?: string;
-}): Record<string, string | undefined> {
+export function buildDefaultHostProviderEnv(
+  hostProvider: AcpHostProvider,
+): Record<string, string | undefined> {
   if (hostProvider.protocol === "anthropic") {
     return {
       ...(hostProvider.apiKey
@@ -367,14 +365,18 @@ export function createAcpHarnessProvider(
         }
         if (!runtimeOptions.hostProvider) {
           await bridge.close();
-          throw new Error(
-            `${spec.displayName} 已切换为 KenFutWork 模型，请先在侧栏选择供应商实例。`,
+          throw new ClientFacingRunError(
+            `请在智能体设置中为 ${spec.displayName} 选择可用的对话模型。`,
           );
         }
         if (spec.prepareHostProviderLaunch) {
           try {
             const prepared = await spec.prepareHostProviderLaunch({
               ...runtimeOptions.hostProvider,
+              headers: renderInstanceHeaders(
+                runtimeOptions.hostProvider.headers,
+                context,
+              ),
               ...(requestedModel ? { model: requestedModel } : {}),
               env: baseEnv,
             });
@@ -1135,7 +1137,7 @@ export async function probeAcpDriverStatus(
         detected,
         signedIn: false,
         available: false,
-        unavailableReason: "已切换为 KenFutWork 模型，请先选择一个供应商。",
+        unavailableReason: "请在智能体设置中选择可用的 KenFutWork 模型。",
       };
     }
     return { detected, signedIn: true, available: true };

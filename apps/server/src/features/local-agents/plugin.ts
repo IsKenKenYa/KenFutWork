@@ -1,4 +1,7 @@
-import { LOCAL_AGENTS_PLUGIN_BUNDLE_NAME } from "@kenfutwork/shared";
+import {
+  LOCAL_AGENTS_PLUGIN_BUNDLE_NAME,
+  localAgentChatApis,
+} from "@kenfutwork/shared";
 import { z } from "zod";
 import { createOpenMausBotLocalDrivers } from "../../agent/harness/drivers/local-agent-registry.js";
 import {
@@ -7,7 +10,13 @@ import {
 } from "../../agent/provider-contract.js";
 import { registerGroupChatRoutes } from "../../http/group-chats.js";
 import type { PluginDefinition } from "../../kernel/types.js";
+import {
+  normalizeProviderBaseUrl,
+  providerModelTarget,
+} from "../../providers/base-url.js";
 import { createAgentTeamRepository } from "../agent-teams/repository.js";
+import { DEFAULT_DISCOVER_BASE_URLS } from "../model-providers/discover-models.js";
+import type { ResolvedInstanceCredentials } from "../model-providers/model-provider-service.js";
 import {
   PLUGIN_STATE_LIFECYCLE_CAPABILITY,
   type PluginStateChangedEvent,
@@ -143,6 +152,60 @@ function buildGroupRoleInstructions(input: {
   ].join("\n\n");
 }
 
+export function localAgentHostProvider(
+  driverId: string,
+  credentials: Pick<
+    ResolvedInstanceCredentials,
+    | "apiKey"
+    | "protocol"
+    | "baseUrl"
+    | "compat"
+    | "models"
+    | "useResponsesApi"
+    | "headers"
+  >,
+  model?: string,
+) {
+  const selected = credentials.models.find(
+    (entry) =>
+      entry.capability === "chat" &&
+      entry.enabled !== false &&
+      (!model || entry.id === model),
+  );
+  if (!selected) return undefined;
+  // 指定模型时凭据服务已解析接口。未指定时，按首个可用对话模型读取对应地址。
+  const target = model
+    ? credentials
+    : providerModelTarget(credentials, selected);
+  if (target.protocol !== credentials.protocol && !target.baseUrl)
+    return undefined;
+  const api =
+    target.protocol === "openai-compatible"
+      ? target.useResponsesApi
+        ? "responses"
+        : "completions"
+      : target.protocol === "anthropic"
+        ? "anthropic"
+        : undefined;
+  const hasHeaders = Object.keys(credentials.headers ?? {}).length > 0;
+  if (!api || !localAgentChatApis(driverId, hasHeaders).includes(api))
+    return undefined;
+  const baseUrl =
+    target.baseUrl ??
+    normalizeProviderBaseUrl(
+      target.protocol,
+      DEFAULT_DISCOVER_BASE_URLS[target.protocol],
+    );
+  return {
+    apiKey: credentials.apiKey,
+    protocol: target.protocol,
+    model: selected.id,
+    ...(credentials.headers ? { headers: credentials.headers } : {}),
+    ...(baseUrl ? { baseUrl } : {}),
+    ...(target.useResponsesApi ? { useResponsesApi: true } : {}),
+  };
+}
+
 function touchesLocalAgentsBundle(
   event: Pick<PluginStateChangedEvent, "previous" | "current">,
 ): boolean {
@@ -194,25 +257,22 @@ export function createLocalAgentsPlugin(): PluginDefinition {
             );
           return settings.cliDriverPreferences?.[driverId];
         },
-        readHostProvider: async (instanceId, providerInstanceId) => {
+        readHostProvider: async (
+          instanceId,
+          providerInstanceId,
+          driverId,
+          model,
+        ) => {
           const credentials = await ctx
             .get("modelProviders")
             .resolveCredentials(
               { instanceId, accessClientId: null },
               providerInstanceId,
+              model,
             )
             .catch(() => null);
           if (!credentials) return undefined;
-          const firstModel =
-            credentials.models.find(
-              (entry) => entry.capability === "chat" && entry.enabled !== false,
-            )?.id ?? credentials.models[0]?.id;
-          return {
-            apiKey: credentials.apiKey,
-            protocol: credentials.protocol,
-            ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
-            ...(firstModel ? { model: firstModel } : {}),
-          };
+          return localAgentHostProvider(driverId, credentials, model);
         },
         readCacheTtlMs: async (instanceId) => {
           const settings = await ctx

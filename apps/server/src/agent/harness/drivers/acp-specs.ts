@@ -9,6 +9,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { dump as dumpYaml } from "js-yaml";
+import { ClientFacingRunError } from "../../../utils/error-sanitizer.js";
 import type { AcpDriverSpec } from "../acp-client.js";
 
 function homeOf(env: Record<string, string | undefined>): string {
@@ -40,6 +42,11 @@ function hasDeepSeekCredential(
 ): boolean {
   if (hasNonEmptyEnv(env, ["DEEPSEEK_API_KEY"])) return true;
   const dshDir = env.DSH_HOME?.trim() || join(homeOf(env), ".dsh");
+  if (
+    existsSync(join(dshDir, "cordis.patch.yml")) ||
+    existsSync(join(dshDir, "profiles", "acp", "cordis.patch.yml"))
+  )
+    return true;
   const credPath = join(dshDir, ".credentials.yaml");
   try {
     const content = readFileSync(credPath, "utf8");
@@ -52,12 +59,11 @@ function hasDeepSeekCredential(
 }
 
 function deepseekWireValue(model: string, authMode?: string): string {
+  if (authMode === "host-provider")
+    return JSON.stringify(["kenfutwork", model]);
   const slash = model.indexOf("/");
   if (slash > 0 && slash < model.length - 1) {
     return JSON.stringify([model.slice(0, slash), model.slice(slash + 1)]);
-  }
-  if (authMode === "host-provider") {
-    return JSON.stringify(["deepseek-official", model]);
   }
   return model;
 }
@@ -76,49 +82,63 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     nativeConfigDirs: [".dsh"],
     selectModelConfigId: "model",
     formatModelWireValue: deepseekWireValue,
-    hostProviderEnv: ({ apiKey, baseUrl }) => ({
-      ...(apiKey ? { DEEPSEEK_API_KEY: apiKey } : {}),
-      ...(baseUrl ? { DEEPSEEK_BASE_URL: baseUrl } : {}),
-    }),
-    // dsh 的 ~/.dsh/settings.yaml 与 .credentials.yaml 优先级高于 env，
-    // 切换 KenFutWork 模型时必须使用隔离临时 DSH_HOME，避免误打到用户自有配置端点。
-    async prepareHostProviderLaunch({ apiKey, baseUrl, model, protocol }) {
-      if (protocol === "anthropic") {
-        throw new Error(
-          "DeepSeek Harness 当前仅支持 OpenAI 兼容协议供应商，请切换供应商或使用内置引擎。",
-        );
-      }
+    // 使用 DSH 自带的 llm-pi-ai 路由，宿主密钥只交给本次选定的供应商。
+    async prepareHostProviderLaunch({
+      apiKey,
+      baseUrl,
+      headers,
+      model,
+      protocol,
+      useResponsesApi,
+    }) {
       const effectiveModel = model?.trim();
       if (!effectiveModel) {
-        throw new Error(
-          "DeepSeek Harness 使用 KenFutWork 模型时缺少可用模型 ID，请先在供应商中选择模型。",
+        throw new ClientFacingRunError(
+          "请在智能体设置中为 DeepSeek Harness 选择对话模型。",
         );
       }
-      const effectiveBaseUrl = baseUrl?.trim() || "https://api.deepseek.com";
+      if (protocol !== "anthropic" && protocol !== "openai-compatible") {
+        throw new ClientFacingRunError(
+          "请为 DeepSeek Harness 选择 OpenAI 或 Anthropic 兼容的聊天模型。",
+        );
+      }
+      if (!baseUrl?.trim())
+        throw new ClientFacingRunError("请在供应商设置中填写模型接口地址。");
+      const api =
+        protocol === "anthropic"
+          ? "anthropic-messages"
+          : useResponsesApi
+            ? "openai-responses"
+            : "openai-completions";
+      const settingsYaml = dumpYaml([
+        {
+          id: "acp",
+          config: { provider: "kenfutwork", model: effectiveModel },
+        },
+        {
+          id: "llm-pi-ai",
+          config: {
+            providers: {
+              kenfutwork: {
+                api,
+                apiKeyEnv: "KENFUTWORK_DSH_API_KEY",
+                baseURL: baseUrl.trim(),
+                ...(headers ? { headers } : {}),
+                models: [{ id: effectiveModel }],
+              },
+            },
+          },
+        },
+      ]);
       const tempHome = await mkdtemp(join(tmpdir(), "kenfutwork-dsh-"));
-      const settingsYaml = [
-        "agent-default-model:",
-        "  provider: deepseek-official",
-        `  model: ${JSON.stringify(effectiveModel)}`,
-        "llm-deepseek:",
-        `  baseURL: ${JSON.stringify(effectiveBaseUrl)}`,
-        "  models:",
-        `    - id: ${JSON.stringify(effectiveModel)}`,
-        `      name: ${JSON.stringify(effectiveModel)}`,
-        "      contextWindow: 128000",
-        "      inputModalities:",
-        "        - text",
-        "",
-      ].join("\n");
-      await writeFile(join(tempHome, "settings.yaml"), settingsYaml, {
+      await writeFile(join(tempHome, "cordis.patch.yml"), settingsYaml, {
         encoding: "utf8",
         mode: 0o600,
       });
       return {
         env: {
           DSH_HOME: tempHome,
-          DEEPSEEK_BASE_URL: effectiveBaseUrl,
-          ...(apiKey ? { DEEPSEEK_API_KEY: apiKey } : {}),
+          KENFUTWORK_DSH_API_KEY: apiKey,
         },
         cleanup: () => rm(tempHome, { recursive: true, force: true }),
       };
@@ -164,7 +184,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
           },
     // OpenCode v1.18+ 通过 OPENCODE_CONFIG_CONTENT 注入自定义供应商；
     // 同时清理继承的 API Key / BASE_URL 环境变量，确保严格使用宿主选择的供应商与模型。
-    prepareHostProviderLaunch({ apiKey, baseUrl, model, protocol }) {
+    prepareHostProviderLaunch({ apiKey, baseUrl, model, protocol, headers }) {
       const effectiveModel = model?.trim();
       if (!effectiveModel) {
         throw new Error(
@@ -176,7 +196,13 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
           ? "@ai-sdk/anthropic"
           : "@ai-sdk/openai-compatible";
       const options: Record<string, string> = {};
-      if (baseUrl?.trim()) options.baseURL = baseUrl.trim();
+      // Anthropic SDK 在网关根地址追加 /v1/messages，OpenCode 的 AI SDK 仅追加 /messages。
+      const endpoint = baseUrl?.trim().replace(/\/+$/, "");
+      if (endpoint)
+        options.baseURL =
+          protocol === "anthropic" && !endpoint.endsWith("/v1")
+            ? `${endpoint}/v1`
+            : endpoint;
       if (apiKey?.trim()) options.apiKey = apiKey.trim();
       const content = {
         model: `kenfutwork/${effectiveModel}`,
@@ -186,7 +212,10 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
             name: "KenFutWork",
             options,
             models: {
-              [effectiveModel]: { name: effectiveModel },
+              [effectiveModel]: {
+                name: effectiveModel,
+                ...(headers ? { headers } : {}),
+              },
             },
           },
         },
@@ -214,13 +243,11 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["COMMAND_CODE_API_KEY"]) ||
       hasJsonField(join(homeOf(env), ".commandcode", "auth.json"), "apiKey"),
-    loginHint: "请先运行 cmd login 登录，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先运行 cmd login 登录。",
+    authModes: ["native"],
     credentialEnv: ["COMMAND_CODE_API_KEY"],
     nativeConfigDirs: [".commandcode"],
     selectModelConfigId: "model",
-    hostProviderEnv: ({ apiKey }) =>
-      apiKey ? { COMMAND_CODE_API_KEY: apiKey } : {},
     buildPromptText: ({ systemPrompt, historyText, userText }) => {
       const blocks: string[] = [];
       if (systemPrompt.trim()) {
@@ -256,13 +283,11 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["QODER_PERSONAL_ACCESS_TOKEN"]) ||
       existsSync(join(homeOf(env), ".qoder", ".auth", "user")),
-    loginHint: "请先运行 qodercli login 登录，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先运行 qodercli login 登录。",
+    authModes: ["native"],
     credentialEnv: ["QODER_PERSONAL_ACCESS_TOKEN"],
     nativeConfigDirs: [".qoder", ".qoder-cn"],
     selectModelConfigId: "model",
-    hostProviderEnv: ({ apiKey }) =>
-      apiKey ? { QODER_PERSONAL_ACCESS_TOKEN: apiKey } : {},
   },
   {
     id: "cline",
@@ -273,11 +298,10 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["CLINE_API_KEY"]) ||
       existsSync(join(homeOf(env), ".cline")),
-    loginHint: "请先完成 Cline 登录，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先完成 Cline 登录。",
+    authModes: ["native"],
     credentialEnv: ["CLINE_API_KEY"],
     nativeConfigDirs: [".cline"],
-    hostProviderEnv: ({ apiKey }) => (apiKey ? { CLINE_API_KEY: apiKey } : {}),
   },
   {
     id: "copilot",
@@ -316,11 +340,9 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     cliNames: ["droid"],
     spawnArgs: () => ["exec", "-o", "acp"],
     isSignedIn: (env) => hasNonEmptyEnv(env, ["FACTORY_API_KEY"]),
-    loginHint: "请先完成 Droid 登录，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先完成 Droid 登录。",
+    authModes: ["native"],
     credentialEnv: ["FACTORY_API_KEY"],
-    hostProviderEnv: ({ apiKey }) =>
-      apiKey ? { FACTORY_API_KEY: apiKey } : {},
   },
   {
     id: "gemini",
@@ -331,11 +353,10 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) ||
       existsSync(join(homeOf(env), ".gemini")),
-    loginHint: "请先完成 Gemini 登录，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先完成 Gemini 登录。",
+    authModes: ["native"],
     credentialEnv: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     nativeConfigDirs: [".gemini"],
-    hostProviderEnv: ({ apiKey }) => (apiKey ? { GEMINI_API_KEY: apiKey } : {}),
   },
   {
     id: "grok",
@@ -389,11 +410,9 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     cliNames: ["vibe-acp"],
     spawnArgs: () => [],
     isSignedIn: (env) => hasNonEmptyEnv(env, ["MISTRAL_API_KEY"]),
-    loginHint: "请先完成 Mistral 配置，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先完成 Mistral 配置。",
+    authModes: ["native"],
     credentialEnv: ["MISTRAL_API_KEY"],
-    hostProviderEnv: ({ apiKey }) =>
-      apiKey ? { MISTRAL_API_KEY: apiKey } : {},
   },
   {
     id: "omp",

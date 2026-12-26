@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import http from "node:http";
 import { LOCAL_AGENTS_PLUGIN_BUNDLE_NAME } from "@kenfutwork/shared";
 import Fastify from "fastify";
+import { load as loadYaml } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import {
   createAcpHarnessProvider,
@@ -32,7 +33,7 @@ import {
   type PluginStateLifecycle,
 } from "../plugins/state-lifecycle.js";
 import type { GroupChatService } from "./group-chat-service.js";
-import { createLocalAgentsPlugin } from "./plugin.js";
+import { createLocalAgentsPlugin, localAgentHostProvider } from "./plugin.js";
 
 function startLocalProbeServer() {
   const hits: Array<{
@@ -40,6 +41,7 @@ function startLocalProbeServer() {
     url: string | undefined;
     authorization: string | null;
     apiKeyHeader: string | null;
+    session: string | undefined;
     body: string;
   }> = [];
   const server = http.createServer((req, res) => {
@@ -58,6 +60,7 @@ function startLocalProbeServer() {
           ? String(req.headers["x-api-key"])
           : null,
         body,
+        session: req.headers["x-kfw-session"]?.toString(),
       });
       res.writeHead(400, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { message: "probe-stop" } }));
@@ -254,20 +257,71 @@ describe("Pi 与 Copilot shim 探测修复", () => {
 });
 
 describe("host-provider 注入配置与真实 CLI 联调验证", () => {
-  it("deepseek 拒绝 anthropic 协议与缺失模型，并生成隔离临时 DSH_HOME", async () => {
+  it("默认对话模型使用自己的协议和地址，已停用或移除的选择不会发给其他模型", () => {
+    const settings = {
+      protocol: "openai-compatible" as const,
+      apiKey: "kfw-key",
+      baseUrl: "https://example.org/v1",
+      compat: { endpoints: { responses: "https://example.org/custom/v1" } },
+      models: [
+        { id: "paint", name: "绘画", capability: "image" as const },
+        {
+          id: "disabled",
+          name: "停用",
+          capability: "chat" as const,
+          enabled: false,
+        },
+        {
+          id: "org/model",
+          name: "聊天",
+          capability: "chat" as const,
+          chatApi: "responses" as const,
+        },
+      ],
+    };
+    expect(localAgentHostProvider("deepseek", settings)).toMatchObject({
+      model: "org/model",
+      baseUrl: "https://example.org/custom/v1",
+      useResponsesApi: true,
+    });
+    expect(localAgentHostProvider("opencode", settings)).toBeUndefined();
+    expect(localAgentHostProvider("codex", settings)?.model).toBe("org/model");
+    expect(
+      localAgentHostProvider("codex", {
+        ...settings,
+        headers: { "X-Gateway": "local" },
+      }),
+    ).toBeUndefined();
+    for (const driver of [
+      "command-code",
+      "qoder",
+      "cline",
+      "droid",
+      "gemini",
+      "mistral-vibe",
+    ]) {
+      const spec = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === driver);
+      expect(spec?.authModes).toEqual(["native"]);
+      expect(localAgentHostProvider(driver, settings)).toBeUndefined();
+    }
+    for (const name of ["missing", "disabled", "paint"]) {
+      expect(
+        localAgentHostProvider("deepseek", settings, name),
+      ).toBeUndefined();
+    }
+  });
+
+  it("DeepSeek Harness 保留带斜杠的模型名，按宿主协议写入隔离配置", async () => {
     const deepseek = OPENMAUSBOT_ACP_SPECS.find(
       (item) => item.id === "deepseek",
     );
     expect(deepseek?.prepareHostProviderLaunch).toBeTypeOf("function");
-    await expect(
-      deepseek?.prepareHostProviderLaunch?.({
-        protocol: "anthropic",
-        baseUrl: "http://127.0.0.1:1/v1",
-        apiKey: "kfw-key",
-        model: "claude-x",
-        env: {},
-      }),
-    ).rejects.toThrow("OpenAI 兼容");
+    expect(deepseek?.formatModelWireValue?.("org/model", "host-provider")).toBe(
+      JSON.stringify(["kenfutwork", "org/model"]),
+    );
+    expect(deepseek?.formatModelWireValue?.("org/model", "native")).toBe(
+      JSON.stringify(["org", "model"]),
+    );
     await expect(
       deepseek?.prepareHostProviderLaunch?.({
         protocol: "openai-compatible",
@@ -275,23 +329,46 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
         apiKey: "kfw-key",
         env: {},
       }),
-    ).rejects.toThrow("模型 ID");
+    ).rejects.toThrow("选择对话模型");
 
-    const prepared = await deepseek?.prepareHostProviderLaunch?.({
-      protocol: "openai-compatible",
-      baseUrl: "http://127.0.0.1:9999/v1",
-      apiKey: "kfw-secret",
-      model: "kfw-model",
-      env: {},
-    });
-    const dshHome = prepared?.env?.DSH_HOME;
-    expect(dshHome).toBeTruthy();
-    expect(prepared?.env?.DEEPSEEK_API_KEY).toBe("kfw-secret");
-    const settingsText = readFileSync(`${dshHome}/settings.yaml`, "utf8");
-    expect(settingsText).toContain('"http://127.0.0.1:9999/v1"');
-    expect(settingsText).toContain('"kfw-model"');
-    await prepared?.cleanup?.();
-    expect(existsSync(dshHome ?? "")).toBe(false);
+    for (const [protocol, useResponsesApi, api] of [
+      ["openai-compatible", false, "openai-completions"],
+      ["openai-compatible", true, "openai-responses"],
+      ["anthropic", false, "anthropic-messages"],
+    ] as const) {
+      const prepared = await deepseek?.prepareHostProviderLaunch?.({
+        protocol,
+        useResponsesApi,
+        baseUrl: "http://127.0.0.1:9999/v1",
+        apiKey: "kfw-secret",
+        model: "org/model",
+        env: {},
+      });
+      const dshHome = prepared?.env?.DSH_HOME;
+      if (!dshHome) throw new Error("未生成独立配置目录");
+      try {
+        const text = readFileSync(`${dshHome}/cordis.patch.yml`, "utf8");
+        expect(deepseek?.isSignedIn?.(prepared.env ?? {})).toBe(true);
+        expect(text).not.toContain("kfw-secret");
+        expect(prepared.env?.KENFUTWORK_DSH_API_KEY).toBe("kfw-secret");
+        expect(loadYaml(text)).toContainEqual({
+          id: "llm-pi-ai",
+          config: {
+            providers: {
+              kenfutwork: {
+                api,
+                apiKeyEnv: "KENFUTWORK_DSH_API_KEY",
+                baseURL: "http://127.0.0.1:9999/v1",
+                models: [{ id: "org/model" }],
+              },
+            },
+          },
+        });
+      } finally {
+        await prepared.cleanup?.();
+      }
+      expect(existsSync(dshHome)).toBe(false);
+    }
   });
 
   it("opencode 通过 OPENCODE_CONFIG_CONTENT 注入 OpenAI/Anthropic 并清理继承环境变量", async () => {
@@ -328,6 +405,9 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
       preparedAnthropic?.env?.OPENCODE_CONFIG_CONTENT ?? "{}",
     );
     expect(anthCfg.provider.kenfutwork.npm).toBe("@ai-sdk/anthropic");
+    expect(anthCfg.provider.kenfutwork.options.baseURL).toBe(
+      "http://127.0.0.1:7777/v1",
+    );
     expect(
       opencode?.formatModelWireValue?.("claude-probe", "host-provider"),
     ).toBe("kenfutwork/claude-probe");
@@ -351,22 +431,33 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
         tools: { catalog: [], execute: async () => ({}) },
       });
 
-      if (dshCli) {
+      for (const [cli, driver, path] of [
+        [dshCli, "deepseek", "/v1/chat/completions"],
+        [dshCli, "deepseek", "/v1/responses"],
+        [dshCli, "deepseek", "/v1/messages"],
+        [ocCli, "opencode", "/v1/chat/completions"],
+        [ocCli, "opencode", "/v1/messages"],
+      ] as const) {
+        if (!cli) continue;
         probe.hits.length = 0;
-        const spec = OPENMAUSBOT_ACP_SPECS.find(
-          (item) => item.id === "deepseek",
-        );
-        if (!spec) throw new Error("缺少 deepseek spec");
+        const spec = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === driver);
+        if (!spec) throw new Error(`缺少 ${driver} 驱动`);
+        const anthropic = path === "/v1/messages";
+        const apiKey = `kfw-${driver}-token`;
+        const model = `org/kfw-${driver}-model`;
+        const context = makeCtx(`${driver}-${path.split("/").at(-1)}`);
         const provider = createAcpHarnessProvider(spec, () => ({
           authMode: "host-provider",
           hostProvider: {
-            baseUrl: probe.url,
-            apiKey: "kfw-dsh-token",
-            model: "kfw-dsh-model",
-            protocol: "openai-compatible",
+            baseUrl: anthropic ? new URL(probe.url).origin : probe.url,
+            apiKey,
+            headers: { "X-Kfw-Session": "{{sessionId}}" },
+            model,
+            protocol: anthropic ? "anthropic" : "openai-compatible",
+            useResponsesApi: path === "/v1/responses",
           },
         }));
-        const session = await provider.open(makeCtx("dsh"));
+        const session = await provider.open(context);
         try {
           for await (const ev of session.stream({
             messages: [{ content: "Reply OK" }],
@@ -376,45 +467,12 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
         } finally {
           await session.release?.();
         }
-        expect(probe.hits.length).toBeGreaterThan(0);
-        expect(probe.hits[0]?.url).toBe("/v1/chat/completions");
-        expect(probe.hits[0]?.authorization).toBe("Bearer kfw-dsh-token");
-        expect(JSON.parse(probe.hits[0]?.body ?? "{}").model).toBe(
-          "kfw-dsh-model",
-        );
-      }
-
-      if (ocCli) {
-        probe.hits.length = 0;
-        const spec = OPENMAUSBOT_ACP_SPECS.find(
-          (item) => item.id === "opencode",
-        );
-        if (!spec) throw new Error("缺少 opencode spec");
-        const provider = createAcpHarnessProvider(spec, () => ({
-          authMode: "host-provider",
-          hostProvider: {
-            baseUrl: probe.url,
-            apiKey: "kfw-oc-token",
-            model: "kfw-oc-model",
-            protocol: "openai-compatible",
-          },
-        }));
-        const session = await provider.open(makeCtx("oc"));
-        try {
-          for await (const ev of session.stream({
-            messages: [{ content: "Reply OK" }],
-          })) {
-            if (ev.type === "run.failed" || ev.type === "run.completed") break;
-          }
-        } finally {
-          await session.release?.();
-        }
-        expect(probe.hits.length).toBeGreaterThan(0);
-        expect(probe.hits[0]?.url).toBe("/v1/chat/completions");
-        expect(probe.hits[0]?.authorization).toBe("Bearer kfw-oc-token");
-        expect(JSON.parse(probe.hits[0]?.body ?? "{}").model).toBe(
-          "kfw-oc-model",
-        );
+        const hit = probe.hits[0];
+        expect(hit?.url?.split("?")[0], driver).toBe(path);
+        expect(hit?.session).toBe(context.sessionId);
+        if (anthropic) expect(hit?.apiKeyHeader).toBe(apiKey);
+        else expect(hit?.authorization).toBe(`Bearer ${apiKey}`);
+        expect(JSON.parse(hit?.body ?? "{}").model).toBe(model);
       }
     } finally {
       await probe.close();

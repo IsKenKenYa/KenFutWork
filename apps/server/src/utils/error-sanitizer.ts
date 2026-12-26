@@ -175,6 +175,8 @@ export function sanitizeErrorForClient(error: unknown, runId?: string): string {
   if (clientFacing && clientFacing.length <= 200) {
     return redactSecrets(clientFacing);
   }
+  if (diagnostic.includes('dsh: profile "acp" does not exist'))
+    return "请更新 DeepSeek Harness 至支持 ACP 的版本。";
   if (
     error instanceof ProcessSandboxError &&
     (error.code === "spawn_failed" || error.code === "enforcement_unavailable")

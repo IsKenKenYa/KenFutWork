@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ProviderChatApi } from "./provider-contracts.js";
 
 /** 本机多智能体与群聊自带插件包名（用于插件市场与侧边栏门控）。 */
 export const LOCAL_AGENTS_PLUGIN_BUNDLE_NAME = "kenfutwork-local-agents";
@@ -9,6 +10,25 @@ export const LOCAL_AGENTS_PLUGIN_BUNDLE_NAME = "kenfutwork-local-agents";
  */
 export const harnessAuthModeSchema = z.enum(["native", "host-provider"]);
 export type HarnessAuthMode = z.infer<typeof harnessAuthModeSchema>;
+
+/** 仅列出驱动能同时指定供应商地址、凭据和模型的对话接口。 */
+export function localAgentChatApis(
+  driverId: string,
+  hasCustomHeaders = false,
+): readonly ProviderChatApi[] {
+  switch (driverId) {
+    case "deepseek":
+      return ["completions", "responses", "anthropic"];
+    case "opencode":
+      return ["completions", "anthropic"];
+    case "codex":
+      return hasCustomHeaders ? [] : ["responses"];
+    case "claude-code":
+      return hasCustomHeaders ? [] : ["anthropic"];
+    default:
+      return [];
+  }
+}
 
 /** 统一图标分类：覆盖内置引擎、Pi RPC 及吸收自 OpenMausBot Apache-2.0 的全部本机 CLI 驱动。 */
 export const harnessIconKindSchema = z.enum([
