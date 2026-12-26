@@ -1,15 +1,19 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { promisify } from "node:util";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { freePort } from "./runtime.fixture.js";
 import {
   buildFlowGatewayEnv,
   createFlowStackSupervisor,
@@ -23,18 +27,42 @@ function tmp() {
   return mkdtempSync(join(tmpdir(), "flow-runtime-"));
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolvePort) => {
-    const server = createServer();
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolvePort(port));
-    });
-  });
-}
-
 describe("flow 本机运行配置", () => {
+  it("旧 Dify 密钥拒绝示例值，换成真实密钥后只导入一次", async () => {
+    const dataDir = tmp();
+    onTestFinished(() => rmSync(dataDir, { recursive: true, force: true }));
+    const source = join(dataDir, "old.env");
+    const migrate = () =>
+      promisify(execFile)(
+        process.execPath,
+        ["--import", "tsx", "scripts/迁移旧Flow密钥.ts", source, dataDir],
+        { cwd: new URL("../../../", import.meta.url) },
+      );
+    writeFileSync(
+      source,
+      "DIFY_KEY_ENCRYPTION_SECRET=replace-with-a-random-secret-at-least-32-characters\n",
+    );
+    await expect(migrate()).rejects.toThrow("缺少有效的 Dify 密钥");
+    expect(existsSync(join(flowRuntimeDir(dataDir), "flow-runtime.json"))).toBe(
+      false,
+    );
+    const secret = randomUUID();
+    writeFileSync(source, `DIFY_KEY_ENCRYPTION_SECRET="${secret}"\n`);
+    const results = await Promise.all([migrate(), migrate()]);
+    expect(JSON.stringify(results)).not.toContain(secret);
+    const first = loadOrCreateFlowManagedConfig({ dataDir });
+    expect(first.encryptionSecret === secret).toBe(true);
+    writeFileSync(source, `DIFY_KEY_ENCRYPTION_SECRET=${randomUUID()}\n`);
+    await expect(migrate()).rejects.toThrow("已有 Flow 配置");
+    expect(loadOrCreateFlowManagedConfig({ dataDir })).toEqual(first);
+    const incomplete = JSON.stringify({ encryptionSecret: secret });
+    const target = join(flowRuntimeDir(dataDir), "flow-runtime.json");
+    writeFileSync(target, incomplete);
+    writeFileSync(source, `DIFY_KEY_ENCRYPTION_SECRET=${secret}\n`);
+    await expect(migrate()).rejects.toThrow("已有 Flow 配置");
+    expect(readFileSync(target, "utf8")).toBe(incomplete);
+  });
+
   it("首次生成后持久复用：密钥与端口不随重启变化", () => {
     const dataDir = tmp();
     const first = loadOrCreateFlowManagedConfig({ dataDir });

@@ -113,7 +113,7 @@ async function pickFreePort(
   throw new Error(`找不到空闲端口（从 ${preferred} 起试了 50 个）。`);
 }
 
-function parseConfig(file: string): FlowManagedConfig | null {
+export function parseConfig(file: string): FlowManagedConfig | null {
   if (!existsSync(file)) return null;
   const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
   if (!parsed || typeof parsed !== "object") return null;
@@ -258,18 +258,6 @@ function readEnvFile(file: string): Record<string, string> {
     if (match?.[1] !== undefined) values[match[1]] = match[2] ?? "";
   }
   return values;
-}
-
-/** 老的本机 flow 安装（flow/.env）里已有的 Dify 加密密钥；没有则 undefined。 */
-function legacyEncryptionSecret(flowDir: string): string | undefined {
-  for (const file of [
-    join(flowDir, ".futureflow.runtime.env"),
-    join(flowDir, ".env"),
-  ]) {
-    const value = readEnvFile(file).DIFY_KEY_ENCRYPTION_SECRET?.trim();
-    if (value) return value;
-  }
-  return undefined;
 }
 
 /**
@@ -929,44 +917,7 @@ export function createFlowStackSupervisor(deps: {
       };
       await ensureFrontendBuild(frontendEnv);
       await startFrontend();
-      try {
-        await startGateway(env);
-      } catch (error) {
-        // 迁移老的本机 flow 安装：库里已有用旧密钥加密的 Dify 授权，
-        // 随机生成的新密钥解不开。沿用老密钥重试一次，避免用户重装/重授权。
-        const legacy = legacyEncryptionSecret(deps.flowDir);
-        const message = error instanceof Error ? error.message : String(error);
-        // 崩溃栈可能出现在日志更早的位置：错误摘要里未必带着这句话，
-        // 所以要读完整日志确认，不能只匹配异常消息。
-        const decryptFailure = (() => {
-          try {
-            return readFileSync(
-              join(flowRuntimeDir(deps.dataDir), GATEWAY_LOG),
-              "utf8",
-            ).includes("无法解密已保存的 Dify 凭据");
-          } catch {
-            return false;
-          }
-        })();
-        if (
-          !legacy ||
-          legacy === env.DIFY_KEY_ENCRYPTION_SECRET ||
-          (!message.includes("无法解密已保存的 Dify 凭据") && !decryptFailure)
-        )
-          throw error;
-        console.warn(
-          "[flow] 检测到旧的本机 Dify 加密密钥：沿用旧密钥重试一次。",
-        );
-        config = { ...config, encryptionSecret: legacy };
-        writeFlowManagedConfig(deps.dataDir, config);
-        env.DIFY_KEY_ENCRYPTION_SECRET = legacy;
-        env.MEDIA_CREDENTIAL_ENCRYPTION_SECRET = legacy;
-        writeFlowRuntimeEnv(deps.dataDir, env);
-        writeGatewayRuntimeEnv(deps.dataDir, env);
-        state = "starting";
-        detail = undefined;
-        await startGateway(env);
-      }
+      await startGateway(env);
       // 启动期只做一次短超时尝试：若 Dify 尚未安装/未启动则立刻放行画布与引擎页，
       // 引擎安装完成后由 onReady 走完整重试路径补授权，不拖慢 Flow 首次打开。
       await reauthorizeDify({ attempts: 1, timeoutMs: 3_000, quiet: true });
