@@ -1042,8 +1042,10 @@ it("市场服务超过一页时先显示二十条，可通过分页栏翻页切�
 
 it("MCP 页「已安装」改为「用户已安装」，区分下方插件自带 MCP", async () => {
   await openNativeMcpEditor({ skipEdit: true });
+  const panel = screen.getByRole("tabpanel", { name: /MCP/ });
+  expect(panel.getAttribute("data-state")).toBe("active");
   expect(
-    screen.getByRole("heading", { name: /^用户已安装\s*\d*$/ }),
+    within(panel).getByRole("heading", { name: /^用户已安装\s*\d*$/ }),
   ).toBeTruthy();
 });
 

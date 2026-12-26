@@ -17,7 +17,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { appSettingsSchema } from "../../../packages/zcode-shared/dist/index.js";
 import { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
 import { createCodePlatform } from "../src/components/workbench/zcode/host/platform";
-import { codeHostNotificationResponse } from "./setup/code-host-http";
+import {
+  codeHostNonRpcResponse,
+  codeHostUnsupportedResponse,
+} from "./setup/code-host-http";
 
 const clients: CodeHttpChannelClient[] = [];
 afterEach(() => {
@@ -44,8 +47,8 @@ async function createHostFixture(originalCapabilities: boolean) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input, options) => {
-      if (String(input).endsWith("/events"))
-        return codeHostNotificationResponse(options?.signal);
+      if (!String(input).endsWith("/rpc"))
+        return codeHostNonRpcResponse(String(input), options);
       const call = JSON.parse(options.body);
       calls.push(call);
       if (call.service === "setting")
@@ -68,10 +71,7 @@ async function createHostFixture(originalCapabilities: boolean) {
           },
         });
       if (call.service === "zcode-task") return Response.json({ result: [] });
-      return Response.json(
-        { error: { message: "当前宿主没有该服务" } },
-        { status: 501 },
-      );
+      return codeHostUnsupportedResponse("当前宿主没有该服务");
     }),
   );
   const client = new CodeHttpChannelClient({ apiBase: "https://host.example" });
