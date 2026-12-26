@@ -141,6 +141,10 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         expect((await search(reference)).body.result).toMatchObject([
           { name: "reference.txt" },
         ]);
+        const preview = (path: string) => rpc("readTextFile", { path });
+        expect(
+          (await preview(join(reference, "reference.txt"))).body.result,
+        ).toMatchObject({ content: "reference" });
         await checkSearchDuringPermissionChanges(
           fixture,
           task,
@@ -157,6 +161,23 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         );
         for (const path of [reference, outside, join(root, "link")]) {
           expect((await search(path)).status).toBe(404);
+        }
+        expect((await preview(original)).body.result).toMatchObject({
+          content: "original",
+        });
+        expect((await rpc("stat", { path: original })).body.result).toMatchObject({
+          type: "file",
+          size: 8,
+        });
+        expect((await rpc("readdir", { path: root })).body.result).toContainEqual(
+          expect.objectContaining({ name: "mention.txt" }),
+        );
+        for (const path of [
+          join(reference, "reference.txt"),
+          join(outside, "secret.txt"),
+          join(root, "link", "secret.txt"),
+        ]) {
+          expect((await preview(path)).status).toBe(404);
         }
         const write = await rpc("writeTextFile", {
           path: original,
@@ -181,6 +202,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         await waitPhase(fixture, task.sessionId, "completedSuccess");
         await archiveTask(task);
         expect((await search(root)).status).toBe(404);
+        expect((await preview(original)).status).toBe(404);
       } finally {
         await host?.dispose();
         await model.close();
