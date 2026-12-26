@@ -66,9 +66,7 @@ import {
 import { useExecutionModeController } from "@zui/host/ExecutionModeChip.js";
 import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
 import {
-  consumePendingDraftAgentRef,
   setPendingDraftAgentRef,
-  useConversationAgentInfo,
   useLocalAgentsPluginStatus,
 } from "@zui/host/localAgentsPluginState.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
@@ -168,6 +166,7 @@ import {
   V4ComposerModeSwitch,
 } from "@zui/v4/composer/V4ComposerToolbar.js";
 import { WebElementContextAttachmentChip } from "@zui/v4/composer/WebElementContextAttachmentChip.js";
+import { parseV4VisibleSlashCommand } from "@zui/v4/slashCommands.js";
 import { useScopedConversationTelemetrySupervisor } from "@zui/v4/telemetry/ConversationTelemetryAttachment.js";
 import { buildV4ConversationPromptTelemetryExtraDetail } from "@zui/v4/telemetry/conversationPromptTelemetry.js";
 import type { ConversationPromptTelemetrySeed } from "@zui/v4/telemetry/conversationTelemetrySupervisor.js";
@@ -225,8 +224,6 @@ export interface ConversationComposerSendOptions {
   /** 点击发送时的 Task 控制事实，等待附件和配置期间保持原值。 */
   taskControl?: ConversationTaskControl | null;
   executionMode?: import("@kenfutwork/shared").ExecutionMode;
-  /** 草稿首发时绑定的本机智能体标识（`first-party` 可省略）。 */
-  agentRef?: string;
   /** 点击时保存配置。正在切换权限时等本次回执，未确认则取消发送。 */
   submission?: CapturedSubmission;
   heldQueueDisposition?: "clearQueueAndSend" | "keepQueueAndSend";
@@ -449,9 +446,11 @@ interface ConversationComposerProps {
   composerDraft: V4ComposerDraft;
   updateComposerContent: UpdateComposerContent;
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
-  /** 当前 Composer 是否能构造完整 Submission；空模型或空 Reasoning 时为 false。 */
+  /** 当前智能体是否具备本次发送所需的配置。 */
   submissionReady?: boolean;
   groupCanStop?: boolean;
+  selectedAgentRef: string;
+  onSelectAgentRef: (agentRef: string) => void;
   createSubmissionFromComposer?: () => CapturedSubmission;
   /** 仅供发送埋点冻结模型维度；包含草稿初始化 config 与显式 intent 的合并值。 */
   telemetryDraftConfig?: Partial<SessionConfigState>;
@@ -592,6 +591,8 @@ function ConversationComposerImpl({
   replaceComposerDraft,
   submissionReady = true,
   groupCanStop = false,
+  selectedAgentRef,
+  onSelectAgentRef: handleSelectAgentRef,
   createSubmissionFromComposer,
   telemetryDraftConfig,
   contextHeader,
@@ -671,7 +672,24 @@ function ConversationComposerImpl({
     },
     [configPickerScopeKey],
   );
-  const target = resolveComposerTarget(sessionId, snapshot, submissionReady);
+  const executionModeController = useExecutionModeController({
+    sessionId,
+    planEnabled: draftConfig?.planEnabled ?? snapshot?.config.planEnabled,
+    onSwitchMode,
+    initialMode: sessionId ? undefined : composerDraft.executionMode,
+  });
+  const executionMode = executionModeController.mode;
+  const loadingGoalModel =
+    modelSelectionState.status === "loading" &&
+    parseV4VisibleSlashCommand(text, [], {
+      executionMode,
+      goalStatus: snapshot?.goal?.status,
+    })?.kind === "sendGoalCommand";
+  const target = resolveComposerTarget(
+    sessionId,
+    snapshot,
+    submissionReady && !loadingGoalModel,
+  );
   const activeGroupId = target === "group" ? sessionId : null;
   const groupMembers = snapshot?.meta.groupMembers;
   useEffect(() => {
@@ -680,36 +698,6 @@ function ConversationComposerImpl({
   const selectedMentionRefs = composerDraft.groupMentions;
   const { enabled: localAgentsPluginEnabled, loaded: localAgentsPluginLoaded } =
     useLocalAgentsPluginStatus();
-  const singleAgent = useConversationAgentInfo(
-    snapshot?.sessionId === sessionId && !activeGroupId ? sessionId : null,
-  );
-  const [agentSelection, setAgentSelection] = useState<{
-    scopeKey: string;
-    agentRef: string | null;
-  }>(() => ({
-    scopeKey: configPickerScopeKey,
-    agentRef: consumePendingDraftAgentRef(sessionId),
-  }));
-  if (agentSelection.scopeKey !== configPickerScopeKey) {
-    setAgentSelection({
-      scopeKey: configPickerScopeKey,
-      agentRef: consumePendingDraftAgentRef(sessionId),
-    });
-  }
-  const selectedAgentRef =
-    (agentSelection.scopeKey === configPickerScopeKey
-      ? agentSelection.agentRef
-      : null) ??
-    (singleAgent?.kind === "single" ? singleAgent.agentRef : "first-party");
-  const handleSelectAgentRef = useCallback(
-    (nextRef: string) => {
-      setAgentSelection({
-        scopeKey: configPickerScopeKey,
-        agentRef: nextRef,
-      });
-    },
-    [configPickerScopeKey],
-  );
   const handleRequestNewChatWithAgent = useCallback(
     (targetAgentRef: string) => {
       setPendingDraftAgentRef(targetAgentRef);
@@ -719,25 +707,15 @@ function ConversationComposerImpl({
     },
     [provider, workspaceIdentity, workspacePath],
   );
+  // 团队插件注册的是 provider:agent 成员，独立执行引擎使用自己的 ID。
   const localAgentsDisabledForConversation =
-    localAgentsPluginLoaded &&
     !localAgentsPluginEnabled &&
-    (Boolean(activeGroupId) ||
-      (Boolean(sessionId) &&
-        Boolean(selectedAgentRef) &&
-        selectedAgentRef !== "first-party"));
+    (Boolean(activeGroupId) || selectedAgentRef.includes(":"));
   const groupMentionQuery = useMemo(() => {
     if (!activeGroupId) return null;
     const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
     return match ? (match[1] ?? "") : null;
   }, [activeGroupId, text]);
-  const executionModeController = useExecutionModeController({
-    sessionId,
-    planEnabled: draftConfig?.planEnabled ?? snapshot?.config.planEnabled,
-    onSwitchMode,
-    initialMode: sessionId ? undefined : composerDraft.executionMode,
-  });
-  const executionMode = executionModeController.mode;
   const [configPickerState, setConfigPickerState] = useState<{
     scopeKey: string;
     activePicker: V4ComposerConfigPicker | null;
@@ -1737,9 +1715,6 @@ function ConversationComposerImpl({
           ...(submittedExecutionMode
             ? { executionMode: submittedExecutionMode }
             : {}),
-          ...(selectedAgentRef && selectedAgentRef !== "first-party"
-            ? { agentRef: selectedAgentRef }
-            : {}),
           submission,
           taskControl,
           telemetrySeed,
@@ -1830,7 +1805,6 @@ function ConversationComposerImpl({
       configPickerScopeKey,
       setSendState,
       localAgentsDisabledForConversation,
-      selectedAgentRef,
       attachmentsApi,
       conversationSelectionReferences,
       conversationTelemetry,
@@ -2870,13 +2844,15 @@ function ConversationComposerImpl({
             })}
           </div>
         ) : null}
-        {localAgentsDisabledForConversation ? (
+        {localAgentsPluginLoaded && localAgentsDisabledForConversation ? (
           <div
             role="alert"
             data-testid="local-agents-disabled-notice"
             className="mb-2 w-full rounded-lg border border-border bg-muted/60 px-3 py-2 text-ui-base text-muted-foreground"
           >
-            智能体团队插件未安装或已停用，仅保留历史记录，无法继续对话。
+            {sessionId
+              ? "智能体团队插件未安装或已停用，仅保留历史记录，无法继续对话。"
+              : "请启用智能体团队插件或更换默认引擎"}
           </div>
         ) : null}
         {activeGroupId &&
@@ -2904,7 +2880,11 @@ function ConversationComposerImpl({
           skillCatalogSessionId={skillCatalogSessionId}
           placeholder={placeholder}
           disabled={
-            disabled || mode === "reject" || localAgentsDisabledForConversation
+            disabled ||
+            mode === "reject" ||
+            (Boolean(sessionId) &&
+              localAgentsPluginLoaded &&
+              localAgentsDisabledForConversation)
           }
           submitting={pending}
           submitDisabled={

@@ -171,11 +171,12 @@ export const inputRoutingSchema = z.object({
 });
 export type InputRouting = z.infer<typeof inputRoutingSchema>;
 
-// 已修改（KenFutWork）：群聊根会话携带成员，随标题一起更新。
+// 已修改（KenFutWork）：根会话携带已选智能体或群聊成员，随标题一起更新。
 export const sessionMetaStateSchema = z.object({
   title: z.string(),
   // default = 未命名；generated = 模型自动生成；custom = 用户显式重命名（不再被自动标题覆盖）。
   titleSource: z.enum(["default", "generated", "custom"]),
+  agentRef: z.string().min(1).optional(),
   groupMembers: z.array(groupMemberSchema).optional(),
 });
 export type SessionMetaState = z.infer<typeof sessionMetaStateSchema>;

@@ -39,6 +39,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@zui/components/ui/tooltip.js";
+import { useOptionalServices } from "@zui/hooks/useServices.js";
+import { publishDefaultHarnessId } from "@zui/hooks/useSettingService.js";
 import {
   SettingsGroupCard,
   SettingsRow,
@@ -372,6 +374,7 @@ function formatNumericSummary(
  * 与 `GET /api/instance/harness-storage-metrics`。
  */
 export function HostAgentGovernanceSection() {
+  const services = useOptionalServices();
   const [settings, setSettings] = useState<InstanceSettings | null>(null);
   const [inputs, setInputs] = useState<AgentGovernanceInputs>(
     () =>
@@ -605,6 +608,10 @@ export function HostAgentGovernanceSection() {
       const body = (await response.json()) as { settings?: unknown };
       const parsed = instanceSettingsSchema.safeParse(body.settings);
       if (parsed.success) {
+        publishDefaultHarnessId(
+          services?.settingService,
+          parsed.data.defaultHarnessId,
+        );
         setSettings(parsed.data);
         setHarnessId(parsed.data.defaultHarnessId);
         setTuningPolicy(parsed.data.agentSettingsTuningPolicy);

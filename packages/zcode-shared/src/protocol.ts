@@ -237,6 +237,8 @@ export interface ResourceUsageSnapshot {
 }
 
 export interface AppSettings {
+  /** 实例设置中的默认执行引擎，由运行参数页统一写入。 */
+  readonly defaultHarnessId?: string;
   /** 当前 App/Host 不再显示提交前体验套餐推荐；不改变任何入口的模型选择。 */
   startPlanRecommendationDismissed?: boolean;
   recentProjects: string[]; // 最近项目列表，最多保留 10 个

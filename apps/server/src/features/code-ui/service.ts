@@ -4503,6 +4503,7 @@ export class CodeUiService {
       workspacePath: project.path,
       config: snapshot.config,
       state: root.state,
+      agentRef: root.conversation_kind === "group" ? null : root.agent_ref,
       groupMembers:
         root.conversation_kind === "group" ? root.group_members : undefined,
       taskControl: {

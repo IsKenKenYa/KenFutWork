@@ -3467,7 +3467,7 @@
       "get": {
         "operationId": "getCodeUiSessionsBySessionId",
         "summary": "读取 Code 主或子会话原协议快照",
-        "description": "校验会话归属后返回 ZCode V4 ConversationSnapshot。只有群聊根会话的 meta 包含成员列表 groupMembers，子会话只返回自己的会话信息。taskControl 包含根任务的当前项目和分支版本，与消息 revision、目录授权版本分别记录。HTTP 和 SSE 使用同一份快照。",
+        "description": "校验会话归属后返回 ZCode V4 ConversationSnapshot。单人根会话的 meta.agentRef 表示明确选定的智能体，未指定时使用实例默认引擎。群聊根会话返回 meta.groupMembers 成员列表，子会话只返回自己的会话信息。taskControl 包含根任务的当前项目和分支版本，与消息 revision、目录授权版本分别记录。HTTP 和 SSE 使用同一份快照。",
         "tags": [
           "code"
         ],
@@ -70103,6 +70103,10 @@
                   "generated",
                   "custom"
                 ]
+              },
+              "agentRef": {
+                "type": "string",
+                "minLength": 1
               },
               "groupMembers": {
                 "type": "array",

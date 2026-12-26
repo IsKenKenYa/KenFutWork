@@ -464,9 +464,7 @@ export function createHumanWorkspaceRpc(options: {
       if (key && opening.get(key) === openingProject) opening.delete(key);
     }
   };
-  const settingsFor = async (
-    actor: LocalActor,
-  ): Promise<z.infer<typeof appSettingsSchema>> => {
+  const settingsFor = async (actor: LocalActor) => {
     const instanceId = await options.instanceId(actor);
     const [workspaces, stored, instanceSettings] = await Promise.all([
       options.listWorkspaces(actor),
@@ -524,7 +522,9 @@ export function createHumanWorkspaceRpc(options: {
         settings.lastActiveTaskByWorkspace,
         owners,
       );
-    return settings;
+    return instanceSettings
+      ? { ...settings, defaultHarnessId: instanceSettings.defaultHarnessId }
+      : settings;
   };
   return {
     async call(actor, service, method, args) {

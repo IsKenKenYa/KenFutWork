@@ -404,6 +404,7 @@ export function createCodeUiConversation(input: {
   workspacePath: string;
   config: z.input<typeof protocol.sessionConfigStateSchema>;
   taskControl?: protocol.ConversationTaskControl;
+  agentRef?: string | null | undefined;
   groupMembers?: protocol.GroupMember[] | undefined;
   goals?: GoalService;
   clock?: () => number;
@@ -1790,9 +1791,16 @@ export function createCodeUiConversation(input: {
       return protocol.conversationSnapshotSchema.parse(
         structuredClone({
           ...snapshot,
-          ...(sessionId === input.sessionId && input.groupMembers
-            ? { meta: { ...snapshot.meta, groupMembers: input.groupMembers } }
-            : {}),
+          meta:
+            sessionId === input.sessionId
+              ? {
+                  ...snapshot.meta,
+                  ...(input.agentRef ? { agentRef: input.agentRef } : {}),
+                  ...(input.groupMembers
+                    ? { groupMembers: input.groupMembers }
+                    : {}),
+                }
+              : snapshot.meta,
           ...(input.taskControl ? { taskControl: input.taskControl } : {}),
         }),
       );

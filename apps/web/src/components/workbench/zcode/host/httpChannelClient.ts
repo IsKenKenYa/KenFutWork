@@ -29,6 +29,7 @@ import { ServiceChannels } from "@zcode/shared";
 import {
   type ClientHello,
   clientHelloSchema,
+  commandAckSchema,
   windowHostControllerTaskFrameSchema,
 } from "@zcode/shared/zcode-protocol-v4";
 import {
@@ -1413,6 +1414,22 @@ export class CodeHttpChannelClient implements IChannelClient {
         this.pluginInventoryChanges.fire();
         notifyPluginInventoryChanged(this.clientInstanceId);
       }
+    }
+    if (
+      method === "sendConversationCommandV4" &&
+      Array.isArray(values) &&
+      values[0]?.envelope?.type === "createSession" &&
+      !values[0].envelope.payload?.firstInput &&
+      connectionId === this.connectionId
+    ) {
+      // 新建空会话的回执确认了初始状态。重复回执或较早到达的订阅更新不能覆盖已有目标。
+      const ack = commandAckSchema.parse(response.result);
+      if (
+        ack.status === "accepted" &&
+        ack.result?.type === "createSession" &&
+        !this.goalStates.has(ack.result.sessionId)
+      )
+        this.goalStates.set(ack.result.sessionId, null);
     }
     if (pinCall) {
       const current = this.workspaces.taskObservation(pinCall.target.taskId);

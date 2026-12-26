@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { groupChatSummarySchema, zcodeUiProtocol } from "@kenfutwork/shared";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   connectMenu,
@@ -26,9 +26,405 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+function observeDraftSubmission(fixture: MenuFixture, text: string) {
+  const request = globalThis.fetch;
+  const submitted: Array<{ type: string; sessionId: string }> = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const state = {
+    receivedBudget: false,
+    prewarmed: false,
+    heldSession: "",
+    rejected: 0,
+    submitted,
+    release,
+  };
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const binding = url.endsWith("/agent") && init?.method === "PATCH";
+      const rpc =
+        url === `${fixture.baseUrl}/api/code-ui/rpc` &&
+        typeof init?.body === "string"
+          ? JSON.parse(init.body)
+          : null;
+      const args = rpc?.args?.[0];
+      const command = args?.envelope;
+      if (
+        !state.rejected &&
+        ((text === "绑定失败" && binding) ||
+          (text === "失败后改选" && command?.type === "sendText"))
+      ) {
+        const headers = new Headers(init?.headers);
+        headers.delete("authorization");
+        const response = await request(input, {
+          ...init,
+          headers,
+          credentials: "omit",
+        });
+        state.rejected = response.status;
+        return response;
+      }
+      const response = await request(input, init);
+      if (binding && response.ok) {
+        const agent = groupChatSummarySchema.parse(
+          await response.clone().json(),
+        );
+        submitted.push({ type: agent.agentRef ?? "", sessionId: agent.id });
+      }
+      if (rpc?.method === "attachmentBudgetV4" && response.ok) {
+        state.receivedBudget = true;
+        if (args.sessionId) state.prewarmed = true;
+      }
+      if (command?.type === "createSession") {
+        if (command.payload.firstInput) {
+          submitted.push({ type: "firstInput", sessionId: "" });
+        } else if (
+          (text === "未预热改回内置" || text === "核对附件") &&
+          !state.heldSession
+        ) {
+          const receipt = await response.clone().json();
+          state.heldSession = receipt.result.result.sessionId;
+          await gate;
+        }
+      }
+      if (command?.type === "sendText" || command?.type === "sendGoalCommand") {
+        const receipt = await response.clone().json();
+        submitted.push({
+          ...command,
+          goalControl: args.goalControl,
+          receipt: receipt.result ?? receipt.message,
+        });
+      }
+      return response;
+    },
+  );
+  return state;
+}
+
+async function selectBuiltIn(view: OriginalSessionView["view"]) {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  const user = userEvent.setup({ document });
+  const trigger = await view.findByTestId("chat-mode-select-trigger");
+  await user.click(trigger);
+  await user.click(
+    await view.findByRole(
+      "menuitemradio",
+      { name: "内置" },
+      { timeout: 10_000 },
+    ),
+  );
+  await waitFor(() =>
+    expect(trigger.getAttribute("data-agent-ref")).toBe("first-party"),
+  );
+}
+
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
-  "原会话群聊入口 integration",
+  "原会话智能体入口 integration",
   () => {
+    it("未安装团队插件时，已有单聊能直接使用设置页保存的 Pi 引擎", async () => {
+      const http: {
+        createCodeUiHttpFixture(): Promise<MenuFixture>;
+      } = await import(fixturePath);
+      const { createCodeSessionFixture } = await import(
+        "../../server/src/features/code-ui/host-session.fixture.js"
+      );
+      const fixture = await http.createCodeUiHttpFixture();
+      let host:
+        | Awaited<ReturnType<typeof createCodeSessionFixture>>
+        | undefined;
+      let session: OriginalSessionView | undefined;
+      try {
+        host = await createCodeSessionFixture(undefined, {
+          client: fixture.client,
+        });
+        const saved = await fixture.client.request(
+          "/api/instance/settings",
+          { defaultHarnessId: "codex:default" },
+          "PATCH",
+        );
+        expect(saved.status).toBe(200);
+        await connectMenu(fixture);
+        const drafts = await import("@zui/v4/composer/composerDraftStore.js");
+        const { projectId, workspacePath, sessionId } = host;
+        session = await renderOriginalSession(fixture, host, () => {
+          vi.stubGlobal("DOMParser", window.DOMParser);
+          drafts.persistV4ComposerDraft(
+            workspacePath,
+            JSON.stringify([projectId, workspacePath]),
+            sessionId,
+            { text: "核对本机目录", mode: "build" },
+          );
+        });
+        const { view } = session;
+        const trigger = await view.findByTestId("chat-mode-select-trigger");
+        await view.findByTestId("local-agents-disabled-notice");
+        expect(trigger.getAttribute("data-agent-ref")).toBe("codex:default");
+        const send = await view.findByTestId("v4-composer-send");
+        expect(send.hasAttribute("disabled")).toBe(true);
+        const { HostAgentGovernanceSection } = await import(
+          "@zui/host/AgentGovernanceSection.js"
+        );
+        const { ServiceProvider } = await import("@zui/hooks/useServices.js");
+        const { default: userEvent } = await import(
+          "@testing-library/user-event"
+        );
+        const user = userEvent.setup({ document });
+        const settings = render(
+          <ServiceProvider services={session.client.services}>
+            <HostAgentGovernanceSection />
+          </ServiceProvider>,
+        );
+        const engine = await settings.findByRole(
+          "combobox",
+          { name: "执行引擎" },
+          { timeout: 15_000 },
+        );
+        engine.focus();
+        await user.keyboard("pi");
+        await waitFor(() => expect(engine.textContent).toContain("Pi"));
+        await user.click(settings.getByRole("button", { name: "保存" }));
+        await settings.findByText("已保存");
+        settings.unmount();
+        expect(trigger.getAttribute("data-agent-ref")).toBe("pi-rpc");
+        expect(view.queryByTestId("local-agents-disabled-notice")).toBeNull();
+        expect(send.hasAttribute("disabled")).toBe(false);
+      } finally {
+        session?.dispose();
+        session?.releaseDom();
+        await host?.dispose();
+        await fixture.close();
+      }
+    }, 120_000);
+
+    it.each([
+      ["sendText", "核对目录", false],
+      ["sendText", "核对附件", false],
+      ["sendText", "默认引擎", false],
+      ["sendText", "改回内置", true],
+      ["sendText", "未预热改回内置", true],
+      ["sendText", "绑定失败", false],
+      ["sendText", "失败后改选", true],
+      ["sendGoalCommand", "/goal 核对目录", false],
+      ["sendGoalCommand", "/goal 核对目录", true],
+    ] as const)(
+      "本机智能体首发 %s 按任务需要使用模型，正文 %s，宿主已配模型 %s",
+      async (type, text, withModel) => {
+        const explicitBuiltIn = text.endsWith("改回内置");
+        const defaultCodex = text === "默认引擎" || explicitBuiltIn;
+        const selectedAgent = explicitBuiltIn ? "first-party" : "codex:default";
+        const http: {
+          createCodeUiHttpFixture(): Promise<MenuFixture>;
+        } = await import(fixturePath);
+        const { createCodeSessionFixture } = await import(
+          "../../server/src/features/code-ui/host-session.fixture.js"
+        );
+        const fixture = await http.createCodeUiHttpFixture();
+        let host:
+          | Awaited<ReturnType<typeof createCodeSessionFixture>>
+          | undefined;
+        let session: OriginalSessionView | undefined;
+        let observation: ReturnType<typeof observeDraftSubmission> | undefined;
+        try {
+          const { client } = fixture;
+          const installed = await client.request("/api/plugins/install", {
+            builtin: "kenfutwork-local-agents",
+            allowLifecycleScripts: false,
+          });
+          expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+          host = await createCodeSessionFixture(
+            withModel ? fixture.baseUrl : undefined,
+            { client },
+          );
+          const { projectId, workspacePath } = host;
+          const { modelSelection } =
+            zcodeUiProtocol.conversationSnapshotSchema.parse(
+              await host.snapshot(),
+            ).config;
+          expect(Boolean(modelSelection)).toBe(withModel);
+          // 只核对真实绑定和发送请求，不允许执行本机已登录的程序。
+          const saved = await client.request(
+            "/api/instance/settings",
+            {
+              ...(defaultCodex ? { defaultHarnessId: "codex:default" } : {}),
+              cliDriverPreferences: {
+                codex: {
+                  authMode: "native",
+                  cliPath: join(workspacePath, "not-installed"),
+                },
+              },
+            },
+            "PATCH",
+          );
+          expect(saved.status).toBe(200);
+          await connectMenu(fixture);
+          const observed = observeDraftSubmission(fixture, text);
+          observation = observed;
+          const { submitted } = observed;
+          const drafts = await import("@zui/v4/composer/composerDraftStore.js");
+          const agents = await import("@zui/host/localAgentsPluginState.js");
+          session = await renderOriginalSession(
+            fixture,
+            { ...host, sessionId: null },
+            () => {
+              vi.stubGlobal("DOMParser", window.DOMParser);
+              if (text !== "默认引擎")
+                agents.setPendingDraftAgentRef(selectedAgent);
+              drafts.persistV4ComposerDraft(
+                workspacePath,
+                JSON.stringify([projectId, workspacePath]),
+                drafts.V4_DRAFT_SCOPE_ROOT,
+                {
+                  text,
+                  mode: "build",
+                  ...(modelSelection ? { modelSelection } : {}),
+                },
+              );
+            },
+          );
+          const { view } = session;
+          if (defaultCodex || text === "失败后改选" || text === "绑定失败")
+            await vi.waitFor(() => {
+              const trigger = view.getByTestId("chat-mode-select-trigger");
+              expect(trigger.getAttribute("data-agent-ref")).toBe(
+                selectedAgent,
+              );
+              if (text === "未预热改回内置") {
+                expect(observed.heldSession).not.toBe("");
+                expect(observed.prewarmed).toBe(false);
+              } else expect(observed.prewarmed).toBe(true);
+            });
+          if (text === "核对附件") {
+            await vi.waitFor(() => {
+              expect(observed.receivedBudget).toBe(true);
+              expect(observed.heldSession).not.toBe("");
+            });
+            const input = view.container.querySelector('input[type="file"]');
+            if (!input) throw new Error("未显示附件入口");
+            fireEvent.change(input, {
+              target: {
+                files: [
+                  new File(["read me"], "readme.txt", { type: "text/plain" }),
+                ],
+              },
+            });
+            const uploadStatus = () =>
+              view.container
+                .querySelector("[data-upload-status]")
+                ?.getAttribute("data-upload-status");
+            await vi.waitFor(() =>
+              expect(uploadStatus()).toBe("waitingSession"),
+            );
+            observed.release();
+            await vi.waitFor(() => expect(uploadStatus()).toBe("ready"));
+          }
+          const send = await waitFor(() => {
+            expect(view.getByTestId("v4-composer-input").textContent).toBe(
+              text,
+            );
+            const button = view.getByTestId("v4-composer-send");
+            expect(button.hasAttribute("disabled")).toBe(false);
+            expect(view.queryByTestId("chat-error-banner")).toBeNull();
+            return button;
+          });
+          fireEvent.click(send);
+          if (text === "失败后改选" || text === "绑定失败") {
+            await view.findByTestId("chat-error-banner");
+            expect(observed.rejected).toBe(401);
+            expect(view.getByTestId("v4-composer-input").textContent).toBe(
+              text,
+            );
+            if (text === "绑定失败") {
+              expect(submitted).toEqual([]);
+              return;
+            }
+            await selectBuiltIn(view);
+            fireEvent.click(view.getByTestId("v4-composer-send"));
+          }
+          if (!withModel && type === "sendGoalCommand") {
+            await view.findByText(
+              "目标验收需要对话模型，请在供应商设置中添加。",
+            );
+            expect(view.getByTestId("v4-composer-input").textContent).toBe(
+              text,
+            );
+            expect(submitted).toEqual([]);
+            return;
+          }
+          await vi.waitFor(() => expect(submitted.at(-1)?.type).toBe(type), {
+            timeout: 15_000,
+          });
+          const sentId = submitted[0]?.sessionId;
+          expect(submitted).toMatchObject([
+            ...(text === "默认引擎"
+              ? []
+              : [{ type: selectedAgent, sessionId: expect.any(String) }]),
+            ...(text === "失败后改选"
+              ? [{ type: "first-party", sessionId: sentId }]
+              : []),
+            {
+              type,
+              sessionId: sentId,
+              taskControl: { projectId },
+              receipt: { status: "accepted" },
+              payload: {
+                text: type === "sendText" ? text : "核对目录",
+                mode: "build",
+                planEnabled: false,
+              },
+            },
+          ]);
+          if (explicitBuiltIn && sentId) {
+            expect(sentId).not.toBe(observed.heldSession);
+            observed.release();
+            const current = await client.request(
+              `/api/code-ui/sessions/${sentId}`,
+            );
+            expect(current.body.snapshot.meta.agentRef).toBe("first-party");
+            session.showSession(sentId);
+            await vi.waitFor(() => {
+              const trigger = view.getByTestId("chat-mode-select-trigger");
+              expect(trigger.getAttribute("data-agent-ref")).toBe(
+                "first-party",
+              );
+            });
+          }
+          if (text === "核对附件") {
+            expect(submitted[1]).toHaveProperty("payload.attachments", [
+              expect.objectContaining({
+                fileName: "readme.txt",
+                ref: expect.stringMatching(/^code-attachment:/),
+              }),
+            ]);
+          }
+          if (withModel) {
+            expect(submitted.at(-1)).toHaveProperty(
+              "payload.modelSelection",
+              modelSelection,
+            );
+            if (type === "sendGoalCommand")
+              expect(submitted.at(-1)).toHaveProperty(
+                "goalControl.expectedGoal",
+                null,
+              );
+          } else
+            expect(submitted.at(-1)).not.toHaveProperty(
+              "payload.modelSelection",
+            );
+        } finally {
+          observation?.release();
+          session?.dispose();
+          session?.releaseDom();
+          await host?.dispose();
+          await fixture.close();
+        }
+      },
+      120_000,
+    );
+
     it("群聊列表尚未返回时，恢复的草稿仍发给点选和手写的成员", async () => {
       const http: {
         createCodeUiHttpFixture(): Promise<MenuFixture>;

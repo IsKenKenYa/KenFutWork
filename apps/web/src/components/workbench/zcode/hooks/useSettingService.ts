@@ -1,10 +1,10 @@
 /**
  * useSettingService —— 设置服务 hooks
  */
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useSyncExternalStore } from "react";
 import { APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL, type AppSettings } from "@zcode/shared";
 import type { ISettingService } from "@zcode/services";
-import { useServices } from "./useServices";
+import { useOptionalServices, useServices } from "./useServices";
 import { usePlatform } from "./usePlatform";
 
 type SettingsSnapshot = {
@@ -61,6 +61,32 @@ function emitSettingsSnapshot(store: SettingsStore) {
   for (const listener of store.listeners) {
     listener(store.snapshot);
   }
+}
+
+/** 会话列表只订阅现有设置，避免每行另发请求。 */
+export function useDefaultHarnessId() {
+  const store = getSettingsStore(useOptionalServices()?.settingService);
+  return useSyncExternalStore(
+    (listener) => {
+      store.listeners.add(listener);
+      return () => {
+        store.listeners.delete(listener);
+      };
+    },
+    () => store.snapshot.settings?.defaultHarnessId ?? "first-party",
+    () => "first-party",
+  );
+}
+
+export function publishDefaultHarnessId(
+  settingService: ISettingService | undefined,
+  defaultHarnessId: string,
+) {
+  const store = getSettingsStore(settingService);
+  const settings = store.snapshot.settings;
+  if (!settings || settings.defaultHarnessId === defaultHarnessId) return;
+  store.snapshot = { ...store.snapshot, settings: { ...settings, defaultHarnessId } };
+  emitSettingsSnapshot(store);
 }
 
 async function refreshSettingsStore(settingService: ISettingService | undefined) {

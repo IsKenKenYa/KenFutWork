@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-26T17:43:15.006Z",
+  "updatedAt": "2026-12-26T19:01:33.856Z",
   "projects": {
     "8892388": {
       "branches": {
@@ -480,6 +480,20 @@
           "isArchived": false,
           "fetchedAt": "2026-12-26T17:43:15.005Z",
           "lastKnownStatus": "ACTIVE"
+        },
+        "9012784": {
+          "projectId": 8892388,
+          "branchId": 9012784,
+          "name": "ai/20261227-from-main-session-agent",
+          "branchKind": "ai",
+          "branchType": "SPRINT",
+          "sourceBranchId": 8691397,
+          "isAiBranch": true,
+          "isAiWritableBranch": true,
+          "automationLifecycleStatus": "ACTIVE",
+          "isArchived": false,
+          "fetchedAt": "2026-12-26T19:01:33.856Z",
+          "lastKnownStatus": "ACTIVE"
         }
       },
       "lastGuardError": {
@@ -489,12 +503,6 @@
         "createdAt": "2026-11-19T04:19:20.338Z"
       },
       "recentEvents": [
-        {
-          "type": "branch_recorded",
-          "projectId": 8892388,
-          "branchId": 8773077,
-          "createdAt": "2026-12-26T17:42:54.810Z"
-        },
         {
           "type": "branch_recorded",
           "projectId": 8892388,
@@ -549,17 +557,18 @@
           "branchId": 9012770,
           "sourceBranchId": 8691397,
           "createdAt": "2026-12-26T17:43:15.006Z"
+        },
+        {
+          "type": "branch_recorded",
+          "projectId": 8892388,
+          "branchId": 9012784,
+          "sourceBranchId": 8691397,
+          "createdAt": "2026-12-26T19:01:33.856Z"
         }
       ]
     }
   },
   "recentEvents": [
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8764283,
-      "createdAt": "2026-12-23T08:38:45.837Z"
-    },
     {
       "type": "branch_recorded",
       "projectId": 8892388,
@@ -855,6 +864,13 @@
       "branchId": 9012770,
       "sourceBranchId": 8691397,
       "createdAt": "2026-12-26T17:43:15.006Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 9012784,
+      "sourceBranchId": 8691397,
+      "createdAt": "2026-12-26T19:01:33.856Z"
     }
   ]
 }

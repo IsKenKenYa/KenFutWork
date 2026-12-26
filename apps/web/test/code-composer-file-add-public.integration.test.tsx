@@ -9,6 +9,7 @@ import {
   renderHook,
   waitFor,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
 import { installCodePublicHostDom } from "./setup/code-public-host-dom";
@@ -157,6 +158,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           scope,
         );
         function FileComposer({ disabled }: { disabled: boolean }) {
+          const [agentRef, selectAgent] = useState("first-party");
           const owner = draftControl.useDraftConfigControl({
             ...scope,
             sessionId: null,
@@ -166,6 +168,8 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           return (
             <composer.ConversationComposer
               {...scope}
+              selectedAgentRef={agentRef}
+              onSelectAgentRef={selectAgent}
               snapshot={null}
               draftMode
               disabled={disabled}

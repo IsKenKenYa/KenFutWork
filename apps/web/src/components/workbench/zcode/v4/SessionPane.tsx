@@ -8,6 +8,7 @@ import type {
   ConversationShareAccessMode,
   GitChangeSourceId,
   GitRepositorySummary,
+  ModelSelection,
   SessionCreateSource,
   ZCodeProvider,
   ZCodeTaskChangeSummary,
@@ -55,7 +56,10 @@ import {
   useBaseWorkspaceServices,
   useWorkspaceServicesResolution,
 } from "@zui/hooks/useWorkspaceServices.js";
-import { notifyGroupChatsChanged } from "@zui/host/localAgentsPluginState.js";
+import {
+  consumePendingDraftAgentRef,
+  notifyGroupChatsChanged,
+} from "@zui/host/localAgentsPluginState.js";
 import { subscribeSessionBranchSwitched } from "@zui/host/sessionBranchTree.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { updateConversationAgent } from "@zui/lib/agentDirectory.js";
@@ -452,7 +456,7 @@ function toComposerUiError(
 function submissionConfigFromCommand(
   type: CommandType,
   payload: Record<string, unknown>,
-): ComposerSubmissionConfig | null {
+) {
   const candidate =
     type === "createSession"
       ? (payload.firstInput as Record<string, unknown> | undefined)
@@ -461,14 +465,19 @@ function submissionConfigFromCommand(
         : undefined;
   if (!candidate?.modelSelection || !candidate.mode) return null;
   return {
-    modelSelection:
-      candidate.modelSelection as ComposerSubmissionConfig["modelSelection"],
+    modelSelection: candidate.modelSelection as ModelSelection,
     mode: candidate.mode as ComposerSubmissionConfig["mode"],
     planEnabled:
       typeof candidate.planEnabled === "boolean"
         ? candidate.planEnabled
         : candidate.mode === "plan",
   };
+}
+
+async function bindDraftAgent(sessionId: string, agentRef: string) {
+  const bind = await updateConversationAgent(sessionId, agentRef);
+  if (!bind.ok) throw new Error(bind.message);
+  notifyGroupChatsChanged();
 }
 
 function isConversationFileDrag(dataTransfer: DataTransfer): boolean {
@@ -1385,8 +1394,30 @@ export function SessionPane({
     taskId: null,
   });
 
+  const { settings: sharedSettings } = useSettings();
+  const agentScope = JSON.stringify([workspaceKey, sessionId]);
+  const [agentSelection, setAgentSelection] = useState(() => ({
+    scope: agentScope,
+    ref: readOnly ? null : consumePendingDraftAgentRef(sessionId),
+  }));
+  if (agentSelection.scope !== agentScope) {
+    setAgentSelection({
+      scope: agentScope,
+      ref: readOnly ? null : consumePendingDraftAgentRef(sessionId),
+    });
+  }
+  const selectAgent = useCallback(
+    (ref: string) => setAgentSelection({ scope: agentScope, ref }),
+    [agentScope],
+  );
+  const selectedAgentRef =
+    agentSelection.ref ??
+    (snapshot?.sessionId === sessionId ? snapshot.meta.agentRef : null) ??
+    sharedSettings?.defaultHarnessId ??
+    "first-party";
+  const usesAgentModel = selectedAgentRef !== "first-party";
   const {
-    agentStartupAllowed: draftAgentStartupAllowed,
+    agentStartupAllowed: hostModelReady,
     error: draftModelReadinessError,
     dismissError: dismissDraftModelReadinessError,
     ensureReadyForSend: ensureDraftModelReadyForSend,
@@ -1398,6 +1429,7 @@ export function SessionPane({
     sessionId,
     modelSelectionService,
   });
+  const draftAgentStartupAllowed = usesAgentModel || hostModelReady;
 
   // Composer 保存下一次 Submission 的 renderer intent；prewarm session 仅承载草稿预热。
   const {
@@ -1470,6 +1502,7 @@ export function SessionPane({
         ? { ...draftConfigRef.current, mode: permission.mode }
         : draftConfigRef.current,
       modelSelectionView,
+      usesAgentModel,
     );
     if (!config) return null;
     const workContext =
@@ -1489,6 +1522,7 @@ export function SessionPane({
     composerDraft.workContext,
     draftConfigRef,
     modelSelectionView,
+    usesAgentModel,
     platform,
     sessionId,
     workspaceKey,
@@ -1497,8 +1531,12 @@ export function SessionPane({
   ]);
   const composerSubmissionReady = useMemo(
     () =>
-      createComposerSubmissionConfig(draftConfig, modelSelectionView) !== null,
-    [draftConfig, modelSelectionView],
+      createComposerSubmissionConfig(
+        draftConfig,
+        modelSelectionView,
+        usesAgentModel,
+      ) !== null,
+    [draftConfig, modelSelectionView, usesAgentModel],
   );
   const codingPlanUpgradeDialog = useOptionalCodingPlanUpgradeDialog();
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
@@ -1569,7 +1607,6 @@ export function SessionPane({
       workspacePath,
     ],
   );
-  const { settings: sharedSettings } = useSettings();
   const readPlanIdentitySnapshot = usePlanIdentitySnapshot(
     sharedSettings?.providerFamilyDomain,
     sharedSettings?.providerFamilyDomain
@@ -2843,6 +2880,7 @@ export function SessionPane({
       submission?: ComposerSubmissionConfig,
       onAccepted?: (messageId: string) => void,
       executionMode?: Parameters<typeof sendCommand>[1],
+      taskControl?: ConversationTaskControl | null,
     ): Promise<boolean | "confirmationRequired"> => {
       let type: CommandType | null = null;
       let payload: Record<string, unknown> = {};
@@ -2899,12 +2937,15 @@ export function SessionPane({
         type === "sendGoalCommand" || type === "compact"
           ? executionMode
           : undefined,
+        taskControl,
       );
       if (ack.status === "accepted") onAccepted?.(ack.commandId);
       if (ack.reasonCode === "guard.heldQueueConfirmationStale") {
         return "confirmationRequired";
       }
       if (ack.status !== "accepted" && ack.status !== "noop") {
+        if (command.kind === "sendGoalCommand")
+          throw new Error(ack.message ?? ack.reasonCode);
         logger.warn(
           `[v4-pane] slash ${command.kind} 被拒绝: ${ack.status} ${ack.reasonCode ?? ""}`,
         );
@@ -2987,7 +3028,7 @@ export function SessionPane({
         if (!slashCommand.task) return "sent" as const;
       }
 
-      if (!(await ensureDraftModelReadyForSend())) {
+      if (!usesAgentModel && !(await ensureDraftModelReadyForSend())) {
         return "blocked" as const;
       }
 
@@ -3038,6 +3079,16 @@ export function SessionPane({
         logger.warn("[v4-pane] Submission 缺少完整模型或模式配置");
         return "blocked" as const;
       }
+      if (
+        !submission.modelSelection &&
+        slashCommand?.kind === "sendGoalCommand"
+      ) {
+        setSendSubmissionError({
+          code: "SEND_FAILED",
+          message: "目标验收需要对话模型，请在供应商设置中添加。",
+        });
+        return "blocked" as const;
+      }
       const currentRoutingMode = snapshotRef.current?.inputRouting.mode;
       if (
         currentRoutingMode === "choice" &&
@@ -3048,7 +3099,11 @@ export function SessionPane({
         // resumeGoal 等控制命令也不应被发送消息确认框截获。
         return "confirmationRequired" as const;
       }
-      if (slashCommand === null || slashCommand.kind === "sendGoalCommand") {
+      if (
+        !usesAgentModel &&
+        submission.modelSelection &&
+        (slashCommand === null || slashCommand.kind === "sendGoalCommand")
+      ) {
         const original = submission.modelSelection;
         const chosen = await recommendStartPlan(original);
         if (!chosen) return "blocked" as const;
@@ -3111,6 +3166,8 @@ export function SessionPane({
         const prewarm = prewarmBindingRef.current;
         if (prewarm?.beginPromotion()) {
           try {
+            if (agentSelection.ref)
+              await bindDraftAgent(prewarm.sessionId, agentSelection.ref);
             const consumed = await dispatchSlashCommand(
               draftSlashCommand,
               prewarm.sessionId,
@@ -3124,6 +3181,8 @@ export function SessionPane({
                   createSourceAtSend,
                   messageId,
                 ),
+              options?.executionMode,
+              prewarm.taskControl ?? null,
             );
             if (consumed === "confirmationRequired") return consumed;
             if (consumed) {
@@ -3166,12 +3225,9 @@ export function SessionPane({
           throw new Error("createSession 缺少 sessionId");
         }
         const newSessionId = createResult.sessionId;
-        handleDraftSessionCreated(
-          newSessionId,
-          groupedDraftTaskAtSend,
-          createSourceAtSend,
-        );
-        await dispatchSlashCommand(
+        if (agentSelection.ref)
+          await bindDraftAgent(newSessionId, agentSelection.ref);
+        const consumed = await dispatchSlashCommand(
           draftSlashCommand,
           newSessionId,
           0,
@@ -3181,28 +3237,25 @@ export function SessionPane({
           (messageId) =>
             reportDraftCreated(newSessionId, createSourceAtSend, messageId),
           options?.executionMode,
+          createResult.taskControl ?? null,
+        );
+        if (consumed === "confirmationRequired") return consumed;
+        onAcceptedSelection?.();
+        handleDraftSessionCreated(
+          newSessionId,
+          groupedDraftTaskAtSend,
+          createSourceAtSend,
         );
         return;
       }
       if (!sessionId) {
-        const draftAgentRef =
-          options?.agentRef && options.agentRef !== "first-party"
-            ? options.agentRef
-            : undefined;
         // 草稿附件在 composer 中已绑定预热 session 完成预传。
         // 这里只提交 ready ref，禁止在 send click 内再启动上传。
         const prewarm = prewarmBindingRef.current;
         if (prewarm?.beginPromotion()) {
           try {
-            if (draftAgentRef) {
-              const bind = await updateConversationAgent(
-                prewarm.sessionId,
-                draftAgentRef,
-              );
-              if (!bind.ok) {
-                throw new Error(bind.message);
-              }
-            }
+            if (agentSelection.ref)
+              await bindDraftAgent(prewarm.sessionId, agentSelection.ref);
             const ack = await dispatchSubmissionCommand(
               "sendText",
               {
@@ -3226,7 +3279,6 @@ export function SessionPane({
             );
             if (ack.status === "accepted") {
               prewarm.promote();
-              if (draftAgentRef) notifyGroupChatsChanged();
               handleDraftSessionCreated(
                 prewarm.sessionId,
                 groupedDraftTaskAtSend,
@@ -3268,7 +3320,7 @@ export function SessionPane({
         if (
           readyAttachments.length === 0 &&
           !sharedContextRefs?.length &&
-          !draftAgentRef
+          !agentSelection.ref
         ) {
           const ack = await dispatchSubmissionCommand(
             "createSession",
@@ -3314,16 +3366,8 @@ export function SessionPane({
           throw new Error("createSession 缺少 sessionId");
         }
         const newSessionId = createResult.sessionId;
-        if (draftAgentRef) {
-          const bind = await updateConversationAgent(
-            newSessionId,
-            draftAgentRef,
-          );
-          if (!bind.ok) {
-            throw new Error(bind.message);
-          }
-          notifyGroupChatsChanged();
-        }
+        if (agentSelection.ref)
+          await bindDraftAgent(newSessionId, agentSelection.ref);
         const sendAck = await dispatchSubmissionCommand(
           "sendText",
           {
@@ -3400,6 +3444,8 @@ export function SessionPane({
       captureAcceptedModelSelection,
       dispatchSlashCommand,
       ensureDraftModelReadyForSend,
+      agentSelection.ref,
+      usesAgentModel,
       availableSelectionSideSlashCommandNames,
       appSlashCommands,
       appFollowupMode,
@@ -4681,14 +4727,14 @@ export function SessionPane({
     mcpUnavailableNotice,
   });
   const composerError =
-    draftModelReadinessError ??
+    (usesAgentModel ? null : draftModelReadinessError) ??
     sendSubmissionError ??
     (quotaBanner.takesOverError ? null : projectedComposerError);
   useEffect(() => {
     setSendSubmissionError(null);
   }, [sessionId]);
   const handleDismissComposerError = useCallback(() => {
-    if (draftModelReadinessError) {
+    if (!usesAgentModel && draftModelReadinessError) {
       dismissDraftModelReadinessError();
       return;
     }
@@ -4709,6 +4755,7 @@ export function SessionPane({
     dismissDraftModelReadinessError,
     draftModelReadinessError,
     sendSubmissionError,
+    usesAgentModel,
   ]);
   const handleOpenModelSettings = useCallback(() => {
     setPendingSettingsSectionIntent("modelProvider");
@@ -5173,6 +5220,8 @@ export function SessionPane({
       composerDraft={composerDraft}
       replaceComposerDraft={replaceComposerDraft}
       submissionReady={composerSubmissionReady}
+      selectedAgentRef={selectedAgentRef}
+      onSelectAgentRef={selectAgent}
       groupCanStop={groupCanStop}
       updateComposerContent={updateComposerContent}
       createSubmissionFromComposer={createSubmissionFromComposer}
