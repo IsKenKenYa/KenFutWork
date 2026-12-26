@@ -49,6 +49,10 @@ export type ScopeRevocation = {
 } & Pick<TaskScopePatch, "interactionOwners">;
 export interface ExecutionScopes {
   openTask(actor: LocalActor, taskId: string): Promise<ExecutionScopeHandle>;
+  openTaskPreview(
+    actor: LocalActor,
+    taskId: string,
+  ): Promise<Pick<ExecutionScopeHandle, "resolvePath">>;
   /** 人工选择文件只查询目录，不签发执行权限。 */
   openTaskFileSearch(
     actor: LocalActor,
@@ -83,6 +87,14 @@ export class ExecutionScopeError extends Error {
     super(message);
     this.name = "ExecutionScopeError";
   }
+}
+
+export function isStopUnconfirmedError(error: unknown) {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "stop_unconfirmed"
+  );
 }
 
 function inside(root: string, path: string): boolean {
@@ -504,14 +516,23 @@ async function requireStored(
   return stored;
 }
 
+// 任务主目录在创建时固定，权限变更完成前只允许在此目录预览。
+function previewScope(stored: StoredExecutionScope): CodeExecutionScope {
+  return stored.state === "ready"
+    ? stored.scope
+    : { ...stored.scope, sandboxMode: "read-only", additionalDirectories: [] };
+}
+
 export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
   const revokers = new Set<(event: ScopeRevocation) => Promise<void>>();
   const updatedListeners = new Set<(event: ScopeRevocation) => Promise<void>>();
   const open = async (
     actor: LocalActor,
     taskId: string,
-    restoringGeneration?: number,
+    purpose?: "preview" | { restoringGeneration: number },
   ): Promise<ExecutionScopeHandle> => {
+    const restoringGeneration =
+      purpose === "preview" ? undefined : purpose?.restoringGeneration;
     const workspace = await options.localInstance.resolve(actor);
     const opened = await requireStored(
       options.repository,
@@ -562,6 +583,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
           "Task 分支已经改变，旧执行句柄已失效。",
           409,
         );
+      if (purpose === "preview") return canonicalStoredScope(previewScope(stored));
       const restoring = restoringGeneration !== undefined;
       if (
         restoring
@@ -591,12 +613,13 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       restoringGeneration === undefined
         ? "main"
         : `checkpoint-restore:${restoringGeneration}`,
-      false,
+      purpose === "preview",
       limits,
     );
   };
   return {
     openTask: (actor, taskId) => open(actor, taskId),
+    openTaskPreview: (actor, taskId) => open(actor, taskId, "preview"),
     async openTaskFileSearch(actor, taskId, rootPath) {
       const { instanceId } = await options.localInstance.resolve(actor);
       const load = async () => {
@@ -605,12 +628,9 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
           instanceId,
           taskId,
         );
-        // 主目录在任务创建时固定。授权变更尚未完成时，附加目录不能当成已授权目录。
         const scope = await canonicalStoredScope({
-          ...stored.scope,
+          ...previewScope(stored),
           sandboxMode: "read-only",
-          additionalDirectories:
-            stored.state === "ready" ? stored.scope.additionalDirectories : [],
         });
         return { scope, branchGeneration: stored.branchGeneration };
       };
@@ -644,7 +664,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       };
     },
     openRestoringTask: (actor, taskId, expectedGeneration) =>
-      open(actor, taskId, expectedGeneration),
+      open(actor, taskId, { restoringGeneration: expectedGeneration }),
     async updateTask(actor, taskId, patch, inputFence) {
       const workspace = await options.localInstance.resolve(actor);
       const stored = await requireStored(
@@ -768,11 +788,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
           );
       } catch (error) {
         await options.repository.finishUpdate(pending.scope, "failed");
-        if (
-          error instanceof Error &&
-          "code" in error &&
-          error.code === "stop_unconfirmed"
-        )
+        if (isStopUnconfirmedError(error))
           throw new ExecutionScopeError(
             "stop_unconfirmed",
             "上个命令尚未停止，请等它结束后再发送消息。",

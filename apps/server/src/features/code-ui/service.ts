@@ -60,6 +60,7 @@ import {
   ExecutionScopeError,
   type ExecutionScopeHandle,
   type ExecutionScopes,
+  isStopUnconfirmedError,
   resolveReadOnlyProjectPath,
 } from "../execution/scope-service.js";
 import { forgetTaskFileState } from "../execution/scoped-filesystem.js";
@@ -2040,11 +2041,7 @@ export class CodeUiService {
         try {
           await this.deps.beforeCloseTask(actor, target.taskId, "archive");
         } catch (error) {
-          if (
-            error instanceof Error &&
-            "code" in error &&
-            error.code === "stop_unconfirmed"
-          )
+          if (isStopUnconfirmedError(error))
             throw new CodeUiRepositoryError(
               "command_conflict",
               "上个命令尚未停止，请等它结束后再次归档。",

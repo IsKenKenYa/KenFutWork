@@ -730,7 +730,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           fileIndex = new CodeUiFileIndex();
           ctx.fileIndexes.set(connection, fileIndex);
         }
-        const opened = new Map<string, ExecutionScopeHandle>();
+        const opened = new Map<string, Pick<ExecutionScopeHandle, "resolvePath">>();
         const scopes = ctx.deps.executionScopes;
         let search:
           | Awaited<ReturnType<typeof scopes.openTaskFileSearch>>
@@ -752,7 +752,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
               }
               let scope = opened.get(viewer.taskId);
               if (!scope) {
-                scope = await scopes.openTask(user, viewer.taskId);
+                scope =
+                  operation === "read"
+                    ? await scopes.openTaskPreview(user, viewer.taskId)
+                    : await scopes.openTask(user, viewer.taskId);
                 opened.set(viewer.taskId, scope);
               }
               return scope.resolvePath(path, operation);
