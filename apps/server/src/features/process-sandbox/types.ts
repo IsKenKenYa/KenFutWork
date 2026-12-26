@@ -17,6 +17,11 @@ export interface ProcessLimits {
   killGraceMs: number;
 }
 
+/** 启动探针由宿主设置控制，不使用命令的终止宽限。 */
+export interface NativeProcessLimits extends ProcessLimits {
+  probeTimeoutMs: number;
+}
+
 export interface ProjectReadProcessScope {
   instanceId: string;
   projectId: string;
@@ -243,6 +248,7 @@ export interface ProcessSandbox {
 
 export interface ProcessSandboxOptions {
   captureRoot: string;
+  resolveProbeTimeoutMs?: (instanceId: string) => Promise<number>;
   nodePath?: string;
   helperPath?: string;
   helperExecArgv?: string[];

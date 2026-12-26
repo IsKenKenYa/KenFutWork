@@ -46,7 +46,8 @@ test.each(["abort", "deadline"] as const)(
         maxOutputBytes: 65536,
         previewMaxChars: 8000,
         yieldMs: 1,
-        killGraceMs: kind === "deadline" ? 30 : 1000,
+        killGraceMs: 1000,
+        probeTimeoutMs: kind === "deadline" ? 30 : 1000,
       },
       { signal: controller.signal },
     );
@@ -106,6 +107,7 @@ test.each([
       previewMaxChars: 8000,
       yieldMs: 1,
       killGraceMs: 1000,
+      probeTimeoutMs: 1000,
     },
     {},
   );

@@ -57,7 +57,7 @@ export function sandboxNetworkFor(
 export function createProcessSandboxPlugin(): PluginDefinition {
   return {
     name: "process-sandbox",
-    inject: ["executionScopes"],
+    inject: ["executionScopes", "settings", "localInstance"],
     apply(ctx) {
       const dataRoot = resolve(ctx.env.checkpointRoot ?? "data/checkpoints");
       const entryFileUrl = import.meta.url.startsWith("file:")
@@ -81,6 +81,13 @@ export function createProcessSandboxPlugin(): PluginDefinition {
         createProcessSandbox({
           ...runtime,
           captureRoot: join(dirname(dataRoot), "execution-output"),
+          resolveProbeTimeoutMs: async (instanceId) => {
+            const actor = await ctx.get("localInstance").serviceActor();
+            const settings = await ctx
+              .get("settings")
+              .getInstanceSettings(actor, instanceId);
+            return settings.sandboxProbeTimeoutMs;
+          },
           network: { allowedDomains: [], deniedDomains: [] },
           /**
            * 沙箱网络策略（设置 → 权限 → 网络安全）。

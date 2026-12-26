@@ -5,7 +5,7 @@ import { constants } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { executionEnvironment } from "./environment.js";
-import type { ProcessLimits } from "./types.js";
+import type { NativeProcessLimits, ProcessLimits } from "./types.js";
 import { ProcessSandboxError } from "./types.js";
 
 interface RangeSnapshot {
@@ -33,7 +33,7 @@ export class LinuxProcessRange {
   static async open(
     binary: string,
     leader: number,
-    limits: ProcessLimits,
+    limits: NativeProcessLimits,
   ): Promise<LinuxProcessRange> {
     const started = Date.now();
     let leaderBirth: number | undefined;
@@ -41,7 +41,7 @@ export class LinuxProcessRange {
       const snapshot = await LinuxProcessRange.call<OpenSnapshot>(
         binary,
         ["open", String(leader)],
-        limits,
+        limits.probeTimeoutMs,
       );
       if (snapshot === null || typeof snapshot !== "object")
         throw new ProcessSandboxError(
@@ -79,7 +79,7 @@ export class LinuxProcessRange {
         }
         return new LinuxProcessRange(binary, namespace, limits);
       }
-      if (Date.now() - started >= limits.killGraceMs)
+      if (Date.now() - started >= limits.probeTimeoutMs)
         throw new ProcessSandboxError(
           "enforcement_unavailable",
           "Linux command 没有确认独立 PID namespace。",
@@ -91,12 +91,12 @@ export class LinuxProcessRange {
   private static async call<T>(
     binary: string,
     args: string[],
-    limits: ProcessLimits,
+    timeout: number,
   ): Promise<T> {
     try {
       const result = await execute(binary, args, {
         env: executionEnvironment(process.env),
-        timeout: limits.killGraceMs,
+        timeout,
       });
       return JSON.parse(result.stdout) as T;
     } catch (error) {
@@ -117,7 +117,7 @@ export class LinuxProcessRange {
         `/proc/${process.pid}/fd/${this.namespace.fd}`,
         ...(signal ? [String(constants.signals[signal])] : []),
       ],
-      this.limits,
+      this.limits.killGraceMs,
     );
     if (
       snapshot === null ||

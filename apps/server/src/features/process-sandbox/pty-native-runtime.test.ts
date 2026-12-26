@@ -1,9 +1,12 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
+import { PipeSessionLaunch } from "./pipe-session-launch.js";
 import {
   prepareLinuxProcessInspector,
   preparePtySessionInspector,
@@ -46,6 +49,43 @@ test.skipIf(!["darwin", "linux"].includes(process.platform))(
       await expect(promisify(execFile)(binary, [])).rejects.toMatchObject({
         stderr: expect.stringContaining(native.expectedDiagnostic),
       });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform !== "darwin")(
+  "首次启动的握手和身份校验使用探针时限，超过终止宽限仍能执行",
+  async () => {
+    const root = await createBuildDirectory();
+    try {
+      const binary = await native.prepare(root, limits);
+      const child = spawn(binary, ["launch", "/usr/bin/true"], {
+        detached: true,
+        stdio: ["ignore", "ignore", "pipe", "pipe"],
+      });
+      const closed = once(child, "close");
+      const channel = child.stdio[3];
+      if (!(channel instanceof Duplex)) throw new Error("缺少原生握手通道");
+      // 让真实启动身份帧晚于终止宽限到达，不依赖本机是否缓存了签名检查。
+      channel.pause();
+      const launch = new PipeSessionLaunch(
+        child,
+        binary,
+        {},
+        { ...limits, probeTimeoutMs: 5000 },
+        {},
+      );
+      const resume = setTimeout(() => channel.resume(), 50);
+      try {
+        await launch.ready;
+        expect(await closed).toEqual([0, null]);
+      } finally {
+        clearTimeout(resume);
+        channel.resume();
+        await closed;
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }

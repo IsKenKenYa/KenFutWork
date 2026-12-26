@@ -5,7 +5,7 @@ import {
   type PosixSessionIdentity,
   PtySessionRange,
 } from "./pty-session-range.js";
-import type { ProcessLimits } from "./types.js";
+import type { NativeProcessLimits } from "./types.js";
 import { ProcessSandboxError } from "./types.js";
 
 export interface PipeLaunchAdmission {
@@ -46,7 +46,7 @@ export class PipeSessionLaunch {
     child: ChildProcess,
     inspector: string,
     env: NodeJS.ProcessEnv,
-    limits: ProcessLimits,
+    limits: NativeProcessLimits,
     private readonly admission: PipeLaunchAdmission,
   ) {
     // spawn 的固定额外 pipe 是双向 socket；不允许目标自行提供这个句柄。
@@ -148,14 +148,14 @@ export class PipeSessionLaunch {
   private async initialize(
     inspector: string,
     env: NodeJS.ProcessEnv,
-    limits: ProcessLimits,
+    limits: NativeProcessLimits,
   ): Promise<void> {
     let range: PtySessionRange | undefined;
     const abort = () => this.cancel(this.admission.signal?.reason);
     // 启动握手必须有界，长期运行的 timeoutMs:null 不得取消这道上限。
     const deadline = setTimeout(
       () => this.cancel(launchFailure("原生启动握手超时。")),
-      limits.killGraceMs,
+      limits.probeTimeoutMs,
     );
     this.admission.signal?.addEventListener("abort", abort, { once: true });
     try {

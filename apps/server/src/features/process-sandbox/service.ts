@@ -4,6 +4,7 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
+import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import {
   executionEnvironment,
   nativeToolchainOverrides,
@@ -187,7 +188,12 @@ class TaskConnection<
     return consumer;
   }
 
-  initialize(initial: SandboxProcessRequest): Promise<unknown> {
+  async initialize(initial: SandboxProcessRequest): Promise<unknown> {
+    const probeTimeoutMs = this.options.resolveProbeTimeoutMs
+      ? await this.options.resolveProbeTimeoutMs(initial.scope.instanceId)
+      : AGENT_GOVERNANCE_DEFAULTS.sandboxProbeTimeoutMs;
+    if (this.closePromise)
+      throw new ProcessSandboxError("process_closed", "命令助手正在关闭。");
     return this.rpc({
       method: "initialize",
       ...("kind" in initial.scope
@@ -195,6 +201,7 @@ class TaskConnection<
         : { taskId: initial.scope.taskId }),
       initial,
       options: {
+        probeTimeoutMs,
         captureRoot: this.options.captureRoot,
         network: this.options.network,
         ...(this.options.runtimeReadRoots
@@ -436,10 +443,18 @@ export function createProcessSandbox(
           request,
         );
       })();
-      entry = {
+      const { taskId, generation } = request.scope;
+      const created: TaskEntry = {
         connection,
-        initialized: connection.then((helper) => helper.initialize(request)),
-        generation: request.scope.generation,
+        initialized: connection
+          .then((helper) => helper.initialize(request))
+          .catch(async (error: unknown) => {
+            // 原命令报告失败。确认旧助手退出后，下一条命令才能重新建立连接。
+            await closeHelper(created, "Task 进程沙箱初始化失败");
+            if (tasks.get(taskId) === created) tasks.delete(taskId);
+            throw error;
+          }),
+        generation,
         instanceId: request.scope.instanceId,
         projectId: request.scope.projectId,
         rootDirectory: request.scope.rootDirectory,
@@ -447,8 +462,9 @@ export function createProcessSandbox(
         closeConfirmed: false,
         barrier: Promise.resolve(),
       };
-      tasks.set(request.scope.taskId, entry);
-      const created = entry;
+      entry = created;
+      minimumGenerations.set(taskId, generation);
+      tasks.set(taskId, created);
       void created.initialized.catch((error: unknown) => {
         created.initializedError =
           error instanceof Error ? error : new Error(String(error));
@@ -478,6 +494,13 @@ export function createProcessSandbox(
     return entry;
   };
 
+  const closeHelper = async (entry: TaskEntry, reason: string) => {
+    // 创建连接前失败时没有 helper。连接一旦建立，必须取得关闭回执并确认退出。
+    const [connection] = await Promise.allSettled([entry.connection]);
+    if (connection.status === "fulfilled") await connection.value.close(reason);
+    entry.closeConfirmed = true;
+  };
+
   const runBarrier = (
     entry: TaskEntry,
     operation: (connection: TaskConnection) => Promise<unknown>,
@@ -488,7 +511,13 @@ export function createProcessSandbox(
       );
     entry.phase = "revoking";
     const current = entry.barrier.then(async () => {
-      await entry.initialized;
+      try {
+        await entry.initialized;
+      } catch (error) {
+        // 授权切换与初始化失败并发时，已确认退出的助手没有待撤销资源。
+        if (entry.closeConfirmed) return;
+        throw error;
+      }
       await operation(await entry.connection);
     });
     entry.barrier = current;
@@ -523,9 +552,7 @@ export function createProcessSandbox(
     entry.phase = "closed";
     entry.closePromise ??= (async () => {
       await entry.barrier.catch(() => {});
-      const connection = await entry.connection;
-      await connection.close(reason);
-      entry.closeConfirmed = true;
+      await closeHelper(entry, reason);
     })();
     await entry.closePromise;
   };

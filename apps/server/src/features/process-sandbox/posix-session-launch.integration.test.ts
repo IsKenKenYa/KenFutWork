@@ -11,17 +11,18 @@ import {
   type PosixSessionIdentity,
   PtySessionRange,
 } from "./pty-session-range.js";
-import type { ProcessLimits } from "./types.js";
+import type { NativeProcessLimits } from "./types.js";
 
 const enabled =
   process.platform === "darwin" &&
   process.env.KENFUTWORK_POSIX_SESSION_NATIVE_TESTS === "1";
 const execute = promisify(execFile);
-const limits: ProcessLimits = {
+const limits: NativeProcessLimits = {
   maxOutputBytes: 65536,
   previewMaxChars: 8000,
   yieldMs: 20,
   killGraceMs: 2000,
+  probeTimeoutMs: 5000,
 };
 
 function releaseFrame(payload: Buffer): Buffer {
