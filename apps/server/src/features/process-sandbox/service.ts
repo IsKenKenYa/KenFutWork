@@ -383,7 +383,7 @@ export function createProcessSandbox(
     if (generation < floor)
       throw new ProcessSandboxError(
         "scope_revoked",
-        "旧代际操作不能影响新的 Task 执行范围。",
+        "任务权限已更改，请刷新会话。",
       );
   };
 
@@ -412,7 +412,7 @@ export function createProcessSandbox(
     )
       throw new ProcessSandboxError(
         "scope_revoked",
-        "旧 Task 授权版本不能启动命令。",
+        "任务权限已更改，请重新运行命令。",
       );
     let entry = tasks.get(request.scope.taskId);
     if (!entry) {
@@ -499,7 +499,7 @@ export function createProcessSandbox(
     if (entry.phase !== "ready" || request.scope.generation < entry.generation)
       throw new ProcessSandboxError(
         "scope_revoked",
-        "Task 执行授权已失效或正在撤销。",
+        "正在更新任务权限，请稍后重新运行命令。",
       );
     return entry;
   };
@@ -613,7 +613,7 @@ export function createProcessSandbox(
       if (entry.phase !== "ready")
         throw new ProcessSandboxError(
           "scope_revoked",
-          "Task 正在撤销执行资源。",
+          "正在更新任务权限，请稍后重新运行命令。",
         );
       connection = await waitForSpawnAdmission(entry.connection, signal);
       signal?.throwIfAborted();
@@ -692,7 +692,7 @@ export function createProcessSandbox(
         if (entry.phase !== "ready")
           throw new ProcessSandboxError(
             "scope_revoked",
-            "Task 正在撤销执行授权，命令不接受 stdin。",
+            "正在更新任务权限，请稍后再输入。",
           );
         await connection.rpc({ method: "stdin", processId, data });
       },
@@ -700,7 +700,7 @@ export function createProcessSandbox(
         if (entry.phase !== "ready")
           throw new ProcessSandboxError(
             "scope_revoked",
-            "Task 正在撤销执行授权，终端不接受 resize。",
+            "正在更新任务权限，请稍后再调整终端大小。",
           );
         await connection.rpc({ method: "resize", processId, cols, rows });
       },

@@ -472,9 +472,13 @@ test.skipIf(process.platform === "win32")(
           scope: { ...scope, generation: 3 },
           invocationId: "late-during-revoke",
         }),
-      ).rejects.toMatchObject({ code: "scope_revoked" });
+      ).rejects.toMatchObject({
+        code: "scope_revoked",
+        message: "正在更新任务权限，请稍后重新运行命令。",
+      });
       await expect(child.writeStdin("late")).rejects.toMatchObject({
         code: "scope_revoked",
+        message: "正在更新任务权限，请稍后再输入。",
       });
       // 解除 barrier：让真实进程收到 SIGTERM 后自行退出
       await writeFile(release, "exit");
@@ -1083,6 +1087,7 @@ test("初始化失败并确认退出后同一授权可启动新命令，旧命�
   await rm(capture);
   await expect(sandbox.spawn(first)).rejects.toMatchObject({
     code: "scope_revoked",
+    message: "任务权限已更改，请重新运行命令。",
   });
   const child = await sandbox.spawn({
     ...request('process.stdout.write("second")'),

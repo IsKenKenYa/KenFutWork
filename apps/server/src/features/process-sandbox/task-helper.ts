@@ -139,7 +139,9 @@ class TaskProcessHelper {
     ) {
       throw new ProcessSandboxError(
         "scope_revoked",
-        "Task 权限已收紧，旧命令不再接受 stdin。",
+        input.method === "resize"
+          ? "任务权限已更改，请重新打开终端。"
+          : "任务权限已更改，请重新运行命令。",
       );
     }
     if (input.method === "resize") {
@@ -797,7 +799,7 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
     ) {
       throw new ProcessSandboxError(
         "scope_revoked",
-        "Task 执行授权已撤销或正在收紧。",
+        "任务权限已更改，请重新运行命令。",
       );
     }
   }
