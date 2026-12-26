@@ -486,26 +486,34 @@ export function createCodeUiRepository(
       runtimeId: string;
     }): Promise<void> {
       // 启动恢复跨工作区，但仅匹配该宿主私有owner；调用者先取得TaskWork宿主排他锁。
-      // 只结束本宿主中断的权限修改。归档、移动和文件恢复也会使用 revoking。
-      await persistence.execute(
-        `update public.code_ui_sessions set execution_state = 'failed', state = state - 'scopeUpdate'
-          where parent_session_id is null and deleted_at is null and execution_state = 'revoking'
-            and state->'scopeUpdate'->>'hostId' = $1
-            and state->'scopeUpdate'->>'generation' = scope_generation::text`,
-        [owner.hostId],
-      );
       const recoverableGoalStates = ["active", "verifying", "notSatisfied"];
       const candidates = await persistence.query<
         Pick<CodeUiSessionRecord, "id" | "instance_id">
       >(
         `select id, instance_id from public.code_ui_sessions where parent_session_id is null and deleted_at is null
-          and state->'inputOwner'->>'hostId' = $1 and state->'inputOwner'->>'runtimeId' <> $2`,
+          and ((state->'inputOwner'->>'hostId' = $1 and state->'inputOwner'->>'runtimeId' <> $2)
+            or (execution_state = 'revoking' and state->'scopeUpdate'->>'hostId' = $1))`,
         [owner.hostId, owner.runtimeId],
       );
       for (const candidate of candidates)
         await persistence.transaction(async (transaction) => {
           const scoped = transaction.forInstance(candidate.instance_id);
           const root = await lockRoot(scoped, candidate.id);
+          // 在同一会话锁内核对中断的权限修改，归档、移动和文件恢复也会使用 revoking。
+          const update = root.state!.scopeUpdate;
+          if (
+            root.execution_state === "revoking" &&
+            update?.hostId === owner.hostId &&
+            update.generation === Number(root.scope_generation)
+          ) {
+            await scoped.execute(
+              `update public.code_ui_sessions set execution_state = 'failed', state = state - 'scopeUpdate'
+                where instance_id = :instance and id = $1`,
+              [root.id],
+            );
+            root.execution_state = "failed";
+            delete root.state!.scopeUpdate;
+          }
           if (
             root.state!.inputOwner?.hostId !== owner.hostId ||
             root.state!.inputOwner.runtimeId === owner.runtimeId
