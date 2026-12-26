@@ -206,6 +206,7 @@ async function fixture(
   options: {
     withGenerator?: boolean;
     unborn?: boolean;
+    codeSearchMaxResults?: number;
     provider?: Parameters<typeof providerFixture>[1];
   } = {},
 ) {
@@ -271,7 +272,10 @@ async function fixture(
       read({
         rootDirectory: root,
         available,
-        limits: instanceSettingsSchema.parse({ defaultModel: "fixture" }),
+        limits: instanceSettingsSchema.parse({
+          defaultModel: "fixture",
+          codeSearchMaxResults: options.codeSearchMaxResults,
+        }),
         resolvePath: (path, operation) =>
           operation === "write" && target.viewerScope.kind === "task"
             ? resolveTaskWritePath(root, path)
@@ -385,6 +389,63 @@ it("原只读GitDTO消费真实临时仓库，staged/unstaged内容不混淆且�
   expect(
     await f.call("getDiff", { path: "untracked-binary.dat" }),
   ).toMatchObject({ result: { availability: "binary", patch: null } });
+});
+
+it("代码搜索限制为一条时仍可刷新、暂存和比较多个 Git 文件", async () => {
+  const f = await fixture({ codeSearchMaxResults: 1 });
+  const paths = ["tracked.txt", "new.txt"];
+  expect(await f.call("refresh")).toMatchObject({
+    result: {
+      unstagedChanges: [
+        { repoRelativePath: "tracked.txt" },
+        { repoRelativePath: "new.txt" },
+      ],
+    },
+  });
+  expect(
+    await f.call("getIgnoredPaths", { paths: ["new.txt", "ignored.txt"] }),
+  ).toEqual({ result: ["ignored.txt"] });
+  await f.setup(["branch", "base"]);
+  await f.setup(["branch", "--set-upstream-to=base", "main"]);
+  await f.call("stagePaths", { paths });
+  await f.setup(["commit", "-m", "提交两份文件"]);
+  expect(
+    await f.call("refresh", { includeBranchComparison: true }),
+  ).toMatchObject({
+    result: {
+      branchComparison: {
+        changes: [
+          { repoRelativePath: "new.txt" },
+          { repoRelativePath: "tracked.txt" },
+        ],
+      },
+    },
+  });
+});
+
+it("未跟踪的目录和文件链接不影响 Git 刷新，也不将链接目标当作新增文件", async () => {
+  const f = await fixture();
+  const folder = join(f.root, "folder");
+  await mkdir(folder);
+  await symlink(folder, join(f.root, "folder-link"), "junction");
+  await symlink("tracked.txt", join(f.root, "file-link"));
+  await symlink("missing.txt", join(f.root, "missing-link"));
+  const outside = join(f.root, "outside-link");
+  await symlink(dirname(f.root), outside, "junction");
+  expect(await f.call("refresh")).toMatchObject({
+    result: {
+      unstagedChanges: [
+        { repoRelativePath: "tracked.txt" },
+        { repoRelativePath: "new.txt" },
+      ],
+    },
+  });
+  expect(await f.call("getDiff", { path: "file-link" })).toMatchObject({
+    result: { path: join(f.root, "file-link"), afterContent: null },
+  });
+  await expect(f.call("getDiff", { path: outside })).rejects.toMatchObject({
+    code: "path_denied",
+  });
 });
 
 it("未跟踪文本给真实行数，不可预览二进制/空文件不伪造可审查统计，含TAB的rename保留路径", async () => {
