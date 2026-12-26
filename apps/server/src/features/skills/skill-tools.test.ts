@@ -1,4 +1,3 @@
-import { instanceSettingsSchema } from "@kenfutwork/shared";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { composePlugins } from "../../kernel/compose.js";
@@ -6,6 +5,8 @@ import type { ToolRegistry } from "../../kernel/types.js";
 import { createPluginInventoryFixture } from "../code-ui/plugins.test-fixture.js";
 import { createConsumerLocalAccessService } from "../local-access/test-consumer-service.js";
 import { createLocalInstanceService } from "../local-instance/service.js";
+import { createSettingsRepository } from "../settings/repository.js";
+import { createSettingsService } from "../settings/settings-service.js";
 import { createSkillsPlugin } from "./plugin.js";
 import type { SkillCatalogRepository } from "./repository.js";
 import {
@@ -204,6 +205,10 @@ describe("skills 插件向 ctx.tools 贡献工具（P5 缝）", () => {
     const persistence = fakePersistence(options);
     const inventory = await createPluginInventoryFixture();
     pluginCleanups.push(inventory.dispose);
+    const localInstance = createLocalInstanceService({
+      repository: { ensure: async () => "ws-7" },
+      dataDir: inventory.directory,
+    });
     const kernel = composePlugins(
       {
         agentBackendMode: "state" as const,
@@ -227,15 +232,11 @@ describe("skills 插件向 ctx.tools 贡献工具（P5 缝）", () => {
         overrides: {
           localAccess: createConsumerLocalAccessService(),
           persistence: persistence.service,
-          localInstance: createLocalInstanceService({
-            repository: { ensure: async () => "ws-7" },
-            dataDir: "/tmp/skill-plugin-test",
+          localInstance,
+          settings: createSettingsService({
+            localInstance,
+            repository: createSettingsRepository(persistence.service),
           }),
-          // 技能插件读取实例设置（导入来源的暂存策略等）；用默认值桩替身
-          settings: {
-            getInstanceSettings: async () =>
-              instanceSettingsSchema.parse({ defaultModel: "" }),
-          } as never,
           projects: {
             getProject: async () => {
               throw new Error("未配置项目");
