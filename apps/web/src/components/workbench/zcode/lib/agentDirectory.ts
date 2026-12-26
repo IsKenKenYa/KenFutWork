@@ -11,6 +11,7 @@ import {
   groupChatSummarySchema,
   harnessProviderListResponseSchema,
 } from "@kenfutwork/shared";
+import type { ConversationSnapshot } from "@zcode/shared/zcode-protocol-v4";
 import { getSurfaceApiBase } from "@zui/host/surfaceApi.js";
 
 function resolveApiBase(): string {
@@ -231,10 +232,13 @@ export async function sendGroupChatMessage(
 
 export function resolveComposerTarget(
   sessionId: string | null | undefined,
-  groupId: string | undefined,
+  snapshot: Pick<ConversationSnapshot, "sessionId" | "meta"> | null,
   modelReady: boolean,
 ) {
-  if (sessionId && sessionId === groupId) return "group";
+  if (sessionId) {
+    if (snapshot?.sessionId !== sessionId) return null;
+    if (snapshot.meta.groupMembers) return "group";
+  }
   return modelReady ? "single" : null;
 }
 

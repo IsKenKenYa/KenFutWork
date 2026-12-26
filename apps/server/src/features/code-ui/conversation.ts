@@ -403,6 +403,7 @@ export function createCodeUiConversation(input: {
   workspacePath: string;
   config: z.input<typeof protocol.sessionConfigStateSchema>;
   taskControl?: protocol.ConversationTaskControl;
+  groupMembers?: protocol.GroupMember[] | undefined;
   goals?: GoalService;
   clock?: () => number;
   state?: CodeUiConversationState;
@@ -1777,9 +1778,13 @@ export function createCodeUiConversation(input: {
       }
     },
     getSnapshot(sessionId = input.sessionId): Snapshot {
+      const snapshot = requireSnapshot(sessionId);
       return protocol.conversationSnapshotSchema.parse(
         structuredClone({
-          ...requireSnapshot(sessionId),
+          ...snapshot,
+          ...(sessionId === input.sessionId && input.groupMembers
+            ? { meta: { ...snapshot.meta, groupMembers: input.groupMembers } }
+            : {}),
           ...(input.taskControl ? { taskControl: input.taskControl } : {}),
         }),
       );

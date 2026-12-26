@@ -1,6 +1,7 @@
 import {
   type AdditionalDirectory,
   type CodeExecutionScope,
+  type GroupMember,
   zcodeUiProtocol as protocol,
   type SandboxMode,
   type StreamEvent,
@@ -52,6 +53,7 @@ export type CodeUiSessionRecord = SqlRow & {
   parent_tool_call_id: string | null;
   conversation_kind?: "single" | "group";
   agent_ref?: string | null;
+  group_members?: GroupMember[];
   state: CodeUiConversationState | null;
   revision: string | number;
   active_run_id: string | null;

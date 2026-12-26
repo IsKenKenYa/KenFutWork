@@ -4469,6 +4469,8 @@ export class CodeUiService {
       workspacePath: project.path,
       config: snapshot.config,
       state: root.state,
+      groupMembers:
+        root.conversation_kind === "group" ? root.group_members : undefined,
       taskControl: {
         projectId: root.project_id,
         branchGeneration: Number(root.branch_generation),

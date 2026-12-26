@@ -1,7 +1,7 @@
 // 已修改（KenFutWork）：透传 onSwitchMode / onSyncDefaultMode 给权限与执行方式菜单。
 /* oxlint-disable eslint(max-lines) -- composer 集中收口输入区 wiring（附件/草稿/历史/mention），拆分会打散收口粒度。 */
 
-import type { GroupChatSummary, GroupMember } from "@kenfutwork/shared";
+import type { GroupMember } from "@kenfutwork/shared";
 import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import type { ModelSelectionView } from "@zcode/services";
 import {
@@ -68,12 +68,12 @@ import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
 import {
   consumePendingDraftAgentRef,
   setPendingDraftAgentRef,
+  useConversationAgentInfo,
   useLocalAgentsPluginStatus,
 } from "@zui/host/localAgentsPluginState.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { LexicalChatInputHandle } from "@zui/LexicalChatInput.js";
 import {
-  fetchAgentConversations,
   pickGroupMention,
   resolveComposerTarget,
   sendGroupChatMessage,
@@ -651,39 +651,37 @@ function ConversationComposerImpl({
   const configPickerScopeKey = `${workspaceKey}\0${draftScopeId}`;
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
-  const [groupChat, setActiveGroupChat] = useState<GroupChatSummary | null>(
-    null,
-  );
-  const target = resolveComposerTarget(
-    sessionId,
-    groupChat?.id,
-    submissionReady,
-  );
-  const activeGroupChat = target === "group" ? groupChat : null;
+  const target = resolveComposerTarget(sessionId, snapshot, submissionReady);
+  const activeGroupId = target === "group" ? sessionId : null;
   useEffect(() => {
-    if (activeGroupChat) return groupChatRuns.watch(activeGroupChat.id);
-  }, [activeGroupChat]);
+    if (activeGroupId) return groupChatRuns.watch(activeGroupId);
+  }, [activeGroupId]);
   const selectedMentionRefs = composerDraft.groupMentions;
   const [groupSendError, setGroupSendError] = useState<string | null>(null);
   const { enabled: localAgentsPluginEnabled, loaded: localAgentsPluginLoaded } =
     useLocalAgentsPluginStatus();
+  const singleAgent = useConversationAgentInfo(
+    snapshot?.sessionId === sessionId && !activeGroupId ? sessionId : null,
+  );
   const [agentSelection, setAgentSelection] = useState<{
     scopeKey: string;
-    agentRef: string;
+    agentRef: string | null;
   }>(() => ({
     scopeKey: configPickerScopeKey,
-    agentRef: consumePendingDraftAgentRef(sessionId) ?? "first-party",
+    agentRef: consumePendingDraftAgentRef(sessionId),
   }));
   if (agentSelection.scopeKey !== configPickerScopeKey) {
+    setGroupSendError(null);
     setAgentSelection({
       scopeKey: configPickerScopeKey,
-      agentRef: consumePendingDraftAgentRef(sessionId) ?? "first-party",
+      agentRef: consumePendingDraftAgentRef(sessionId),
     });
   }
   const selectedAgentRef =
-    agentSelection.scopeKey === configPickerScopeKey
+    (agentSelection.scopeKey === configPickerScopeKey
       ? agentSelection.agentRef
-      : "first-party";
+      : null) ??
+    (singleAgent?.kind === "single" ? singleAgent.agentRef : "first-party");
   const handleSelectAgentRef = useCallback(
     (nextRef: string) => {
       setAgentSelection({
@@ -702,42 +700,18 @@ function ConversationComposerImpl({
     },
     [provider, workspaceIdentity, workspacePath],
   );
-  useEffect(() => {
-    let cancelled = false;
-    setGroupSendError(null);
-    if (!sessionId) {
-      setActiveGroupChat(null);
-      return;
-    }
-    // 插件停用或卸载时仍读取会话归属真相：避免旧群聊或外部 Agent 对话
-    // 退化为普通内置单聊并意外续聊，改为保留历史记录且明确禁止发送。
-    void fetchAgentConversations().then((list) => {
-      if (cancelled) return;
-      const found = list.find((entry) => entry.id === sessionId);
-      setActiveGroupChat(found?.conversationKind === "group" ? found : null);
-      if (found?.conversationKind === "single") {
-        setAgentSelection({
-          scopeKey: configPickerScopeKey,
-          agentRef: found.agentRef || "first-party",
-        });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [configPickerScopeKey, sessionId]);
   const localAgentsDisabledForConversation =
     localAgentsPluginLoaded &&
     !localAgentsPluginEnabled &&
-    (Boolean(activeGroupChat) ||
+    (Boolean(activeGroupId) ||
       (Boolean(sessionId) &&
         Boolean(selectedAgentRef) &&
         selectedAgentRef !== "first-party"));
   const groupMentionQuery = useMemo(() => {
-    if (!activeGroupChat) return null;
+    if (!activeGroupId) return null;
     const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
     return match ? (match[1] ?? "") : null;
-  }, [activeGroupChat, text]);
+  }, [activeGroupId, text]);
   const executionModeController = useExecutionModeController({
     sessionId,
     planEnabled: draftConfig?.planEnabled ?? snapshot?.config.planEnabled,
@@ -838,7 +812,7 @@ function ConversationComposerImpl({
   );
 
   // ── 附件全链路（选择/粘贴/拖拽/画板/预传/门禁）──
-  const allowAttachments = !activeGroupChat;
+  const allowAttachments = !activeGroupId;
   const attachmentsApi = useComposerAttachments({
     workspacePath,
     workspaceIdentity,
@@ -1709,11 +1683,11 @@ function ConversationComposerImpl({
           });
           return;
         }
-        if (activeGroupChat) {
+        if (activeGroupId) {
           setGroupSendError(null);
           const groupResult = await groupChatRuns.track(
-            activeGroupChat.id,
-            sendGroupChatMessage(activeGroupChat.id, {
+            activeGroupId,
+            sendGroupChatMessage(activeGroupId, {
               content: promptText,
               ...(submittedDraft.groupMentions?.length
                 ? { mentions: submittedDraft.groupMentions }
@@ -1837,7 +1811,7 @@ function ConversationComposerImpl({
       }
     },
     [
-      activeGroupChat,
+      activeGroupId,
       localAgentsDisabledForConversation,
       selectedAgentRef,
       attachmentsApi,
@@ -2750,7 +2724,7 @@ function ConversationComposerImpl({
               : (draftConfig?.planEnabled ?? snapshot?.config.planEnabled)
           }
           hasMessages={(snapshot?.rows.totalCount ?? 0) > 0}
-          isGroupChat={Boolean(activeGroupChat)}
+          isGroupChat={Boolean(activeGroupId)}
           selectedAgentRef={selectedAgentRef}
           onSelectAgentRef={handleSelectAgentRef}
           onRequestNewChatWithAgent={handleRequestNewChatWithAgent}
@@ -2773,7 +2747,7 @@ function ConversationComposerImpl({
     ),
     [
       activeConfigPicker,
-      activeGroupChat,
+      activeGroupId,
       canStop,
       composerPhase,
       disabled,
@@ -2888,10 +2862,12 @@ function ConversationComposerImpl({
             智能体团队插件未安装或已停用，仅保留历史记录，无法继续对话。
           </div>
         ) : null}
-        {activeGroupChat && !localAgentsDisabledForConversation ? (
+        {activeGroupId &&
+        snapshot?.meta.groupMembers &&
+        !localAgentsDisabledForConversation ? (
           <div className="mb-1.5 px-1">
             <GroupMentionPicker
-              members={activeGroupChat.groupMembers}
+              members={snapshot.meta.groupMembers}
               query={groupMentionQuery}
               selectedRefs={selectedMentionRefs ?? []}
               onPick={handlePickGroupMention}

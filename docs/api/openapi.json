@@ -3467,7 +3467,7 @@
       "get": {
         "operationId": "getCodeUiSessionsBySessionId",
         "summary": "读取 Code 主或子会话原协议快照",
-        "description": "校验会话归属后返回固定 ZCode V4 ConversationSnapshot，子会话从同一权威聚合读取独立转录。taskControl 来自持久根 Task 的当前项目和分支代际，与消息 revision、目录授权版本分别持有；HTTP 和 SSE 使用同一投影提供方。",
+        "description": "校验会话归属后返回 ZCode V4 ConversationSnapshot。只有群聊根会话的 meta 包含成员列表 groupMembers，子会话只返回自己的会话信息。taskControl 包含根任务的当前项目和分支版本，与消息 revision、目录授权版本分别记录。HTTP 和 SSE 使用同一份快照。",
         "tags": [
           "code"
         ],
@@ -70103,6 +70103,68 @@
                   "generated",
                   "custom"
                 ]
+              },
+              "groupMembers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "agentRef": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "iconKind": {
+                      "type": "string",
+                      "enum": [
+                        "first-party",
+                        "claude-code",
+                        "codex",
+                        "opencode",
+                        "deepseek",
+                        "command-code",
+                        "antigravity",
+                        "pi",
+                        "grok",
+                        "gemini",
+                        "qwen",
+                        "kimi",
+                        "kiro",
+                        "qoder",
+                        "cline",
+                        "copilot",
+                        "devin",
+                        "droid",
+                        "hermes",
+                        "minimax-code",
+                        "mistral-vibe",
+                        "muse-code",
+                        "omp",
+                        "acp",
+                        "generic"
+                      ]
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "admin",
+                        "member"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "agentRef",
+                    "displayName",
+                    "iconKind",
+                    "role"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [

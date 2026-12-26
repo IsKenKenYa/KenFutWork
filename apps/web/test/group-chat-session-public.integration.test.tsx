@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { groupChatSummarySchema } from "@kenfutwork/shared";
+import { groupChatSummarySchema, zcodeUiProtocol } from "@kenfutwork/shared";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -29,6 +29,121 @@ afterEach(async () => {
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原会话群聊入口 integration",
   () => {
+    it("群聊列表尚未返回时，恢复的草稿仍发给指定成员", async () => {
+      const http: {
+        createCodeUiHttpFixture(): Promise<MenuFixture>;
+      } = await import(fixturePath);
+      const { createCodeSessionFixture } = await import(
+        "../../server/src/features/code-ui/host-session.fixture.js"
+      );
+      const fixture = await http.createCodeUiHttpFixture();
+      let host:
+        | Awaited<ReturnType<typeof createCodeSessionFixture>>
+        | undefined;
+      let session: OriginalSessionView | undefined;
+      let release!: () => void;
+      const directoryReply = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      try {
+        const { client } = fixture;
+        const installed = await client.request("/api/plugins/install", {
+          builtin: "kenfutwork-local-agents",
+          allowLifecycleScripts: false,
+        });
+        expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+        host = await createCodeSessionFixture(fixture.baseUrl, { client });
+        const { projectId, workspacePath } = host;
+        const { modelSelection } =
+          zcodeUiProtocol.conversationSnapshotSchema.parse(
+            await host.snapshot(),
+          ).config;
+        if (!modelSelection) throw new Error("缺少已选择的对话模型");
+        const member = "custom-acp:review";
+        const created = await client.request("/api/group-chats", {
+          projectId,
+          title: "检查收件人",
+          adminAgentRef: "first-party",
+          members: [
+            {
+              agentRef: "first-party",
+              displayName: "内置",
+              iconKind: "first-party",
+              role: "admin",
+            },
+            {
+              agentRef: member,
+              displayName: "复核",
+              iconKind: "acp",
+              role: "member",
+            },
+          ],
+        });
+        expect(created.status, JSON.stringify(created.body)).toBe(201);
+        const group = groupChatSummarySchema.parse(created.body);
+        await connectMenu(fixture);
+        const request = globalThis.fetch;
+        const submissions: unknown[] = [];
+        vi.stubGlobal(
+          "fetch",
+          async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = input instanceof Request ? input.url : String(input);
+            const response = await request(input, init);
+            if (url === `${fixture.baseUrl}/api/conversations/agents`)
+              await directoryReply;
+            if (
+              url === `${fixture.baseUrl}/api/group-chats/${group.id}/messages`
+            )
+              submissions.push(await response.clone().json());
+            if (
+              url === `${fixture.baseUrl}/api/code-ui/rpc` &&
+              typeof init?.body === "string" &&
+              JSON.parse(init.body).args?.[0]?.envelope?.type === "sendText"
+            )
+              submissions.push("单聊");
+            return response;
+          },
+        );
+        const drafts = await import("@zui/v4/composer/composerDraftStore.js");
+        session = await renderOriginalSession(
+          fixture,
+          { ...host, sessionId: group.id },
+          () => {
+            vi.stubGlobal("DOMParser", window.DOMParser);
+            drafts.persistV4ComposerDraft(
+              workspacePath,
+              JSON.stringify([projectId, workspacePath]),
+              group.id,
+              {
+                text: "核对目录",
+                groupMentions: [member],
+                mode: "build",
+                modelSelection,
+              },
+            );
+          },
+        );
+        const { view } = session;
+        const send = await waitFor(() => {
+          expect(view.getByTestId("v4-composer-input").textContent).toBe(
+            "核对目录",
+          );
+          const button = view.getByTestId("v4-composer-send");
+          expect(button.hasAttribute("disabled")).toBe(false);
+          return button;
+        });
+        fireEvent.click(send);
+        await vi.waitFor(() => expect(submissions).toHaveLength(1));
+        expect(submissions[0]).toMatchObject({ targets: [member] });
+      } finally {
+        release();
+        session?.dispose();
+        session?.releaseDom();
+        await host?.dispose();
+        await fixture.close();
+      }
+    }, 120_000);
+
     it("群聊草稿按会话保留成员，移除后只发给管理员，支持 Esc 停止", async () => {
       const http: {
         createCodeUiHttpFixture(): Promise<MenuFixture & { directory: string }>;

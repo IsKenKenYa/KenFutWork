@@ -62,6 +62,59 @@ function applyFrom(
 }
 
 describe("diffConversationSnapshots（真实 host 快照）", () => {
+  it("根会话更新标题时保留群聊成员，子会话不继承收件人", () => {
+    const groupMembers: protocol.GroupMember[] = [
+      {
+        agentRef: "first-party",
+        displayName: "内置",
+        iconKind: "first-party",
+        role: "admin",
+      },
+      {
+        agentRef: "custom-acp:review",
+        displayName: "复核",
+        iconKind: "acp",
+        role: "member",
+      },
+    ];
+    const host = createCodeUiConversation({
+      sessionId: SESSION_ID,
+      workspacePath: "/owned/project",
+      groupMembers,
+      config: {
+        provider: "zcode",
+        model: "",
+        thought: "",
+        followupMode: "queue",
+      },
+    });
+    const before = host.getSnapshot();
+    const runId = randomUUID();
+    host.startTurn({ runId, commandId: randomUUID(), text: "检查目录" });
+    const current = host.getSnapshot();
+    const { deltas } = diffConversationSnapshots(before, current);
+    const updated = applyConversationDeltas(
+      before,
+      protocol.conversationDeltaSchema.array().parse(deltas),
+    );
+    expect(updated.meta).toMatchObject({ title: "检查目录", groupMembers });
+    const childId = host.registerChildDispatch({
+      parentSessionId: SESSION_ID,
+      parentRunId: runId,
+      toolCallId: "explore",
+      childSessionId: randomUUID(),
+      role: "explore",
+      title: "复核目录",
+      at: Date.now(),
+    });
+    expect(host.getSnapshot(childId).meta).toEqual({
+      title: "复核目录",
+      titleSource: "generated",
+    });
+    expect(host.getSnapshot().meta.groupMembers).toEqual(groupMembers);
+    expect(host.exportState().snapshots[0]?.meta.groupMembers).toBeUndefined();
+  });
+
   it("流式 message.delta 逐帧 diff 应用后与权威快照逐字段一致", () => {
     const { host, runId } = createStartedHost();
     const at = new Date().toISOString();

@@ -12,6 +12,8 @@ import {
   zcodeSessionContextCacheUsageSchema,
 } from "../zcode-protocol-legacy-types.js";
 import { conversationTaskControlSchema, timestampSchema } from "./core.js";
+import { groupMemberSchema } from "./group-member.js";
+export * from "./group-member.js";
 import { conversationRowSchema } from "./rows.js";
 import { toolCallDisplaySchema } from "./toolDisplay.js";
 
@@ -169,11 +171,12 @@ export const inputRoutingSchema = z.object({
 });
 export type InputRouting = z.infer<typeof inputRoutingSchema>;
 
-// ── meta（会话级元信息：标题）。renameSession/自动标题落此。──
+// 已修改（KenFutWork）：群聊根会话携带成员，随标题一起更新。
 export const sessionMetaStateSchema = z.object({
   title: z.string(),
   // default = 未命名；generated = 模型自动生成；custom = 用户显式重命名（不再被自动标题覆盖）。
   titleSource: z.enum(["default", "generated", "custom"]),
+  groupMembers: z.array(groupMemberSchema).optional(),
 });
 export type SessionMetaState = z.infer<typeof sessionMetaStateSchema>;
 

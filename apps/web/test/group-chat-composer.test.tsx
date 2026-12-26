@@ -39,11 +39,16 @@ describe("群聊输入及执行", () => {
   });
 
   it("外部群聊可独立发送，普通会话仍要求可用模型，换会话时不沿用旧群", () => {
-    expect(resolveComposerTarget("a", "a", false)).toBe("group");
-    expect(resolveComposerTarget("b", "a", false)).toBeNull();
-    expect(resolveComposerTarget("b", "a", true)).toBe("single");
-    expect(resolveComposerTarget(null, undefined, false)).toBeNull();
-    expect(resolveComposerTarget(null, undefined, true)).toBe("single");
+    const meta = { title: "", titleSource: "default" as const };
+    const single = { sessionId: "b", meta };
+    const group = { sessionId: "a", meta: { ...meta, groupMembers: [] } };
+    expect(resolveComposerTarget("a", group, false)).toBe("group");
+    expect(resolveComposerTarget("b", group, true)).toBeNull();
+    expect(resolveComposerTarget("a", null, true)).toBeNull();
+    expect(resolveComposerTarget("b", single, false)).toBeNull();
+    expect(resolveComposerTarget("b", single, true)).toBe("single");
+    expect(resolveComposerTarget(null, null, false)).toBeNull();
+    expect(resolveComposerTarget(null, null, true)).toBe("single");
   });
 
   it("群聊各自显示停止，成员全部结束后恢复发送，早到的终态不会被回执覆盖", async () => {
