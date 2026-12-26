@@ -186,7 +186,6 @@ export function useKenFutCanvasPersistence(
   if (lastObservedKeyRef.current === null) {
     lastObservedKeyRef.current = canvasSceneKey(normalizedInitial);
   }
-  const suppressSaveKeyRef = useRef<string | null>(null);
   const draftDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -202,36 +201,34 @@ export function useKenFutCanvasPersistence(
     pendingDraftDocRef.current = null;
   }, []);
 
+  const canSaveDocument = useCallback(
+    (doc: CanvasContent) => {
+      // 首次保存前撤销节点也要更新已经写入的本地草稿。
+      const refused = shouldRefuseEmptySave({
+        incomingCount: doc.nodes.length,
+        deletedCount:
+          sceneState.confirmedNodeCount ||
+          lastObservedDocRef.current.nodes.length,
+      });
+      setGuardError(refused ? "已阻止清空整张画布" : null);
+      return !refused;
+    },
+    [sceneState],
+  );
+
   const performSave = useCallback(
     async (doc: CanvasContent) => {
       cancelDraftDebounce();
-      const deletedCount = Math.max(
-        0,
-        sceneState.confirmedNodeCount - doc.nodes.length,
-      );
-      if (
-        shouldRefuseEmptySave({
-          incomingCount: doc.nodes.length,
-          deletedCount,
-        })
-      ) {
-        setGuardError("已阻止清空整张画布");
-        return;
-      }
-      setGuardError(null);
+      if (!canSaveDocument(doc)) return;
 
       const snapshot = sceneState.captureSave(doc);
       lastObservedKeyRef.current = snapshot.key;
       lastObservedDocRef.current = doc;
-      if (suppressSaveKeyRef.current === snapshot.key) {
-        suppressSaveKeyRef.current = null;
-      }
       const receipt = draftsRef.current.write({
         content: doc,
         base: {
           revision: saveSession.revision ?? revisionRef.current,
-          content: sceneState.baseline.confirmed,
-          localContent: sceneState.baseline.local,
+          content: sceneState.baseline,
         },
         submitted: saveSession.revision
           ? { revision: saveSession.revision, sceneKey: snapshot.key }
@@ -259,6 +256,7 @@ export function useKenFutCanvasPersistence(
     [
       accessTokenRef,
       cancelDraftDebounce,
+      canSaveDocument,
       canvasId,
       onRevisionChangedRef,
       saveSession,
@@ -271,10 +269,11 @@ export function useKenFutCanvasPersistence(
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = setTimeout(() => {
         debounceTimerRef.current = null;
+        if (!sceneState.isDirty && saveSession.isIdle) return;
         void performSave(store.getState().document).catch(() => {});
       }, delayMs);
     },
-    [performSave, store],
+    [performSave, saveSession, sceneState, store],
   );
 
   const processObservedDoc = useCallback(
@@ -287,36 +286,15 @@ export function useKenFutCanvasPersistence(
         lastObservedDocRef.current = doc;
         return;
       }
+      if (!canSaveDocument(doc)) return;
       lastObservedDocRef.current = doc;
       lastObservedKeyRef.current = nextKey;
-
-      if (suppressSaveKeyRef.current === nextKey) {
-        suppressSaveKeyRef.current = null;
-        return;
-      }
-
-      const deletedCount = Math.max(
-        0,
-        sceneState.confirmedNodeCount - doc.nodes.length,
-      );
-      if (
-        shouldRefuseEmptySave({
-          incomingCount: doc.nodes.length,
-          deletedCount,
-        })
-      ) {
-        setGuardError("已阻止清空整张画布");
-        return;
-      }
-      setGuardError(null);
-
       sceneState.observe(doc);
       draftsRef.current.write({
         content: doc,
         base: {
           revision: saveSession.revision ?? revisionRef.current,
-          content: sceneState.baseline.confirmed,
-          localContent: sceneState.baseline.local,
+          content: sceneState.baseline,
         },
         submitted: null,
       });
@@ -325,7 +303,7 @@ export function useKenFutCanvasPersistence(
         queueSceneSave(SAVE_DEBOUNCE_AFTER_DRAFT_MS);
       }
     },
-    [queueSceneSave, saveSession, sceneState],
+    [canSaveDocument, queueSceneSave, saveSession, sceneState],
   );
 
   const flushPendingDraft = useCallback(
@@ -409,8 +387,7 @@ export function useKenFutCanvasPersistence(
 
     drafts.restored(drafts.drafts);
     const normalized = normalizeCanvasDocument(merged, canvasId);
-    suppressSaveKeyRef.current = canvasSceneKey(normalized);
-    lastObservedKeyRef.current = suppressSaveKeyRef.current;
+    lastObservedKeyRef.current = canvasSceneKey(normalized);
     lastObservedDocRef.current = normalized;
     store.getState().loadDocument(normalized, { resetHistory: false });
     lastObservedDocRef.current = store.getState().document;
@@ -448,17 +425,16 @@ export function useKenFutCanvasPersistence(
           return false;
         }
 
+        // 接纳新版本前记下本地撤销，防止重新打开时恢复旧草稿。
+        flushPendingDraft({ scheduleSave: false });
         const accepted = saveSession.acceptRemoteSnapshot({
           revision: snapshot.revision,
           fileReferences: initialCanvasFileReferences(reconciled.remote),
           content: reconciled.remote,
         });
         if (accepted) {
-          sceneState.acceptRemote(
-            reconciled.merged,
-            snapshot.revision,
-            reconciled.remote,
-          );
+          sceneState.acceptRemote(reconciled.remote, snapshot.revision);
+          sceneState.observe(reconciled.merged);
           revisionRef.current = snapshot.revision;
           onRevisionChangedRef.current(snapshot.revision);
         }
@@ -467,9 +443,7 @@ export function useKenFutCanvasPersistence(
           ...reconciled.merged,
           viewport: localDoc.viewport,
         };
-        cancelDraftDebounce();
         const nextKey = canvasSceneKey(nextDoc);
-        suppressSaveKeyRef.current = nextKey;
         lastObservedKeyRef.current = nextKey;
         lastObservedDocRef.current = nextDoc;
         store.getState().loadDocument(nextDoc, { resetHistory: false });
@@ -484,7 +458,6 @@ export function useKenFutCanvasPersistence(
               base: {
                 revision: saveSession.revision ?? revisionRef.current,
                 content: reconciled.remote,
-                localContent: reconciled.remote,
               },
               submitted: null,
             },
@@ -498,9 +471,9 @@ export function useKenFutCanvasPersistence(
       }
     },
     [
-      cancelDraftDebounce,
       canvasId,
       ensurePrevis3D,
+      flushPendingDraft,
       onRemoteSnapshotHandled,
       onRevisionChangedRef,
       queueSceneSave,

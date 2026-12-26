@@ -1,13 +1,32 @@
-import type { CanvasStoreApi } from "@kenfut/canvas";
+import { type CanvasStoreApi, createCanvasStore } from "@kenfut/canvas";
 import {
   type CanvasContent,
   createEmptyCanvasDocument,
 } from "@kenfutwork/shared";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
 import { IDBFactory } from "fake-indexeddb";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { KenFutCanvasHost } from "../src/components/canvas/kenfut-canvas-host";
+import {
+  type UseKenFutCanvasPersistenceOptions,
+  useKenFutCanvasPersistence,
+} from "../src/components/canvas/kenfut-canvas-persistence";
 import type { WebSocketHandle } from "../src/hooks/use-websocket";
+import { recoverCanvasDrafts } from "../src/lib/canvas-draft-recovery";
 import { createCanvasDraftStore } from "../src/lib/canvas-draft-store";
 import { canvasSceneKey } from "../src/lib/canvas-scene-state";
 
@@ -59,6 +78,39 @@ function makeDoc(nodes: CanvasContent["nodes"] = []): CanvasContent {
     ...createEmptyCanvasDocument({ id: "canvas-sync-1", title: "同步画布" }),
     nodes,
   };
+}
+
+function openEmptyCanvas() {
+  const base = makeDoc();
+  const store = createCanvasStore({ initialDocument: base });
+  const options: UseKenFutCanvasPersistenceOptions = {
+    canvasId: "canvas-sync-1",
+    projectId: "proj-1",
+    revision: "rev-1",
+    normalizedInitial: base,
+    remoteSnapshot: null,
+    store,
+    accessTokenRef: { current: null },
+    onRevisionChangedRef: { current: () => {} },
+    onRemoteSnapshotHandled: () => {},
+    onPrepareAssetOperation: () => {},
+    ensurePrevis3D: async () => {},
+  };
+  const view = renderHook(useKenFutCanvasPersistence, {
+    initialProps: options,
+  });
+  const addFirstNode = () => {
+    store.getState().dispatch({
+      type: "addNode",
+      node: {
+        id: "local",
+        type: "text",
+        position: { x: 0, y: 0 },
+        data: { label: "本地新增" },
+      },
+    });
+  };
+  return { view, options, store, base, addFirstNode };
 }
 
 describe("KenFutCanvasHost sync, recovery, guard & screenshot RPC", () => {
@@ -240,6 +292,83 @@ describe("KenFutCanvasHost sync, recovery, guard & screenshot RPC", () => {
       "node-local",
       "node-remote",
     ]);
+  });
+
+  it("连续两次远端更新都保留本地尚未保存的首个节点", () => {
+    const { view, options, store, addFirstNode } = openEmptyCanvas();
+    act(addFirstNode);
+    const remote = makeDoc();
+    for (const id of ["remote-1", "remote-2"]) {
+      remote.nodes.push({
+        id,
+        type: "text",
+        position: { x: 200 * (remote.nodes.length + 1), y: 0 },
+        data: { label: id },
+      });
+      view.rerender({
+        ...options,
+        remoteSnapshot: { revision: id, content: makeDoc([...remote.nodes]) },
+      });
+    }
+    expect(store.getState().document.nodes.map((node) => node.id)).toEqual([
+      "local",
+      "remote-1",
+      "remote-2",
+    ]);
+  });
+
+  it.each([
+    "直接撤销",
+    "先同步空画布",
+    "撤销后收到新节点",
+    "连续撤销节点和画风",
+  ])("首次自动保存前撤销首个节点，重开时保留正确内容（%s）", async (step) => {
+    const { view, options, store, base, addFirstNode } = openEmptyCanvas();
+    const drafts = createCanvasDraftStore();
+    onTestFinished(() => drafts.close());
+    if (step === "先同步空画布") {
+      view.rerender({
+        ...options,
+        remoteSnapshot: { revision: "rev-2", content: base },
+      });
+    }
+    act(() => {
+      if (step === "连续撤销节点和画风") {
+        store.getState().dispatch({
+          type: "setStyleLock",
+          styleLock: { stylePrompt: "水彩" },
+        });
+      }
+      addFirstNode();
+    });
+    await waitFor(async () => {
+      const [draft] = await drafts.list(options);
+      expect(draft?.content.nodes.map((node) => node.id)).toEqual(["local"]);
+    });
+    act(() => {
+      store.getState().undo();
+      if (step === "连续撤销节点和画风") store.getState().undo();
+    });
+    expect(store.getState().document.nodes).toEqual([]);
+    const remote = makeDoc();
+    if (step === "撤销后收到新节点") {
+      remote.nodes.push({
+        id: "remote",
+        type: "text",
+        position: { x: 200, y: 0 },
+        data: { label: "远端新增" },
+      });
+      view.rerender({
+        ...options,
+        remoteSnapshot: { revision: "rev-2", content: remote },
+      });
+    }
+    view.unmount();
+    await waitFor(async () => {
+      const restored = recoverCanvasDrafts(remote, await drafts.list(options));
+      expect(restored?.nodes).toEqual(remote.nodes);
+      expect(restored?.styleLock).toBeUndefined();
+    });
   });
 
   it("allows explicit node deletion down to zero nodes and saves via Cmd+S", async () => {
