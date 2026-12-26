@@ -222,10 +222,20 @@ export function createMcpToolDefinition(
         ...(result.isError === undefined ? {} : { isError: result.isError }),
       };
       const view = result[mcpAppView];
-      if (!view) return output;
-      return {
+      const images = output.content.filter((part) => part.type === "image");
+      if (!view && !images.length) return output;
+      const text = JSON.stringify({
+        ...output,
+        content: output.content.filter((part) => part.type !== "image"),
+      });
+      const response = {
         canonicalOutput: output,
-        modelContent: [{ type: "text", text: JSON.stringify(output) }],
+        modelContent: [{ type: "text", text }, ...images],
+        ...(output.isError ? { isError: true } : {}),
+      };
+      if (!view) return response;
+      return {
+        ...response,
         display: {
           kind: "mcp_tool",
           serverName: view.serverName,

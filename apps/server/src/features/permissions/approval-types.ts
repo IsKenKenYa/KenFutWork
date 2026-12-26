@@ -166,8 +166,8 @@ export interface CodeApprovalService {
   retainPending(
     owner: Pick<
       ApprovalIdentity,
-      "instanceId" | "taskId" | "runId" | "scopeGeneration"
-    >,
+      "instanceId" | "taskId" | "branchGeneration" | "scopeGeneration"
+    > & { activeRuns: ReadonlyMap<string, string> },
     nextGeneration: number,
   ): void;
   cancel(identity: ApprovalCancellation, reason: string): Promise<void>;

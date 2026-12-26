@@ -82,6 +82,10 @@ export class HelperLifecycle {
     if (this.events.length > 0) this.persist();
   }
 
+  get closeAcknowledged(): boolean {
+    return this.closeAcknowledgedAt !== null;
+  }
+
   acknowledgeClose(): void {
     this.closeAcknowledgedAt = new Date().toISOString();
     if (this.events.length > 0) this.persist();

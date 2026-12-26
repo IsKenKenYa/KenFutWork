@@ -539,11 +539,9 @@ function createEditedInput(
       attachments: source.inputs.map((input) => input.attachment),
       modelSelection: source.model.selection,
       mode: protocol.commandPayloadSchemas.switchCollaborationMode.parse({
-        mode: source.canonical?.intent.mode ?? source.snapshot.config.mode,
+        mode: source.snapshot.config.mode,
       }).mode,
-      planEnabled: source.canonical
-        ? source.canonical.intent.planEnabled
-        : source.snapshot.config.planEnabled,
+      planEnabled: source.snapshot.config.planEnabled,
       workContext: structuredClone(source.workContext),
       delivery: { requested: "startNow", admitted: "startNow" },
       order: {

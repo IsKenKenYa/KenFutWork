@@ -1,4 +1,4 @@
-// 已修改（KenFutWork）：切换权限档时同步会话/草稿的审批模式，并在初始化与退出规划时与当前权限档保持一致；
+// 已修改（KenFutWork）：权限档与规划状态分别保存，首条消息使用当前草稿的权限。
 // 本机智能体插件启用时，在同一面板右侧并列展示第三列「智能体」，不再在输入工具条单独占位。
 import type { RegisteredHarnessProviderSummary } from "@kenfutwork/shared";
 import { useLiquidGlassRuntime } from "@kenfutwork/ui";
@@ -89,7 +89,9 @@ function V4ComposerModeSwitchImpl({
   /** 执行方式控制器（composer 持有唯一策略状态，菜单只借用它的读与写）。 */
   executionModeController: ExecutionModeController;
   onSwitchMode?: ((mode: string) => void) | undefined;
-  onApplyPermission?: ((mode: string) => Promise<boolean>) | undefined;
+  onApplyPermission?:
+    | ((mode: string, draftSave?: Promise<boolean>) => Promise<boolean>)
+    | undefined;
   permissionMenuTarget?: HTMLDivElement | null;
   sessionMode?: string | undefined;
   onSyncDefaultMode?: ((mode: string) => void) | undefined;
@@ -107,6 +109,7 @@ function V4ComposerModeSwitchImpl({
   const { intl } = useZCodeIntl();
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
   const { tier: defaultTier, save } = usePermissionTier();
+  const menuRef = useRef<HTMLDivElement>(null);
   const [tierSaving, setTierSaving] = useState(false);
   const pluginEnabled = useLocalAgentsPluginEnabled();
   const [agents, setAgents] = useState<RegisteredHarnessProviderSummary[]>([]);
@@ -125,22 +128,21 @@ function V4ComposerModeSwitchImpl({
     sessionId && !isGroupChat && selectedAgentRef === "first-party"
       ? onApplyPermission
       : undefined;
+  const selectedMode = applyPermission
+    ? sessionMode
+    : !sessionId && !tierSaving && draftModeSource === "explicit"
+      ? draftMode
+      : undefined;
   const tier =
-    applyPermission && sessionMode && defaultTier
-      ? sessionPermissionTier(sessionMode, defaultTier)
+    selectedMode && defaultTier
+      ? sessionPermissionTier(selectedMode, defaultTier)
       : defaultTier;
-  const inPlanRef = useRef(inPlanMode);
-  inPlanRef.current = inPlanMode;
-  const tierChangedInPlanRef = useRef(false);
   const savingTierRef = useRef(false);
-  const prevExecutionModeRef = useRef(executionMode);
   const initialTierSyncedScopeRef = useRef<string | null>(null);
   const scopeKey = sessionId ?? "__draft__";
   const prevScopeKeyRef = useRef(scopeKey);
   if (prevScopeKeyRef.current !== scopeKey) {
     prevScopeKeyRef.current = scopeKey;
-    tierChangedInPlanRef.current = false;
-    prevExecutionModeRef.current = executionMode;
     if (agentBlockedTarget !== null) setAgentBlockedTarget(null);
     if (agentError !== null) setAgentError(null);
   }
@@ -150,9 +152,9 @@ function V4ComposerModeSwitchImpl({
     if (sessionId && executionMode === undefined && planEnabled === undefined) {
       return;
     }
-    if (initialTierSyncedScopeRef.current === scopeKey) return;
+    if (initialTierSyncedScopeRef.current === scopeKey || inPlanMode) return;
     initialTierSyncedScopeRef.current = scopeKey;
-    if (inPlanMode || draftModeSource === "explicit") return;
+    if (draftModeSource === "explicit") return;
     (onSyncDefaultMode ?? onSwitchMode)?.(tierToCodeMode(tier));
   }, [
     draftMode,
@@ -164,35 +166,6 @@ function V4ComposerModeSwitchImpl({
     planEnabled,
     scopeKey,
     sessionId,
-    tier,
-  ]);
-
-  useEffect(() => {
-    const prev = prevExecutionModeRef.current;
-    prevExecutionModeRef.current = executionMode;
-    if (
-      prev === "plan" &&
-      executionMode !== undefined &&
-      executionMode !== "plan"
-    ) {
-      const tierChangedInPlan = tierChangedInPlanRef.current;
-      tierChangedInPlanRef.current = false;
-      if (tier === null) return;
-      if (tierChangedInPlan) {
-        onSwitchMode?.(tierToCodeMode(tier));
-      } else if (
-        draftMode !== undefined &&
-        (draftModeSource !== "explicit" || draftMode === "plan")
-      ) {
-        (onSyncDefaultMode ?? onSwitchMode)?.(tierToCodeMode(tier));
-      }
-    }
-  }, [
-    draftMode,
-    draftModeSource,
-    executionMode,
-    onSwitchMode,
-    onSyncDefaultMode,
     tier,
   ]);
 
@@ -309,15 +282,25 @@ function V4ComposerModeSwitchImpl({
           await applyPermission(mode);
           return;
         }
+        if (!sessionId && onApplyPermission) {
+          await onApplyPermission(mode, save(next));
+          return;
+        }
         if (!(await save(next)) || prevScopeKeyRef.current !== scopeKey) return;
-        if (inPlanRef.current) tierChangedInPlanRef.current = true;
-        else onSwitchMode?.(mode);
+        onSwitchMode?.(mode);
       } finally {
         savingTierRef.current = false;
         setTierSaving(false);
       }
     },
-    [applyPermission, onSwitchMode, save, scopeKey],
+    [
+      applyPermission,
+      onApplyPermission,
+      onSwitchMode,
+      save,
+      scopeKey,
+      sessionId,
+    ],
   );
   const cycle = useCallback(() => {
     // 保存中的快捷键不再排队：重复触发会连续写权限档。
@@ -351,7 +334,7 @@ function V4ComposerModeSwitchImpl({
   // 审批卡会隐藏输入区，原菜单随卡片移动，保留同一份选择与快捷键。
   const target = applyPermission ? permissionMenuTarget : null;
   const menu = (
-    <div className="flex min-w-0 items-center gap-1">
+    <div ref={menuRef} className="flex min-w-0 items-center gap-1">
       <DropdownMenu
         glassBehavior="grow"
         open={activeConfigPicker === "mode"}
@@ -410,8 +393,9 @@ function V4ComposerModeSwitchImpl({
             if (target) return;
             event.preventDefault();
             if (!isCoarseTouchDevice())
-              document
-                .querySelector<HTMLElement>(
+              menuRef.current
+                ?.closest("form")
+                ?.querySelector<HTMLElement>(
                   `[data-testid="${TID_V4_COMPOSER_INPUT}"]`,
                 )
                 ?.focus();

@@ -308,7 +308,7 @@ function candidates(
   return [...result.values()];
 }
 
-function sourceContext(
+export function taskWorkContextForRoot(
   actor: LocalActor,
   root: CodeUiSessionRecord,
 ): TaskWorkContext {
@@ -601,7 +601,7 @@ export function createCodeUiOutputHistory(deps: {
     maxBytes: number,
   ): Promise<OutputSource> {
     const work = await deps.taskWork.find(
-      sourceContext(actor, root),
+      taskWorkContextForRoot(actor, root),
       candidate.id,
     );
     if (
@@ -777,7 +777,10 @@ export function createCodeUiOutputHistory(deps: {
           ...owned.outputStats,
         };
       } else {
-        const record = await deps.taskWork.find(sourceContext(actor, root), id);
+        const record = await deps.taskWork.find(
+          taskWorkContextForRoot(actor, root),
+          id,
+        );
         if (!record?.outputRef) return null;
         if (
           record.scope.instanceId !== root.instance_id ||

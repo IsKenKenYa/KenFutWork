@@ -545,7 +545,7 @@ async function assertRetriedState(
     text: B_INPUT,
     attachments: [prepared.attachment],
     modelSelection: prepared.modelB,
-    mode: prepared.admitted.intent.mode,
+    mode: "yolo",
     planEnabled: false,
   });
   expect(replay.modelInvocation).toEqual(prepared.admitted.modelInvocation);
@@ -747,7 +747,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       }
     }, 180_000); // 真实HTTP/PG的验收期限，非运行时治理值。
     it(
-      "A真实Read与B自然complete后，原retry保留B冻结配置/附件lineage与当前文件，重放只执行一次",
+      "重试沿用当前完全访问和原模型、附件与当前文件，重复提交只执行一次",
       () => runHistoryRetryTracer("build", "danger-full-access"),
       120_000,
     );

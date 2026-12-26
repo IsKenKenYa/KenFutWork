@@ -55,6 +55,7 @@ import type {
 import type { CodeTerminalService } from "../code-terminal/types.js";
 import { mergeBuiltinSlashCommands } from "../commands/builtin.js";
 import type { createSnapshotReferenceCopy } from "../computer-use/snapshot-references.js";
+import { executionHostId } from "../execution/scope-repository.js";
 import {
   ExecutionScopeError,
   type ExecutionScopeHandle,
@@ -152,7 +153,6 @@ import {
   type CodeUiSessionRecord,
   codeUiTaskControlRejection,
 } from "./repository.js";
-import { codeUiRunOutcome } from "./run-outcome.js";
 import {
   createStreamingEventFlusher,
   type StreamingEventFlusher,
@@ -335,23 +335,6 @@ export function clampPendingSandboxMode(input: {
     : input.requested;
 }
 
-/** 只有输入授权已开始、尚未完成的这一代，才能由下一条手动发送重新核验。 */
-function hasFailedInputScope(root: CodeUiSessionRecord): boolean {
-  return (
-    root.execution_state === "failed" &&
-    root.state?.inputs?.some(
-      (input) =>
-        input.status === "settled" &&
-        input.pendingScopeSelection === root.sandbox_mode &&
-        input.scopeGeneration + 1 === Number(root.scope_generation) &&
-        input.branchGeneration === Number(root.branch_generation) &&
-        !input.historyOf &&
-        !input.automationId &&
-        codeUiRunOutcome(root.state, input.runId) === "failed",
-    ) === true
-  );
-}
-
 /** 服务定义的具体 Provider；原 GUI 仅调用该域提供的 RPC/会话消费接口。 */
 export class CodeUiService {
   private readonly rpcDispatcher: ReturnType<
@@ -419,7 +402,6 @@ export class CodeUiService {
     this.approvedPlans = createCodeApprovedPlanReader({
       repository: deps.repository,
       localInstance: deps.localInstance,
-      settings: deps.settings,
       files,
     });
     this.planning = createCodePlanningControl({
@@ -437,9 +419,7 @@ export class CodeUiService {
     });
     this.userInputs = deps.userInputs;
     this.inputOwner = {
-      hostId: createHash("sha256")
-        .update(resolve(deps.env.checkpointRoot ?? "data/checkpoints"))
-        .digest("hex"),
+      hostId: executionHostId(deps.env.checkpointRoot),
       runtimeId: randomUUID(),
     };
     this.fileHistory = createCodeUiFileHistory({
@@ -2314,7 +2294,10 @@ export class CodeUiService {
     const workContext = await this.prepareWorkContext(
       user,
       loaded.project.projectId,
-      compact ? latestWorkContext(loaded.root.state!) : payload.workContext,
+      // 手动压缩只处理会话历史，沿用工作方式，无需重新访问上轮画布或素材。
+      compact
+        ? { preset: latestWorkContext(loaded.root.state!).preset }
+        : payload.workContext,
       loaded.root.id,
     );
     const frozenContributions = this.deps.captureContributions?.(
@@ -2446,19 +2429,28 @@ export class CodeUiService {
                 current.queue.items.length > 0)
             ? "queue"
             : "startNow";
-        if (
-          root.execution_state === "failed" &&
-          (envelope.type !== "sendText" ||
+        let scopeSelection: CodeExecutionScope["sandboxMode"] | undefined =
+          requestedSandboxMode;
+        if (root.execution_state === "failed") {
+          if (
+            envelope.type !== "sendText" ||
             automationId ||
             root.active_run_id ||
-            delivery !== "startNow" ||
-            !requestedSandboxMode ||
-            !hasFailedInputScope(root))
-        )
-          throw new CodeUiRepositoryError(
-            "command_conflict",
-            "权限更新未完成，请重新选择权限后发送。",
-          );
+            delivery !== "startNow"
+          )
+            throw new CodeUiRepositoryError(
+              "command_conflict",
+              "任务权限尚未更新，请在当前会话发送消息。",
+            );
+          // 未明确选档的新消息不能继承上次未完成的完全访问，也不能扩大只读权限。
+          if (!scopeSelection) {
+            if (execution.mode === "yolo") execution.mode = "build";
+            scopeSelection =
+              root.sandbox_mode === "read-only"
+                ? "read-only"
+                : "workspace-write";
+          }
+        }
         let settlements: CodeInputSettlement[] = [];
         if (
           !busy &&
@@ -2507,7 +2499,7 @@ export class CodeUiService {
             : {}),
           scopeGeneration: Number(root.scope_generation),
           branchGeneration: Number(root.branch_generation),
-          ...(requestedSandboxMode ? { requestedSandboxMode } : {}),
+          ...(scopeSelection ? { requestedSandboxMode: scopeSelection } : {}),
           ...(preempt
             ? {
                 preempt: {
@@ -2957,7 +2949,7 @@ export class CodeUiService {
     if (
       !before ||
       before.archived ||
-      (before.execution_state !== "ready" && !hasFailedInputScope(before)) ||
+      before.execution_state === "revoking" ||
       before.active_run_id !== runId ||
       input.scopeGeneration !== Number(before.scope_generation) ||
       input.branchGeneration !== Number(before.branch_generation) ||
@@ -4375,52 +4367,9 @@ export class CodeUiService {
       path: root.root_directory,
       additionalDirectories: root.additional_directories ?? [],
     };
-    let snapshot = (root.state.snapshots ?? []).find(
+    const snapshot = root.state.snapshots?.find(
       (item) => item.sessionId === root.id,
     );
-    if (!snapshot && root.conversation_kind === "group") {
-      // 兼容旧版建群写入的空 snapshots 状态，首次打开时就地补齐合法根快照并持久化。
-      const legacyTitle =
-        typeof (root.state as { title?: unknown }).title === "string"
-          ? ((root.state as { title?: string }).title?.trim() ?? "")
-          : "";
-      const repairedHost = createCodeUiConversation({
-        goals: this.goals,
-        sessionId: root.id,
-        workspacePath: project.path,
-        config: {
-          provider: "zcode",
-          model: "",
-          thought: "",
-          followupMode: "queue",
-          mode: "build",
-          planEnabled: false,
-        },
-        taskControl: {
-          projectId: root.project_id,
-          branchGeneration: Number(root.branch_generation),
-        },
-      });
-      const repairedState = repairedHost.exportState();
-      const repairedRoot = repairedState.snapshots.find(
-        (item) => item.sessionId === root.id,
-      );
-      if (repairedRoot && legacyTitle) {
-        repairedRoot.meta.title = legacyTitle;
-        repairedRoot.meta.titleSource = "custom";
-      }
-      await this.deps.repository
-        .save(
-          workspace.instanceId,
-          root.id,
-          Number(root.revision),
-          repairedState,
-          root.active_run_id,
-        )
-        .catch(() => {});
-      root.state = repairedState;
-      snapshot = repairedRoot;
-    }
     if (!snapshot) throw new Error("Code 根快照缺失，无法恢复");
     // 旧恢复投影先按取消收尾；Run账本的启动对账在listen之后才写入失败。
     // 仅同一Run的持久失败可恢复原因，无原因取消保留原终态。

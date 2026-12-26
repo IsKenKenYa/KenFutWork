@@ -361,7 +361,7 @@ export interface ComposerRestoreRequest {
   attachments: readonly AttachmentRef[];
   config?: Pick<
     V4ComposerDraft,
-    "mode" | "planEnabled" | "modelSelection" | "workContext"
+    "planEnabled" | "modelSelection" | "workContext"
   >;
 }
 
@@ -510,7 +510,9 @@ interface ConversationComposerProps {
     modelContext: { provider: string; model: string },
   ) => void;
   onSwitchMode: (mode: string) => void;
-  onApplyPermission?: ((mode: string) => Promise<boolean>) | undefined;
+  onApplyPermission?:
+    | ((mode: string, draftSave?: Promise<boolean>) => Promise<boolean>)
+    | undefined;
   onSyncDefaultMode?: (mode: string) => void;
   /** 打开当前 session 的 Status panel，并直达 Running 明细。 */
   onOpenRunningBackgroundWorks?: () => void;
@@ -1118,12 +1120,11 @@ function ConversationComposerImpl({
         requestFocus: requestComposerFocus,
         restoreSessionOwnedAttachments:
           attachmentsApi.restoreSessionOwnedAttachments,
-        // 撤回项携带独立 Submission 配置；沿用草稿 owner，一次恢复且保留已处理授权标记。
+        // 恢复消息使用的模型、计划和工作范围，权限沿用当前草稿。
         restoreDraftConfig: (config) =>
           replaceComposerDraft({
             ...ownerDraftRef.current.draft,
             ...config,
-            ...(config.mode ? { modeSource: "explicit" as const } : {}),
             text: composerRestoreRequest.text,
             editorStateJson: undefined,
             mention: undefined,
@@ -2015,7 +2016,7 @@ function ConversationComposerImpl({
 
   // ── 「加入对话」全局事件（workspace file tree 右键/按钮 / 画布节点）→ mention 或引用插入 ──
   useEffect(() => {
-    if (!listenAddToChatEvents || typeof window === "undefined") {
+    if (disabled || !listenAddToChatEvents || typeof window === "undefined") {
       return;
     }
     const handleWorkspaceFileAddToChat = (event: Event) => {
@@ -2059,7 +2060,13 @@ function ConversationComposerImpl({
         handleCanvasSendToChat,
       );
     };
-  }, [listenAddToChatEvents, updateText, workspaceIdentity, workspacePath]);
+  }, [
+    disabled,
+    listenAddToChatEvents,
+    updateText,
+    workspaceIdentity,
+    workspacePath,
+  ]);
 
   // 动态 placeholder（旧 chatViewPlaceholder 语义）：无历史 → newTask；
   // 有历史空闲 → followUpAsk；有历史处理中 → followUpQueue。

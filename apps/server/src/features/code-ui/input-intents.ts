@@ -23,6 +23,8 @@ export interface CodeAdmittedInput {
   scopeGeneration: number;
   branchGeneration: number;
   status: "queued" | "reserved" | "active" | "settled" | "discarded";
+  /** 此条消息入队或最近一次编辑时的会话版本。 */
+  queueItemRevision?: number;
   autoDrainAtAdmission?: boolean;
   previousRunId?: string;
   /** 历史操作保留原输入归属；重试与编辑不混用语义，不改变新command/run幂等身份。 */

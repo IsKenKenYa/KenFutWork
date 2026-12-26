@@ -58,6 +58,7 @@ export async function installCodePublicHostDom() {
     "HTMLButtonElement",
     "HTMLInputElement",
     "HTMLFormElement",
+    "Image",
     "SVGElement",
     "Node",
     "Text",

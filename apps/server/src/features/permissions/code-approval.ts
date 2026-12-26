@@ -166,6 +166,34 @@ function createRequest(input: PermissionInvocation): BoundApprovalRequest {
   };
 }
 
+/** 只更新待答交互的核验代际，保留原问题、参数签名和权限上限。 */
+export function createPendingInteractionRetainer(
+  calls: ReadonlyMap<
+    string,
+    { state: string; request: BoundApprovalRequest; stopReview?(): void }
+  >,
+): CodeApprovalService["retainPending"] {
+  return (owner, nextGeneration) => {
+    for (const call of calls.values()) {
+      const id = call.request.identity;
+      if (
+        call.state !== "pending" ||
+        id.instanceId !== owner.instanceId ||
+        id.taskId !== owner.taskId ||
+        id.branchGeneration !== owner.branchGeneration ||
+        id.scopeGeneration !== owner.scopeGeneration ||
+        owner.activeRuns.get(id.agentId) !== id.runId
+      )
+        continue;
+      call.stopReview?.();
+      call.request.identity = Object.freeze({
+        ...id,
+        scopeGeneration: nextGeneration,
+      });
+    }
+  };
+}
+
 /** Broker for bound, in-process Code calls. No model-visible approval entry. */
 export function createCodeApprovalService(
   options: { review?: ApprovalReviewer } = {},
@@ -422,26 +450,7 @@ export function createCodeApprovalService(
         )
         .map((call) => structuredClone(call.request));
     },
-    retainPending(owner, nextGeneration) {
-      for (const call of calls.values()) {
-        const id = call.request.identity;
-        if (
-          call.state !== "pending" ||
-          id.instanceId !== owner.instanceId ||
-          id.taskId !== owner.taskId ||
-          id.runId !== owner.runId ||
-          id.scopeGeneration !== owner.scopeGeneration ||
-          id.role !== "main"
-        )
-          continue;
-        // 原参数签名和权限上限不变。新授权只用于核验用户答复，不能代替答复。
-        call.stopReview();
-        call.request.identity = Object.freeze({
-          ...id,
-          scopeGeneration: nextGeneration,
-        });
-      }
-    },
+    retainPending: createPendingInteractionRetainer(calls),
     async cancel(selector, reason) {
       const affected = [...calls.values()].filter((call) =>
         Object.entries(selector).every(

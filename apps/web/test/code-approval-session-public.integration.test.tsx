@@ -10,14 +10,15 @@ import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { createCodeSessionFixture } from "../../server/src/features/code-ui/host-session.fixture.js";
 import {
+  connectMenu,
   createPublicSiblingTask,
+  type MenuFixture as Fixture,
   type OriginalSessionView,
   type PublicFixture,
   renderOriginalSession,
 } from "./setup/code-public-session";
 
 type Host = Awaited<ReturnType<typeof createCodeSessionFixture>>;
-type Fixture = PublicFixture & { origin: string; cookie: string };
 const fixturePath = fileURLToPath(
   new URL(
     "../../server/src/features/code-ui/code-ui-http.fixture.ts",
@@ -43,23 +44,6 @@ type History = {
 };
 let releaseDom: (() => void) | undefined;
 
-// Node 的 fetch 没有浏览器 Cookie 存储。仅为当前服务附上真实的会话凭据。
-async function connectMenu(fixture: Fixture) {
-  const surface = await import("@zui/host/surfaceApi.js");
-  const request = globalThis.fetch;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    if (url.origin !== fixture.baseUrl || init?.credentials !== "include")
-      return request(input, init);
-    const headers = new Headers(init.headers);
-    if (headers.has("authorization")) return request(input, init);
-    headers.set("origin", fixture.origin);
-    headers.set("cookie", fixture.cookie);
-    return request(input, { ...init, headers });
-  });
-  surface.setSurfaceApiBase(fixture.baseUrl);
-}
-
 async function clickPermission(
   view: OriginalSessionView["view"],
   label: string,
@@ -82,6 +66,40 @@ async function selectPermission(
   await waitFor(() => expect(trigger.textContent).toContain(label));
 }
 
+// 仅延后权限保存的真实回执，同时观察首条消息是否提前发到服务端。
+function holdDraftPermissionReply(fixture: Fixture) {
+  const request = globalThis.fetch;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const state = { held: false, submissions: 0, release };
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (
+        url === `${fixture.baseUrl}/api/code-ui/rpc` &&
+        typeof init?.body === "string"
+      ) {
+        const command = JSON.parse(init.body).args?.[0]?.envelope;
+        if (command?.type === "sendText" || command?.payload?.firstInput)
+          state.submissions++;
+      }
+      const response = await request(input, init);
+      if (
+        url === `${fixture.baseUrl}/api/permissions/tier` &&
+        init?.method === "PUT"
+      ) {
+        state.held = true;
+        await gate;
+      }
+      return response;
+    },
+  );
+  return state;
+}
+
 afterEach(async () => {
   cleanup();
   const surface = await import("@zui/host/surfaceApi.js");
@@ -94,6 +112,167 @@ afterEach(async () => {
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原SessionPane审批GUI公开接线 integration",
   () => {
+    it("分屏权限快捷键仅改变获得焦点的会话", async () => {
+      const [http, sessions, history] = await Promise.all([
+        import(fixturePath) as Promise<{
+          createCodeUiHttpFixture(): Promise<Fixture>;
+        }>,
+        import("../../server/src/features/code-ui/host-session.fixture.js"),
+        import(historyPath) as Promise<History>,
+      ]);
+      const fixture = await http.createCodeUiHttpFixture();
+      let host: Host | undefined;
+      let session: OriginalSessionView | undefined;
+      try {
+        const task = await sessions.createCodeSessionFixture(fixture.baseUrl, {
+          client: fixture.client,
+          initialConfig: { mode: "edit", planEnabled: false },
+        });
+        host = task;
+        const sibling = await createPublicSiblingTask(task);
+        await connectMenu(fixture);
+        session = await renderOriginalSession(fixture, task);
+        releaseDom = session.releaseDom;
+        const { view } = session;
+        const triggerId = "chat-mode-select-trigger";
+        await waitFor(() =>
+          expect(view.getByTestId(triggerId).textContent).toContain("自动审批"),
+        );
+        session.showSession(task.sessionId, sibling);
+        const right = await waitFor(() => {
+          const menus = view.getAllByTestId(triggerId);
+          expect(menus.map((menu) => menu.hasAttribute("disabled"))).toEqual([
+            false,
+            false,
+          ]);
+          const second = menus[1];
+          if (!second) throw new Error("未打开右侧会话");
+          expect(second.textContent).toContain("变更前确认");
+          return second;
+        });
+        right.focus();
+        expect(document.activeElement === right).toBe(true);
+        fireEvent.keyDown(right, {
+          key: "M",
+          code: "KeyM",
+          ctrlKey: true,
+          shiftKey: true,
+        });
+        await waitFor(() => expect(right.textContent).toContain("自动审批"));
+        for (const id of [task.sessionId, sibling]) {
+          const current = await history.snapshot(fixture, id);
+          expect(current.config.mode).toBe("edit");
+        }
+        const { default: userEvent } = await import(
+          "@testing-library/user-event"
+        );
+        const user = userEvent.setup({ document });
+        await waitFor(() => expect(right.hasAttribute("disabled")).toBe(false));
+        await user.click(right);
+        await user.click(
+          await view.findByRole("menuitemradio", { name: "变更前确认" }),
+        );
+        await waitFor(() => {
+          expect(right.textContent).toContain("变更前确认");
+          expect(document.activeElement?.getAttribute("data-testid")).toBe(
+            "v4-composer-input",
+          );
+          expect(
+            document.activeElement
+              ?.closest("[data-session-id]")
+              ?.getAttribute("data-session-id"),
+          ).toBe(sibling);
+        });
+      } finally {
+        session?.dispose();
+        await host?.dispose();
+        await fixture.close();
+      }
+    }, 120_000);
+
+    it.each(["立即", "保存后"] as const)(
+      "新计划草稿收紧权限后%s发送，首条消息保留规划和变更前确认",
+      verifyDraftPermission,
+      120_000,
+    );
+
+    async function verifyDraftPermission(when: "立即" | "保存后") {
+      const [http, sessions, history, drafts] = await Promise.all([
+        import(fixturePath) as Promise<{
+          createCodeUiHttpFixture(): Promise<Fixture>;
+        }>,
+        import("../../server/src/features/code-ui/host-session.fixture.js"),
+        import(historyPath) as Promise<History>,
+        import("@zui/v4/composer/composerDraftStore.js"),
+      ]);
+      const fixture = await http.createCodeUiHttpFixture();
+      let host: Host | undefined;
+      let session: OriginalSessionView | undefined;
+      let pending: ReturnType<typeof holdDraftPermissionReply> | undefined;
+      try {
+        const task = await sessions.createCodeSessionFixture(fixture.baseUrl, {
+          client: fixture.client,
+        });
+        host = task;
+        const { config } = await history.snapshot(fixture, task.sessionId);
+        const modelSelection = config.modelSelection;
+        if (!modelSelection) throw new Error("草稿测试缺少可选模型");
+        const text = "核对首条消息的计划权限";
+        let createdId = "";
+        await connectMenu(fixture);
+        session = await renderOriginalSession(
+          fixture,
+          {
+            ...task,
+            sessionId: null,
+            onSessionCreated(id) {
+              createdId = id;
+            },
+          },
+          () =>
+            drafts.persistV4ComposerDraft(
+              task.workspacePath,
+              JSON.stringify([task.projectId, task.workspacePath]),
+              drafts.V4_DRAFT_SCOPE_ROOT,
+              { text, mode: "build", modelSelection },
+            ),
+        );
+        releaseDom = session.releaseDom;
+        const { view } = session;
+        await selectPermission(view, "完全访问");
+        await selectPermission(view, "计划");
+        if (when === "立即") pending = holdDraftPermissionReply(fixture);
+        const { trigger, user } = await clickPermission(view, "变更前确认");
+        if (pending) await vi.waitFor(() => expect(pending?.held).toBe(true));
+        await waitFor(() => {
+          if (!pending) expect(trigger.hasAttribute("disabled")).toBe(false);
+          expect(trigger.textContent).toContain("计划");
+          expect(trigger.textContent).toContain("变更前确认");
+        });
+        const send = view.getByTestId("v4-composer-send");
+        expect(send.hasAttribute("disabled")).toBe(false);
+        await user.click(send);
+        if (pending) {
+          expect(pending.submissions).toBe(0);
+          pending.release();
+        }
+        await vi.waitFor(() => expect(createdId).not.toBe(""), {
+          timeout: 15_000,
+        });
+        if (pending) expect(pending.submissions).toBe(1);
+        const sent = await history.snapshot(fixture, createdId);
+        expect(sent.rows.window).toContainEqual(
+          expect.objectContaining({ kind: "userInput", text }),
+        );
+        expect(sent.config).toMatchObject({ mode: "build", planEnabled: true });
+      } finally {
+        pending?.release();
+        session?.dispose();
+        await host?.dispose();
+        await fixture.close();
+      }
+    }
+
     it("切换权限仅影响当前任务，切换会话后保留选择并能改回原权限", async () => {
       const httpLoading: Promise<{
         createCodeUiHttpFixture(): Promise<Fixture>;

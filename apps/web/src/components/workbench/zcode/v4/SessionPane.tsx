@@ -191,6 +191,7 @@ import { shouldIgnoreEscapeForStopGeneration } from "@zui/v4/composer/escapeStop
 import { resolveAppFollowupMode } from "@zui/v4/composer/followupModeSettings.js";
 import { formatModelChangeLabel } from "@zui/v4/composer/modelTriggerDisplay.js";
 import { projectSessionConfigToTaskConfigOptions } from "@zui/v4/composer/sessionConfigTaskCache.js";
+import { ToolbarShortcutScope } from "@zui/v4/composer/toolbarShortcuts.js";
 import {
   buildDraftCreateConfigPayload,
   useDraftConfigControl,
@@ -329,7 +330,7 @@ export interface SessionPaneProps {
   focused?: boolean;
   /**
    * pane 是否真实可见。分屏的非 focused pane 仍传 true；forceMount 的隐藏侧栏 tab 传 false。
-   * 只影响 foreground UI telemetry，不影响 live subscription 或后台 /event/report。
+   * 隐藏时不响应工具条快捷键，不影响会话订阅。
    */
   telemetryVisible?: boolean;
   /** 向右拆分新 draft 窗格（叶子数达上限时宿主不下发）。 */
@@ -500,7 +501,6 @@ function resolveQueuedComposerRestore(
     ...(item.workContext
       ? { workContext: structuredClone(item.workContext) }
       : {}),
-    ...(item.mode ? { mode: item.mode } : {}),
     ...(typeof item.planEnabled === "boolean"
       ? { planEnabled: item.planEnabled }
       : {}),
@@ -1353,7 +1353,8 @@ export function SessionPane({
   composerBindingRef.current = { sessionId, workspaceKey };
   const configCommandBarrier = useMemo(() => createConfigCommandBarrier(), []);
   const pendingPermissionRef = useRef<{
-    sessionId: string;
+    sessionId: string | null;
+    workspaceKey: string;
     mode: string;
     accepted: Promise<boolean>;
   } | null>(null);
@@ -1459,7 +1460,8 @@ export function SessionPane({
   const recommendStartPlan = useStartPlanRecommendation(modelSelectionView);
   const createSubmissionFromComposer = useCallback(() => {
     const permission =
-      pendingPermissionRef.current?.sessionId === sessionId
+      pendingPermissionRef.current?.sessionId === sessionId &&
+      pendingPermissionRef.current.workspaceKey === workspaceKey
         ? pendingPermissionRef.current
         : null;
     const config = createComposerSubmissionConfig(
@@ -1488,6 +1490,7 @@ export function SessionPane({
     modelSelectionView,
     platform,
     sessionId,
+    workspaceKey,
     workspacePath,
     workspaceIdentity,
   ]);
@@ -4168,12 +4171,14 @@ export function SessionPane({
   );
 
   const handleApplyPermission = useCallback(
-    async (mode: string) => {
-      if (!sessionId) return false;
-      const accepted = configCommandBarrier.enqueue(() =>
-        applyPermission(mode),
-      );
-      const change = { sessionId, mode, accepted };
+    async (mode: string, draftSave?: Promise<boolean>) => {
+      const accepted = configCommandBarrier.enqueue(async () => {
+        if (sessionId) return applyPermission(mode);
+        if (!(await draftSave)) return false;
+        handleDraftSwitchMode(mode, true);
+        return true;
+      });
+      const change = { sessionId, workspaceKey, mode, accepted };
       pendingPermissionRef.current = change;
       try {
         return await accepted;
@@ -4182,7 +4187,13 @@ export function SessionPane({
           pendingPermissionRef.current = null;
       }
     },
-    [applyPermission, configCommandBarrier, sessionId],
+    [
+      applyPermission,
+      configCommandBarrier,
+      handleDraftSwitchMode,
+      sessionId,
+      workspaceKey,
+    ],
   );
 
   // context usage 面板的压缩入口（命令文本 = "/compact"，复用 slash 解析路径）。
@@ -5111,6 +5122,21 @@ export function SessionPane({
     workspaceKey,
   ]);
 
+  const paneRef = useRef<HTMLDivElement>(null);
+  const acceptsToolbarShortcut = useCallback(
+    (event: KeyboardEvent) => {
+      if (!focused || !telemetryVisible) return false;
+      // 主区和侧栏各自有焦点，来自会话内部的按键只交给所属会话。
+      const owner =
+        event.target instanceof Element
+          ? event.target.closest(
+              '[data-kf-zone="conversation"][data-session-id]',
+            )
+          : null;
+      return !owner || owner === paneRef.current;
+    },
+    [focused, telemetryVisible],
+  );
   // subagent 右侧 child tab 是观察视图；复用普通 SessionPane 时
   // 若仍创建 composer，会让用户误以为可以直接向 child session 继续输入。
   const composerNode = readOnly ? null : (
@@ -5187,9 +5213,8 @@ export function SessionPane({
       onSelectThought={handleSelectThought}
       onSwitchMode={handleDraftSwitchMode}
       onApplyPermission={
-        sessionId &&
         !selectionSideChat &&
-        (!rootSessionId || rootSessionId === sessionId)
+        (!sessionId || !rootSessionId || rootSessionId === sessionId)
           ? handleApplyPermission
           : undefined
       }
@@ -5352,7 +5377,9 @@ export function SessionPane({
           snapshot={snapshot}
         />
       ) : null}
-      {composerNode}
+      <ToolbarShortcutScope value={acceptsToolbarShortcut}>
+        {composerNode}
+      </ToolbarShortcutScope>
       {/* 办公模式显示主动任务推荐；编程模式保留原有小型场景入口。 */}
       {isDraft &&
       (!isOfficeMode ||
@@ -5394,6 +5421,7 @@ export function SessionPane({
 
   return (
     <div
+      ref={paneRef}
       data-testid={testId(TID_V4_SESSION_PANE, paneId)}
       data-kf-zone="conversation"
       data-session-id={sessionId ?? "draft"}

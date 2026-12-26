@@ -54,7 +54,7 @@ const conflict = () =>
 const fileIdPattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 
-function outputAssetId(
+export function outputAssetId(
   actor: LocalActor,
   output: CanvasNodeOutputItem,
 ): string | null {

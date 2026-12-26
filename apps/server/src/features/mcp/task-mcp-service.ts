@@ -133,7 +133,7 @@ export function createTaskMcpService(deps: {
   pages?: McpAppPages;
 }): TaskMcpService {
   const records = new Map<string, Connection>();
-  const closedTasks = new Set<string>();
+  const closedHandles = new WeakSet<McpTaskContext["handle"]>();
   let closed = false;
   let shutdown: Promise<void> | undefined;
   const taskKey = (scope: Pick<CodeExecutionScope, "instanceId" | "taskId">) =>
@@ -147,11 +147,8 @@ export function createTaskMcpService(deps: {
     ...(record.error ? { error: record.error } : {}),
   });
   const ensureOpen = (record: Connection) => {
-    if (closed || record.closing || closedTasks.has(taskKey(record.scope)))
-      throw new TaskMcpError(
-        "mcp_closed",
-        "MCP连接或Task已关闭，禁止迟到启动/调用。",
-      );
+    if (closed || record.closing)
+      throw new TaskMcpError("mcp_closed", "MCP 连接已关闭，请重新连接。");
   };
   const forget = (record: Connection) => {
     deps.pages?.closeSource(record.client);
@@ -359,6 +356,7 @@ export function createTaskMcpService(deps: {
               closed ||
               record.status !== "connected" ||
               taskKey(handle.describe()) !== taskKey(record.scope) ||
+              handle.branchGeneration !== record.owner.branchGeneration ||
               handle.role === "explore" ||
               handle.role === "review" ||
               handle.describe().sandboxMode === "read-only"
@@ -466,8 +464,8 @@ export function createTaskMcpService(deps: {
     sourceName?: string,
   ): Promise<TaskMcpStatus> => {
     const owner = taskMcpContext(context);
-    if (closed || closedTasks.has(taskKey(owner.scope)))
-      throw new TaskMcpError("mcp_closed", "MCP宿主或Task已关闭。");
+    if (closed || closedHandles.has(owner.handle))
+      throw new TaskMcpError("mcp_closed", "MCP 连接已关闭，请重新连接。");
     const key = JSON.stringify([
       owner.scope.instanceId,
       owner.scope.taskId,
@@ -674,11 +672,11 @@ export function createTaskMcpService(deps: {
     },
     async closeTask(instanceId, taskId, reason) {
       const key = taskKey({ instanceId, taskId });
-      closedTasks.add(key);
-      await closeRecords(
-        [...records.values()].filter((record) => taskKey(record.scope) === key),
-        reason,
+      const current = [...records.values()].filter(
+        (record) => taskKey(record.scope) === key,
       );
+      for (const record of current) closedHandles.add(record.owner.handle);
+      await closeRecords(current, reason);
     },
     async revoke(previous, next) {
       await closeRecords(

@@ -194,7 +194,13 @@ describe.skipIf(!enabled)("原结构化提问公开宿主 integration", () => {
       }
     }
   }, 90_000); // 独占HTTP/数据库的测试期限，非运行时治理值。
-  it("原sendText触发AskUserQuestion，刷新读取问题并经resolveInteraction把答案送回同一toolCall后完成", async () => {
+  it.each(["保留原权限", "切换完全访问"] as const)(
+    "AskUserQuestion 等待期间%s，原问题、答案和注解仍属于同一次调用",
+    verifyQuestionAnswer,
+    90_000,
+  );
+
+  async function verifyQuestionAnswer(action: string) {
     const model = await userQuestionModel();
     let fixture:
       | Awaited<ReturnType<typeof createCodeUiHttpFixture>>
@@ -204,6 +210,7 @@ describe.skipIf(!enabled)("原结构化提问公开宿主 integration", () => {
       fixture = await createCodeUiHttpFixture();
       host = await createCodeSessionFixture(model.baseUrl, {
         client: fixture.client,
+        initialConfig: { mode: "edit", planEnabled: false },
       });
       const sent = await host.command("sendText", {
         text: "请先用结构化问题确认运行内核的共享方式，再根据答案继续。",
@@ -218,9 +225,24 @@ describe.skipIf(!enabled)("原结构化提问公开宿主 integration", () => {
         model.requests[0]?.tools?.map((tool) => tool.function.name),
       ).toContain("AskUserQuestion");
       const pending = await waitForQuestion(host);
+      if (action === "切换完全访问") {
+        const current = protocol.conversationSnapshotSchema.parse(
+          await host.snapshot(),
+        );
+        const changed = await host.command(
+          "switchCollaborationMode",
+          { mode: "yolo" },
+          undefined,
+          { baseRevision: current.revision, baseLogEpoch: current.logEpoch },
+        );
+        expect(changed.body.result.status).toBe("accepted");
+      }
       // 刷新走真实GET，而非仅以事件或本地对象证明投影已持久可重读。
       const refreshed = protocol.conversationSnapshotSchema.parse(
         await host.snapshot(),
+      );
+      expect(refreshed.config.mode).toBe(
+        action === "切换完全访问" ? "yolo" : "edit",
       );
       expect(
         refreshed.pendingInteractions.find(
@@ -268,5 +290,5 @@ describe.skipIf(!enabled)("原结构化提问公开宿主 integration", () => {
         await fixture?.close();
       }
     }
-  }, 90_000); // 独占数据库和模型网络的测试期限，非运行时治理值。
+  }
 });

@@ -812,14 +812,19 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
     for (const abort of this.wrapping)
       abort.abort(new ProcessSandboxError("scope_revoked", reason));
     try {
-      const affected = [...this.processes.values()].filter(
-        (child) => !next || losesExecutionRights(child.scope, next),
-      );
-      for (const child of affected)
-        this.invalidatedProcesses.add(child.snapshot().id);
-      const outcomes = await Promise.all(
-        affected.map((child) => child.stop(reason)),
-      );
+      const stopping: Promise<ProcessExit>[] = [];
+      for (const [id, child] of this.processes) {
+        // 已要求停止的命令仍需确认退出，重新扩大权限也不能跳过。
+        if (
+          next &&
+          !this.invalidatedProcesses.has(id) &&
+          !losesExecutionRights(child.scope, next)
+        )
+          continue;
+        this.invalidatedProcesses.add(id);
+        stopping.push(child.stop(reason));
+      }
+      const outcomes = await Promise.all(stopping);
       if (outcomes.some((outcome) => !outcome.rangeEmpty))
         throw new ProcessSandboxError(
           "stop_unconfirmed",
@@ -847,7 +852,10 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
       else if (this.sandboxStarted) await SandboxManager.reset();
       if (this.temporaryDirectory)
         await rm(this.temporaryDirectory, { recursive: true, force: true });
-    })();
+    })().catch((error: unknown) => {
+      this.closePromise = undefined;
+      throw error;
+    });
     return this.closePromise;
   }
 

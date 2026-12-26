@@ -17,6 +17,10 @@ const identity: ApprovalIdentity = {
   scopeGeneration: 2,
   branchGeneration: 3,
 };
+const owner = {
+  ...identity,
+  activeRuns: new Map([[identity.agentId, identity.runId]]),
+};
 const questionText = "两个模式如何共享运行能力？";
 const questions = [
   {
@@ -116,6 +120,142 @@ function questionInvocation(
 
 /** 真实broker的公开port契约；不作为HTTP/auth/原UI/模型回流证据。 */
 describe("CodeUserInputService公开发布与结算", () => {
+  it("仅本轮待答问题随权限更新，旧授权或其他分支不能回答", async () => {
+    const broker = createUserInputBroker();
+    const events: UserInputEvent[] = [];
+    broker.onEvent((event) => {
+      events.push(event);
+    });
+    const invocation = questionInvocation(new AbortController().signal);
+    const request = broker.request(invocation);
+    try {
+      const [pending] = broker.listPending(
+        identity.instanceId,
+        identity.taskId,
+      );
+      if (!pending) throw new Error("原问题未发布");
+      const { interactionId } = pending.interaction;
+      const updated = { ...identity, scopeGeneration: 3 };
+      broker.retainPending(
+        { ...owner, activeRuns: new Map([["main", "other"]]) },
+        3,
+      );
+      expect(broker.listPending(identity.instanceId, identity.taskId)).toEqual([
+        pending,
+      ]);
+      broker.retainPending(owner, 3);
+      broker.retainPending(owner, 4);
+      await broker.cancel(
+        {
+          instanceId: identity.instanceId,
+          taskId: identity.taskId,
+          scopeGeneration: 2,
+        },
+        "原授权撤销",
+      );
+      const answer = { action: "accept" as const, freeText: "共享内核" };
+      for (const binding of [identity, { ...updated, branchGeneration: 4 }]) {
+        expect(
+          await broker.resolve({ interactionId, binding, answer }),
+        ).toEqual({
+          status: "rejected",
+          reasonCode: "proto.invalidBinding",
+        });
+      }
+      expect(broker.listPending(identity.instanceId, identity.taskId)).toEqual([
+        { ...pending, identity: updated },
+      ]);
+      expect(
+        await broker.resolve({ interactionId, binding: updated, answer }),
+      ).toEqual({ status: "resolved", action: "accept" });
+      const result = await request;
+      expect(result.answers).toEqual({ [questionText]: "共享内核" });
+      expect(await broker.request(invocation)).toEqual(result);
+      expect(events.map((event) => event.type)).toEqual([
+        "requested",
+        "resolved",
+      ]);
+    } finally {
+      await broker.close("测试完成");
+      await Promise.allSettled([request]);
+    }
+  });
+
+  it("切换完全访问后停止运行，迟到答复不能恢复等待", async () => {
+    const broker = createUserInputBroker();
+    const controller = new AbortController();
+    const events: UserInputEvent[] = [];
+    broker.onEvent((event) => {
+      events.push(event);
+    });
+    const request = broker.request(questionInvocation(controller.signal));
+    const [pending] = broker.listPending(identity.instanceId, identity.taskId);
+    if (!pending) throw new Error("原问题未发布");
+    broker.retainPending(owner, 3);
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: "AbortError" });
+    expect(
+      await broker.resolve({
+        interactionId: pending.interaction.interactionId,
+        binding: { ...identity, scopeGeneration: 3 },
+        answer: { action: "accept", freeText: "迟到答复" },
+      }),
+    ).toEqual({
+      status: "alreadyResolved",
+      reasonCode: "proto.alreadyResolved",
+    });
+    expect(events.map((event) => event.type)).toEqual([
+      "requested",
+      "cancelled",
+    ]);
+    await broker.close("测试完成");
+  });
+
+  it("子任务问题随权限提升保留，目录撤权时取消且不能迟到答复", async () => {
+    const broker = createUserInputBroker();
+    const events: UserInputEvent[] = [];
+    broker.onEvent((event) => {
+      events.push(event);
+    });
+    const child = {
+      ...questionInvocation(new AbortController().signal),
+      agentId: "child",
+      runId: "child-run",
+      role: "worker" as const,
+    };
+    const request = broker.request(child);
+    const cancelled = expect(request).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    const [pending] = broker.listPending(identity.instanceId, identity.taskId);
+    if (!pending) throw new Error("子任务问题未发布");
+    broker.retainPending(
+      { ...owner, activeRuns: new Map([[child.agentId, child.runId]]) },
+      3,
+    );
+    const binding = { ...pending.identity, scopeGeneration: 3 };
+    expect(broker.listPending(identity.instanceId, identity.taskId)).toEqual([
+      { ...pending, identity: binding },
+    ]);
+    await broker.cancel(
+      { instanceId: identity.instanceId, taskId: identity.taskId },
+      "目录撤权",
+    );
+    await cancelled;
+    expect(events.map((event) => event.type)).toEqual([
+      "requested",
+      "cancelled",
+    ]);
+    expect(
+      await broker.resolve({
+        interactionId: pending.interaction.interactionId,
+        binding,
+        answer: { action: "accept", freeText: "迟到答复" },
+      }),
+    ).toMatchObject({ status: "alreadyResolved" });
+    await broker.close("测试完成");
+  });
+
   it("取消发布失败可见且可重试，保留首取消原因并阻止迟到答案唤醒原调用", async () => {
     const broker = createUserInputBroker();
     const controller = new AbortController();

@@ -235,11 +235,16 @@ class TaskConnection<
 
   close(reason: string): Promise<void> {
     this.closePromise ??= (async () => {
-      await this.rpc({ method: "close", reason });
-      this.lifecycle.acknowledgeClose();
+      if (!this.lifecycle.closeAcknowledged) {
+        await this.rpc({ method: "close", reason });
+        this.lifecycle.acknowledgeClose();
+      }
       await this.finishHelperClose();
       await this.lifecycle.finalizeProjectClose();
-    })();
+    })().catch((error: unknown) => {
+      this.closePromise = undefined;
+      throw error;
+    });
     return this.closePromise;
   }
 
@@ -286,7 +291,6 @@ interface TaskEntry {
   phase: "ready" | "revoking" | "failed" | "closed";
   closeConfirmed: boolean;
   barrier: Promise<void>;
-  closePromise?: Promise<void>;
 }
 
 function validateRequest(request: SandboxProcessRequest): void {
@@ -480,12 +484,18 @@ export function createProcessSandbox(
         "invalid_process_request",
         "Task 执行身份或主目录不可被调用方替换。",
       );
-    if (entry.phase === "failed")
+    if (entry.phase === "failed") {
+      if (!entry.initializedError)
+        throw new ProcessSandboxError(
+          "stop_unconfirmed",
+          "尚未确认上个命令已停止，请稍后重新选择权限。",
+        );
       throw new ProcessSandboxError(
         "enforcement_unavailable",
-        `Task 进程沙箱初始化失败，命令无法执行：${entry.initializedError?.message ?? "原因未知"}`,
+        `命令沙箱初始化失败：${entry.initializedError.message}`,
         { cause: entry.initializedError },
       );
+    }
     if (entry.phase !== "ready" || request.scope.generation < entry.generation)
       throw new ProcessSandboxError(
         "scope_revoked",
@@ -510,7 +520,7 @@ export function createProcessSandbox(
         new ProcessSandboxError("process_closed", "Task 已关闭。"),
       );
     entry.phase = "revoking";
-    const current = entry.barrier.then(async () => {
+    const apply = async () => {
       try {
         await entry.initialized;
       } catch (error) {
@@ -519,7 +529,9 @@ export function createProcessSandbox(
         throw error;
       }
       await operation(await entry.connection);
-    });
+    };
+    // 前一次的错误返回给原请求。后续显式变更按顺序核验当前的进程状态。
+    const current = entry.barrier.then(apply, apply);
     entry.barrier = current;
     return current.then(
       () => {
@@ -527,7 +539,8 @@ export function createProcessSandbox(
           entry.phase = "ready";
       },
       (error: unknown) => {
-        if (entry.phase !== "closed") entry.phase = "failed";
+        if (entry.barrier === current && entry.phase !== "closed")
+          entry.phase = "failed";
         throw error;
       },
     );
@@ -548,13 +561,10 @@ export function createProcessSandbox(
     );
     closedTasks.set(taskId, floor);
     minimumGenerations.set(taskId, floor);
-    if (!entry) return;
+    if (!entry || entry.closeConfirmed) return;
     entry.phase = "closed";
-    entry.closePromise ??= (async () => {
-      await entry.barrier.catch(() => {});
-      await closeHelper(entry, reason);
-    })();
-    await entry.closePromise;
+    await entry.barrier.catch(() => {});
+    await closeHelper(entry, reason);
   };
 
   const spawn = async (

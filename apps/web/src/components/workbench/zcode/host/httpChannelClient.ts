@@ -1220,36 +1220,32 @@ export class CodeHttpChannelClient implements IChannelClient {
     const needsControl = !first.taskControl;
 
     if (
-      !obs ||
-      (needsControl && obs.branchGeneration === undefined) ||
-      (needsPin && obs.pinRevision === undefined) ||
-      (needsUnread && obs.lastUnreadAt === undefined)
+      (!obs && !first.workspaceIdentity) ||
+      (needsControl && obs?.branchGeneration === undefined) ||
+      (needsPin && obs?.pinRevision === undefined) ||
+      (needsUnread && obs?.lastUnreadAt === undefined)
     ) {
       const workspacePath =
         typeof first.workspacePath === "string"
           ? first.workspacePath
           : obs?.rootDirectory;
       if (workspacePath) {
-        try {
-          const meta = await this.callChannel<unknown>(
-            ServiceChannels.ZCodeTask,
-            "getTaskMeta",
-            [
-              {
-                taskId,
-                workspacePath,
-                ...(typeof first.workspaceIdentity === "string" &&
-                first.workspaceIdentity.trim()
-                  ? { workspaceIdentity: first.workspaceIdentity }
-                  : {}),
-              },
-            ],
-          );
-          if (meta) this.workspaces.registerTask(meta);
-          obs = this.workspaces.taskObservation(taskId);
-        } catch {
-          /* 读取失败时继续用既有观察或由后续严格校验报错 */
-        }
+        const meta = await this.callChannel<unknown>(
+          ServiceChannels.ZCodeTask,
+          "getTaskMeta",
+          [
+            {
+              taskId,
+              workspacePath,
+              ...(typeof first.workspaceIdentity === "string" &&
+              first.workspaceIdentity.trim()
+                ? { workspaceIdentity: first.workspaceIdentity }
+                : {}),
+            },
+          ],
+        );
+        if (!meta) throw new Error("找不到会话，请刷新列表。");
+        obs = this.workspaces.taskObservation(taskId);
       }
     }
 
@@ -1399,6 +1395,10 @@ export class CodeHttpChannelClient implements IChannelClient {
         method,
         args: values,
       });
+    } catch (error) {
+      if (strictArchiveArgs && method === "archiveTask")
+        this.workspaces.invalidateTaskControl(strictArchiveArgs[0]);
+      throw error;
     } finally {
       // 未知写入结果同样读取库存对账；不重试写操作。
       if (

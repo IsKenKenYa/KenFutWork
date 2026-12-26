@@ -10,6 +10,8 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { providerToolResult } from "../../agent/engine/provider-events.js";
+import { png } from "../../providers/llm/test-http.js";
 import { createMcpIntegrationFixture } from "./mcp-integration.fixture.js";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -40,13 +42,14 @@ async function fixture() {
   );
 }
 
-async function httpServer(tools: Tool[]) {
+async function httpServer(tools: Tool[], resources = false) {
   const calls: string[] = [];
   const server = new Server(
     { name: "visibility", version: "1" },
     {
       capabilities: {
         tools: {},
+        ...(resources ? { resources: {} } : {}),
         experimental: { "kenfutwork.computer-use": { version: 1 } },
       },
     },
@@ -54,6 +57,20 @@ async function httpServer(tools: Tool[]) {
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     calls.push(request.params.name);
+    if (request.params.name.endsWith("_image"))
+      return {
+        content: [
+          { type: "text", text: "公开正文" },
+          {
+            type: "image",
+            mimeType: "image/png",
+            data: png,
+            _meta: { private: "image" },
+          },
+        ],
+        structuredContent: { value: 42 },
+        isError: request.params.name === "failed_image",
+      };
     if (request.params.name.endsWith("_result"))
       return {
         content: [
@@ -248,6 +265,71 @@ describe.skipIf(process.env.KENFUTWORK_MCP_LIFECYCLE !== "1")(
         "app_result",
         "legacy_result",
         "ordinary_result",
+      ]);
+    });
+
+    it("MCP 图片以独立图片块交给模型，保留运行记录、页面和工具错误", async () => {
+      const remote = await httpServer(
+        [
+          tool("ordinary_image"),
+          tool("failed_image"),
+          {
+            ...tool("app_image"),
+            _meta: { ui: { resourceUri: "ui://visibility/card" } },
+          },
+        ],
+        true,
+      );
+      const f = await fixture();
+      await f.service.create({
+        name: "visibility",
+        kind: "http",
+        url: remote.url,
+        args: [],
+        env: {},
+        headers: {},
+        enabled: true,
+      });
+      const image = { type: "image", mimeType: "image/png", data: png };
+      const text = { type: "text", text: "公开正文" };
+      for (const definition of f.resolved()) {
+        if (!definition.name.endsWith("_image")) continue;
+        const app = definition.name.endsWith("__app_image");
+        const isError = definition.name.endsWith("__failed_image");
+        const output = await f.registry.executeDefinition(
+          definition,
+          {},
+          { ...f.context, toolCallId: randomUUID() },
+        );
+        const model = providerToolResult(output);
+        expect(model.content).toEqual([
+          { type: "text", text: expect.any(String) },
+          image,
+        ]);
+        const [summary] = model.content;
+        if (typeof summary === "string" || summary?.type !== "text")
+          throw new Error("缺少工具正文。");
+        const fields = {
+          ...(app ? {} : { structuredContent: { value: 42 } }),
+          isError,
+        };
+        expect(JSON.parse(summary.text)).toEqual({
+          content: [text],
+          ...fields,
+        });
+        expect(model.isError === true).toBe(isError);
+        expect(output).toMatchObject({
+          canonicalOutput: { content: [text, image], ...fields },
+          ...(app
+            ? { display: { kind: "mcp_tool", toolName: "app_image" } }
+            : {}),
+        });
+        expect(JSON.stringify(output)).not.toContain("private");
+      }
+      expect(remote.calls.sort()).toEqual([
+        "app_image",
+        "failed_image",
+        "ordinary_image",
       ]);
     });
 

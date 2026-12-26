@@ -4,6 +4,7 @@ import type {
   ApprovalIdentity,
   ApprovalResolution,
 } from "../permissions/approval-types.js";
+import { createPendingInteractionRetainer } from "../permissions/code-approval.js";
 import {
   ASK_USER_QUESTION_TOOL_NAME,
   type AskUserQuestionInput,
@@ -397,6 +398,7 @@ export function createUserInputBroker(): CodeUserInputService {
         ? structuredClone(call.request)
         : undefined;
     },
+    retainPending: createPendingInteractionRetainer(calls),
     async cancel(selector, reason) {
       const selected = [...interactions.values()].filter((call) =>
         Object.entries(selector).every(

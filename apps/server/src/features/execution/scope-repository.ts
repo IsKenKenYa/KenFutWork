@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 import {
   type AdditionalDirectory,
   type CodeExecutionScope,
@@ -5,6 +7,13 @@ import {
   type SandboxMode,
 } from "@kenfutwork/shared";
 import type { PersistenceService, SqlRow } from "../persistence/types.js";
+import { retainedScope } from "./scope-service.js";
+
+export function executionHostId(checkpointRoot?: string) {
+  return createHash("sha256")
+    .update(resolve(checkpointRoot ?? "data/checkpoints"))
+    .digest("hex");
+}
 
 export type ScopeState = "ready" | "revoking" | "failed";
 export type StoredExecutionScope = {
@@ -16,8 +25,11 @@ export type StoredExecutionScope = {
 export type TaskScopePatch = {
   additionalDirectories?: AdditionalDirectory[] | undefined;
   sandboxMode?: SandboxMode | undefined;
-  /** 仅由根会话权限菜单传入，标识要保留已有人工审批的前台运行。 */
-  activeRunId?: string;
+  /** 仅由根会话权限菜单传入，按会话绑定原交互所属的运行。 */
+  interactionOwners?: {
+    branchGeneration: number;
+    activeRuns: ReadonlyMap<string, string>;
+  };
 };
 /** 仅新输入的权限效果使用；与原Task/Run/输入身份同一CAS校验。 */
 export type TaskScopeInputFence = {
@@ -77,7 +89,9 @@ function fromRow(
 
 export function createScopeRepository(
   persistence: PersistenceService,
+  checkpointRoot?: string,
 ): ScopeRepository {
+  const hostId = executionHostId(checkpointRoot);
   return {
     async load(instanceId, taskId) {
       const row = await persistence.forInstance(instanceId).queryOne<ScopeRow>(
@@ -108,16 +122,19 @@ export function createScopeRepository(
       return project?.id === scope.projectId;
     },
     async beginUpdate(scope, patch, inputFence) {
+      const retained = retainedScope(scope, patch);
       const row = await persistence
         .forInstance(scope.instanceId)
         .queryOne<ScopeRow>(
           `update public.code_ui_sessions s
-            set additional_directories = coalesce($3::jsonb, s.additional_directories),
-                sandbox_mode = coalesce($4::text, s.sandbox_mode),
+            set additional_directories = $3::jsonb, sandbox_mode = $4,
+                state = jsonb_set(s.state, '{scopeUpdate}', jsonb_build_object(
+                  'hostId', $8::text, 'generation', s.scope_generation + 1)),
                 scope_generation = scope_generation + 1, execution_state = 'revoking'
            from public.projects p
           where s.instance_id = :instance and p.instance_id = :instance
             and p.id = s.project_id and p.kind in ('code','design') and p.enabled_modes && array['code','design']::text[] and p.archived_at is null
+            and p.archive_state = 'open' and not s.archived
             and s.id = $1 and s.scope_generation = $2 and s.deleted_at is null
             and s.parent_session_id is null and s.execution_state <> 'revoking'
             and ($5::bigint is null or (
@@ -132,10 +149,8 @@ export function createScopeRepository(
           [
             scope.taskId,
             scope.generation,
-            patch.additionalDirectories === undefined
-              ? null
-              : JSON.stringify(patch.additionalDirectories),
-            patch.sandboxMode ?? null,
+            JSON.stringify(retained.additionalDirectories),
+            retained.sandboxMode,
             inputFence?.branchGeneration ?? null,
             inputFence?.runId ?? null,
             inputFence
@@ -152,17 +167,34 @@ export function createScopeRepository(
                   },
                 ])
               : null,
+            hostId,
           ],
         );
-      return row ? fromRow(row) : null;
+      if (!row) return null;
+      const pending = fromRow(row);
+      pending.scope.additionalDirectories =
+        patch.additionalDirectories ?? scope.additionalDirectories;
+      pending.scope.sandboxMode = patch.sandboxMode ?? scope.sandboxMode;
+      return pending;
     },
     async finishUpdate(scope, state) {
       return (
         (await persistence.forInstance(scope.instanceId).execute(
-          `update public.code_ui_sessions set execution_state = $3
+          `update public.code_ui_sessions set execution_state = $3,
+            state = state - 'scopeUpdate',
+            additional_directories = coalesce($4::jsonb, additional_directories),
+            sandbox_mode = coalesce($5::text, sandbox_mode)
           where instance_id = :instance and id = $1 and scope_generation = $2
             and execution_state = 'revoking' and deleted_at is null`,
-          [scope.taskId, scope.generation, state],
+          [
+            scope.taskId,
+            scope.generation,
+            state,
+            state === "ready"
+              ? JSON.stringify(scope.additionalDirectories)
+              : null,
+            state === "ready" ? scope.sandboxMode : null,
+          ],
         )) === 1
       );
     },

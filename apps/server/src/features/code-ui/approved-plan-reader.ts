@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { PromptExecutionContext } from "../../kernel/types.js";
 import { parameterFingerprint } from "../execution/parameter-fingerprint.js";
 import type { LocalInstanceService } from "../local-instance/types.js";
-import type { SettingsService } from "../settings/settings-service.js";
 import type { CodeApprovedPlanStore } from "./approved-plan-store.js";
 import {
   type CodeApprovedPlan,
@@ -99,7 +98,6 @@ function requireCurrentTask(
 export function createCodeApprovedPlanReader(deps: {
   repository: CodeUiRepository;
   localInstance: LocalInstanceService;
-  settings: SettingsService;
   files: CodeApprovedPlanStore;
 }): CodeApprovedPlanReader {
   return {
@@ -137,15 +135,11 @@ export function createCodeApprovedPlanReader(deps: {
       )
         throw new Error("批准计划缺少匹配的Task事务来源。");
       const owner = await deps.localInstance.resolve(call.actor);
-      const limits = await deps.settings.getInstanceSettings(
-        call.actor,
-        owner.instanceId,
-      );
       const plan = await deps.files.read(
         owner.dataDir,
         identity,
         fact.planRef,
-        { maxBytes: limits.codeReadMaxBytes, signal: call.signal },
+        { signal: call.signal },
       );
       if (proof.fingerprint !== parameterFingerprint({ ...event, plan }))
         throw new Error("批准计划正文与原批准事务指纹不一致。");

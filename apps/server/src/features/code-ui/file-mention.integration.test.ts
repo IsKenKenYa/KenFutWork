@@ -61,9 +61,10 @@ async function checkSearchDuringPermissionChanges(
   try {
     await expect(
       scopes.updateTask(fixture.actor, sessionId, {
-        additionalDirectories: [],
+        additionalDirectories: [{ path: outside, access: "read-write" }],
+        sandboxMode: "workspace-write",
       }),
-    ).rejects.toMatchObject({ code: "ENOENT" });
+    ).rejects.toMatchObject({ code: "scope_directory_unavailable" });
   } finally {
     detach();
     await rename(moved, root);
@@ -163,6 +164,21 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         });
         expect(write.status).toBeGreaterThanOrEqual(400);
         expect(await readFile(original, "utf8")).toBe("original");
+        const resumed = await task.command("sendText", {
+          text: "重新核验上次申请的目录",
+          mode: "build",
+        });
+        expect(resumed.body.result.status).toBe("accepted");
+        await expect.poll(() => model.requests.length).toBe(2);
+        const handle = await scopes.openTask(fixture.actor, task.sessionId);
+        expect(handle.describe().additionalDirectories).toEqual([]);
+        for (const path of [reference, outside]) {
+          await expect(handle.resolvePath(path, "read")).rejects.toMatchObject({
+            code: "path_denied",
+          });
+        }
+        model.finish(1);
+        await waitPhase(fixture, task.sessionId, "completedSuccess");
         await archiveTask(task);
         expect((await search(root)).status).toBe(404);
       } finally {

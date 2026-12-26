@@ -5,6 +5,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -39,11 +40,12 @@ async function world() {
   temporary.push(outside);
   const projectId = randomUUID();
   const viewerScope = { kind: "project" as const, projectId };
+  const additionalDirectories: { path: string; access: "read-only" }[] = [];
   const resolvePath: ViewerResolver = async (viewer, path) => {
     if (viewer.kind !== "project" || viewer.projectId !== projectId)
       throw new Error("身份不属于项目");
     return resolveReadOnlyProjectPath(
-      { rootDirectory: root, additionalDirectories: [] },
+      { rootDirectory: root, additionalDirectories },
       path,
     );
   };
@@ -60,9 +62,55 @@ async function world() {
         codeSearchMaxBytes: 1024,
       },
     });
-  return { root, outside, viewerScope, resolvePath, call };
+  return {
+    root,
+    outside,
+    viewerScope,
+    resolvePath,
+    call,
+    additionalDirectories,
+  };
 }
 describe("人工viewer scope", () => {
+  it("失效的附加目录不影响主目录和其他已授权目录的预览", async () => {
+    const { root, outside, call, additionalDirectories } = await world();
+    const reference = join(outside, "reference");
+    const stale = join(outside, "stale");
+    await mkdir(reference);
+    await mkdir(stale);
+    additionalDirectories.push(
+      { path: reference, access: "read-only" },
+      { path: stale, access: "read-only" },
+    );
+    const mainFile = join(root, "main.txt");
+    const referenceFile = join(reference, "reference.txt");
+    await writeFile(mainFile, "main");
+    await writeFile(referenceFile, "reference");
+    await writeFile(join(outside, "secret.txt"), "secret");
+    await rename(stale, join(outside, "moved"));
+    expect(await call("readTextFile", { path: mainFile })).toMatchObject({
+      result: { content: "main" },
+    });
+    expect(await call("readTextFile", { path: referenceFile })).toMatchObject({
+      result: { content: "reference" },
+    });
+    await symlink(outside, stale, "junction");
+    await expect(
+      call("readTextFile", { path: join(stale, "secret.txt") }),
+    ).rejects.toMatchObject({ code: "path_denied" });
+    expect(
+      await call("searchWorkspaceFiles", { rootPath: root, query: "main" }),
+    ).toMatchObject({ result: [{ name: "main.txt" }] });
+  });
+  it("项目主目录被替换为链接时不按链接目标扩大预览范围", async () => {
+    const { root, outside, call } = await world();
+    await writeFile(join(outside, "secret.txt"), "secret");
+    await rename(root, join(outside, "original"));
+    await symlink(outside, root, "junction");
+    await expect(
+      call("readTextFile", { path: join(root, "secret.txt") }),
+    ).rejects.toMatchObject({ code: "path_denied" });
+  });
   it("空文本、Unicode与bytes range精确读取，不给模型产生观察", async () => {
     const { root, call } = await world();
     const path = join(root, "unicode.txt");

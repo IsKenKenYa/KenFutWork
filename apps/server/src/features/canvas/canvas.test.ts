@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { migrateCanvas } from "../../../scripts/旧画布转换.js";
 import type { BlobStore } from "../blob/types.js";
 import { createLocalInstanceService } from "../local-instance/service.js";
 import type { LocalActor } from "../local-instance/types.js";
@@ -514,7 +515,6 @@ async function fileService(options: { uploadFails?: boolean } = {}) {
   const downloads: string[] = [];
   const sourceBytes = new Map<string, Uint8Array>([
     ["existing.png", Buffer.from("legacy-image")],
-    ["generated.png", Buffer.from("generated-image")],
   ]);
   const prepared = new Map<string, string>();
   const assetReceipts = new Map<string, ProjectFileReceipt>();
@@ -659,6 +659,12 @@ async function fileService(options: { uploadFails?: boolean } = {}) {
   return {
     root,
     service,
+    migrate: () =>
+      migrateCanvas(
+        { repository, localInstance: instance, blob, projectFiles },
+        ACTOR,
+        CANVAS_ID,
+      ),
     projectFiles,
     uploads,
     downloads,
@@ -722,7 +728,30 @@ it("旧内容未登记项目文件索引的画布不算缺失", async () => {
   ]);
 });
 
-it("显式读取首次导入旧内容，DB仅索引，GET返回文件revision与轻量素材引用", async () => {
+it("旧数据库和同名文件的画布内容不同，拒绝覆盖任一版本", async () => {
+  const f = await fileService();
+  const original = await f.service.getCanvas(ACTOR, CANVAS_ID);
+  const row = f.row();
+  if (!row) throw new Error("画布不存在");
+  const databaseContent = {
+    ...original.content,
+    viewport: { x: 20, y: 10, zoom: 1 },
+  };
+  row.content = databaseContent;
+  await expect(f.service.getCanvas(ACTOR, CANVAS_ID)).rejects.toThrow(
+    "迁移旧画布",
+  );
+  await expect(f.migrate()).rejects.toThrow("画布内容不同");
+  expect(row.content).toEqual(databaseContent);
+  const store = createCanvasFileStore({ projectRoot: f.root });
+  expect((await store.read(CANVAS_ID))?.revision).toBe(original.revision);
+  row.content = original.content;
+  expect(await f.migrate()).toBe(true);
+  expect(await f.migrate()).toBe(false);
+  expect((await store.read(CANVAS_ID))?.revision).toBe(original.revision);
+});
+
+it("读取不转换旧内容，执行独立迁移后返回文件版本及素材引用", async () => {
   const f = await fileService();
   f.row()!.content = {
     schemaVersion: 1,
@@ -746,6 +775,12 @@ it("显式读取首次导入旧内容，DB仅索引，GET返回文件revision与
     ],
     edges: [],
   };
+  await expect(f.service.getCanvas(ACTOR, CANVAS_ID)).rejects.toThrow(
+    "迁移旧画布",
+  );
+  expect(f.uploads).toEqual([]);
+  expect(f.downloads).toEqual([]);
+  await f.migrate();
   const detail = await f.service.getCanvas(ACTOR, CANVAS_ID);
   expect(detail.revision).toMatch(/^[a-f0-9]{64}$/u);
   const output = detail.content.nodes[0]?.data.outputs?.primary;
@@ -835,7 +870,7 @@ it("生成的project-files namespace引用直连索引，不下载或复制素�
   expect(f.downloads).toEqual([]);
   expect(f.writes).toEqual([]);
 });
-it("已登记素材读取时用describe同步移动后的relativePath，不读取二进制", async () => {
+it("独立迁移按登记信息补齐已有素材位置，不读取二进制", async () => {
   const f = await fileService();
   const assetId = randomUUID();
   const storageRef = `oss://project-assets/${INSTANCE_ID}/project-files/${assetId}`;
@@ -869,6 +904,7 @@ it("已登记素材读取时用describe同步移动后的relativePath，不读�
     edges: [],
   };
 
+  await f.migrate();
   const detail = await f.service.getCanvas(ACTOR, CANVAS_ID);
   expect(detail.content.nodes[0]?.data.outputs?.primary).toMatchObject({
     assetId,
@@ -909,9 +945,7 @@ it("namespace素材describe失败时不伪造引用或登记Canvas索引", async
     edges: [],
   };
 
-  await expect(f.service.getCanvas(ACTOR, CANVAS_ID)).rejects.toThrow(
-    "项目素材不存在",
-  );
+  await expect(f.migrate()).rejects.toThrow("项目素材不存在");
   expect(f.row()!.content).toMatchObject({
     nodes: [
       {
@@ -1037,9 +1071,7 @@ it("旧blob迁移失败时不登记项目文件索引", async () => {
     ],
     edges: [],
   };
-  await expect(f.service.getCanvas(ACTOR, CANVAS_ID)).rejects.toThrow(
-    "素材上传失败",
-  );
+  await expect(f.migrate()).rejects.toThrow("素材上传失败");
   expect(f.row()!.content).toMatchObject({
     nodes: [
       {
@@ -1056,13 +1088,15 @@ it("旧blob迁移失败时不登记项目文件索引", async () => {
   });
   expect(f.row()!.content).not.toHaveProperty("storage");
 });
-it("生成图片与视频接文件追加，已有图片blob迁移一次并保留源", async () => {
+it("生成图片与视频并发追加，直接复用已登记图片", async () => {
   const f = await fileService();
+  const assetId = randomUUID();
+  f.seedProjectFile(assetId, "generated.png");
   await f.service.getCanvas(ACTOR, CANVAS_ID);
   await Promise.all([
     f.service.insertImageElement(ACTOR, {
       canvasId: CANVAS_ID,
-      objectPath: "generated.png",
+      objectPath: `${INSTANCE_ID}/project-files/${assetId}`,
       width: 100,
       height: 100,
       mimeType: "image/png",
@@ -1082,21 +1116,18 @@ it("生成图片与视频接文件追加，已有图片blob迁移一次并保留
     .filter((o) => o.kind === "image");
   expect(imageOutputs).toMatchObject([
     {
-      assetId: expect.any(String),
+      assetId,
       metadata: {
-        relativePath: expect.stringMatching(/^canvas-[a-f0-9-]{36}\.png$/u),
+        relativePath: "generated.png",
         storageRef: expect.stringMatching(
           /^oss:\/\/project-assets\/instance-1\/project-files\//u,
         ),
       },
     },
   ]);
-  expect(f.uploads).toHaveLength(1);
-  expect(f.writes).toHaveLength(1);
-  expect(f.writes[0]?.writeFingerprint).toBe(
-    createHash("sha256").update("generated-image").digest("hex"),
-  );
-  expect(f.hasSource("generated.png")).toBe(true);
+  expect(f.uploads).toEqual([]);
+  expect(f.downloads).toEqual([]);
+  expect(f.writes).toEqual([]);
 });
 it("索引存在但文件缺失不fallback，删除及项目归档后不可迟到写", async () => {
   const f = await fileService();

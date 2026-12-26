@@ -260,7 +260,7 @@ it("收紧授权先拒绝新操作，真实撤销完成后既有句柄保持只�
     });
     await started;
     await expect(main.resolvePath("late.txt", "write")).rejects.toThrow(
-      "正在撤销",
+      "正在更新任务权限",
     );
     release();
     expect((await changed).generation).toBe(1);
@@ -279,7 +279,9 @@ it("撤销器停止失败时不报告ready，也不允许继续执行", async ()
     await expect(
       scopes.updateTask(actor, taskId, { sandboxMode: "read-only" }),
     ).rejects.toThrow("真实进程未退出");
-    await expect(scopes.openTask(actor, taskId)).rejects.toThrow("撤销失败");
+    await expect(scopes.openTask(actor, taskId)).rejects.toThrow(
+      "请重新发送消息",
+    );
   });
 });
 

@@ -562,12 +562,13 @@ export class UnixManagedProcess {
   }
 
   stop(reason: string): Promise<ProcessExit> {
+    if (this.snapshotValue.exit !== null)
+      return Promise.resolve(this.snapshotValue.exit);
     this.stopPromise ??= this.stopOwnedRange(reason);
     return this.stopPromise;
   }
 
   private async stopOwnedRange(reason: string): Promise<ProcessExit> {
-    if (this.snapshotValue.exit !== null) return this.snapshotValue.exit;
     this.requestedReason = reason;
     this.liveOutputClosed = true;
     this.pty?.resume();

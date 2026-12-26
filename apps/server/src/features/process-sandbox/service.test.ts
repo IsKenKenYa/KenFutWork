@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { CodeExecutionScope } from "@kenfutwork/shared";
 import { afterEach, expect, test } from "vitest";
+import { spawnWithHeldOutput } from "./late-pipe-close.fixture.js";
 import { readCapturedOutput } from "./output-capture.js";
 import { createProcessSandbox } from "./service.js";
 import type { ProcessSandbox, ProcessSpawnRequest } from "./types.js";
@@ -484,6 +485,64 @@ test.skipIf(process.platform === "win32")(
       });
       await rm(root, { recursive: true, force: true });
     }
+  },
+);
+
+test.skipIf(process.platform !== "darwin")(
+  "上次停止超时后重新选择权限，只有确认命令退出才能继续",
+  async ({ task }) => {
+    const { sandbox, scope, request } = await processFixture("late-pipe-close");
+    const unrestricted = {
+      ...scope,
+      sandboxMode: "danger-full-access" as const,
+    };
+    const { child, release } = await spawnWithHeldOutput(
+      sandbox,
+      unrestricted,
+      task.timeout,
+    );
+    const restricted = { ...scope, generation: 2 };
+    const reopened = { ...unrestricted, generation: 3 };
+    try {
+      await expect
+        .poll(
+          async () =>
+            (await child.readOutput({ offset: 0, maxBytes: 1024 })).data,
+        )
+        .toContain("ready");
+      await expect(
+        sandbox.applyScopeChange(unrestricted, restricted, "restrict"),
+      ).rejects.toMatchObject({
+        code: "stop_unconfirmed",
+        message: "命令启动器尚未确认退出。",
+      });
+      expect(child.snapshot().exit).toBeNull();
+      await expect(
+        sandbox.applyScopeChange(restricted, reopened, "reopen"),
+      ).rejects.toMatchObject({ code: "stop_unconfirmed" });
+      await expect(
+        sandbox.spawn({ ...request("process.exit(1)"), scope: reopened }),
+      ).rejects.toMatchObject({ code: "stop_unconfirmed" });
+    } finally {
+      await release();
+    }
+    expect(await child.waitForExit()).toMatchObject({
+      rangeEmpty: true,
+      stopped: true,
+    });
+    const next = { ...scope, generation: 4 };
+    await sandbox.applyScopeChange(reopened, next, "confirm");
+    await expect(
+      sandbox.spawn(request("process.exit(1)")),
+    ).rejects.toMatchObject({
+      code: "scope_revoked",
+    });
+    const resumed = await sandbox.spawn({
+      ...request("process.exit(0)"),
+      scope: next,
+      invocationId: "after-confirmation",
+    });
+    expect(await resumed.waitForExit()).toMatchObject({ exitCode: 0 });
   },
 );
 

@@ -431,13 +431,12 @@ async function claimScopeCommand(
     };
   }
   const root = await lockRoot(scoped, envelope.sessionId!);
+  // 停止只取消已有运行。权限切换中仍按项目、分支和目标身份核验。
   if (
-    envelope.type === "stop" &&
-    (root.archived ||
-      root.execution_state !== "ready" ||
-      !(await lockActiveProject(scoped, root)))
+    (envelope.type === "stop" || envelope.type === "cancelBackgroundWork") &&
+    (root.archived || !(await lockActiveProject(scoped, root)))
   )
-    throw new CodeUiRepositoryError("not_found", "Code 项目已归档或正在关闭");
+    throw new CodeUiRepositoryError("not_found", "项目或任务已归档");
   await scoped.execute(
     `insert into public.code_ui_commands (instance_id, client_id, command_id, session_id, parameter_fingerprint, status)
      values (:instance, $1, $2, $3, $4, 'pending')`,
@@ -487,8 +486,19 @@ export function createCodeUiRepository(
       runtimeId: string;
     }): Promise<void> {
       // 启动恢复跨工作区，但仅匹配该宿主私有owner；调用者先取得TaskWork宿主排他锁。
-      const candidates = await persistence.query<CodeUiSessionRecord>(
-        `select * from public.code_ui_sessions where parent_session_id is null and deleted_at is null
+      // 只结束本宿主中断的权限修改。归档、移动和文件恢复也会使用 revoking。
+      await persistence.execute(
+        `update public.code_ui_sessions set execution_state = 'failed', state = state - 'scopeUpdate'
+          where parent_session_id is null and deleted_at is null and execution_state = 'revoking'
+            and state->'scopeUpdate'->>'hostId' = $1
+            and state->'scopeUpdate'->>'generation' = scope_generation::text`,
+        [owner.hostId],
+      );
+      const recoverableGoalStates = ["active", "verifying", "notSatisfied"];
+      const candidates = await persistence.query<
+        Pick<CodeUiSessionRecord, "id" | "instance_id">
+      >(
+        `select id, instance_id from public.code_ui_sessions where parent_session_id is null and deleted_at is null
           and state->'inputOwner'->>'hostId' = $1 and state->'inputOwner'->>'runtimeId' <> $2`,
         [owner.hostId, owner.runtimeId],
       );
@@ -508,6 +518,18 @@ export function createCodeUiRepository(
           const snapshot = root.state!.snapshots.find(
             (entry) => entry.sessionId === root.id,
           )!;
+          const interrupted =
+            root.active_run_id !== null ||
+            abandoned.length > 0 ||
+            snapshot.queue.items.length > 0 ||
+            snapshot.pendingCommands.length > 0;
+          const previousGoal = root.state!.goalRecord;
+          if (
+            !interrupted &&
+            (!previousGoal ||
+              !recoverableGoalStates.includes(previousGoal.status))
+          )
+            return;
           const host = createCodeUiConversation({
             goals,
             sessionId: root.id,
@@ -529,10 +551,7 @@ export function createCodeUiRepository(
               error: { code: "run_failed", message: INTERRUPTED_RUN_MESSAGE },
             });
           const goal = host.getGoal();
-          if (
-            goal &&
-            ["active", "verifying", "notSatisfied"].includes(goal.status)
-          )
+          if (goal && recoverableGoalStates.includes(goal.status))
             host.setGoal(
               goals.recover(goal, new Date(root.updated_at).getTime()),
               root.state!.goalModel,
@@ -546,11 +565,17 @@ export function createCodeUiRepository(
           const current = state.snapshots.find(
             (entry) => entry.sessionId === root.id,
           )!;
-          current.queue = { items: [], autoDrain: false, pauseReason: "error" };
-          current.inputRouting = { mode: "startNow" };
-          current.pendingCommands = [];
-          current.seq += 1;
-          current.revision += 1;
+          if (interrupted) {
+            current.queue = {
+              items: [],
+              autoDrain: false,
+              pauseReason: "error",
+            };
+            current.inputRouting = { mode: "startNow" };
+            current.pendingCommands = [];
+            current.seq += 1;
+            current.revision += 1;
+          }
           for (const record of state.inputs ?? [])
             if (
               record.status === "queued" ||

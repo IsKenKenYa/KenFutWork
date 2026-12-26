@@ -1,4 +1,7 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+import { createCodeUiHttpFixture } from "../code-ui/code-ui-http.fixture.js";
 import { createScopeRepository } from "../execution/scope-repository.js";
 import { createExecutionScopes } from "../execution/scope-service.js";
 import { createLocalInstanceRepository } from "../local-instance/repository.js";
@@ -27,6 +30,83 @@ const MEMBERS = [
 describe.skipIf(process.env.RUN_LOCAL_AGENTS_INTEGRATION !== "1")(
   "group-chat-service 真实 Postgres 迁移与集成验证",
   () => {
+    it("只由独立脚本转换旧群聊，重复执行保留正常会话和删除记录", {
+      timeout: 120_000,
+    }, async () => {
+      const fixture = await createCodeUiHttpFixture();
+      try {
+        const { database, actor, client } = fixture;
+        const { persistence, context, connectionString } = database;
+        const sql = persistence.forInstance(actor.instanceId);
+        const groups = createGroupChatService({ persistence });
+        const create = (title: string) =>
+          groups.createGroupChat(actor, {
+            projectId: context.scope.projectId,
+            title,
+            members: MEMBERS,
+            adminAgentRef: "deepseek:default",
+          });
+        const old = await create("旧群聊");
+        const current = await create("当前群聊");
+        const removed = await create("已删除群聊");
+        await groups.deleteGroupChat(actor, removed.id);
+        await sql.execute(
+          `update public.code_ui_sessions set state = $2::jsonb, branch_generation = 3
+           where instance_id = :instance and id = $1`,
+          [old.id, JSON.stringify({ title: old.title, snapshots: [] })],
+        );
+        const row = (id: string) =>
+          sql.queryOne(
+            `select state, revision, updated_at, deleted_at from public.code_ui_sessions
+             where instance_id = :instance and id = $1`,
+            [id],
+          );
+        const before = await row(old.id);
+        const unaffected = [current.id, removed.id, context.scope.taskId];
+        const others = await Promise.all(unaffected.map(row));
+        await expect(
+          fixture.app.kernel.get("codeUi").getSnapshot(actor, old.id),
+        ).rejects.toThrow("根快照缺失");
+        expect(await row(old.id)).toEqual(before);
+
+        const migrate = () =>
+          promisify(execFile)(
+            process.execPath,
+            ["--import", "tsx", "scripts/迁移旧群聊.ts"],
+            {
+              cwd: new URL("../../../", import.meta.url),
+              env: {
+                ...process.env,
+                KENFUTWORK_DATABASE_URL: connectionString,
+              },
+            },
+          );
+        const results = await Promise.all([migrate(), migrate()]);
+        expect(results.map(({ stdout }) => stdout.trim()).sort()).toEqual([
+          "已迁移 0 个群聊",
+          "已迁移 1 个群聊",
+        ]);
+        const restored = await client.request(
+          `/api/code-ui/sessions/${old.id}`,
+        );
+        expect(restored.status).toBe(200);
+        expect(restored.body.snapshot).toMatchObject({
+          sessionId: old.id,
+          meta: { title: old.title, titleSource: "custom" },
+          taskControl: {
+            projectId: context.scope.projectId,
+            branchGeneration: 3,
+          },
+        });
+        const after = await row(old.id);
+        expect((await migrate()).stdout.trim()).toBe("已迁移 0 个群聊");
+        expect(await row(old.id)).toEqual(after);
+        expect(await Promise.all(unaffected.map(row))).toEqual(others);
+      } finally {
+        await fixture.close();
+      }
+    });
+
     it("重放全部迁移后完整覆盖建群、作用域打开、空/非空切换、跨实例幂等与墓碑删除", {
       timeout: 120_000,
     }, async () => {

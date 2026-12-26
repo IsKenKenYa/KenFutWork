@@ -481,6 +481,80 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       }
     }, 120_000);
 
+    it("删除上轮选区后手动压缩仍能排队并沿用 Design 和原权限", async () => {
+      const fixture = await createCodeUiHttpFixture();
+      let host: Host | undefined;
+      try {
+        const task = await createCodeSessionFixture(fixture.baseUrl, {
+          client: fixture.client,
+          initialConfig: { mode: "edit", planEnabled: true },
+        });
+        host = task;
+        const { actor, app } = fixture;
+        await app.kernel.get("projects").updateProject(actor, task.projectId, {
+          enabled_modes: ["code", "design"],
+        });
+        const canvases = app.kernel.get("canvas");
+        const canvas = await canvases.createCanvas(actor, task.projectId, {
+          name: "选区压缩",
+        });
+        const node = {
+          id: "selected",
+          type: "text",
+          position: { x: 0, y: 0 },
+          data: { label: "选中内容" },
+        };
+        const saved = await canvases.saveCanvasContent(
+          actor,
+          canvas.id,
+          { ...canvas.content, nodes: [node] },
+          canvas.revision,
+        );
+        const payload = {
+          text: "查看选区",
+          workContext: {
+            preset: "design" as const,
+            canvasId: canvas.id,
+            selectedCanvasElements: [{ id: node.id }],
+          },
+        };
+        // 保持在输入已接纳、尚未派发的阶段，验证排队时的上下文，无需请求外部模型。
+        const send = await prepareSend(fixture, task, payload);
+        const sent = await send();
+        expect(protocol.commandAckSchema.parse(sent?.result)).toMatchObject({
+          status: "accepted",
+          result: { delivery: "startNow" },
+        });
+        await canvases.saveCanvasContent(
+          actor,
+          canvas.id,
+          canvas.content,
+          saved.revision,
+        );
+        const stale = await prepareSend(fixture, task, payload);
+        await expect(stale()).rejects.toThrow("画布选区已改变");
+        const compact = await task.command("compact", {});
+        expect(compact.body.result).toMatchObject({
+          status: "accepted",
+          result: { delivery: "queue" },
+        });
+        const repository = createCodeUiRepository(fixture.database.persistence);
+        const root = await repository.find(actor.instanceId, task.sessionId);
+        const queued = root?.state?.inputs?.find(
+          (input) => input.intent.kind === "compact",
+        );
+        expect(queued?.intent.workContext).toEqual({ preset: "design" });
+        expect(queued?.intent).toMatchObject({
+          mode: "edit",
+          planEnabled: true,
+        });
+        await task.command("stop", {});
+      } finally {
+        await host?.dispose();
+        await fixture.close();
+      }
+    }, 120_000);
+
     it("运行已登记后删除画布会结算为未开始并保留未提交改动", async () => {
       const fixture = await createCodeUiHttpFixture();
       const model = await heldModel();

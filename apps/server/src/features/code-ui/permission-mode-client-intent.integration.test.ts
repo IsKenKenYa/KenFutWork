@@ -7,6 +7,7 @@ import {
 } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
+import { waitPhase } from "./history-fork.fixture.js";
 import { createCodeSessionFixture } from "./host-session.fixture.js";
 import { heldModel } from "./model-stream.fixture.js";
 
@@ -362,6 +363,89 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       );
     }, 90_000);
 
+    it("批准的计划超过普通文件读取上限时仍可继续对话", async () => {
+      await withTask(
+        "build",
+        undefined,
+        async ({ fixture, host, model, toolsByRequest }) => {
+          const settings = await host.client.request(
+            "/api/instance/settings",
+            { codeReadMaxBytes: 1024 },
+            "PATCH",
+          );
+          expect(settings.status).toBe(200);
+          const plan = "Work".repeat(512);
+          toolsByRequest[0] = {
+            id: "long-plan",
+            name: "ExitPlanMode",
+            arguments: { plan },
+          };
+          await host.command("sendText", {
+            text: "提交计划",
+            planEnabled: true,
+          });
+          const pending = await vi.waitFor(
+            async () => {
+              const item = (await snapshot(host)).pendingInteractions[0];
+              expect(item?.payload).toMatchObject({ toolName: "ExitPlanMode" });
+              return item!;
+            },
+            { timeout: 30_000 },
+          );
+          const approved = await host.command("resolveInteraction", {
+            interactionId: pending.interactionId,
+            answer: { action: "accept", content: { answer_0: "approve" } },
+          });
+          expect(approved.body.result.status).toBe("accepted");
+          await vi.waitFor(() => expect(model.requests).toHaveLength(2), {
+            timeout: 30_000,
+          });
+          model.finish(1);
+          await waitPhase(fixture, host.sessionId, "completedSuccess");
+          await host.command("sendText", { text: "继续" });
+          await vi.waitFor(() => expect(model.requests).toHaveLength(3), {
+            timeout: 30_000,
+          });
+          expect(JSON.stringify(model.requests[2]?.body.messages)).toContain(
+            plan,
+          );
+          model.finish(2);
+          await waitPhase(fixture, host.sessionId, "completedSuccess");
+        },
+      );
+    }, 90_000);
+
+    it("菜单更新权限失败后恢复目录，直接发送新消息可继续原会话", async () => {
+      await withTask("build", undefined, async ({ host, fixture, model }) => {
+        const moved = join(fixture.directory, "moved-project");
+        const detach = fixture.app.kernel
+          .get("executionScopes")
+          .onRevoke(() => rename(host.workspacePath, moved));
+        try {
+          const current = await snapshot(host);
+          const changed = await host.command(
+            "switchCollaborationMode",
+            { mode: "yolo" },
+            undefined,
+            { baseRevision: current.revision, baseLogEpoch: current.logEpoch },
+          );
+          expect(changed.body.result.status).toBe("failed");
+          expect(changed.body.result.message).toContain("目录");
+        } finally {
+          detach();
+          await rename(moved, host.workspacePath);
+        }
+        const sent = await host.command("sendText", { text: "继续对话" });
+        expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+        expect(sent.body.result.status).toBe("accepted");
+        await vi.waitFor(() => expect(model.requests).toHaveLength(1), {
+          timeout: 30_000,
+        });
+        expect((await snapshot(host)).config.mode).toBe("build");
+        expect((await scope(host)).sandboxMode).toBe("workspace-write");
+      });
+    }, 90_000);
+
     it("上次授权未完成时新消息按本次选择核验权限，只执行新输入", async () => {
       await withTask("build", undefined, async ({ host, fixture, model }) => {
         const moved = join(fixture.directory, "moved-project");
@@ -385,20 +469,26 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         expect(
           (await host.command("sendText", original, commandId)).status,
         ).toBe(200);
-        expect(
-          (await host.command("sendText", { text: "未选择权限" })).status,
-        ).toBe(409);
         expect(model.requests).toHaveLength(0);
+        const implicit = await host.command("sendText", { text: "普通输入" });
+        expect(implicit.body.result.status).toBe("accepted");
+        await vi.waitFor(() => expect(model.requests).toHaveLength(1), {
+          timeout: 30_000,
+        });
+        expect((await scope(host)).sandboxMode).toBe("workspace-write");
+        expect((await snapshot(host)).config.mode).toBe("build");
+        model.finish(0);
+        await waitPhase(fixture, host.sessionId, "completedSuccess");
         const next = await host.command("sendText", {
           text: "这次输入",
           mode: "yolo",
         });
         expect(next.status, JSON.stringify(next.body)).toBe(200);
         expect(next.body.result.status).toBe("accepted");
-        await vi.waitFor(() => expect(model.requests).toHaveLength(1), {
+        await vi.waitFor(() => expect(model.requests).toHaveLength(2), {
           timeout: 30_000,
         });
-        expect(JSON.stringify(model.requests[0]!.body.messages)).toContain(
+        expect(JSON.stringify(model.requests[1]!.body.messages)).toContain(
           "这次输入",
         );
         expect((await scope(host)).sandboxMode).toBe("danger-full-access");
@@ -560,6 +650,76 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       );
     }, 120_000);
 
+    it("切换完全访问等待资源释放时可停止原运行，切换完成也不继续派发", async () => {
+      await withTask("build", undefined, async ({ host, model, fixture }) => {
+        await host.command("sendText", { text: "保持本轮直到停止" });
+        await model.firstRequest;
+        await host.command("sendText", { text: "保留在队列" });
+        const current = await snapshot(host);
+        expect(current.queue.items).toHaveLength(1);
+        const execution = current.control.activeWorks.find(
+          (work) => work.kind === "primaryTurn",
+        )?.foregroundExecutionId;
+        if (!execution || !current.taskControl)
+          throw new Error("缺少停止目标或任务身份");
+        const observation = { taskControl: current.taskControl };
+        let entered = false;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const detach = fixture.app.kernel
+          .get("executionScopes")
+          .onRevoke(async ({ next }) => {
+            if (next.taskId !== host.sessionId) return;
+            entered = true;
+            await gate;
+          });
+        const switching = switchPermission(host, "yolo");
+        try {
+          await vi.waitFor(() => expect(entered).toBe(true), {
+            timeout: 30_000,
+          });
+          const stale = await host.command(
+            "stop",
+            { expectedForegroundExecutionId: randomUUID() },
+            undefined,
+            observation,
+          );
+          expect(stale.status, JSON.stringify(stale.body)).toBe(200);
+          expect(stale.body.result).toMatchObject({
+            status: "noop",
+            reasonCode: "guard.stopTargetChanged",
+          });
+          expect((await snapshot(host)).control.canStop).toBe(true);
+          const stopped = await host.command(
+            "stop",
+            { expectedForegroundExecutionId: execution },
+            undefined,
+            observation,
+          );
+          expect(stopped.status, JSON.stringify(stopped.body)).toBe(200);
+          expect(stopped.body.result.status).toBe("accepted");
+          await vi.waitFor(() => expect(model.requests[0]?.closed).toBe(true));
+          expect((await snapshot(host)).control.phase).toBe(
+            "completedInterrupted",
+          );
+        } finally {
+          release();
+          detach();
+          await switching;
+        }
+        const after = await snapshot(host);
+        expect(after.control.canStop).toBe(false);
+        expect(after.queue).toMatchObject({
+          autoDrain: false,
+          pauseReason: "stopped",
+          items: [{ text: "保留在队列" }],
+        });
+        expect(model.requests).toHaveLength(1);
+      });
+    }, 120_000);
+
     it("内部权限已更新但尚未派发时Stop获准，迟到接线不得执行模型或真实Write", async () => {
       await withTask(
         "build",
@@ -676,6 +836,65 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           }
         },
       );
+    }, 120_000);
+
+    it("收紧权限后重试旧回复，项目内写入仍须等待确认", async () => {
+      await withTask("yolo", undefined, async (task) => {
+        const { host, model, toolsByRequest } = task;
+        await host.command("sendText", {
+          text: "原完全访问输入",
+          mode: "yolo",
+        });
+        await model.firstRequest;
+        model.finish(0);
+        const target = await vi.waitFor(
+          async () => {
+            const current = await snapshot(host);
+            expect(current.control.phase).toBe("completedSuccess");
+            const row = current.rows.window
+              .filter((entry) => entry.kind === "assistantText")
+              .at(-1);
+            if (!row?.actions?.canRetry) throw new Error("等待可重试的回复");
+            return { rowId: row.rowId, entityId: row.entityId };
+          },
+          { timeout: 30_000 },
+        );
+        await switchPermission(host, "build");
+        const file = join(host.workspacePath, "retry.txt");
+        toolsByRequest[1] = {
+          id: "retry-write",
+          name: "Write",
+          arguments: { file_path: file, content: FILE_SENTINEL },
+        };
+        const current = await snapshot(host);
+        const guard = {
+          baseRevision: current.revision,
+          baseLogEpoch: current.logEpoch,
+        };
+        const retried = await host.command(
+          "retryTurn",
+          { target },
+          undefined,
+          guard,
+        );
+        expect(retried.body.result.status).toBe("accepted");
+        const waiting = await vi.waitFor(
+          async () => {
+            const updated = await snapshot(host);
+            expect(
+              updated.pendingInteractions.length > 0 ||
+                model.requests.length > 2,
+            ).toBe(true);
+            return updated;
+          },
+          { timeout: 30_000 },
+        );
+        expect(waiting.config.mode).toBe("build");
+        expect(waiting.pendingInteractions[0]?.payload).toMatchObject({
+          toolName: "Write",
+        });
+        expect(await fileContent(file)).toBeNull();
+      });
     }, 120_000);
 
     it("历史yolo轮次在明确收窄后重试，不重新签发旧全权且真实Read仍被拒绝", async () => {

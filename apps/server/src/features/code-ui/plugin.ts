@@ -492,41 +492,33 @@ export function createCodeUiPlugin(): PluginDefinition {
           ctx.get("codeUi").onApprovalEvent(event),
         ),
       );
-      ctx.effect(() =>
-        ctx
-          .get("executionScopes")
-          .onRevoke(({ previous, next, activeRunId }) => {
-            const owner = {
-              instanceId: previous.instanceId,
-              taskId: previous.taskId,
-            };
-            if (activeRunId)
-              permissions.retainPending(
-                {
-                  ...owner,
-                  runId: activeRunId,
-                  scopeGeneration: previous.generation,
-                },
-                next.generation,
+      for (const service of [permissions, userInputs]) {
+        ctx.effect(() =>
+          ctx
+            .get("executionScopes")
+            .onRevoke(({ previous, next, interactionOwners }) => {
+              const owner = {
+                instanceId: previous.instanceId,
+                taskId: previous.taskId,
+              };
+              if (interactionOwners)
+                service.retainPending(
+                  {
+                    ...owner,
+                    ...interactionOwners,
+                    scopeGeneration: previous.generation,
+                  },
+                  next.generation,
+                );
+              return service.cancel(
+                interactionOwners
+                  ? { ...owner, scopeGeneration: previous.generation }
+                  : owner,
+                "Task 授权发生变更",
               );
-            return permissions.cancel(
-              activeRunId
-                ? { ...owner, scopeGeneration: previous.generation }
-                : owner,
-              "Task 授权发生变更",
-            );
-          }),
-      );
-      ctx.effect(() =>
-        ctx
-          .get("executionScopes")
-          .onRevoke(({ previous }) =>
-            userInputs.cancel(
-              { instanceId: previous.instanceId, taskId: previous.taskId },
-              "Task 授权发生变更",
-            ),
-          ),
-      );
+            }),
+        );
+      }
       ctx.effect(() =>
         ctx
           .get("executionScopes")

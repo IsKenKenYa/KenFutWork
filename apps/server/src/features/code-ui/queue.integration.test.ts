@@ -79,6 +79,7 @@ async function queueCommand(
         commandId,
         clientId,
         sessionId: host.sessionId,
+        taskControl: snapshot.taskControl,
         type,
         payload,
         issuedAt: Date.now(),
@@ -177,6 +178,88 @@ describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
     },
     120_000,
   );
+
+  it("切换权限期间可撤回，旧授权消息不能中断当前回复", async () => {
+    const fixture = await createCodeUiHttpFixture();
+    const model = await heldModel();
+    let host: Host | undefined;
+    try {
+      const task = await createCodeSessionFixture(model.baseUrl, {
+        client: fixture.client,
+        initialConfig: { mode: "build", planEnabled: false },
+      });
+      host = task;
+      await task.command("sendText", { text: "前台运行" });
+      await waitForRunning(task, "正在运行 1");
+      await task.command("sendText", {
+        text: "待撤回的消息",
+        requestedDelivery: "queue",
+      });
+      const before = protocol.conversationSnapshotSchema.parse(
+        await task.snapshot(),
+      );
+      const queueItemId = before.queue.items[0]!.queueItemId;
+      const detach = fixture.app.kernel
+        .get("executionScopes")
+        .onRevoke(async ({ next }) => {
+          if (next.taskId !== task.sessionId) return;
+          expect(
+            await queueCommand(
+              task,
+              "deleteQueueItem",
+              { queueItemId },
+              before,
+            ),
+          ).toMatchObject({ status: "accepted" });
+        });
+      try {
+        const changed = await task.command(
+          "switchCollaborationMode",
+          { mode: "yolo" },
+          undefined,
+          { baseRevision: before.revision, baseLogEpoch: before.logEpoch },
+        );
+        expect(changed.body.result.status, JSON.stringify(changed.body)).toBe(
+          "accepted",
+        );
+      } finally {
+        detach();
+      }
+      expect((await task.snapshot()).queue.items).toEqual([]);
+      await task.command("sendText", {
+        text: "授权变化前排队",
+        requestedDelivery: "queue",
+      });
+      const queued = protocol.conversationSnapshotSchema.parse(
+        await task.snapshot(),
+      );
+      const target = { queueItemId: queued.queue.items[0]!.queueItemId };
+      const restricted = await task.client.request(
+        `/api/code-ui/tasks/${task.sessionId}/scope`,
+        { sandboxMode: "workspace-write" },
+        "PATCH",
+      );
+      expect(restricted.status).toBe(200);
+      expect(
+        await queueCommand(task, "sendQueuedNow", target, queued),
+      ).toMatchObject({
+        status: "rejected",
+        reasonCode: "guard.queueItemUnavailable",
+      });
+      expect(
+        await queueCommand(task, "deleteQueueItem", target, queued),
+      ).toMatchObject({ status: "accepted" });
+      expect(model.requests).toHaveLength(1);
+      expect(model.requests[0]?.closed).toBe(false);
+    } finally {
+      if (host) {
+        await host.command("stop", {});
+        await host.dispose();
+      }
+      await model.close();
+      await fixture.close();
+    }
+  }, 90_000);
 
   it("编辑冻结队首且不改输入身份，过期解除不能释放新锁", async () => {
     const fixture = await createCodeUiHttpFixture();
@@ -330,7 +413,7 @@ describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
       });
       const first = await host.command("sendText", { text: "真实前台第一轮" });
       expect(first.body.result.status).toBe("accepted");
-      await waitForRunning(host, "正在运行 1");
+      const beforeQueue = await waitForRunning(host, "正在运行 1");
       const alpha = await host.command("sendText", {
         text: "撤回编辑的输入甲",
       });
@@ -348,6 +431,70 @@ describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
       expect(model.requests).toHaveLength(1);
       const [alphaItem, betaItem] = current.queue.items;
       if (!alphaItem || !betaItem) throw new Error("真实队列未保留两个输入");
+      const queueItemId = alphaItem.queueItemId;
+      const unseen = await host.command(
+        "deleteQueueItem",
+        { queueItemId },
+        undefined,
+        {
+          baseRevision: beforeQueue.revision,
+          baseLogEpoch: beforeQueue.logEpoch,
+        },
+      );
+      expect(unseen.body.result).toMatchObject({
+        status: "rejected",
+        reasonCode: "proto.staleRevision",
+      });
+      expect(
+        await queueCommand(
+          host,
+          "editQueueItem",
+          { queueItemId, newText: "修改后的输入甲" },
+          current,
+        ),
+      ).toMatchObject({ status: "accepted" });
+      for (const type of ["deleteQueueItem", "sendQueuedNow"] as const)
+        expect(
+          await queueCommand(host, type, { queueItemId }, current),
+        ).toMatchObject({
+          status: "rejected",
+          reasonCode: "proto.staleRevision",
+        });
+      expect(
+        await queueCommand(
+          host,
+          "reorderQueueItem",
+          {
+            queueItemId: betaItem.queueItemId,
+            beforeQueueItemId: queueItemId,
+          },
+          current,
+        ),
+      ).toMatchObject({
+        status: "rejected",
+        reasonCode: "proto.staleRevision",
+      });
+      current = protocol.conversationSnapshotSchema.parse(
+        await host.snapshot(),
+      );
+      expect(current.queue.items[0]?.text).toBe("修改后的输入甲");
+      const otherBranch = await host.command(
+        "deleteQueueItem",
+        { queueItemId },
+        undefined,
+        {
+          baseRevision: current.revision,
+          baseLogEpoch: randomUUID(),
+        },
+      );
+      expect(otherBranch.body.result).toMatchObject({
+        status: "rejected",
+        reasonCode: "proto.staleLogEpoch",
+      });
+      model.writeText(0, "，继续输出");
+      const streamed = await waitForRunning(host, "正在运行 1，继续输出");
+      expect(streamed.revision).toBeGreaterThan(current.revision);
+      expect(streamed.queue).toEqual(current.queue);
       const deleteId = randomUUID();
       expect(
         await queueCommand(
@@ -373,6 +520,12 @@ describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
       );
       const editedItem = current.queue.items[1];
       if (!editedItem) throw new Error("重新发送的输入未进入原队列");
+      model.writeText(0, "，重排");
+      const whileReordering = await waitForRunning(
+        host,
+        "正在运行 1，继续输出，重排",
+      );
+      expect(whileReordering.revision).toBeGreaterThan(current.revision);
       expect(
         await queueCommand(
           host,
@@ -393,6 +546,12 @@ describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
       ]);
       const promoteId = randomUUID();
       const beforePromotion = current;
+      model.writeText(0, "，立即发送");
+      const whileSending = await waitForRunning(
+        host,
+        "正在运行 1，继续输出，重排，立即发送",
+      );
+      expect(whileSending.revision).toBeGreaterThan(current.revision);
       expect(
         await queueCommand(
           host,
@@ -434,13 +593,24 @@ describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
       expect(
         await queueCommand(
           host,
-          "deleteQueueItem",
+          "sendQueuedNow",
           { queueItemId: editedItem.queueItemId },
           beforePromotion,
         ),
       ).toMatchObject({
         status: "rejected",
-        reasonCode: "proto.staleRevision",
+        reasonCode: "guard.stopTargetChanged",
+      });
+      expect(
+        await queueCommand(
+          host,
+          "deleteQueueItem",
+          { queueItemId: betaItem.queueItemId },
+          beforePromotion,
+        ),
+      ).toMatchObject({
+        status: "rejected",
+        reasonCode: "guard.queueItemUnavailable",
       });
       expect(model.requests).toHaveLength(2);
       const runId = current.control.activeWorks.find(

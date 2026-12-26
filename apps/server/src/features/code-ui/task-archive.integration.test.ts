@@ -9,6 +9,7 @@ import {
 } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { spawnWithHeldOutput } from "../process-sandbox/late-pipe-close.fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import { snapshot, waitPhase } from "./history-fork.fixture.js";
 import { nextHostServiceEvent } from "./host-client.fixture.js";
@@ -452,6 +453,62 @@ async function resumeRestoredGoal(fixture: Fixture, host: Host, model: Model) {
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原Task归档与恢复的真实RPC及PostgreSQL integration",
   () => {
+    it.skipIf(process.platform !== "darwin")(
+      "归档等待命令退出超时，确认退出后可再次归档并恢复原任务",
+      async ({ task }) => {
+        const fixture = await createCodeUiHttpFixture();
+        const model = await heldModel();
+        let host: Host | undefined;
+        try {
+          host = await createCodeSessionFixture(model.baseUrl, {
+            client: fixture.client,
+            initialConfig: { mode: "yolo", planEnabled: false },
+            initializeGit: false,
+          });
+          await stopTaskWithPublicBody(fixture, host, model);
+          const session = host;
+          const target = async () =>
+            observedArchiveTarget(
+              session,
+              await snapshot(fixture, session.sessionId),
+            );
+          const { child, release } = await spawnWithHeldOutput(
+            fixture.app.kernel.get("processSandbox"),
+            await taskScope(host),
+            task.timeout,
+          );
+          try {
+            await expect
+              .poll(
+                async () =>
+                  (await child.readOutput({ offset: 0, maxBytes: 1024 })).data,
+              )
+              .toContain("ready");
+            const first = await taskRpc(host, "archiveTask", await target());
+            expect(first.status).toBe(409);
+            expect(first.body.error.message).toContain("停止");
+            expect(child.snapshot().exit).toBeNull();
+            expect((await treeTask(host)).archived).toBe(false);
+          } finally {
+            await release();
+          }
+          expect(await child.waitForExit()).toMatchObject({
+            rangeEmpty: true,
+            stopped: true,
+          });
+          const archived = await taskRpc(host, "archiveTask", await target());
+          expect(archived.status, JSON.stringify(archived.body)).toBe(200);
+          expect((await treeTask(host)).archived).toBe(true);
+          const restored = await taskRpc(host, "unarchiveTask", await target());
+          expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+          expect((await taskScope(host)).taskId).toBe(host.sessionId);
+        } finally {
+          await closeFixture(fixture, model, host);
+        }
+      },
+      90_000,
+    );
+
     it("归档已停止的根Task后关闭执行授权，恢复保留原目录权限与暂停Goal且同输入重放不再改变", async () => {
       const fixture = await createCodeUiHttpFixture();
       const model = await heldModel();

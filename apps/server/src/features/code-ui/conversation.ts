@@ -108,12 +108,15 @@ export interface CodeUiConversationState {
   } | null;
   version: 1;
   runId: string;
+  /** 立即发送只允许停止用户看到的这一轮。 */
+  foregroundStartedRevision?: number;
   snapshots: Snapshot[];
   dispatches: Array<[string, string]>;
   closedRuns: string[];
   detachedChildSessionIds?: string[];
   inputs?: CodeAdmittedInput[];
   inputOwner?: { hostId: string; runtimeId: string };
+  scopeUpdate?: { hostId: string; generation: number };
   runUsage?: Array<[string, RunUsageTotals]>;
   /** Private provenance for windows derived by this consumer, never runtime facts. */
   contextWindowProjections?: Array<[string, string]>;
@@ -476,6 +479,7 @@ export function createCodeUiConversation(input: {
     snapshots.get(input.sessionId) ?? emptySnapshot(input.sessionId, config);
   snapshots.set(root.sessionId, root);
   let runId = input.state?.runId ?? "";
+  let foregroundStartedRevision = input.state?.foregroundStartedRevision;
   const goals = input.goals ?? createGoalService();
   projectGoalSnapshot(root, goalRecord);
 
@@ -540,6 +544,7 @@ export function createCodeUiConversation(input: {
     const at = clock();
     root.seq += 1;
     root.revision += 1;
+    foregroundStartedRevision = root.revision;
     root.control = {
       ...root.control,
       phase: "running",
@@ -600,6 +605,9 @@ export function createCodeUiConversation(input: {
         goalModel,
         version: 1,
         runId,
+        ...(foregroundStartedRevision !== undefined
+          ? { foregroundStartedRevision }
+          : {}),
         initialWorkContext,
         runWorkContexts: [...runWorkContexts],
         runContributions: [...runContributions],
@@ -627,6 +635,9 @@ export function createCodeUiConversation(input: {
         planningEpoch,
         ...(approvedPlan ? { approvedPlan } : {}),
         ...(inputOwner ? { inputOwner } : {}),
+        ...(input.state?.scopeUpdate
+          ? { scopeUpdate: input.state.scopeUpdate }
+          : {}),
       });
     },
     setInputOwner(owner: { hostId: string; runtimeId: string }) {
@@ -646,11 +657,13 @@ export function createCodeUiConversation(input: {
         !stopRequestedRuns.includes(record.previousRunId)
       )
         stopRequestedRuns.push(record.previousRunId);
-      inputs.push(structuredClone(record));
+      const admitted = structuredClone(record);
+      inputs.push(admitted);
       if (record.status === "queued") {
         root.queue.items.push(protocol.queueItemSchema.parse(record.intent));
         root.seq += 1;
         root.revision += 1;
+        admitted.queueItemRevision = root.revision;
       } else if (record.status === "reserved") {
         root.pendingCommands.push({
           commandId: record.intent.sourceCommandId,

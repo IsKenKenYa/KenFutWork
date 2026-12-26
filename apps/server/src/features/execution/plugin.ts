@@ -18,7 +18,10 @@ export function createExecutionScopesPlugin(
       ctx.get("systemPrompt").register(executionScopePromptSection);
       ctx.register("executionScopes", () =>
         createExecutionScopes({
-          repository: createScopeRepository(ctx.get("persistence")),
+          repository: createScopeRepository(
+            ctx.get("persistence"),
+            ctx.env.checkpointRoot,
+          ),
           localInstance: ctx.get("localInstance"),
           resolveFileLimits: async (actor, scope) => {
             const settings = await ctx

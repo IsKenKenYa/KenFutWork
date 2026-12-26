@@ -25,7 +25,6 @@ import type { GoalService } from "../goals/service.js";
 import type { LocalActor } from "../local-instance/types.js";
 import type { CodeUiProviderSettingsRpc } from "../model-providers/provider-settings-rpc.js";
 import type { PermissionService } from "../permissions/permission-service.js";
-import type { TaskWorkContext } from "../task-work/types.js";
 import type { TrustedCodeInput } from "./attachments/input-types.js";
 import { codeAttachmentsRpc, isCodeAttachmentRpc } from "./attachments/rpc.js";
 import {
@@ -52,6 +51,7 @@ import type { createCodeUiHistoryFork } from "./history-fork.js";
 import type { createCodeUiFileWatchers } from "./host-file-watcher.js";
 import type { CodeUiHostGitRpc } from "./host-git-rpc.js";
 import { advanceInputScopes, type CodeAdmittedInput } from "./input-intents.js";
+import { taskWorkContextForRoot } from "./output-history.js";
 import {
   createCodeUiOwnedHistory,
   requireHistoryFileChanges,
@@ -148,6 +148,21 @@ export function publishOnce(
 ): () => Promise<void> {
   let publication: Promise<void> | undefined;
   return () => (publication ??= operation());
+}
+
+/** 子会话可在父运行结束后继续提问。运行身份只取自同一 Task 的持久状态。 */
+function activeInteractionRuns(root: CodeUiSessionRecord) {
+  const runs = new Map<string, string>();
+  if (root.active_run_id) runs.set("main", root.active_run_id);
+  for (const snapshot of root.state?.snapshots ?? []) {
+    if (snapshot.sessionId === root.id || snapshot.control.phase !== "running")
+      continue;
+    const runId = snapshot.control.activeWorks.find(
+      (work) => work.kind === "primaryTurn",
+    )?.foregroundExecutionId;
+    if (runId) runs.set(snapshot.sessionId, runId);
+  }
+  return runs;
 }
 
 type RpcDispatchResult = {
@@ -1186,7 +1201,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           generation: number;
         }
       | undefined;
-    const change = ctx.deps.repository.applyScopeCommand(
+    let change = ctx.deps.repository.applyScopeCommand(
       loaded.instanceId,
       envelope,
       codeUiCommandFingerprint(envelope),
@@ -1198,7 +1213,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           loaded.root.id,
           {
             sandboxMode: ctx.sandboxModeFor(mode, "workspace-write"),
-            ...(root.active_run_id ? { activeRunId: root.active_run_id } : {}),
+            interactionOwners: {
+              branchGeneration: Number(root.branch_generation),
+              activeRuns: activeInteractionRuns(root),
+            },
           },
         );
         switched = {
@@ -1271,10 +1289,9 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         };
       },
     );
-    const ack = await ctx.deps.agentRuns.applyPermissionChange(
-      loaded.root.active_run_id,
-      change,
-    );
+    for (const runId of activeInteractionRuns(loaded.root).values())
+      change = ctx.deps.agentRuns.applyPermissionChange(runId, change);
+    const ack = await change;
     return {
       result: ack,
       publish: async () => {
@@ -1309,10 +1326,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
     const payload = protocol.commandPayloadSchemas.resolveInteraction.parse(
       envelope.payload,
     );
-    if (loaded.root.active_run_id)
-      await ctx.deps.agentRuns.waitForPermissionChange(
-        loaded.root.active_run_id,
-      );
+    const runId = loaded.entry.parent_session_id
+      ? activeInteractionRuns(loaded.root).get(loaded.entry.id)
+      : loaded.root.active_run_id;
+    if (runId) await ctx.deps.agentRuns.waitForPermissionChange(runId);
     let resolution:
       | Awaited<ReturnType<PermissionService["resolve"]>>
       | UserInputResolutionResult
@@ -1606,21 +1623,20 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
     const payload = protocol.commandPayloadSchemas.cancelBackgroundWork.parse(
       envelope.payload,
     );
-    const scope = await ctx.deps.executionScopes.openTask(user, loaded.root.id);
-    const context: TaskWorkContext = {
-      actor: user,
-      scope: scope.describe(),
-      agentId: "main",
-      runId: "human-stop",
-      branchGeneration: Number(loaded.root.branch_generation),
-    };
     const ack = await ctx.deps.repository.applyScopeCommand(
       loaded.instanceId,
       { ...envelope, sessionId: loaded.root.id },
       codeUiCommandFingerprint(envelope),
-      async () => {
+      async (root) => {
+        const context = taskWorkContextForRoot(user, root);
         const work = await ctx.deps.taskWork.find(context, payload.workId);
-        if (!work)
+        if (
+          !work ||
+          work.scope.instanceId !== root.instance_id ||
+          work.scope.projectId !== root.project_id ||
+          work.scope.taskId !== root.id ||
+          work.branchGeneration !== context.branchGeneration
+        )
           throw new CodeUiRepositoryError(
             "not_found",
             "后台工作不属于当前 Task",
@@ -1716,15 +1732,21 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       envelope,
       codeUiCommandFingerprint(envelope),
       (root) => {
-        if (root.archived || root.execution_state !== "ready")
+        if (
+          root.archived ||
+          (root.execution_state !== "ready" &&
+            envelope.type !== "deleteQueueItem")
+        )
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task已关闭，不能调整队列。",
+            root.archived
+              ? "任务已归档，请恢复后再调整队列。"
+              : "任务权限尚未更新，请稍后再调整队列。",
           );
         const state = structuredClone(root.state!);
         const result = applyCodeQueueCommand(
           state,
-          root.id,
+          root,
           envelope,
           preparedEdit,
           ctx.deps.permissions?.getSettings().policy.sandbox.enabled !== false,

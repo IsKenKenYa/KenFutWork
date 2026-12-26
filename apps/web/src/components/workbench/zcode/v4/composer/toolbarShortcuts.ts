@@ -11,17 +11,21 @@
  * cycleThoughtLevel，window 通道全局作用域），键位匹配读生效表，可在设置页改绑；
  * 默认键位保持既有行为，零变化。
  */
-import { useEffect, useRef } from "react";
 import type { ShortcutCommandId, ZCodeConfigOption } from "@zcode/shared";
+import { logger } from "@zui/logger.js";
 import {
+  type EffectiveShortcutBindings,
   isShortcutRecordingActive,
   matchesShortcutBinding,
-  type EffectiveShortcutBindings,
 } from "@zui/shortcuts/bindings.js";
 import { useEffectiveShortcutBindings } from "@zui/shortcuts/useShortcutBindings.js";
-import { logger } from "@zui/logger.js";
+import { createContext, useContext, useEffect, useRef } from "react";
 
 type ChatToolbarShortcutKey = "m" | "ctrlShiftM" | "t" | null;
+
+export const ToolbarShortcutScope = createContext<
+  ((event: KeyboardEvent) => boolean) | null
+>(null);
 
 /** 按 config category 解析工具条热键槽位。 */
 function getChatToolbarShortcutKey(
@@ -179,6 +183,7 @@ export function useToolbarShortcutBindings(params: {
   } = params;
   // 工具条热键已转正为命令表命令，键位匹配读生效表——设置页改绑后即时生效
   const effectiveBindings = useEffectiveShortcutBindings();
+  const acceptsShortcut = useContext(ToolbarShortcutScope);
   const effectiveRef = useRef(effectiveBindings);
   effectiveRef.current = effectiveBindings;
 
@@ -221,6 +226,7 @@ export function useToolbarShortcutBindings(params: {
         return;
       }
 
+      if (acceptsShortcut && !acceptsShortcut(event)) return;
       event.preventDefault();
       if (action === "openModelMenu") {
         logger.debug("[V4ComposerToolbar] Ctrl+M 打开模型菜单");
@@ -243,6 +249,7 @@ export function useToolbarShortcutBindings(params: {
       window.removeEventListener("keydown", handleWindowKeydown, true);
     };
   }, [
+    acceptsShortcut,
     hasAnyOption,
     toolbarDisabled,
     modelMenuDisabled,

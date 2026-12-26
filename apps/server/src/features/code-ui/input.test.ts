@@ -1398,7 +1398,7 @@ it("原setFollowupMode按Task CAS持久偏好，不造Run或宣称已提供guide
   ).toBe("guide");
 });
 
-it("队列暂停/重排/删除由服务端CAS裁决；同删除命令重放不能删除其它项", async () => {
+it("队列按消息身份删除，重排不影响撤回且重放不能删除其他项", async () => {
   const host = await fixture({ hang: true });
   const first = await host.send({
     text: "第一轮",
@@ -1425,16 +1425,11 @@ it("队列暂停/重排/删除由服务端CAS裁决；同删除命令重放不�
       snapshot.revision,
     );
     expect(reordered!.result).toMatchObject({ status: "accepted" });
-    const stale = await host.command(
-      "deleteQueueItem",
-      { queueItemId: firstItem },
-      snapshot.revision,
-    );
-    expect(stale!.result).toMatchObject({
-      status: "rejected",
-      reasonCode: "proto.staleRevision",
-    });
-    snapshot = await host.service.getSnapshot(host.actor, host.taskId);
+    expect(
+      (await host.service.getSnapshot(host.actor, host.taskId)).queue.items.map(
+        (item) => item.queueItemId,
+      ),
+    ).toEqual([secondItem, firstItem]);
     const commandId = randomUUID();
     const removed = await host.command(
       "deleteQueueItem",

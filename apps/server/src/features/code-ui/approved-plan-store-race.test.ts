@@ -80,7 +80,6 @@ describe.skipIf(
       await ready;
       const reading = store
         .read(directory, identity, ref, {
-          maxBytes,
           signal: new AbortController().signal,
         })
         .then(

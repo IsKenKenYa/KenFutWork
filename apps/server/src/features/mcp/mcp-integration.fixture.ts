@@ -12,6 +12,7 @@ import { createProcessSandbox } from "../process-sandbox/service.js";
 import { createSettingsRepository } from "../settings/repository.js";
 import { createSettingsService } from "../settings/settings-service.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
+import { createMcpAppPages } from "./mcp-app-pages.js";
 import { createMcpService } from "./mcp-service.js";
 import { createMcpServerStore } from "./server-store.js";
 import { createTaskMcpService } from "./task-mcp-service.js";
@@ -73,6 +74,10 @@ export async function createMcpIntegrationFixture(
   const service = createMcpService({
     env: { version: "test" } as ServerEnv,
     registry,
+    pages: createMcpAppPages(
+      () => permissions,
+      (actor) => settings.getInstanceSettings(actor, actor.instanceId),
+    ),
     store: createMcpServerStore(database.persistence, database.localInstance),
     executeTool: (source, metadata, args, context, remoteCall) =>
       source.kind === "stdio"
