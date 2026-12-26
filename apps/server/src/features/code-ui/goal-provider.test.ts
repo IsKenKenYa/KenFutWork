@@ -77,6 +77,7 @@ async function fixture(
   const state = conversation.exportState();
   state.goalModel = {
     goalId: "g",
+    harnessId: "first-party",
     selection: { providerId: "p", modelId: "test", options: {} },
     invocation: {
       providerId: "p",
@@ -583,6 +584,7 @@ function supplementalInput(
   const model = state.goalModel!;
   return {
     runId,
+    harnessId: "first-party",
     scopeGeneration: 1,
     branchGeneration: 1,
     modelInvocation: structuredClone(model.invocation),

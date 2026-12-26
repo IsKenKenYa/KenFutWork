@@ -18,6 +18,7 @@ import {
   type StreamEvent,
 } from "@kenfutwork/shared";
 import { resolveExecutionState } from "@zcode/shared";
+import { resolveHarnessId } from "../../agent/provider-contract.js";
 import type { AgentRunService } from "../../agent/runtime.js";
 import { DEFAULT_SANDBOX_ROOT } from "../../agent/sandbox-dir.js";
 import { removeTaskToolResultOffloads } from "../../agent/tool-result-offload-writer.js";
@@ -137,7 +138,11 @@ import {
   type CodeUiHostRpcHandler,
 } from "./host-rpc-handler.js";
 import type { CodeUiHostTargetRequest } from "./host-service-rpc.js";
-import { advanceInputScopes, type CodeAdmittedInput } from "./input-intents.js";
+import {
+  advanceInputScopes,
+  type CodeAdmittedInput,
+  usesAgentModel,
+} from "./input-intents.js";
 import {
   prepareCodeInputExecution,
   prepareCodeInputRecord,
@@ -246,6 +251,13 @@ export interface CodeUiServiceDeps {
 export type CodePreparedModel = {
   selection: NonNullable<protocol.SessionConfigState["modelSelection"]>;
   modelInvocation: ModelInvocationSnapshot;
+};
+
+export type CodeTaskModel = Pick<
+  CodeAdmittedInput,
+  "harnessId" | "modelInvocation"
+> & {
+  selection?: protocol.SessionConfigState["modelSelection"];
 };
 
 export type CodeUiLoadedConversation = Awaited<
@@ -508,7 +520,8 @@ export class CodeUiService {
       threads: deps.threads,
       inputOwner: this.inputOwner,
       load: (actor, sessionId) => this.loadConversation(actor, sessionId),
-      model: (actor, selection) => this.prepareInputModel(actor, selection),
+      model: (actor, agentRef, selection) =>
+        this.prepareTaskModel(actor, agentRef, selection),
       inputs: async (actor, sessionId, attachments) => {
         if (!attachments.length) return [];
         if (!this.attachments)
@@ -534,8 +547,7 @@ export class CodeUiService {
           threadId,
           record.runId,
           record.intent.text,
-          `${record.intent.modelSelection!.providerId}:${record.intent.modelSelection!.modelId}`,
-          record.modelInvocation,
+          record,
           inputs,
         ),
       fingerprint: (envelope) => codeUiCommandFingerprint(envelope),
@@ -833,8 +845,11 @@ export class CodeUiService {
       prepareModelInvocation: (user, selection) =>
         this.prepareModelInvocation(user, selection),
       prepareGoalModel: (user, state) => this.prepareGoalModel(user, state),
-      prepareInputModel: (user, selection) =>
-        this.prepareInputModel(user, selection),
+      prepareInputModel: async (user, selection) =>
+        this.prepareSelectedModel(
+          user,
+          (await this.modelViews(user, selection)).selection.effectiveSelection,
+        ),
       requireGoalFence: (goal, control) => this.requireGoalFence(goal, control),
       pauseGoalForModel: (user, root, goal, error) =>
         this.pauseGoalForModel(user, root, goal, error),
@@ -843,30 +858,7 @@ export class CodeUiService {
       dispatchQueuedInput: (user, project, taskId, dispatch) =>
         this.dispatchQueuedInput(user, project, taskId, dispatch),
       drainQueuedInput: (user, taskId) => this.drainQueuedInput(user, taskId),
-      runTurn: (
-        user,
-        project,
-        sessionId,
-        threadId,
-        runId,
-        text,
-        model,
-        modelInvocation,
-        codeInputs,
-        backgroundInputIdentity,
-      ) =>
-        this.runTurn(
-          user,
-          project,
-          sessionId,
-          threadId,
-          runId,
-          text,
-          model,
-          modelInvocation,
-          codeInputs,
-          backgroundInputIdentity,
-        ),
+      runTurn: (...args) => this.runTurn(...args),
     });
   }
 
@@ -1610,18 +1602,21 @@ export class CodeUiService {
         loaded.root.state?.inputs?.some((input) => input.status === "queued"))
     )
       return false;
-    let prepared: CodePreparedModel;
+    let prepared: CodeTaskModel;
     try {
-      prepared =
-        goal && goal.status !== "complete"
-          ? await this.prepareGoalModel(actor, loaded.root.state!)
-          : await this.prepareInputModel(actor, snapshot.config.modelSelection);
+      if (goal && goal.status !== "complete")
+        prepared = await this.prepareGoalModel(actor, loaded.root.state!);
+      else
+        prepared = await this.prepareTaskModel(
+          actor,
+          loaded.root.agent_ref,
+          snapshot.config.modelSelection,
+        );
     } catch (error) {
       if (!goal || goal.status === "complete") throw error;
       await this.pauseGoalForModel(actor, loaded.root, goal, error);
       return false;
     }
-    const { selection, modelInvocation } = prepared;
     const thread = await this.deps.threads.resolveOwnedSessionThread(
       actor,
       taskId,
@@ -1681,7 +1676,7 @@ export class CodeUiService {
           commandId,
           text,
           origin: "backgroundResult",
-          modelSelection: selection,
+          ...(prepared.selection ? { modelSelection: prepared.selection } : {}),
           workContext: continuationWorkContext,
           frozenContributions: this.deps.captureContributions?.(
             continuationWorkContext.preset,
@@ -1718,8 +1713,7 @@ export class CodeUiService {
       thread.threadId,
       runId,
       text,
-      `${selection.providerId}:${selection.modelId}`,
-      modelInvocation,
+      prepared,
       undefined,
       { clientId: envelope.clientId, sourceCommandId: envelope.commandId },
     ).catch((error: unknown) =>
@@ -2334,11 +2328,12 @@ export class CodeUiService {
     const frozenContributions = this.deps.captureContributions?.(
       workContext.preset,
     );
-    const { selection, modelInvocation } = await this.prepareInputModel(
+    const goal = envelope.type === "sendGoalCommand";
+    const prepared = await this.prepareTaskModel(
       user,
-      payload.modelSelection !== undefined
-        ? payload.modelSelection
-        : snapshot.config.modelSelection,
+      loaded.root.agent_ref,
+      payload.modelSelection ?? snapshot.config.modelSelection,
+      goal,
     );
     const thread = await this.deps.threads.resolveOwnedSessionThread(
       user,
@@ -2434,8 +2429,10 @@ export class CodeUiService {
               current.config.followupMode === "guide"));
         const guide =
           requestedGuide &&
+          !!prepared.modelInvocation &&
           !!previous &&
           active?.intent.kind === "sendText" &&
+          active.harnessId === prepared.harnessId &&
           (!this.deps.captureContributions || !!active.frozenContributions) &&
           active.executionMode === executionMode &&
           (root.state?.runApprovalCeilings?.find(
@@ -2508,7 +2505,8 @@ export class CodeUiService {
           payload,
           kind: compact ? "compact" : "sendText",
           attachments: codeInputs.map((input) => input.attachment),
-          selection,
+          harnessId: prepared.harnessId,
+          selection: prepared.selection,
           execution,
           executionMode,
           ...(automationId ? { automationId } : {}),
@@ -2518,7 +2516,7 @@ export class CodeUiService {
             (root.state?.inputs?.at(-1)?.intent.order.admissionSeq ?? 0) + 1,
           queuePosition: current.queue.items.length,
           runId: guide ? previous! : runId,
-          modelInvocation,
+          modelInvocation: prepared.modelInvocation,
           ...(frozenContributions
             ? {
                 frozenContributions: guide
@@ -2539,7 +2537,7 @@ export class CodeUiService {
               }
             : {}),
         });
-        if (envelope.type === "sendGoalCommand") {
+        if (goal && prepared.selection && prepared.modelInvocation) {
           this.requireGoalFence(host.getGoal(), goalControl);
           if (busy || delivery !== "startNow")
             throw new CodeUiRepositoryError(
@@ -2554,8 +2552,9 @@ export class CodeUiService {
           });
           host.setGoal(goal, {
             goalId: goal.goalId,
-            selection,
-            invocation: modelInvocation,
+            harnessId: prepared.harnessId,
+            selection: prepared.selection,
+            invocation: prepared.modelInvocation,
             workContext,
           });
         }
@@ -2625,8 +2624,7 @@ export class CodeUiService {
           thread.threadId,
           runId,
           payload.text,
-          `${selection.providerId}:${selection.modelId}`,
-          modelInvocation,
+          record,
           codeInputs,
         );
       }),
@@ -3058,11 +3056,13 @@ export class CodeUiService {
     threadId: string,
     runId: string,
     text: string,
-    model: string,
-    modelInvocation?: ModelInvocationSnapshot,
+    { harnessId, modelInvocation }: CodeTaskModel,
     codeInputs?: TrustedCodeInput[],
     backgroundInputIdentity?: { clientId: string; sourceCommandId: string },
   ) {
+    const model = modelInvocation
+      ? `${modelInvocation.providerId}:${modelInvocation.modelId}`
+      : undefined;
     let ordinal = 0;
     let dispatched = false;
     let flusher: StreamingEventFlusher | null = null;
@@ -3108,7 +3108,7 @@ export class CodeUiService {
         runId,
         sessionId,
         threadId,
-        model,
+        ...(model ? { model } : {}),
       });
       const workContext = workContextForRun(current.state!, runId);
       const frozenContributions = contributionsForRun(current.state!, runId);
@@ -3165,10 +3165,6 @@ export class CodeUiService {
           const currentInput = root.state!.inputs?.find(
             (entry) => entry.runId === runId,
           );
-          const boundAgentRef =
-            typeof root.agent_ref === "string" && root.agent_ref.trim()
-              ? root.agent_ref.trim()
-              : undefined;
           this.deps.agentRuns.createRun(
             {
               sessionId,
@@ -3176,7 +3172,7 @@ export class CodeUiService {
               projectId: project.projectId,
               taskId: sessionId,
               preset: workContext.preset,
-              ...(boundAgentRef ? { agentRef: boundAgentRef } : {}),
+              agentRef: harnessId,
               ...(workContext.canvasId
                 ? { canvasId: workContext.canvasId }
                 : {}),
@@ -3193,14 +3189,14 @@ export class CodeUiService {
                   }
                 : {}),
               prompt: text,
-              model,
+              ...(model ? { model } : {}),
             },
             {
               runId,
               threadId,
               scopeHandle,
               executionMode,
-              ...(boundAgentRef ? { harnessId: boundAgentRef } : {}),
+              harnessId,
               ...(root.state?.goalRecord?.runs?.some(
                 (member) => member.runId === runId,
               )
@@ -3211,8 +3207,7 @@ export class CodeUiService {
               workContext,
               ...(frozenContributions ? { frozenContributions } : {}),
               actor: user,
-              model,
-              ...(modelInvocation ? { modelInvocation } : {}),
+              ...(model && modelInvocation ? { model, modelInvocation } : {}),
               ...(codeInputs?.length ? { codeInputs } : {}),
               ...(currentInput
                 ? {
@@ -3237,11 +3232,12 @@ export class CodeUiService {
               approvalCeiling,
               eventSink: async (event) => {
                 let normalized =
+                  model &&
                   event.type === "run.usage" &&
                   modelInvocation?.contextWindow === undefined
                     ? await this.enrichRunUsageWindow(event, user, model)
                     : event;
-                if (normalized.type === "run.usage") {
+                if (model && normalized.type === "run.usage") {
                   normalized = await this.enrichRunUsageSpeed(
                     normalized,
                     user.instanceId,
@@ -3249,9 +3245,10 @@ export class CodeUiService {
                   );
                 }
                 if (
-                  normalized.type === "run.completed" ||
-                  normalized.type === "run.failed" ||
-                  normalized.type === "run.canceled"
+                  model &&
+                  (normalized.type === "run.completed" ||
+                    normalized.type === "run.failed" ||
+                    normalized.type === "run.canceled")
                 ) {
                   const colon = model.indexOf(":");
                   const providerInstanceId =
@@ -3430,7 +3427,6 @@ export class CodeUiService {
       );
       return null;
     }
-    const selection = selected.intent.modelSelection!;
     return {
       completion: this.runTurn(
         user,
@@ -3439,8 +3435,7 @@ export class CodeUiService {
         threadId,
         selected.runId,
         selected.intent.text,
-        `${selection.providerId}:${selection.modelId}`,
-        selected.modelInvocation,
+        selected,
         codeInputs,
       ),
     };
@@ -3829,7 +3824,7 @@ export class CodeUiService {
   private async prepareGoalModel(
     user: LocalActor,
     state: CodeUiConversationState,
-  ): Promise<CodePreparedModel> {
+  ): Promise<CodePreparedModel & { harnessId: string }> {
     const model = state.goalModel;
     if (!model || model.goalId !== state.goalRecord?.goalId)
       throw new CodeUiRepositoryError(
@@ -3855,6 +3850,7 @@ export class CodeUiService {
         "目标模型配置已改变，当前目标无法直接恢复",
       );
     return {
+      harnessId: model.harnessId,
       selection: structuredClone(model.selection),
       modelInvocation: structuredClone(model.invocation),
     };
@@ -3918,12 +3914,42 @@ export class CodeUiService {
     );
   }
 
-  private async prepareInputModel(
+  private async prepareTaskModel(
     user: LocalActor,
+    agentRef: CodeUiSessionRecord["agent_ref"],
     selection: protocol.SessionConfigState["modelSelection"],
-  ): Promise<CodePreparedModel> {
+    goal = false,
+  ): Promise<CodeTaskModel> {
+    if (!goal && agentRef && usesAgentModel(agentRef))
+      return { harnessId: agentRef };
     const views = await this.modelViews(user, selection);
-    const effective = views.selection.effectiveSelection;
+    const harness = resolveHarnessId(
+      agentRef,
+      this.deps.agentRuns.defaultHarnessId,
+      views.defaultHarnessId,
+    );
+    // 外部驱动自行选择模型。目标的独立验收仍需宿主对话模型。
+    if (usesAgentModel(harness)) {
+      if (!goal) return { harnessId: harness };
+      if (!views.selection.effectiveSelection)
+        throw new CodeUiRepositoryError(
+          "command_conflict",
+          "目标验收需要对话模型，请在供应商设置中添加。",
+        );
+    }
+    return {
+      harnessId: harness,
+      ...(await this.prepareSelectedModel(
+        user,
+        views.selection.effectiveSelection,
+      )),
+    };
+  }
+
+  private async prepareSelectedModel(
+    user: LocalActor,
+    effective: protocol.SessionConfigState["modelSelection"] | null,
+  ): Promise<CodePreparedModel> {
     if (!effective)
       throw new CodeUiRepositoryError(
         "command_conflict",
@@ -4110,9 +4136,18 @@ export class CodeUiService {
       firstInput?.modelSelection ?? payload.config?.modelSelection;
     const views = await this.modelViews(user, requestedSelection);
     const selection = requestedSelection ?? views.selection.preferredSelection;
-    const prepared = firstInput
-      ? await this.prepareInputModel(user, selection)
-      : undefined;
+    const harness = resolveHarnessId(
+      undefined,
+      this.deps.agentRuns.defaultHarnessId,
+      views.defaultHarnessId,
+    );
+    const prepared =
+      firstInput && !usesAgentModel(harness)
+        ? await this.prepareSelectedModel(
+            user,
+            views.selection.effectiveSelection,
+          )
+        : undefined;
     const frozenContributions = firstInput
       ? this.deps.captureContributions?.(workContext.preset)
       : undefined;
@@ -4127,14 +4162,14 @@ export class CodeUiService {
     return {
       ...creation,
       command,
-      ...(firstInput && prepared
+      ...(firstInput
         ? {
             initializeInput: (root: CodeUiSessionRecord) =>
               this.initializeCreatedInput(
                 root,
                 command,
                 firstInput,
-                prepared,
+                { harnessId: harness, ...prepared },
                 workContext,
                 frozenContributions,
               ),
@@ -4212,7 +4247,7 @@ export class CodeUiService {
       protocol.CommandPayloadMap["sendText"],
       "text" | "requestedDelivery" | "mode" | "planEnabled"
     >,
-    prepared: CodePreparedModel,
+    prepared: CodeTaskModel,
     workContext: protocol.ConversationWorkContext,
     frozenContributions?: ToolContributionSnapshot,
   ) {
@@ -4243,6 +4278,7 @@ export class CodeUiService {
       payload,
       kind: "sendText",
       attachments: [],
+      harnessId: prepared.harnessId,
       selection: prepared.selection,
       execution,
       workContext,
@@ -4342,12 +4378,6 @@ export class CodeUiService {
       record.execution_state !== "ready"
     )
       return;
-    const selection = input.intent.modelSelection;
-    if (!selection)
-      throw new CodeUiRepositoryError(
-        "command_conflict",
-        "首条输入缺少模型选择。",
-      );
     const thread = await this.deps.threads.resolveOwnedSessionThread(
       user,
       taskId,
@@ -4365,8 +4395,7 @@ export class CodeUiService {
       thread.threadId,
       input.runId,
       input.intent.text,
-      `${selection.providerId}:${selection.modelId}`,
-      input.modelInvocation,
+      input,
     );
   }
 

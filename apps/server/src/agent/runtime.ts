@@ -141,6 +141,7 @@ import {
   type AgentRuntimeProvider,
   consumeAgentProviderStream,
   openAgentProviderSession,
+  resolveHarnessId,
 } from "./provider-contract.js";
 import { createAgentProviderTools } from "./provider-tools.js";
 import type {
@@ -841,6 +842,9 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
     options.agentPersistenceService ?? createAgentPersistenceService({});
 
   const service = {
+    ...(options.defaultHarnessId
+      ? { defaultHarnessId: options.defaultHarnessId }
+      : {}),
     async getContextBranchPreparation(
       targetThreadId: string,
       instanceId?: string,
@@ -2051,12 +2055,11 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             };
           }
 
-          requestedHarnessId =
-            run.harnessId?.trim() ||
-            run.agentRef?.trim() ||
-            options.defaultHarnessId?.trim() ||
-            settingsForRun?.defaultHarnessId?.trim() ||
-            undefined;
+          requestedHarnessId = resolveHarnessId(
+            run.harnessId?.trim() || run.agentRef,
+            options.defaultHarnessId,
+            settingsForRun?.defaultHarnessId?.trim() || undefined,
+          );
           pluggedProvider = options.runtimeProvider
             ? undefined
             : options.resolveHarnessProvider?.(requestedHarnessId);
@@ -2067,7 +2070,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             !pluggedProvider
           )
             throw new ClientFacingRunError(
-              `未找到已注册的 Harness 驱动：${requestedHarnessId}。`,
+              "当前智能体不可用，请检查本机智能体插件或改选其他智能体。",
             );
           if (
             deferredModelError !== undefined &&
@@ -3247,7 +3250,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             const content = await codeInputContent(
               run.codeInputs,
               codeInputLimits,
-              modelCapabilities,
+              agent.attachmentCapabilities ?? modelCapabilities,
               run.controller.signal,
             );
             userMessage = {

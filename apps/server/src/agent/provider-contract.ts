@@ -5,6 +5,7 @@ import type {
   StreamEvent,
 } from "@kenfutwork/shared";
 import { streamEventSchema } from "@kenfutwork/shared";
+import type { FileModelCapabilities } from "../features/code-tools/file-types.js";
 import type { RunUsageTotals } from "../features/usage/run-usage-accumulator.js";
 import type { CompactionPlan } from "./auto-compact.js";
 import type { AgentContextHistory } from "./context-history.js";
@@ -165,6 +166,8 @@ export interface AgentProviderContext {
 }
 export interface AgentProviderSession {
   stream(input: AgentProviderInput): AsyncIterable<StreamEvent>;
+  /** 自行选模的驱动可声明本轮接受的附件格式。 */
+  attachmentCapabilities?: FileModelCapabilities;
   /** Unavailable maintenance is explicit; native checkpoint formats remain adapter-owned. */
   contextHistory?: AgentContextHistory;
   release?(): void;
@@ -209,6 +212,15 @@ export interface RegisteredHarnessProvider {
   }):
     | readonly HarnessAgentDescriptor[]
     | Promise<readonly HarnessAgentDescriptor[]>;
+}
+
+/** 会话选择优先于宿主指定的引擎和实例默认设置。 */
+export function resolveHarnessId<T extends string | undefined>(
+  agentRef: string | null | undefined,
+  hostDefault: string | undefined,
+  instanceDefault: T,
+): string | T {
+  return agentRef?.trim() || hostDefault?.trim() || instanceDefault;
 }
 
 /**

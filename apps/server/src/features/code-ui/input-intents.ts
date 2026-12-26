@@ -12,11 +12,13 @@ import { narrowCodeApprovalMode } from "../permissions/code-policy.js";
 export interface CodeAdmittedInput {
   intent: protocol.ConversationInputIntent;
   runId: string;
+  /** 消息接收时选定的智能体，后续默认设置只影响新消息。 */
+  harnessId: string;
   /** 接纳时冻结的执行方式；run 启动按它注入引导与工具策略。 */
   executionMode?: ExecutionMode;
   /** 受信任服务端宿主（如定时任务）注入的自动化归属标识，供权限引擎切换至 automationTier。 */
   automationId?: string;
-  modelInvocation: ModelInvocationSnapshot;
+  modelInvocation?: ModelInvocationSnapshot | undefined;
   frozenContributions?: ToolContributionSnapshot;
   /** 本次用户输入待消费的物理权限选择；历史重试不得重新签发。 */
   pendingScopeSelection?: SandboxMode;
@@ -34,6 +36,11 @@ export interface CodeAdmittedInput {
     sourceTurnId: string;
     sourceRunId?: string;
   };
+}
+
+/** 已绑定的外部智能体从自己的驱动设置读取模型。 */
+export function usesAgentModel(agentRef: string | null | undefined) {
+  return Boolean(agentRef && agentRef !== "first-party");
 }
 
 export const codeInputKey = (

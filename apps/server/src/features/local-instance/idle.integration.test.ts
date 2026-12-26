@@ -46,6 +46,7 @@ function makeState(
   const runId = randomUUID();
   const providerId = randomUUID();
   const record: CodeAdmittedInput = {
+    harnessId: "first-party",
     intent: protocol.conversationInputIntentSchema.parse({
       sourceCommandId: randomUUID(),
       queueItemId: randomUUID(),

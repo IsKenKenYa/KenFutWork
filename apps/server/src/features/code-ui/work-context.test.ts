@@ -280,6 +280,7 @@ describe("共享Task的工作上下文", () => {
     });
     host.setGoal(goal, {
       goalId: "goal",
+      harnessId: "first-party",
       selection: { providerId: "provider", modelId: "test" },
       invocation: {
         providerId: "provider",

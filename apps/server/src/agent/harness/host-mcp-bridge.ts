@@ -130,7 +130,7 @@ function parseImageBlock(
   return null;
 }
 
-function extractBlocksFromArray(entries: unknown[]): McpContentBlock[] {
+export function extractBlocksFromArray(entries: unknown[]): McpContentBlock[] {
   const blocks: McpContentBlock[] = [];
   for (const item of entries) {
     if (!item || typeof item !== "object") continue;

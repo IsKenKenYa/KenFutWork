@@ -36,11 +36,14 @@ import {
 import { createProviderModelMutations } from "./provider-settings-rpc-models.js";
 
 export type CodeUiProviderViews = ReturnType<typeof buildCodeUiModelViews>;
+type ProviderViewsWithHarness = CodeUiProviderViews & {
+  defaultHarnessId: string;
+};
 export interface CodeUiProviderSettingsRpc {
   readViews(
     actor: LocalActor,
     selection?: ModelSelection | null,
-  ): Promise<CodeUiProviderViews>;
+  ): Promise<ProviderViewsWithHarness>;
   call(
     actor: LocalActor,
     service: string,
@@ -127,7 +130,7 @@ class ProviderSettingsRpc implements CodeUiProviderSettingsRpc {
   async readViews(
     actor: LocalActor,
     selection?: ModelSelection | null,
-  ): Promise<CodeUiProviderViews> {
+  ): Promise<ProviderViewsWithHarness> {
     const instanceId = await this.deps.instanceId(actor);
     const [instances, catalog, settings, preferences] = await Promise.all([
       this.deps.modelProviders.listInstances(actor),
@@ -187,11 +190,14 @@ class ProviderSettingsRpc implements CodeUiProviderSettingsRpc {
         // 账本写失败不阻断读取：进程内仍单调，只是重启后可能从较旧的持久值续增。
       }
     }
-    return buildCodeUiModelViews({
-      ...base,
-      revision,
-      ...(selection === undefined ? {} : { selection }),
-    });
+    return {
+      ...buildCodeUiModelViews({
+        ...base,
+        revision,
+        ...(selection === undefined ? {} : { selection }),
+      }),
+      defaultHarnessId: settings.defaultHarnessId,
+    };
   }
   private async settingsView(actor: LocalActor) {
     const { settings } = await this.readViews(actor);

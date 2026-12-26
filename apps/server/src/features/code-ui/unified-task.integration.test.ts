@@ -80,6 +80,7 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
             });
             const input: CodeAdmittedInput = {
               runId,
+              harnessId: "first-party",
               scopeGeneration: 1,
               branchGeneration: 1,
               status: "active",

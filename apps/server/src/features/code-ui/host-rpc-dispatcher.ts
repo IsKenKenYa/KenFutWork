@@ -74,6 +74,7 @@ import {
 } from "./repository.js";
 import type {
   CodePreparedModel,
+  CodeTaskModel,
   CodeUiLoadedConversation,
   CodeUiServiceDeps,
 } from "./service.js";
@@ -276,7 +277,7 @@ export interface CodeUiHostRpcContext {
   prepareGoalModel: (
     user: LocalActor,
     state: CodeUiConversationState,
-  ) => Promise<CodePreparedModel>;
+  ) => Promise<CodePreparedModel & { harnessId: string }>;
   prepareInputModel: (
     user: LocalActor,
     selection: protocol.SessionConfigState["modelSelection"],
@@ -310,8 +311,7 @@ export interface CodeUiHostRpcContext {
     threadId: string,
     runId: string,
     text: string,
-    model: string,
-    modelInvocation?: ModelInvocationSnapshot,
+    prepared: CodeTaskModel,
     codeInputs?: TrustedCodeInput[],
     backgroundInputIdentity?: { clientId: string; sourceCommandId: string },
   ) => Promise<void>;
@@ -832,14 +832,14 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       )
     )
       return;
-    let prepared: CodePreparedModel;
+    let prepared: CodePreparedModel & { harnessId: string };
     try {
       prepared = await ctx.prepareGoalModel(user, loaded.root.state!);
     } catch (error) {
       await ctx.pauseGoalForModel(user, loaded.root, goal, error);
       return;
     }
-    const { selection, modelInvocation } = prepared;
+    const { selection } = prepared;
     const thread = await ctx.deps.threads.resolveOwnedSessionThread(
       user,
       taskId,
@@ -902,8 +902,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         thread.threadId,
         runId,
         text,
-        `${selection.providerId}:${selection.modelId}`,
-        modelInvocation,
+        prepared,
         undefined,
         { clientId: envelope.clientId, sourceCommandId: commandId },
       )
@@ -966,6 +965,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         if (resumedModel) {
           state.goalModel = {
             goalId: goal.goalId,
+            harnessId: state.goalModel!.harnessId,
             selection: resumedModel.selection,
             invocation: resumedModel.modelInvocation,
             workContext: freezeWorkContext(state.goalModel?.workContext),

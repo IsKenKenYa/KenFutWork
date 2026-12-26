@@ -18,8 +18,10 @@ import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import {
   type AgentProviderContext,
   type AgentProviderInput,
+  type AgentProviderMessage,
   type AgentProviderSession,
   type AgentRuntimeProvider,
+  type HarnessContextMessage,
   isHostBridgeToolName,
 } from "../../provider-contract.js";
 import { resolveCliRequestedModel } from "../acp-client.js";
@@ -27,7 +29,9 @@ import { findLocalCli } from "../cli-detection.js";
 import {
   buildExternalSessionFingerprint,
   clearExternalSessionBinding,
+  extractBlocksFromArray,
   HOST_MCP_SECRET_HEADER,
+  type McpContentBlock,
   readExternalSessionBinding,
   saveExternalSessionBinding,
   startHostMcpBridge,
@@ -58,18 +62,40 @@ export function isCodexSignedIn(
   return existsSync(join(home, "auth.json"));
 }
 
-function textOfContent(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .flatMap((block) => {
-      if (!block || typeof block !== "object") return [];
-      const rec = block as Record<string, unknown>;
-      return rec.type === "text" && typeof rec.text === "string"
-        ? [rec.text]
-        : [];
-    })
-    .join("\n");
+function contentBlocks(message: AgentProviderMessage): McpContentBlock[] {
+  return typeof message.content === "string"
+    ? [{ type: "text", text: message.content }]
+    : extractBlocksFromArray(message.content);
+}
+
+function codexTurnInput(
+  history: HarnessContextMessage[],
+  resumed: boolean,
+  current: McpContentBlock[],
+) {
+  const blocks: McpContentBlock[] = [];
+  if (history.length) {
+    blocks.push({
+      type: "text",
+      text: resumed
+        ? "[Recent Conversation Updates]\n"
+        : "[Earlier Conversation]\n",
+    });
+    for (const message of history) {
+      blocks.push(
+        { type: "text", text: `${message.role}: ` },
+        ...contentBlocks(message),
+        { type: "text", text: "\n" },
+      );
+    }
+    blocks.push({ type: "text", text: "\n" });
+  }
+  blocks.push(...current);
+  return blocks.map((block) =>
+    block.type === "image"
+      ? { type: "image", url: `data:${block.mimeType};base64,${block.data}` }
+      : block,
+  );
 }
 
 function killTree(child: ChildProcessWithoutNullStreams): void {
@@ -555,19 +581,17 @@ export function createCodexHarnessProvider(
       }
 
       return {
+        attachmentCapabilities: { image: true, pdf: false },
         async *stream(input: AgentProviderInput): AsyncIterable<StreamEvent> {
           const history = (await context.context?.readMessages?.()) ?? [];
-          const historyText = history
-            .map((msg) => {
-              const t = textOfContent(msg.content);
-              return t.trim() ? `${msg.role}: ${t}` : "";
-            })
-            .filter(Boolean)
-            .join("\n");
-          const current = input.messages
-            .map((msg) => textOfContent(msg.content))
-            .join("\n");
-          await context.context?.append({ role: "user", content: current });
+          const current = input.messages.flatMap(contentBlocks);
+          await context.context?.append({
+            role: "user",
+            content:
+              current.length === 1 && current[0]?.type === "text"
+                ? current[0].text
+                : current,
+          });
 
           yield {
             type: "run.started",
@@ -628,22 +652,10 @@ export function createCodexHarnessProvider(
             if (!threadId)
               throw new Error("Codex thread/start 未返回线程 ID。");
 
-            const effectiveHistory =
+            const pendingHistory =
               resumed && resumeBinding
-                ? history
-                    .slice(resumeBinding.syncedHostMessages)
-                    .map((msg) => {
-                      const t = textOfContent(msg.content);
-                      return t.trim() ? `${msg.role}: ${t}` : "";
-                    })
-                    .filter(Boolean)
-                    .join("\n")
-                : historyText;
-            const promptText = effectiveHistory
-              ? resumed
-                ? `[Recent Conversation Updates]\n${effectiveHistory}\n\n${current}`
-                : `[Earlier Conversation]\n${effectiveHistory}\n\n${current}`
-              : current;
+                ? history.slice(resumeBinding.syncedHostMessages)
+                : history;
             const settledPromise = new Promise<{
               status: string;
               message?: string;
@@ -671,7 +683,7 @@ export function createCodexHarnessProvider(
               "turn/start",
               {
                 threadId,
-                input: [{ type: "text", text: promptText }],
+                input: codexTurnInput(pendingHistory, resumed, current),
               },
               startupTimeoutMs,
             );

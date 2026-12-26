@@ -52,15 +52,16 @@ interface CodeInputPreparation {
     "text" | "requestedDelivery" | "mode" | "planEnabled"
   >;
   kind: "sendText" | "compact";
+  harnessId: string;
   attachments: protocol.AttachmentRef[];
-  selection: NonNullable<protocol.SessionConfigState["modelSelection"]>;
+  selection: protocol.SessionConfigState["modelSelection"];
   execution: ReturnType<typeof resolveExecutionState>;
   /** 本次输入冻结的执行方式（自主/计划/对话/目标/创造）。 */
   executionMode?: ExecutionMode;
   /** 受信任服务端宿主（如定时任务）注入的自动化归属标识。 */
   automationId?: string;
   workContext: protocol.ConversationWorkContext;
-  modelInvocation: ModelInvocationSnapshot;
+  modelInvocation: ModelInvocationSnapshot | undefined;
   frozenContributions?: ToolContributionSnapshot;
   runId: string;
   scopeGeneration: number;
@@ -124,6 +125,7 @@ export function prepareCodeInputRecord(
       admittedAt: Date.now(),
     },
     runId: input.runId,
+    harnessId: input.harnessId,
     ...(input.executionMode ? { executionMode: input.executionMode } : {}),
     ...(input.automationId ? { automationId: input.automationId } : {}),
     modelInvocation: input.modelInvocation,

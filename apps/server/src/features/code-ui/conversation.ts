@@ -106,6 +106,7 @@ export interface CodeUiConversationState {
   goalRecord?: GoalRecord | null;
   goalModel?: {
     goalId: string;
+    harnessId: string;
     selection: NonNullable<Config["modelSelection"]>;
     invocation: ModelInvocationSnapshot;
     workContext?: protocol.ConversationWorkContext;
@@ -456,6 +457,7 @@ export function createCodeUiConversation(input: {
     storedGoalModel
       ? {
           goalId: storedGoalModel.goalId,
+          harnessId: storedGoalModel.harnessId,
           selection: structuredClone(storedGoalModel.selection),
           invocation: structuredClone(storedGoalModel.invocation),
           ...(storedGoalModel.workContext
@@ -1075,7 +1077,9 @@ export function createCodeUiConversation(input: {
       const execution = {
         runId: record.runId,
         commandId: record.intent.sourceCommandId,
-        modelSelection: record.intent.modelSelection!,
+        ...(record.intent.modelSelection
+          ? { modelSelection: record.intent.modelSelection }
+          : {}),
         executionMode: record.executionMode,
         mode: record.intent.mode,
         planEnabled: record.intent.planEnabled,

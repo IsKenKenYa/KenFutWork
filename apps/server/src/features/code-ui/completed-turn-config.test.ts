@@ -289,6 +289,7 @@ it("公开维护输入的手动压缩成功只保留 compact 标记，不生成 
       admittedAt: 100,
     },
     runId: "compact-run",
+    harnessId: "first-party",
     modelInvocation: {
       providerId: "provider",
       modelId: "initial-model",

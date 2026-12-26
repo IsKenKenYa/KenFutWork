@@ -1047,6 +1047,7 @@ it("后台新输入接纳重新捕获能力，前一Run快照保留", async () =
   host.root.state!.goalRecord = completed;
   host.root.state!.goalModel = {
     goalId: completed.goalId,
+    harnessId: "first-party",
     selection: host.selection,
     invocation: {
       providerId: host.selection.providerId,

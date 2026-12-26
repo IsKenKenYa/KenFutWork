@@ -10,7 +10,7 @@ import type { ModelInvocationSnapshot } from "../../providers/types.js";
 export interface CodeGuideMessage {
   id: string;
   text: string;
-  modelInvocation: ModelInvocationSnapshot;
+  modelInvocation?: ModelInvocationSnapshot | undefined;
 }
 
 export interface CodeGuideConsumer {
@@ -46,17 +46,18 @@ export function createCodeGuideEnginePlugin(
         ),
       );
       const added = guides.filter((guide) => !existing.has(guide.id));
-      const latest = added.at(-1);
-      if (latest) {
-        if (!engine.selectLlm)
-          throw new Error("当前Harness未提供冻结模型切换能力。");
-        engine.selectLlm(await resolveInvocation(latest.modelInvocation));
-      }
+      // 指导已经出现在会话中，切换模型失败时也要保留同一条用户消息。
       for (const guide of added)
         await engine.append({
           type: "user_message",
           payload: { role: "user", id: guide.id, content: guide.text },
         });
+      const latest = added.at(-1);
+      if (latest?.modelInvocation) {
+        if (!engine.selectLlm)
+          throw new Error("当前Harness未提供冻结模型切换能力。");
+        engine.selectLlm(await resolveInvocation(latest.modelInvocation));
+      }
       request.messages = engine.messages;
     },
   };

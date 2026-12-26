@@ -24,6 +24,7 @@ const currentRun = "run-current";
 function admitted(runId: string, seq: number, text: string): CodeAdmittedInput {
   return {
     runId,
+    harnessId: "first-party",
     scopeGeneration: 1,
     branchGeneration: 1,
     status: "active",
