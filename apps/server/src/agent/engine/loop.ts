@@ -152,6 +152,8 @@ async function createTurnExecution(options: EngineTurnOptions) {
     for (const event of persisted) {
       headEventId = event.id;
       messages = applyEngineEvent([...messages], structuredClone(event));
+      if (event.type === "user_message")
+        for (const plugin of plugins) plugin.onUserMessage?.(context);
     }
     for (const event of persisted) emit({ type: "event", event });
   }

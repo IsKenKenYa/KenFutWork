@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { providerToolResult } from "../engine/provider-events.js";
 import type { EngineTool } from "../engine/types.js";
 import type { FileBackend, SandboxBackend } from "./types.js";
 
@@ -16,7 +17,7 @@ export function createDesignBackendTools(backend: FileBackend): EngineTool[] {
       async execute(args) {
         const result = await invoke(schema.parse(args));
         return {
-          content: typeof result === "string" ? result : JSON.stringify(result),
+          ...providerToolResult(result),
           ...(result &&
           typeof result === "object" &&
           "error" in result &&

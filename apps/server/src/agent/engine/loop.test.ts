@@ -1,15 +1,18 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import { OwnedToolInterruption } from "../../kernel/owned-tool-interruption.js";
 import { json } from "../../providers/llm/test-http.js";
+import { LocalShellBackend } from "../backends/local.js";
+import { createDesignBackendTools } from "../backends/tools.js";
 import { createToolResultOffloadWriter } from "../tool-result-offload-writer.js";
 import { MemoryAgentEventStore } from "./event-store.js";
 import { runEngineTurn } from "./loop.js";
 import { createOscillationGuard } from "./plugins/oscillation-guard.js";
 import { createRetryPlugin } from "./plugins/retry.js";
 import { createToolGuardsPlugin } from "./plugins/tool-guards.js";
+import { providerToolResult } from "./provider-events.js";
 import { calls, hang, modelFixture, reply } from "./test-llm.js";
 import type { EngineStreamEvent, EngineTool } from "./types.js";
 
@@ -285,46 +288,116 @@ it("真实 HTTP 429 退避重试，400 不重试，取消退避立即中止", as
   ).toBe("aborted");
   expect(rate.hits).toHaveLength(1);
 });
-it.each(["edit_file", "execute"])(
-  "%s 连续第三次警告注入、第四次停止",
-  async (name) => {
-    const args =
-      name === "edit_file"
-        ? '{"path":"example.txt","text":"same"}'
-        : '{"command":"fixture"}';
-    const model = await modelFixture((_, res, index) =>
-      calls(res, [call(String(index), name, args)]),
+function localShell(rootDir: string) {
+  return new LocalShellBackend({
+    rootDir,
+    timeout: 10,
+    maxOutputBytes: 1024,
+    env: {},
+  });
+}
+it.each([
+  ["execute", "echo exit code 1", "stop"],
+  ["execute", "echo exit code 0 && exit 1", "oscillation"],
+  ["edit_file", "example.txt", "stop"],
+  ["edit_file", "missing.txt", "oscillation"],
+])(
+  "%s 连续操作 %s 按实际执行结果判断重复失败并以 %s 结束",
+  async (name, target, reason) => {
+    const rootDir = await mkdtemp(join(tmpdir(), "engine-repeat-"));
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }));
+    await writeFile(join(rootDir, "example.txt"), "a");
+    const args = JSON.stringify(
+      name === "execute"
+        ? { command: target }
+        : { file_path: target, old_string: "a", new_string: "ab" },
     );
-    let executed = 0;
+    const model = await modelFixture((_, res, index) =>
+      index < 4 ? calls(res, [call(String(index), name, args)]) : reply(res),
+    );
     const events: EngineStreamEvent[] = [];
     const result = await runEngineTurn({
       ...base,
       llm: model.llm,
       eventStore: new MemoryAgentEventStore(),
       plugins: [createOscillationGuard()],
-      tools: [
-        tool(name, async () => ({
-          content:
-            name === "edit_file"
-              ? `edited ${++executed}`
-              : JSON.stringify({ exitCode: 1, output: `failed ${++executed}` }),
-        })),
-      ],
+      tools: createDesignBackendTools(localShell(rootDir)),
       emit: (event) => events.push(event),
     });
-    expect(result.reason).toBe("oscillation");
+    expect(result.reason).toBe(reason);
+    const warnings = events.filter((event) => event.type === "oscillation");
+    if (reason === "stop") {
+      expect(warnings).toEqual([]);
+      expect(model.hits).toHaveLength(5);
+      if (name === "edit_file")
+        expect(await readFile(join(rootDir, target), "utf8")).toBe("abbbb");
+      return;
+    }
     expect(result.detail).toContain("4 次");
-    expect(executed).toBe(4);
     expect(model.hits).toHaveLength(4);
-    expect(events.filter((event) => event.type === "oscillation")).toEqual([
+    expect(warnings).toEqual([
       expect.objectContaining({
         count: 3,
-        reason: expect.stringContaining("反思"),
+        reason: expect.stringContaining("连续 3 次执行失败"),
       }),
     ]);
-    expect(JSON.stringify(model.hits[3]?.body.messages)).toContain("反思");
+    expect(JSON.stringify(model.hits[3]?.body.messages)).toContain(
+      "连续 3 次执行失败",
+    );
   },
 );
+it.each([
+  { changeDir: true, guide: false, reason: "stop" },
+  { changeDir: false, guide: true, reason: "stop" },
+  { changeDir: false, guide: false, reason: "oscillation" },
+])("Bash 切换目录 $changeDir 插话 $guide", async (scenario) => {
+  const { guide, reason, changeDir } = scenario;
+  const directories = changeDir
+    ? [".", "src", "src/agent", "src/agent/engine"]
+    : [".", ".", ".", "."];
+  const model = await modelFixture((_, res, index) => {
+    const cwd = directories[index];
+    if (!cwd) return reply(res);
+    calls(res, [
+      call(String(index), "Bash", JSON.stringify({ command: "exit 1", cwd })),
+    ]);
+  });
+  const exits: Array<number | null> = [];
+  const result = await runEngineTurn({
+    ...base,
+    llm: model.llm,
+    eventStore: new MemoryAgentEventStore(),
+    plugins: [
+      {
+        async beforeModelRequest(request, engine) {
+          if (!guide || model.hits.length !== 2) return;
+          await engine.append({
+            type: "user_message",
+            payload: { role: "user", id: "guide", content: "再执行两次" },
+          });
+          request.messages = engine.messages;
+        },
+      },
+      createOscillationGuard(),
+    ],
+    tools: [
+      tool("Bash", async ({ cwd, command }) => {
+        const canonicalOutput = await localShell(String(cwd)).execute(
+          String(command),
+        );
+        exits.push(canonicalOutput.exitCode);
+        return providerToolResult({
+          canonicalOutput,
+          modelContent: [
+            { type: "text", text: JSON.stringify(canonicalOutput) },
+          ],
+        });
+      }),
+    ],
+  });
+  expect(exits).toEqual([1, 1, 1, 1]);
+  expect(result.reason).toBe(reason);
+});
 it("未知/异常工具降级、注入标记和大结果外置保留原文，OwnedToolInterruption 上抛", async () => {
   const model = await modelFixture((_, res, index) =>
     index === 0
