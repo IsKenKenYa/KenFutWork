@@ -1111,6 +1111,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: codeUiRpcResponseSchema,
     summary: "调用 Code 原界面宿主接口",
     description:
+      "sendConversationCommandV4 的 sendText、sendGoalCommand 和 createSession.firstInput 可携带 harnessId 指定发送时所选的智能体。会话已明确绑定智能体时，以会话绑定为准。" +
       "原文件面板的只读git方法支持viewerScope为project的真实项目目标；workspacePath和workspaceIdentity仍须与该项目主目录匹配。已初始化的可信连接在一次读取事务中持有项目行锁、editor_revision与只读无网进程租约，不创建Task或运行、不发布Task快照。目录编辑及归档等待读取和进程关闭，锁冲突409，连接关闭、项目归档、旧目录或目录外路径404。普通非Git目录的忽略列表为空，已授权但不属于当前仓库的附加文件不套用该仓库忽略规则；路径始终先经授权校验。租约复用现有ProcessSandbox并在finally确认关闭，Task的目录、代际和权限保持。" +
       "原Task改名在浏览器renameTask服务边界适配为既有sendConversationCommandV4的renameSession命令，不新增HTTP改名写入方法。原命令工厂在等待连接前固定clientId、commandId、sessionId、title与taskControl，上行前登记原pending摘要；回执不明只query原命令键，不自动重发或创建替代命令。服务端要求根Task及固定工作目录、当前Project/branch观察，缺观察返回rejected/proto.missingTaskControl，旧观察新请求返回stale/proto.staleTaskControl；改名不要求正文baseRevision，可在输出期间执行。命令与回执复用原根锁和code_ui_commands，同键连续/并发重放返回原ACK且不覆盖较新标题，异参409。仅snapshot.meta.title/titleSource及原协议seq/revision变化，活动时间、正文、Run/Goal与目录权限保持；同值custom为noop，空串仍是custom且新Run不自动覆盖。读取与通知复用原Task元信息、项目树及Controller，确定ACK后读取当前事实；关闭或已知Task代际改变时拒绝迟到结果，原内容标签不变。" +
       "task-groups.read 通过已初始化的可信本机连接读取分组，不接收位置参数。分组、成员、根节点顺序及独立组织修订来自同一 PostgreSQL 只读快照；成员关联稳定 Task Owner，workspaceKey 根据当前项目与 Task 固定目录投影，不能据此增加目录授权。读取不登记 Task、不推进修订或启动 Agent；多余参数返回400。归档保留成员，Task软删除及物理删除清除成员和顺序，后续读取不恢复已删除Task。" +

@@ -200,6 +200,111 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       }
     }, 120_000);
 
+    it("另一窗口改用 Codex 后，已有单聊仍按发送时显示的内置引擎执行", async () => {
+      const http: {
+        createCodeUiHttpFixture(): Promise<
+          MenuFixture & {
+            database: {
+              persistence: {
+                queryOne<T>(sql: string, values: unknown[]): Promise<T | null>;
+              };
+            };
+          }
+        >;
+      } = await import(fixturePath);
+      const { createCodeSessionFixture } = await import(
+        "../../server/src/features/code-ui/host-session.fixture.js"
+      );
+      const fixture = await http.createCodeUiHttpFixture();
+      let host:
+        | Awaited<ReturnType<typeof createCodeSessionFixture>>
+        | undefined;
+      let session: OriginalSessionView | undefined;
+      try {
+        const { client } = fixture;
+        const installed = await client.request("/api/plugins/install", {
+          builtin: "kenfutwork-local-agents",
+          allowLifecycleScripts: false,
+        });
+        expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+        host = await createCodeSessionFixture(fixture.baseUrl, { client });
+        const { projectId, workspacePath, sessionId } = host;
+        const snapshot = zcodeUiProtocol.conversationSnapshotSchema.parse(
+          await host.snapshot(),
+        );
+        expect(snapshot.meta.agentRef ?? null).toBeNull();
+        const { modelSelection } = snapshot.config;
+        const text = "请用当前显示的引擎检查目录";
+        await connectMenu(fixture);
+        const { submitted } = observeDraftSubmission(fixture, text);
+        const drafts = await import("@zui/v4/composer/composerDraftStore.js");
+        session = await renderOriginalSession(fixture, host, () => {
+          vi.stubGlobal("DOMParser", window.DOMParser);
+          drafts.persistV4ComposerDraft(
+            workspacePath,
+            JSON.stringify([projectId, workspacePath]),
+            sessionId,
+            {
+              text,
+              mode: "build",
+              ...(modelSelection ? { modelSelection } : {}),
+            },
+          );
+        });
+        const { view } = session;
+        const displayed = () =>
+          view
+            .getByTestId("chat-mode-select-trigger")
+            .getAttribute("data-agent-ref");
+        await waitFor(() => {
+          expect(displayed()).toBe("first-party");
+          expect(view.getByTestId("v4-composer-input").textContent).toBe(text);
+          expect(
+            view.getByTestId("v4-composer-send").hasAttribute("disabled"),
+          ).toBe(false);
+        });
+        const saved = await client.request(
+          "/api/instance/settings",
+          {
+            defaultHarnessId: "codex:default",
+            cliDriverPreferences: {
+              codex: {
+                authMode: "native",
+                cliPath: join(workspacePath, "not-installed"),
+              },
+            },
+          },
+          "PATCH",
+        );
+        expect(saved.body.settings.defaultHarnessId).toBe("codex:default");
+        expect(displayed()).toBe("first-party");
+        fireEvent.click(view.getByTestId("v4-composer-send"));
+        await vi.waitFor(
+          () =>
+            expect(submitted.at(-1)).toMatchObject({
+              sessionId,
+              type: "sendText",
+              receipt: { status: "accepted" },
+            }),
+          { timeout: 15_000 },
+        );
+        const record = await fixture.database.persistence.queryOne<{
+          inputs: unknown[];
+        }>(
+          "select state->'inputs' as inputs from public.code_ui_sessions where id=$1",
+          [sessionId],
+        );
+        expect(record?.inputs).toMatchObject([
+          { harnessId: "first-party", intent: { text } },
+        ]);
+      } finally {
+        session?.dispose();
+        session?.releaseDom();
+        await host?.dispose();
+        await fixture.close();
+      }
+    }, 120_000);
+
     it.each([
       ["sendText", "核对目录", false],
       ["sendText", "核对附件", false],
@@ -372,6 +477,8 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
               receipt: { status: "accepted" },
               payload: {
                 text: type === "sendText" ? text : "核对目录",
+                harnessId:
+                  text === "失败后改选" ? "first-party" : selectedAgent,
                 mode: "build",
                 planEnabled: false,
               },

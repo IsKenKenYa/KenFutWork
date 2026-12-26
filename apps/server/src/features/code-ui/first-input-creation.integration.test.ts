@@ -150,6 +150,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
               workspaceId: project.id,
               firstInput: {
                 text,
+                harnessId: "first-party",
                 modelSelection: selection,
                 mode: "build",
                 planEnabled: true,
@@ -179,6 +180,12 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           await readProjectTaskIds(stream, project.id, project.workDir),
         ).toEqual([]);
         expect(model.requests).toHaveLength(0);
+        const changed = await fixture.client.request(
+          "/api/instance/settings",
+          { defaultHarnessId: "codex:default" },
+          "PATCH",
+        );
+        expect(changed.body.settings.defaultHarnessId).toBe("codex:default");
         const concurrent = await Promise.all([
           stream.rpc("sendConversationCommandV4", [request]),
           stream.rpc("sendConversationCommandV4", [request]),
@@ -210,7 +217,10 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           [taskId],
         );
         expect(record?.inputs).toMatchObject([
-          { intent: { text, sourceCommandId: request.envelope.commandId } },
+          {
+            harnessId: "first-party",
+            intent: { text, sourceCommandId: request.envelope.commandId },
+          },
         ]);
         expect(initial.config).toMatchObject({
           mode: "build",

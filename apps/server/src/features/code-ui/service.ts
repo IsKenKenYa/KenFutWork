@@ -2331,7 +2331,7 @@ export class CodeUiService {
     const goal = envelope.type === "sendGoalCommand";
     const prepared = await this.prepareTaskModel(
       user,
-      loaded.root.agent_ref,
+      loaded.root.agent_ref ?? payload.harnessId,
       payload.modelSelection ?? snapshot.config.modelSelection,
       goal,
     );
@@ -4082,7 +4082,7 @@ export class CodeUiService {
     const views = await this.modelViews(user, requestedSelection);
     const selection = requestedSelection ?? views.selection.preferredSelection;
     const harness = resolveHarnessId(
-      undefined,
+      firstInput?.harnessId,
       this.deps.agentRuns.defaultHarnessId,
       views.defaultHarnessId,
     );

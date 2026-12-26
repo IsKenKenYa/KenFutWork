@@ -1502,7 +1502,7 @@ export function SessionPane({
         ? { ...draftConfigRef.current, mode: permission.mode }
         : draftConfigRef.current,
       modelSelectionView,
-      usesAgentModel,
+      selectedAgentRef,
     );
     if (!config) return null;
     const workContext =
@@ -1522,7 +1522,7 @@ export function SessionPane({
     composerDraft.workContext,
     draftConfigRef,
     modelSelectionView,
-    usesAgentModel,
+    selectedAgentRef,
     platform,
     sessionId,
     workspaceKey,
@@ -1534,9 +1534,9 @@ export function SessionPane({
       createComposerSubmissionConfig(
         draftConfig,
         modelSelectionView,
-        usesAgentModel,
+        selectedAgentRef,
       ) !== null,
-    [draftConfig, modelSelectionView, usesAgentModel],
+    [draftConfig, modelSelectionView, selectedAgentRef],
   );
   const codingPlanUpgradeDialog = useOptionalCodingPlanUpgradeDialog();
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);

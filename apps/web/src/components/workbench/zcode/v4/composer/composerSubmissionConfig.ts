@@ -5,6 +5,7 @@ import type { ModelSelectionView } from "@zcode/services";
 import { validateModelSelectionOptions } from "@zcode/provider";
 
 export interface ComposerSubmissionConfig {
+  harnessId?: string;
   modelSelection?: ModelSelection;
   mode: SubmissionMode;
   planEnabled: boolean;
@@ -18,7 +19,7 @@ export function createComposerSubmissionConfig(
     | null
     | undefined,
   view: ModelSelectionView | null,
-  usesAgentModel = false,
+  harnessId?: string,
 ): ComposerSubmissionConfig | null {
   // 只读子会话和未挂载 Composer 的 SessionPane 不提供草稿；这类场景没有可提交配置，
   // 不能因为渲染提交门禁而读取 undefined 并让整个会话区域崩溃。
@@ -41,9 +42,10 @@ export function createComposerSubmissionConfig(
           options: Object.freeze({ reasoningLevel: selection.options!.reasoningLevel! }),
         })
       : undefined;
-  if (!modelSelection && !usesAgentModel) return null;
+  if (!modelSelection && (!harnessId || harnessId === "first-party")) return null;
   // 不读取 Session 或显示别名；复制所有选择叶子，防止 await 后用户切模改变本次请求。
   return Object.freeze({
+    ...(harnessId ? { harnessId } : {}),
     ...(composer.workContext ? { workContext: structuredClone(composer.workContext) } : {}),
     mode: mode.data === "plan" ? "build" : mode.data,
     planEnabled: resolveExecutionState(composer).planEnabled,
