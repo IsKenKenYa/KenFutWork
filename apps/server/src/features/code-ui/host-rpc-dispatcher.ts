@@ -253,7 +253,7 @@ export interface CodeUiHostRpcContext {
     taskId: string,
     type: "task_created" | "task_status_changed",
   ) => Promise<void>;
-  createSessionWithFirstInput: (
+  prepareSessionCreation: (
     user: LocalActor,
     envelope: protocol.CommandEnvelope,
   ) => Promise<{ result: protocol.CommandAck; publish?: () => Promise<void> }>;
@@ -2223,7 +2223,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           );
       }
       if (parsed.envelope.type === "createSession")
-        return ctx.createSessionWithFirstInput(user, parsed.envelope);
+        return ctx.prepareSessionCreation(user, parsed.envelope);
       if (parsed.envelope.sessionId) {
         const historical = await ctx.loadConversation(
           user,

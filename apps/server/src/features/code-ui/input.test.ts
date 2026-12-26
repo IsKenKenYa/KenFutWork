@@ -196,7 +196,7 @@ async function fixture(
         revisionAtDecision: 0,
         result: { type: "createSession", sessionId: input.sessionId },
       });
-      roots.set(input.sessionId, {
+      const created: CodeUiSessionRecord = {
         ...structuredClone(root),
         id: input.sessionId,
         project_id: input.projectId,
@@ -213,7 +213,13 @@ async function fixture(
         active_run_id: null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
-      });
+      };
+      const initial = input.initializeInput?.(created);
+      if (initial) {
+        created.state = initial.state;
+        created.active_run_id = initial.activeRunId;
+      }
+      roots.set(input.sessionId, created);
       creationReceipts.set(key, {
         projectId: input.projectId,
         fingerprint: input.command.fingerprint,

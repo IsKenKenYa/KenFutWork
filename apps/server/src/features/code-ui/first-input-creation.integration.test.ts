@@ -83,6 +83,7 @@ function assertSingleInputTurn(
   snapshot: protocol.ConversationSnapshot,
   text: string,
 ) {
+  expect(snapshot.queue.items).toEqual([]);
   expect(
     snapshot.rows.window.filter((row) => row.kind === "userInput"),
   ).toEqual([expect.objectContaining({ text, origin: "realUser" })]);
@@ -202,6 +203,15 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         });
         const initial = await readTaskSnapshot(fixture, taskId);
         assertSingleInputTurn(initial, text);
+        const record = await fixture.database.persistence.queryOne<{
+          inputs: unknown[];
+        }>(
+          "select state->'inputs' as inputs from public.code_ui_sessions where id=$1",
+          [taskId],
+        );
+        expect(record?.inputs).toMatchObject([
+          { intent: { text, sourceCommandId: request.envelope.commandId } },
+        ]);
         expect(initial.config).toMatchObject({
           mode: "build",
           planEnabled: true,
