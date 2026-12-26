@@ -34,10 +34,16 @@ import {
   Surface,
 } from "@/components/ui";
 
+export type MediaProcessStatus =
+  | "checking"
+  | "available"
+  | "missing"
+  | "failed";
+
 export interface CanvasTimelineEditorProps {
   store: CanvasStoreApi;
   adapter: KenFutCanvasHostAdapter;
-  mediaProcessAvailable: boolean;
+  mediaProcessStatus: MediaProcessStatus;
   onLocateNode: (nodeId: string) => void;
   /** 隐藏态跳过节点订阅与媒体列表遍历，避免拖慢画布主视图编辑。 */
   isActive?: boolean;
@@ -249,7 +255,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
   const {
     store,
     adapter,
-    mediaProcessAvailable,
+    mediaProcessStatus,
     onLocateNode,
     isActive = true,
   } = props;
@@ -342,7 +348,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     [libraryAssets],
   );
   const canTrimAndConcat =
-    mediaProcessAvailable &&
+    mediaProcessStatus === "available" &&
     typeof adapter.mediaProcess?.trimAndConcat === "function";
   const canExport = canTrimAndConcat && videoClips.length > 0 && !exporting;
   const canExportSrt = subtitles.some((item) => item.text.trim().length > 0);
@@ -835,7 +841,11 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
           role="note"
           className="border-b border-border bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground"
         >
-          未启用 FFmpeg · 导出已禁用
+          {mediaProcessStatus === "failed"
+            ? "导出工具检测失败 · 重新打开剪辑再试"
+            : mediaProcessStatus === "checking"
+              ? "正在检测导出工具"
+              : "请检查 FFmpeg 和 FFprobe"}
         </p>
       )}
 

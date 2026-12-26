@@ -1757,7 +1757,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "剪辑" }));
     await waitFor(() => {
-      expect(screen.getByText("未启用 FFmpeg · 导出已禁用")).toBeTruthy();
+      expect(screen.getByText("请检查 FFmpeg 和 FFprobe")).toBeTruthy();
     });
     fireEvent.click(screen.getByRole("button", { name: "将 镜头一 加入轨道" }));
     expect(
@@ -1801,7 +1801,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "剪辑" }));
     await waitFor(() => {
-      expect(screen.queryByText("未启用 FFmpeg · 导出已禁用")).toBeNull();
+      expect(screen.queryByText("请检查 FFmpeg 和 FFprobe")).toBeNull();
     });
 
     // 静态图片现在允许加入 V1 视频轨（默认 3s）

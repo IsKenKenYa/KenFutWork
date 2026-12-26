@@ -66,7 +66,10 @@ import {
 import { CanvasListView } from "./canvas-list-view";
 import { CanvasStoryboardStudio } from "./canvas-storyboard-studio";
 import { CanvasStyleLockPanel } from "./canvas-style-lock";
-import { CanvasTimelineEditor } from "./canvas-timeline-editor";
+import {
+  CanvasTimelineEditor,
+  type MediaProcessStatus,
+} from "./canvas-timeline-editor";
 import {
   type KenFutCanvasHostActions,
   PREVIS3D_NODE_TYPE,
@@ -344,7 +347,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   >(undefined);
   const previsLoadedRef = useRef(false);
   const previsPromiseRef = useRef<Promise<void> | null>(null);
-  const [mediaProcessAvailable, setMediaProcessAvailable] = useState(false);
+  const [mediaProcessStatus, setMediaProcessStatus] =
+    useState<MediaProcessStatus>("checking");
+  const mediaProcessAvailable = mediaProcessStatus === "available";
 
   const registry = useMemo(
     () => registerBuiltinNodes(createNodeRegistry()),
@@ -404,19 +409,20 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     }
   }, [ensurePrevis3D, store]);
 
-  useEffect(() => {
-    let active = true;
-    void fetchMediaProcessCapabilities(accessToken)
-      .then((res) => {
-        if (active) setMediaProcessAvailable(res.available);
-      })
-      .catch(() => {
-        if (active) setMediaProcessAvailable(false);
-      });
-    return () => {
-      active = false;
-    };
+  const checkMediaProcess = useCallback(async () => {
+    setMediaProcessStatus("checking");
+    const result = await fetchMediaProcessCapabilities(accessToken).catch(
+      () => null,
+    );
+    if (accessTokenRef.current !== accessToken) return;
+    setMediaProcessStatus(
+      !result ? "failed" : result.available ? "available" : "missing",
+    );
   }, [accessToken]);
+
+  useEffect(() => {
+    void checkMediaProcess();
+  }, [checkMediaProcess]);
 
   const {
     guardError,
@@ -771,7 +777,16 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         ariaLabel="工作区视图切换"
         size="sm"
         value={viewMode}
-        onValueChange={setViewMode}
+        onValueChange={(mode) => {
+          setViewMode(mode);
+          if (
+            mode === "timeline" &&
+            (mediaProcessStatus === "failed" ||
+              mediaProcessStatus === "missing")
+          ) {
+            void checkMediaProcess();
+          }
+        }}
         options={VIEW_MODE_OPTIONS}
         {...(liquidGlassActive
           ? {}
@@ -1019,7 +1034,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           <CanvasTimelineEditor
             store={store}
             adapter={adapter}
-            mediaProcessAvailable={mediaProcessAvailable}
+            mediaProcessStatus={mediaProcessStatus}
             onLocateNode={handleLocateNode}
             isActive={viewMode === "timeline"}
           />
