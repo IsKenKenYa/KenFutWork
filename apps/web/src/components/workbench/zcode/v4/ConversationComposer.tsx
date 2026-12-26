@@ -74,6 +74,8 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { LexicalChatInputHandle } from "@zui/LexicalChatInput.js";
 import {
   fetchAgentConversations,
+  pickGroupMention,
+  resolveComposerTarget,
   sendGroupChatMessage,
 } from "@zui/lib/agentDirectory.js";
 import {
@@ -90,6 +92,7 @@ import {
   FileDisplayIcon,
   resolveFileDisplayDescriptor,
 } from "@zui/lib/fileDisplay.js";
+import { groupChatRuns } from "@zui/lib/groupChatRuns.js";
 import { isAppleKeyboardPlatform } from "@zui/lib/keyboardShortcuts.js";
 import { resolveChatEnterShortcut } from "@zui/lib/mobileTextInput.js";
 import { appendPromptHistoryEntry } from "@zui/lib/promptHistory.js";
@@ -126,6 +129,8 @@ import {
 } from "@zui/v4/composer/composerAutoFocus.js";
 import { advanceComposerDraftRevision } from "@zui/v4/composer/composerDraftRevision.js";
 import {
+  type ComposerContent,
+  sameComposerContent,
   V4_DRAFT_SCOPE_ROOT,
   type V4ComposerDraft,
 } from "@zui/v4/composer/composerDraftStore.js";
@@ -443,6 +448,7 @@ interface ConversationComposerProps {
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
   /** 当前 Composer 是否能构造完整 Submission；空模型或空 Reasoning 时为 false。 */
   submissionReady?: boolean;
+  groupCanStop?: boolean;
   createSubmissionFromComposer?: () => CapturedSubmission;
   /** 仅供发送埋点冻结模型维度；包含草稿初始化 config 与显式 intent 的合并值。 */
   telemetryDraftConfig?: Partial<SessionConfigState>;
@@ -582,6 +588,7 @@ function ConversationComposerImpl({
   updateComposerContent,
   replaceComposerDraft,
   submissionReady = true,
+  groupCanStop = false,
   createSubmissionFromComposer,
   telemetryDraftConfig,
   contextHeader,
@@ -644,9 +651,19 @@ function ConversationComposerImpl({
   const configPickerScopeKey = `${workspaceKey}\0${draftScopeId}`;
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
-  const [activeGroupChat, setActiveGroupChat] =
-    useState<GroupChatSummary | null>(null);
-  const [selectedMentionRefs, setSelectedMentionRefs] = useState<string[]>([]);
+  const [groupChat, setActiveGroupChat] = useState<GroupChatSummary | null>(
+    null,
+  );
+  const target = resolveComposerTarget(
+    sessionId,
+    groupChat?.id,
+    submissionReady,
+  );
+  const activeGroupChat = target === "group" ? groupChat : null;
+  useEffect(() => {
+    if (activeGroupChat) return groupChatRuns.watch(activeGroupChat.id);
+  }, [activeGroupChat]);
+  const selectedMentionRefs = composerDraft.groupMentions;
   const [groupSendError, setGroupSendError] = useState<string | null>(null);
   const { enabled: localAgentsPluginEnabled, loaded: localAgentsPluginLoaded } =
     useLocalAgentsPluginStatus();
@@ -687,7 +704,6 @@ function ConversationComposerImpl({
   );
   useEffect(() => {
     let cancelled = false;
-    setSelectedMentionRefs([]);
     setGroupSendError(null);
     if (!sessionId) {
       setActiveGroupChat(null);
@@ -808,22 +824,21 @@ function ConversationComposerImpl({
   );
   const handlePickGroupMention = useCallback(
     (member: GroupMember) => {
-      setSelectedMentionRefs((prev) =>
-        prev.includes(member.agentRef) ? prev : [...prev, member.agentRef],
+      const next = pickGroupMention(
+        text,
+        selectedMentionRefs ?? [],
+        member.agentRef,
       );
-      const nextText = text.replace(/@([^\s@]*)$/u, `@${member.displayName} `);
-      inputApiRef.current?.setText(nextText);
-      updateText(nextText);
-      updateComposerContent({ text: nextText });
+      inputApiRef.current?.setText(next.text);
+      updateText(next.text);
+      updateComposerContent({ text: next.text, groupMentions: next.mentions });
       inputApiRef.current?.focus();
     },
-    [text, updateComposerContent, updateText],
+    [selectedMentionRefs, text, updateComposerContent, updateText],
   );
-  const handleRemoveGroupMention = useCallback((agentRef: string) => {
-    setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
-  }, []);
 
   // ── 附件全链路（选择/粘贴/拖拽/画板/预传/门禁）──
+  const allowAttachments = !activeGroupChat;
   const attachmentsApi = useComposerAttachments({
     workspacePath,
     workspaceIdentity,
@@ -835,20 +850,26 @@ function ConversationComposerImpl({
     onRuntimeRestart,
     onRuntimeLifecycle,
     disabled,
-    listenAddToChatEvents: listenAddToChatEvents && !disabled,
+    listenAddToChatEvents:
+      allowAttachments && listenAddToChatEvents && !disabled,
   });
   // 对齐旧版 useChatComposer：窗口级 dragover 会在指针进入 ChatView 前预先点亮
   // 整个聊天区与桌面草稿标题栏；workspace payload 的文案优先于系统附件。
   const { externalFileDragging, workspaceFileDragging } =
     usePromptEditorDragState({
-      enableExternalFileDrop: true,
+      enableExternalFileDrop: allowAttachments,
       enableWorkspaceFileDrop: true,
     });
   const handleConversationDragOver = useCallback(
     (event: DragEvent<HTMLElement>) => {
+      if (!allowAttachments && event.dataTransfer.types.includes("Files")) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "none";
+        return;
+      }
       attachmentsApi.handleDragOverComposer(event);
     },
-    [attachmentsApi.handleDragOverComposer],
+    [allowAttachments, attachmentsApi.handleDragOverComposer],
   );
   const handleConversationDragLeave = useCallback(
     (event: DragEvent<HTMLElement>) => {
@@ -876,9 +897,11 @@ function ConversationComposerImpl({
         });
         return;
       }
-      attachmentsApi.handleDropComposer(event);
+      if (allowAttachments) attachmentsApi.handleDropComposer(event);
+      else if (event.dataTransfer.files.length) event.preventDefault();
     },
     [
+      allowAttachments,
       attachmentsApi.handleDropComposer,
       updateText,
       workspaceIdentity,
@@ -979,11 +1002,9 @@ function ConversationComposerImpl({
   const draftPersistTimerRef = useRef<number | null>(null);
   const suppressDraftPersistRef = useRef(false);
 
-  const snapshotDraftOfEditor = useCallback((): {
-    text: string;
-    editorStateJson?: string;
-  } => {
+  const snapshotDraftOfEditor = useCallback((): ComposerContent => {
     const currentText = textRef.current;
+    const hasText = currentText.trim().length > 0;
     let editorStateJson: string | undefined;
     try {
       const editorState = inputApiRef.current?.getEditorState();
@@ -995,10 +1016,33 @@ function ConversationComposerImpl({
         `[v4-composer] 草稿 editorState 序列化失败: ${String(error)}`,
       );
     }
-    return currentText.trim()
-      ? { text: currentText, ...(editorStateJson ? { editorStateJson } : {}) }
-      : { text: "" };
+    return {
+      text: hasText ? currentText : "",
+      ...(hasText && editorStateJson ? { editorStateJson } : {}),
+      groupMentions: ownerDraftRef.current.draft.groupMentions,
+    };
   }, []);
+
+  const handleRemoveGroupMention = useCallback(
+    (agentRef: string) => {
+      const current = snapshotDraftOfEditor();
+      const remaining = current.groupMentions?.filter(
+        (ref) => ref !== agentRef,
+      );
+      contentRevisionRef.current += 1;
+      advanceComposerDraftRevision(workspacePath, workspaceIdentity);
+      updateComposerContent({
+        ...current,
+        groupMentions: remaining?.length ? remaining : undefined,
+      });
+    },
+    [
+      snapshotDraftOfEditor,
+      updateComposerContent,
+      workspaceIdentity,
+      workspacePath,
+    ],
+  );
 
   const persistDraftNow = useCallback(
     (scopeId: string) => {
@@ -1339,7 +1383,7 @@ function ConversationComposerImpl({
   const modifiedEnterSubmits = shouldEnableModifiedEnterSubmit({
     inputRoutingMode: mode,
   });
-  const canStop = Boolean(snapshot?.control.canStop);
+  const canStop = groupCanStop || Boolean(snapshot?.control.canStop);
   const modifiedEnterReversesDelivery = modifiedEnterSubmits && canStop;
   const hasText = text.trim().length > 0;
   const hasDraftToSubmit =
@@ -1376,7 +1420,8 @@ function ConversationComposerImpl({
     hasDraftToSubmit &&
     routingAllowsSend &&
     attachmentsReady &&
-    submissionReady;
+    target !== null &&
+    !localAgentsDisabledForConversation;
   // 旧 UI 状态机：streaming + 空草稿 → Stop；有草稿 → 发送键（入队）。
   const showStopControl = canStop && !hasDraftToSubmit;
 
@@ -1412,7 +1457,8 @@ function ConversationComposerImpl({
       // __draft__，下次新建任务又恢复。发送开始时冻结真正提交的 scope。
       const submittedDraft = snapshotDraftOfEditor();
       const cleanupRevision = contentRevisionRef.current;
-      const submission = createSubmissionFromComposer?.() ?? null;
+      const submission =
+        target === "single" ? (createSubmissionFromComposer?.() ?? null) : null;
       const taskControl = snapshotRef.current?.taskControl
         ? { ...snapshotRef.current.taskControl }
         : null;
@@ -1429,8 +1475,10 @@ function ConversationComposerImpl({
           !hasPendingConversationSelections &&
           !submittedShareContext) ||
         pendingRef.current ||
-        !submissionReady ||
-        (createSubmissionFromComposer !== undefined && submission === null) ||
+        target === null ||
+        (target === "single" &&
+          createSubmissionFromComposer !== undefined &&
+          submission === null) ||
         attachmentsApi.hasUnreadyAttachments
       ) {
         return;
@@ -1523,18 +1571,17 @@ function ConversationComposerImpl({
       const finalizeSubmittedDraft = () => {
         if (sessionId) {
           if (draftScopeRef.current !== draftScopeId) {
-            updateComposerContent({ text: "" }, submittedDraft);
+            updateComposerContent(
+              { text: "", groupMentions: undefined },
+              submittedDraft,
+            );
             return;
           }
           if (contentRevisionRef.current !== cleanupRevision) {
             const current = snapshotDraftOfEditor();
-            if (
-              current.text !== submittedDraft.text ||
-              current.editorStateJson !== submittedDraft.editorStateJson
-            )
-              return;
+            if (!sameComposerContent(current, submittedDraft)) return;
           }
-          updateComposerContent({ text: "" });
+          updateComposerContent({ text: "", groupMentions: undefined });
         } else {
           if (!draftSubmissionClaimed) return;
           suppressDraftPersistRef.current = false;
@@ -1662,14 +1709,17 @@ function ConversationComposerImpl({
           });
           return;
         }
-        if (activeGroupChat && sessionId === activeGroupChat.id) {
+        if (activeGroupChat) {
           setGroupSendError(null);
-          const groupResult = await sendGroupChatMessage(activeGroupChat.id, {
-            content: promptText,
-            ...(selectedMentionRefs.length > 0
-              ? { mentions: selectedMentionRefs }
-              : {}),
-          });
+          const groupResult = await groupChatRuns.track(
+            activeGroupChat.id,
+            sendGroupChatMessage(activeGroupChat.id, {
+              content: promptText,
+              ...(submittedDraft.groupMentions?.length
+                ? { mentions: submittedDraft.groupMentions }
+                : {}),
+            }),
+          );
           if (!groupResult.ok) {
             rollbackPromptHistory();
             restoreSubmittedDraft();
@@ -1687,7 +1737,6 @@ function ConversationComposerImpl({
             return;
           }
           setHeldQueueConfirmation(null);
-          setSelectedMentionRefs([]);
           finalizeSubmittedDraft();
           sendAction.complete({
             resultSource: "authority_ack",
@@ -1791,7 +1840,6 @@ function ConversationComposerImpl({
       activeGroupChat,
       localAgentsDisabledForConversation,
       selectedAgentRef,
-      selectedMentionRefs,
       attachmentsApi,
       conversationSelectionReferences,
       conversationTelemetry,
@@ -1799,7 +1847,7 @@ function ConversationComposerImpl({
       draftScopeId,
       createSubmissionFromComposer,
       executionMode,
-      submissionReady,
+      target,
       getCodeCommentContexts,
       telemetryDraftConfig,
       modelSelectionView,
@@ -2780,13 +2828,15 @@ function ConversationComposerImpl({
       )}
     >
       {/* 旧 ChatViewComposer 同款隐藏 file input（web/无 native picker 平台回退）。 */}
-      <input
-        ref={attachmentsApi.attachmentInputRef}
-        type="file"
-        multiple={true}
-        className="hidden"
-        onChange={attachmentsApi.handleAttachmentInputChange}
-      />
+      {allowAttachments ? (
+        <input
+          ref={attachmentsApi.attachmentInputRef}
+          type="file"
+          multiple={true}
+          className="hidden"
+          onChange={attachmentsApi.handleAttachmentInputChange}
+        />
+      ) : null}
       {visibleError ? (
         // 仅展示附件错误会漏掉会话级 lastError，任务失败后也应在输入框上方显示原因。
         // 这里复用旧 ChatErrorBanner 壳，只接收 SessionPane 已归一化后的当前错误。
@@ -2843,7 +2893,7 @@ function ConversationComposerImpl({
             <GroupMentionPicker
               members={activeGroupChat.groupMembers}
               query={groupMentionQuery}
-              selectedRefs={selectedMentionRefs}
+              selectedRefs={selectedMentionRefs ?? []}
               onPick={handlePickGroupMention}
               onRemove={handleRemoveGroupMention}
             />
@@ -2869,7 +2919,7 @@ function ConversationComposerImpl({
             localAgentsDisabledForConversation ||
             !routingAllowsSend ||
             !attachmentsReady ||
-            !submissionReady
+            target === null
           }
           allowSubmitWhenEmpty={
             // 发送按钮已把代码评论视为可发送上下文，但这里曾漏掉同一状态，
@@ -2890,7 +2940,7 @@ function ConversationComposerImpl({
           // 仍由 MentionPlugin 保留兼容触发，但不在 + 菜单重复展示。
           showMentionButton={true}
           topContent={topContentNode}
-          attachmentAction={attachmentAction}
+          attachmentAction={allowAttachments ? attachmentAction : undefined}
           inputTestId={TID_V4_COMPOSER_INPUT}
           inputApiRef={inputApiRef}
           promptHistory={promptHistory}
@@ -2908,9 +2958,11 @@ function ConversationComposerImpl({
           onFocus={handleEditorFocus}
           onSubmit={handleEditorSubmit}
           onWhiteboardMentionSelected={
-            attachmentsApi.handleWhiteboardMentionSelected
+            allowAttachments
+              ? attachmentsApi.handleWhiteboardMentionSelected
+              : undefined
           }
-          onPaste={attachmentsApi.handlePaste}
+          onPaste={allowAttachments ? attachmentsApi.handlePaste : undefined}
         />
         {attachmentsApi.attachmentError ? (
           <p className="flex items-start gap-2 p-3 text-ui-base text-warning">

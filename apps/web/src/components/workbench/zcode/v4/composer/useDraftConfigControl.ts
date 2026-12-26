@@ -30,8 +30,10 @@ import { parseModelPickerValue } from "@zui/lib/zcodeSessionProjection.js";
 import { initializeNewTaskDraft } from "@zui/v4/composer/newTaskDraft.js";
 import {
   clearV4ComposerDraft,
+  type ComposerContent,
   persistV4ComposerDraft,
   readV4ComposerDraft,
+  sameComposerContent,
   V4_DRAFT_SCOPE_ROOT,
   type V4ComposerDraft,
 } from "@zui/v4/composer/composerDraftStore.js";
@@ -75,10 +77,6 @@ function shouldHydrateWorkspaceCatalog(params: {
   return params.slashCommands.length === 0 || !hasModePresentation;
 }
 
-type ComposerContent = Pick<
-  V4ComposerDraft,
-  "text" | "editorStateJson" | "mention"
->;
 export type UpdateComposerContent = (
   content: ComposerContent,
   submitted?: ComposerContent,
@@ -307,10 +305,7 @@ export function useDraftConfigControl(params: {
           workspaceIdentity,
           scopeId,
         );
-        if (
-          saved?.text === submitted.text &&
-          saved.editorStateJson === submitted.editorStateJson
-        )
+        if (saved && sameComposerContent(saved, submitted))
           persistV4ComposerDraft(
             workspacePath,
             workspaceIdentity,

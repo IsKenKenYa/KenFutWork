@@ -55,8 +55,10 @@ import {
   useBaseWorkspaceServices,
   useWorkspaceServicesResolution,
 } from "@zui/hooks/useWorkspaceServices.js";
+import { notifyGroupChatsChanged } from "@zui/host/localAgentsPluginState.js";
 import { subscribeSessionBranchSwitched } from "@zui/host/sessionBranchTree.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { updateConversationAgent } from "@zui/lib/agentDirectory.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@zui/lib/assistantPreviewCards.js";
 import { isProviderNotReadyError } from "@zui/lib/chatPrepareError.js";
 import { buildChatSessionScrollMemoryKey } from "@zui/lib/chatSessionScrollMemory.js";
@@ -78,6 +80,7 @@ import {
   resolveConversationSharePublishErrorMessageId,
   sanitizeConversationShareWarnings,
 } from "@zui/lib/conversationShareError.js";
+import { groupChatRuns } from "@zui/lib/groupChatRuns.js";
 import { resolveProviderLabel } from "@zui/lib/registryProviderView.js";
 import {
   buildSelectionSideChatKey,
@@ -140,8 +143,6 @@ import { useZCodeStoreWithDefault } from "@zui/store/StoreProvider.js";
 import { useOptionalTabStore } from "@zui/store/TabStoreProvider.js";
 import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import type { GroupedDraftTaskState } from "@zui/store/zcodeSessionStoreTypes.js";
-import { notifyGroupChatsChanged } from "@zui/host/localAgentsPluginState.js";
-import { updateConversationAgent } from "@zui/lib/agentDirectory.js";
 import {
   type AssistantPreviewPptxAutoOpenTarget,
   advanceAssistantPreviewPptxAutoOpenGate,
@@ -4212,9 +4213,21 @@ export function SessionPane({
     [dispatchSlashCommand, sessionId],
   );
 
+  const groupCanStop = useSyncExternalStore(
+    groupChatRuns.subscribe,
+    () => Boolean(sessionId && groupChatRuns.isRunning(sessionId)),
+    () => false,
+  );
+
   // 误停排障需要区分按钮与 Esc；普通 info 在生产禁用，必须走生命周期日志。
   const handleStop = useCallback(
     (source: "button" | "escape") => {
+      if (sessionId && groupChatRuns.isRunning(sessionId)) {
+        void groupChatRuns.stop(sessionId).catch(() => {
+          toast("群聊未停止，请重试");
+        });
+        return;
+      }
       const current = snapshotRef.current;
       if (!sessionId || !current?.control.canStop) {
         logger.lifecycle.info("[v4-pane] stop 命令被跳过（无可停执行）", {
@@ -4285,7 +4298,7 @@ export function SessionPane({
   // 「stop 等危险操作永远作用于明确的 pane，快捷键走 focused pane」。
   useEffect(() => {
     if (!focused || readOnly) return;
-    if (!sessionId || !snapshot?.control.canStop) return;
+    if (!sessionId || (!groupCanStop && !snapshot?.control.canStop)) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (shouldIgnoreEscapeForStopGeneration(event)) return;
@@ -4294,7 +4307,14 @@ export function SessionPane({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [focused, handleStop, readOnly, sessionId, snapshot?.control.canStop]);
+  }, [
+    focused,
+    groupCanStop,
+    handleStop,
+    readOnly,
+    sessionId,
+    snapshot?.control.canStop,
+  ]);
 
   // handleStop 带 source 参数（button / escape 两个调用点），但 ConversationComposer 是 memo：
   // 直接写 onStop={() => handleStop("button")} 每次 render 都换引用，memo 白做，而 composer
@@ -5153,6 +5173,7 @@ export function SessionPane({
       composerDraft={composerDraft}
       replaceComposerDraft={replaceComposerDraft}
       submissionReady={composerSubmissionReady}
+      groupCanStop={groupCanStop}
       updateComposerContent={updateComposerContent}
       createSubmissionFromComposer={createSubmissionFromComposer}
       contextHeader={

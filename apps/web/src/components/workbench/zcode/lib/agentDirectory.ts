@@ -229,6 +229,27 @@ export async function sendGroupChatMessage(
   };
 }
 
+export function resolveComposerTarget(
+  sessionId: string | null | undefined,
+  groupId: string | undefined,
+  modelReady: boolean,
+) {
+  if (sessionId && sessionId === groupId) return "group";
+  return modelReady ? "single" : null;
+}
+
+/** 选中的成员只保存在标签里，手写的其他提及继续随正文发送。 */
+export function pickGroupMention(
+  text: string,
+  selected: readonly string[],
+  agentRef: string,
+) {
+  return {
+    text: text.replace(/(?<!\S)@[^\s@]*$/u, ""),
+    mentions: [...new Set([...selected, agentRef])],
+  };
+}
+
 /** 按 `@` 后缀筛选群聊成员候选。 */
 export function filterMentionCandidates(
   members: readonly GroupMember[],
