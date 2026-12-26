@@ -1423,9 +1423,10 @@ export class CodeHttpChannelClient implements IChannelClient {
       connectionId === this.connectionId
     ) {
       // 新建空会话的回执确认了初始状态。重复回执或较早到达的订阅更新不能覆盖已有目标。
-      const ack = commandAckSchema.parse(response.result);
+      const ack = commandAckSchema.safeParse(response.result).data;
       if (
-        ack.status === "accepted" &&
+        ack?.status === "accepted" &&
+        ack.commandId === values[0].envelope.commandId &&
         ack.result?.type === "createSession" &&
         !this.goalStates.has(ack.result.sessionId)
       )
