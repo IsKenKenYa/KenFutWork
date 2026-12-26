@@ -221,7 +221,7 @@ async function canonicalStoredScope(
   if (rootDirectory !== scope.rootDirectory)
     throw new ExecutionScopeError(
       "scope_changed",
-      "Task 固定主目录的真实路径已改变，请重新处理目录授权。",
+      "任务主目录已更改，请重新关联目录。",
       409,
     );
   // 预览只核对本次访问经过的目录。执行和权限变更仍核对全部授权。
@@ -233,7 +233,7 @@ async function canonicalStoredScope(
     if (actual !== directory.path)
       throw new ExecutionScopeError(
         "scope_changed",
-        "附加目录的真实路径已改变，请显式更新目录授权。",
+        "附加目录已更改，请重新选择目录。",
         409,
       );
     // 缺失引用可移除；不存在的只读根仍保留其路径限制，不借父目录扩权。
@@ -299,7 +299,7 @@ function intersect(
   if (current.rootDirectory !== ceiling.rootDirectory)
     throw new ExecutionScopeError(
       "scope_changed",
-      "Task 主目录发生变化，请重新打开任务。",
+      "任务主目录已更改，请重新打开任务。",
       409,
     );
   const paths = new Set(
@@ -482,7 +482,7 @@ class ScopeHandle implements ExecutionScopeHandle {
     if (!access)
       throw new ExecutionScopeError(
         "path_denied",
-        "路径不属于 Task 的授权目录。",
+        "文件不在授权目录内，请检查路径。",
       );
     if (operation === "write" && access !== "read-write")
       throw new ExecutionScopeError(
@@ -515,7 +515,7 @@ async function requireStored(
   ) {
     throw new ExecutionScopeError(
       "task_not_found",
-      "Code Task 不属于当前工作区或已经删除。",
+      "找不到这个任务，请刷新任务列表。",
       404,
     );
   }
@@ -550,13 +550,13 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
     if (preset !== "code" && preset !== "design")
       throw new ExecutionScopeError(
         "invalid_scope",
-        "Task工作模式缺少可信绑定。",
+        "无法确认工作方式，请重新打开任务。",
         409,
       );
     if (!Number.isSafeInteger(branchGeneration) || branchGeneration < 1)
       throw new ExecutionScopeError(
         "invalid_scope",
-        "Task 分支代际无效，禁止执行。",
+        "无法确认当前分支，请重新打开会话。",
         409,
       );
     if (
@@ -568,7 +568,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
     )
       throw new ExecutionScopeError(
         "scope_unavailable",
-        "Task 恢复代际不匹配或不处于恢复屏障内。",
+        "文件恢复状态已更改，请刷新会话。",
         409,
       );
     const load = async (path?: string) => {
@@ -580,13 +580,13 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       if (stored.preset !== preset)
         throw new ExecutionScopeError(
           "scope_changed",
-          "Task工作模式已改变，旧执行句柄已失效。",
+          "工作方式已更改，请重新打开任务。",
           409,
         );
       if (stored.branchGeneration !== branchGeneration)
         throw new ExecutionScopeError(
           "branch_changed",
-          "Task 分支已经改变，旧执行句柄已失效。",
+          "会话分支已更改，请重新打开会话。",
           409,
         );
       if (purpose === "preview")
@@ -694,14 +694,14 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       )
         throw new ExecutionScopeError(
           "scope_conflict",
-          "这条输入的Task授权已改变，请重新提交。",
+          "任务权限已更改，请确认后重新发送。",
           409,
         );
       if (stored.preset === "design") {
         if (!options.repository.isProjectOpen)
           throw new ExecutionScopeError(
             "revoker_unavailable",
-            "项目授权检查器不可用，不能修改Task。",
+            "无法检查项目权限，请重启服务后重试。",
             503,
           );
         if (!(await options.repository.isProjectOpen(previous)))
@@ -718,7 +718,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       )
         throw new ExecutionScopeError(
           "scope_changed",
-          "Task 固定主目录的真实路径已改变，不能隐式重绑。",
+          "任务主目录已更改，请重新关联目录。",
           409,
         );
       const candidate = {
@@ -743,7 +743,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       ) {
         throw new ExecutionScopeError(
           "revoker_unavailable",
-          "执行资源撤销器不可用，不能修改 Task 授权。",
+          "无法更新任务权限，请重启服务后重试。",
           503,
         );
       }
@@ -763,7 +763,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       if (!pending)
         throw new ExecutionScopeError(
           "scope_conflict",
-          "Task 授权已被另一请求修改，请重新获取。",
+          "任务权限已更改，请刷新会话后重试。",
           409,
         );
       const grantsFullAccess =
@@ -794,7 +794,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
         if (!(await options.repository.finishUpdate(pending.scope, "ready")))
           throw new ExecutionScopeError(
             "scope_conflict",
-            "撤销完成后 Task 已删除或授权代际改变。",
+            "任务已删除或权限已更改，请刷新任务列表。",
             409,
           );
       } catch (error) {

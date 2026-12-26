@@ -605,7 +605,7 @@ it("Task filesystem revocation waits for the current operation to finish and blo
     expect(settled).toBe(false);
     await expect(
       backend.writeFile({ path: "new.txt", content: "unsafe" }),
-    ).rejects.toThrow(/撤销/);
+    ).rejects.toThrow("正在结束上一次文件操作，请稍后重试。");
   } finally {
     gated = false;
     release.resolve();
@@ -613,6 +613,9 @@ it("Task filesystem revocation waits for the current operation to finish and blo
   }
   expect(await reading).toBe("aborted");
   expect(settled).toBe(true);
+  await expect(readFile(join(rootDirectory, "new.txt"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
   expect((await backend.readPage({ path: "pending.txt" })).content).toBe(
     "safe\n",
   );

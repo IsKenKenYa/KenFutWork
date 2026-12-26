@@ -317,7 +317,11 @@ it("撤销器未装配时拒绝授权变更，原Task授权不被静默替换", 
   await withTaskScope(async ({ scopes, taskId }) => {
     await expect(
       scopes.updateTask(actor, taskId, { sandboxMode: "read-only" }),
-    ).rejects.toMatchObject({ code: "revoker_unavailable", statusCode: 503 });
+    ).rejects.toMatchObject({
+      code: "revoker_unavailable",
+      statusCode: 503,
+      message: "无法更新任务权限，请重启服务后重试。",
+    });
     expect((await scopes.openTask(actor, taskId)).describe().sandboxMode).toBe(
       "workspace-write",
     );
@@ -333,6 +337,7 @@ it("另一个实例的身份不能打开已知Task或变更其目录授权", asy
     await expect(scopes.openTask(foreign, taskId)).rejects.toMatchObject({
       code: "task_not_found",
       statusCode: 404,
+      message: "找不到这个任务，请刷新任务列表。",
     });
     await expect(
       scopes.updateTask(foreign, taskId, { sandboxMode: "read-only" }),
@@ -362,6 +367,7 @@ it("分支重绕后旧主/子句柄均不可写，新句柄才可在同一目录
     changeBranch();
     await expect(main.resolvePath("late.txt", "write")).rejects.toMatchObject({
       code: "branch_changed",
+      message: "会话分支已更改，请重新打开会话。",
     });
     await expect(worker.resolvePath("late.txt", "write")).rejects.toMatchObject(
       { code: "branch_changed" },
@@ -404,7 +410,10 @@ it("恢复期间普通Run打不开工作域，私有恢复句柄仅在精确代�
     );
     await expect(
       scopes.openRestoringTask(actor, identity.taskId, 1),
-    ).rejects.toMatchObject({ code: "scope_unavailable" });
+    ).rejects.toMatchObject({
+      code: "scope_unavailable",
+      message: "文件恢复状态已更改，请刷新会话。",
+    });
     const restoring = await scopes.openRestoringTask(actor, identity.taskId, 2);
     expect(await restoring.resolvePath("restored.txt", "write")).toBe(
       join(root, "restored.txt"),
@@ -453,6 +462,7 @@ it("固定目录被symlink替换时新句柄不得静默跟随到未授权位置
       await symlink(extra, root);
       await expect(scopes.openTask(actor, taskId)).rejects.toMatchObject({
         code: "scope_changed",
+        message: "任务主目录已更改，请重新关联目录。",
       });
     } finally {
       await rm(root, { force: true });
@@ -474,7 +484,10 @@ it("Design可信preset来自持久Task，derive保留且既有句柄拒绝模式
       changePreset();
       await expect(
         handle.resolvePath("late.txt", "read"),
-      ).rejects.toMatchObject({ code: "scope_changed" });
+      ).rejects.toMatchObject({
+        code: "scope_changed",
+        message: "工作方式已更改，请重新打开任务。",
+      });
     },
     "workspace-write",
     "design",

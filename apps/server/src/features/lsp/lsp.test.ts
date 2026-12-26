@@ -822,7 +822,7 @@ it("越界路径与符号链接逃逸在启动进程前被 Task 作用域拒绝"
         character: 1,
       });
       expect(outside.isError).toBe(true);
-      expect(textOf(outside)).toContain("不属于 Task 的授权目录");
+      expect(textOf(outside)).toContain("文件不在授权目录内，请检查路径。");
       const symlinkEscape = await runLsp(tool, handle, {
         action: "definition",
         file_path: "escape/private.kfw",
@@ -830,7 +830,9 @@ it("越界路径与符号链接逃逸在启动进程前被 Task 作用域拒绝"
         character: 1,
       });
       expect(symlinkEscape.isError).toBe(true);
-      expect(textOf(symlinkEscape)).toContain("不属于 Task 的授权目录");
+      expect(textOf(symlinkEscape)).toContain(
+        "文件不在授权目录内，请检查路径。",
+      );
       expect(existsSync(pidFile)).toBe(false);
     } finally {
       await kernel.dispose();
