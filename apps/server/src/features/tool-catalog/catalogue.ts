@@ -6,6 +6,7 @@ import type {
   AgentRunExtensionContext,
 } from "../../agent/run-extension.js";
 import type { ToolDefinition } from "../../kernel/types.js";
+import { modelToolName } from "../../utils/tool-name.js";
 import { executionScopePromptSection } from "../execution/prompt.js";
 import { withToolScope } from "../execution/scope-service.js";
 import type { CodeApprovalMode } from "../permissions/approval-types.js";
@@ -36,14 +37,15 @@ function readOnly(context: AgentRunExtensionContext): boolean {
 }
 function score(definition: ToolDefinition, query: string): number {
   const name = definition.name.toLowerCase();
+  const modelName = modelToolName(definition.name).toLowerCase();
   const terms = query.toLowerCase().split(/\s+/u);
   // 固定排序权重是检索算法，不是执行次数、超时或容量限额。
   return terms.reduce(
     (total, term) =>
       total +
-      (name === term
+      (name === term || modelName === term
         ? 10
-        : name.includes(term)
+        : name.includes(term) || modelName.includes(term)
           ? 5
           : definition.description.toLowerCase().includes(term)
             ? 1
@@ -167,7 +169,7 @@ export function catalogue(
         activation.names.add(definition.name);
     return {
       tools: selected.map(({ definition }) => ({
-        name: definition.name,
+        name: modelToolName(definition.name),
         description: definition.description,
         parameters: definition.parameters,
         access: definition.access ?? "unknown",

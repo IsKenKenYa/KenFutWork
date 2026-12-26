@@ -1,4 +1,5 @@
 import type OpenAI from "openai";
+import { modelToolName } from "../../utils/tool-name.js";
 import { mergeInvocationParameters } from "../request-options.js";
 import type { InstanceCredentials } from "../types.js";
 import {
@@ -61,7 +62,7 @@ function input(request: LlmRequest): OpenAI.Responses.ResponseInput {
           result.push({
             type: "function_call",
             call_id: part.id,
-            name: part.name,
+            name: modelToolName(part.name),
             arguments: part.rawArguments ?? JSON.stringify(part.arguments),
           });
       }
@@ -98,6 +99,7 @@ export function createOpenAiResponsesClient(
       const sdk = await ensureSdk();
       const options = bodyFor(request, extraBody);
       const streaming = request.streaming ?? true;
+      const output = new Output();
       const body = mergeInvocationParameters(
         {
           model,
@@ -106,10 +108,7 @@ export function createOpenAiResponsesClient(
           input: input(request),
           ...(request.tools?.length || request.dynamicTools?.length
             ? {
-                tools: [
-                  ...(request.tools ?? []),
-                  ...(request.dynamicTools ?? []),
-                ].map((tool) => ({
+                tools: output.toolDefinitions(request).map((tool) => ({
                   type: "function",
                   ...tool,
                   strict: false,
@@ -124,7 +123,6 @@ export function createOpenAiResponsesClient(
         options,
       ) as OpenAI.Responses.ResponseCreateParams;
       const transport = request.signal ? { signal: request.signal } : {};
-      const output = new Output();
       const rawEvents: unknown[] | undefined =
         request.captureFullState && streaming ? [] : undefined;
       let rawResponse: unknown;

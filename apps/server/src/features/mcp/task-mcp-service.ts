@@ -4,6 +4,7 @@ import type { CodeExecutionScope } from "@kenfutwork/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { ToolExecutionContext, ToolRegistry } from "../../kernel/types.js";
+import { shortToolName } from "../../utils/tool-name.js";
 import type { ComputerUseMcpConnection } from "../computer-use/mcp-backend.js";
 import { losesExecutionRights } from "../process-sandbox/scope-change.js";
 import type { ProcessSandbox } from "../process-sandbox/types.js";
@@ -327,7 +328,7 @@ export function createTaskMcpService(deps: {
       .digest("hex")
       .slice(0, 12)}`;
     for (const metadata of tools) {
-      const alias = `${metadata.name.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 24)}_${createHash("sha256").update(metadata.name).digest("hex").slice(0, 8)}`;
+      const alias = shortToolName(metadata.name, 24);
       const tool = createMcpToolDefinition(
         namespace,
         {

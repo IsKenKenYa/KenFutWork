@@ -11,7 +11,10 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { providerToolResult } from "../../agent/engine/provider-events.js";
+import { createAgentProviderTools } from "../../agent/provider-tools.js";
+import { Output } from "../../providers/llm/common.js";
 import { png } from "../../providers/llm/test-http.js";
+import { catalogue } from "../tool-catalog/catalogue.js";
 import { createMcpIntegrationFixture } from "./mcp-integration.fixture.js";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -139,6 +142,60 @@ async function httpServer(tools: Tool[], resources = false) {
 describe.skipIf(process.env.KENFUTWORK_MCP_LIFECYCLE !== "1")(
   "MCP Apps 工具可见范围 integration",
   () => {
+    it("模型分段返回短名时，按原名授权并调用对应的 MCP 工具", async () => {
+      const prefix = "find_".repeat(11);
+      const names = ["read.file", "read_file", `${prefix}a`, `${prefix}b`];
+      const remote = await httpServer(names.map((name) => tool(name)));
+      const f = await fixture();
+      await f.service.create({
+        name: "visibility",
+        kind: "http",
+        url: remote.url,
+        args: [],
+        env: {},
+        headers: {},
+        enabled: true,
+      });
+      const provider = createAgentProviderTools(f.registry, f.resolution(), {
+        ...f.context,
+        frozenContributions: f.registry.captureContributions("code"),
+      });
+      const output = new Output("openai-compatible");
+      const search = catalogue(
+        {
+          registry: f.registry,
+          resolution: f.resolution(),
+          execution: f.context,
+        },
+        { generation: f.handle.describe().generation, names: new Set() },
+        async () => 4,
+      );
+      const definitions = output.toolDefinitions({
+        systemPrompt: "",
+        messages: [],
+        dynamicTools: provider.catalog,
+      });
+      expect(new Set(definitions.map((entry) => entry.name)).size).toBe(4);
+      for (const [index, { name, description }] of definitions.entries()) {
+        expect(name).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+        for (const query of [name, `mcp__visibility__${description}`]) {
+          const found = await search.discover({ query });
+          expect(found.tools[0]?.name).toBe(name);
+        }
+        if (description === "read_file")
+          expect(name).toBe("mcp__visibility__read_file");
+        output.tool(index, randomUUID(), name.slice(0, 6));
+        output.tool(index, "", name.slice(6), "{}");
+        const event = output.finishTool(index);
+        if (event?.type !== "tool_call_done") throw new Error("工具调用未完成");
+        const call = event.toolCall;
+        expect(call.name).toBe(`mcp__visibility__${description}`);
+        await provider.execute(call.name, call.arguments, call.id);
+        expect(remote.calls.at(-1)).toBe(description);
+      }
+      expect(remote.calls.sort()).toEqual(names.sort());
+    });
+
     it("HTTP实例工具目录排除界面专用工具，直接调用同样拒绝且没有远端副作用", async () => {
       const remote = await httpServer(toolList());
       const f = await fixture();

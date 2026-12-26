@@ -1,4 +1,5 @@
 import type OpenAI from "openai";
+import { modelToolName } from "../../utils/tool-name.js";
 import { mergeInvocationParameters } from "../request-options.js";
 import type { InstanceCredentials } from "../types.js";
 import {
@@ -54,7 +55,7 @@ function message(message: LlmMessage): OpenAI.Chat.ChatCompletionMessageParam {
               type: "function" as const,
               id: part.id,
               function: {
-                name: part.name,
+                name: modelToolName(part.name),
                 arguments: part.rawArguments ?? JSON.stringify(part.arguments),
               },
             },
@@ -123,6 +124,7 @@ export function createOpenAiChatClient(
       const sdk = await ensureSdk();
       const options = bodyFor(request, extraBody);
       const streaming = request.streaming ?? true;
+      const output = new Output("openai-compatible");
       const body = mergeInvocationParameters(
         {
           model,
@@ -135,10 +137,7 @@ export function createOpenAiChatClient(
           ],
           ...(request.tools?.length || request.dynamicTools?.length
             ? {
-                tools: [
-                  ...(request.tools ?? []),
-                  ...(request.dynamicTools ?? []),
-                ].map((tool) => ({
+                tools: output.toolDefinitions(request).map((tool) => ({
                   type: "function",
                   function: tool,
                 })),
@@ -156,7 +155,6 @@ export function createOpenAiChatClient(
           ? { headers: { "x-session-affinity": request.cacheKey } }
           : {}),
       };
-      const output = new Output("openai-compatible");
       const rawEvents: unknown[] | undefined =
         request.captureFullState && streaming ? [] : undefined;
       let rawResponse: unknown;
