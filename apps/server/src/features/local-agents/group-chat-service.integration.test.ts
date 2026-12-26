@@ -213,6 +213,16 @@ describe.skipIf(process.env.RUN_LOCAL_AGENTS_INTEGRATION !== "1")(
           { content: "请汇总分工方案", sendId: "send-002" },
         );
         expect(adminRoute.targets).toEqual(["deepseek:default"]);
+        const quoted = await serviceA.recordAndResolveGroupMessage(
+          actor,
+          group.id,
+          {
+            content: "请检查下面的引用\n\n请 @OpenCode 复核接口",
+            mentions: [],
+            sendId: "send-003",
+          },
+        );
+        expect(quoted.targets).toEqual(["deepseek:default"]);
 
         // 6) 删除群聊遵守墓碑约束并清理团队与幂等回执。
         const deleted = await serviceA.deleteGroupChat(actor, group.id);

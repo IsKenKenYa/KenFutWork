@@ -3868,7 +3868,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     }),
     summary: "向群聊发送消息并触发管理员或被 @ 成员",
     description:
-      "支持结构化 mentions 或正文 @成员名 直接唤起目标成员；未指定时默认交给群聊管理员 Agent 处理。sendId 提供幂等去重，同键参数冲突返回 409。",
+      "提供 mentions 时只派发给列表中的成员，空列表交给群聊管理员。省略 mentions 时从正文识别 @成员名，未提及成员时交给管理员。sendId 用于去重，同键参数冲突返回 409。",
   },
   {
     method: "post",

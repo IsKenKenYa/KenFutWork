@@ -29,7 +29,7 @@ afterEach(async () => {
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原会话群聊入口 integration",
   () => {
-    it("群聊列表尚未返回时，恢复的草稿仍发给指定成员", async () => {
+    it("群聊列表尚未返回时，恢复的草稿仍发给点选和手写的成员", async () => {
       const http: {
         createCodeUiHttpFixture(): Promise<MenuFixture>;
       } = await import(fixturePath);
@@ -60,6 +60,8 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           ).config;
         if (!modelSelection) throw new Error("缺少已选择的对话模型");
         const member = "custom-acp:review";
+        const writer = "custom-acp:writer";
+        const message = "请 @复核 和 @编写 核对目录";
         const created = await client.request("/api/group-chats", {
           projectId,
           title: "检查收件人",
@@ -74,6 +76,12 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
             {
               agentRef: member,
               displayName: "复核",
+              iconKind: "acp",
+              role: "member",
+            },
+            {
+              agentRef: writer,
+              displayName: "编写",
               iconKind: "acp",
               role: "member",
             },
@@ -115,7 +123,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
               JSON.stringify([projectId, workspacePath]),
               group.id,
               {
-                text: "核对目录",
+                text: message,
                 groupMentions: [member],
                 mode: "build",
                 modelSelection,
@@ -126,7 +134,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         const { view } = session;
         const send = await waitFor(() => {
           expect(view.getByTestId("v4-composer-input").textContent).toBe(
-            "核对目录",
+            message,
           );
           const button = view.getByTestId("v4-composer-send");
           expect(button.hasAttribute("disabled")).toBe(false);
@@ -134,7 +142,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         });
         fireEvent.click(send);
         await vi.waitFor(() => expect(submissions).toHaveLength(1));
-        expect(submissions[0]).toMatchObject({ targets: [member] });
+        expect(submissions[0]).toMatchObject({ targets: [member, writer] });
       } finally {
         release();
         session?.dispose();

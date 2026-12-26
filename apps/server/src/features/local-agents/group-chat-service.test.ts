@@ -1,3 +1,4 @@
+import { extractMemberMentionsFromText } from "@kenfutwork/shared";
 import { describe, expect, it } from "vitest";
 import { createCodeUiConversation } from "../code-ui/conversation.js";
 import type { CodeUiSessionRecord } from "../code-ui/repository.js";
@@ -5,7 +6,6 @@ import { codeUiTaskMeta } from "../code-ui/task-index.js";
 import {
   buildInitialGroupChatState,
   createGroupChatService,
-  extractMemberMentionsFromText,
   GroupChatError,
   resolveMentionedTargets,
 } from "./group-chat-service.js";

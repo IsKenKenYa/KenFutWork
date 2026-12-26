@@ -5,7 +5,10 @@ import type {
   GroupChatUpdateRequest,
   GroupMember,
 } from "@kenfutwork/shared";
-import { groupMemberSchema } from "@kenfutwork/shared";
+import {
+  extractMemberMentionsFromText,
+  groupMemberSchema,
+} from "@kenfutwork/shared";
 import { DEFAULT_SANDBOX_ROOT } from "../../agent/sandbox-dir.js";
 import {
   type CodeUiConversationState,
@@ -161,36 +164,6 @@ export function resolveMentionedTargets(input: {
     }
   }
   return unique.length > 0 ? unique : [input.adminAgentRef];
-}
-
-/** 从文本中解析 `@<名称或agentRef>`，仅匹配当前群聊已知成员。 */
-export function extractMemberMentionsFromText(
-  text: string,
-  members: readonly GroupMember[],
-): string[] {
-  if (!text.includes("@")) return [];
-  const names = members
-    .flatMap(({ agentRef, displayName }) => [
-      { name: agentRef, agentRef },
-      { name: displayName, agentRef },
-    ])
-    .sort((a, b) => b.name.length - a.name.length);
-  const hits = new Set<string>();
-  // 中文和标点后可直接提及成员，排除邮箱，较长的完整名称优先。
-  for (const match of text.matchAll(/(?<![a-zA-Z0-9._%+-])@/gu)) {
-    const start = match.index + 1;
-    const member = names.find(
-      ({ name }) =>
-        text.startsWith(name, start) &&
-        /^(?:$|[\s，。！？、；：,!?;:]|\p{Ps}|\p{Pe}|\.(?!\w))/u.test(
-          text.slice(start + name.length),
-        ),
-    );
-    if (member) hits.add(member.agentRef);
-  }
-  return members
-    .map((member) => member.agentRef)
-    .filter((ref) => hits.has(ref));
 }
 
 export interface GroupChatDispatchOutcome {
@@ -424,13 +397,13 @@ export function createGroupChatService(deps: {
       if (!adminRef) {
         throw new GroupChatError("invalid_input", "群聊缺少管理员标识。", 400);
       }
-      const explicitMentions = input.mentions?.length
-        ? input.mentions
-        : extractMemberMentionsFromText(input.content, group.groupMembers);
+      const mentions =
+        input.mentions ??
+        extractMemberMentionsFromText(input.content, group.groupMembers);
       const targets = resolveMentionedTargets({
         members: group.groupMembers,
         adminAgentRef: adminRef,
-        ...(explicitMentions.length > 0 ? { mentions: explicitMentions } : {}),
+        mentions,
       });
       const sendId = input.sendId?.trim() || `grp_${randomUUID()}`;
       const fingerprint = JSON.stringify({

@@ -1,4 +1,5 @@
 import {
+  type GroupMember,
   groupMemberSchema,
   harnessIconKindSchema,
 } from "@zcode/shared/zcode-protocol-v4";
@@ -141,6 +142,35 @@ export const groupChatSummarySchema = z
   })
   .strict();
 export type GroupChatSummary = z.infer<typeof groupChatSummarySchema>;
+
+/** 从正文中提取当前群聊成员，排除邮箱，优先匹配完整的较长名称。 */
+export function extractMemberMentionsFromText(
+  text: string,
+  members: readonly GroupMember[],
+): string[] {
+  if (!text.includes("@")) return [];
+  const names = members
+    .flatMap(({ agentRef, displayName }) => [
+      { name: agentRef, agentRef },
+      { name: displayName, agentRef },
+    ])
+    .sort((a, b) => b.name.length - a.name.length);
+  const hits = new Set<string>();
+  for (const match of text.matchAll(/(?<![a-zA-Z0-9._%+-])@/gu)) {
+    const start = match.index + 1;
+    const member = names.find(
+      ({ name }) =>
+        text.startsWith(name, start) &&
+        /^(?:$|[\s，。！？、；：,!?;:]|\p{Ps}|\p{Pe}|\.(?!\w))/u.test(
+          text.slice(start + name.length),
+        ),
+    );
+    if (member) hits.add(member.agentRef);
+  }
+  return members
+    .map((member) => member.agentRef)
+    .filter((ref) => hits.has(ref));
+}
 
 export const groupChatUpdateRequestSchema = z
   .object({

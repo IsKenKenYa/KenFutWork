@@ -76,6 +76,7 @@ import type { LexicalChatInputHandle } from "@zui/LexicalChatInput.js";
 import {
   pickGroupMention,
   resolveComposerTarget,
+  resolveGroupMentions,
   sendGroupChatMessage,
 } from "@zui/lib/agentDirectory.js";
 import {
@@ -672,6 +673,7 @@ function ConversationComposerImpl({
   );
   const target = resolveComposerTarget(sessionId, snapshot, submissionReady);
   const activeGroupId = target === "group" ? sessionId : null;
+  const groupMembers = snapshot?.meta.groupMembers;
   useEffect(() => {
     if (activeGroupId) return groupChatRuns.watch(activeGroupId);
   }, [activeGroupId]);
@@ -1696,14 +1698,16 @@ function ConversationComposerImpl({
           });
           return;
         }
-        if (activeGroupId) {
+        if (activeGroupId && groupMembers) {
           const groupResult = await groupChatRuns.track(
             activeGroupId,
             sendGroupChatMessage(activeGroupId, {
               content: promptText,
-              ...(submittedDraft.groupMentions?.length
-                ? { mentions: submittedDraft.groupMentions }
-                : {}),
+              mentions: resolveGroupMentions(
+                trimmed,
+                groupMembers,
+                submittedDraft.groupMentions,
+              ),
             }),
           );
           if (!groupResult.ok) {
@@ -1822,6 +1826,7 @@ function ConversationComposerImpl({
     },
     [
       activeGroupId,
+      groupMembers,
       configPickerScopeKey,
       setSendState,
       localAgentsDisabledForConversation,
@@ -2875,11 +2880,11 @@ function ConversationComposerImpl({
           </div>
         ) : null}
         {activeGroupId &&
-        snapshot?.meta.groupMembers &&
+        groupMembers &&
         !localAgentsDisabledForConversation ? (
           <div className="mb-1.5 px-1">
             <GroupMentionPicker
-              members={snapshot.meta.groupMembers}
+              members={groupMembers}
               query={groupMentionQuery}
               selectedRefs={selectedMentionRefs ?? []}
               onPick={handlePickGroupMention}
