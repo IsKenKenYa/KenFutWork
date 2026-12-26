@@ -694,7 +694,7 @@ let registeredLoader: LiquidGlassLoader | null = null;
 let loadedExtendedKit: LiquidGlassExtendedKit | null = null;
 let loadExtendedPromise: Promise<LiquidGlassExtendedKit | null> | null = null;
 let registeredExtendedLoader: LiquidGlassExtendedLoader | null = null;
-let observer: MutationObserver | null = null;
+let stopObserving: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
 function notifyListeners(): void {
@@ -805,21 +805,44 @@ export function resetLiquidGlassHardwareProbeForTest(): void {
   }
 }
 
-/** 判定当前文档是否处于液态玻璃光学模式（仅在对应主题包或显式 liquid 材质且具备硬件 WebGL2 时启用）。 */
-export function isLiquidGlassDocumentActive(): boolean {
-  if (typeof document === "undefined") return false;
+/** 窗口和控件共用材质优先级。渐变由页面绘制，窗口使用不透明底色。 */
+function readDocumentMaterial(): "liquid" | "frosted" | "solid" {
   const root = document.documentElement;
-  let wantsLiquidGlass = false;
-  if (root.getAttribute("data-kf-surface") === "liquid") {
-    wantsLiquidGlass = true;
-  } else {
-    const pack = root.getAttribute("data-kf-pack");
-    wantsLiquidGlass = pack
-      ? pack === "liquid-glass"
-      : root.getAttribute("data-ui-theme") === "liquid-glass";
+  const surface = root.getAttribute("data-kf-surface");
+  if (surface) {
+    return surface === "liquid" || surface === "frosted" ? surface : "solid";
   }
-  if (!wantsLiquidGlass) return false;
-  return hasHardwareWebGL2();
+  const pack =
+    root.getAttribute("data-kf-pack") || root.getAttribute("data-ui-theme");
+  if (pack === "liquid-glass") return "liquid";
+  if (pack === "frosted-glass") return "frosted";
+  return "solid";
+}
+
+export function observeDocumentMaterial(
+  onChange: (material: ReturnType<typeof readDocumentMaterial>) => void,
+): () => void {
+  let current = readDocumentMaterial();
+  const observer = new MutationObserver(() => {
+    const next = readDocumentMaterial();
+    if (next === current) return;
+    current = next;
+    onChange(next);
+  });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-kf-pack", "data-kf-surface", "data-ui-theme"],
+  });
+  onChange(current);
+  return () => observer.disconnect();
+}
+
+export function isLiquidGlassDocumentActive(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    readDocumentMaterial() === "liquid" &&
+    hasHardwareWebGL2()
+  );
 }
 
 function triggerLoadIfNeeded(active = activeSnapshot): void {
@@ -881,19 +904,8 @@ function syncActiveFromDocument(): void {
 }
 
 function ensureObserver(): void {
-  if (typeof document === "undefined" || observer) return;
-  activeSnapshot = isLiquidGlassDocumentActive();
-  notifiedActiveSnapshot = activeSnapshot;
-  if (activeSnapshot) {
-    triggerLoadIfNeeded(true);
-  }
-  observer = new MutationObserver(() => {
-    syncActiveFromDocument();
-  });
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-kf-pack", "data-kf-surface", "data-ui-theme"],
-  });
+  if (typeof document === "undefined" || stopObserving) return;
+  stopObserving = observeDocumentMaterial(syncActiveFromDocument);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -901,9 +913,9 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0 && observer) {
-      observer.disconnect();
-      observer = null;
+    if (listeners.size === 0 && stopObserving) {
+      stopObserving();
+      stopObserving = null;
     }
   };
 }

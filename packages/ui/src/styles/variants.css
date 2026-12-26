@@ -149,8 +149,13 @@
 /* ── 通透毛玻璃表面工具类 ── */
 .kf-glass-surface {
   background-color: color-mix(in oklab, var(--kf-card) var(--kf-surface-alpha), transparent);
-  backdrop-filter: saturate(160%) blur(var(--kf-backdrop-blur));
-  -webkit-backdrop-filter: saturate(160%) blur(var(--kf-backdrop-blur));
+}
+
+@media (forced-colors: none) {
+  :where(:root:not([data-kf-surface="solid"], [data-kf-surface="gradient"])) .kf-glass-surface {
+    -webkit-backdrop-filter: saturate(160%) blur(var(--kf-backdrop-blur));
+    backdrop-filter: saturate(160%) blur(var(--kf-backdrop-blur));
+  }
 }
 
 /* ── 主题包图标笔触风格（zones.icons） ── */

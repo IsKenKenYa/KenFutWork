@@ -57,6 +57,7 @@ import {
   dispatchGlassToast,
   hasHardwareWebGL2,
   isLiquidGlassDocumentActive,
+  observeDocumentMaterial,
   registerLiquidGlassExtendedLoader,
   registerLiquidGlassLoader,
   resetLiquidGlassHardwareProbeForTest,
@@ -561,6 +562,69 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
       ).toBeNull();
     });
     document.documentElement.removeAttribute("data-kf-pack");
+  });
+
+  it("自定义材质优先于液态玻璃基础主题，移除覆盖后恢复控件", async () => {
+    const root = document.documentElement;
+    registerLiquidGlassLoader(() => import("../liquid-glass-entry.js"));
+    root.dataset.kfPack = "liquid-glass";
+    try {
+      render(<Switch aria-label="材质切换" checked />);
+      const canvas = () =>
+        screen
+          .getByRole("switch", { name: "材质切换" })
+          .querySelector("canvas");
+      await waitFor(() => expect(canvas()).toBeTruthy());
+      for (const surface of ["solid", "gradient", "frosted"]) {
+        root.dataset.kfSurface = surface;
+        expect(isLiquidGlassDocumentActive()).toBe(false);
+        await waitFor(() => expect(canvas()).toBeNull());
+        delete root.dataset.kfSurface;
+        await waitFor(() => expect(canvas()).toBeTruthy());
+      }
+      root.dataset.kfPack = "warm-paper";
+      root.dataset.kfSurface = "liquid";
+      expect(isLiquidGlassDocumentActive()).toBe(true);
+    } finally {
+      delete root.dataset.kfSurface;
+      delete root.dataset.kfPack;
+    }
+  });
+
+  it("窗口材质只在有效材质变化时通知，调整字号和取消监听均不重复触发", async () => {
+    const root = document.documentElement;
+    const materials: string[] = [];
+    root.dataset.kfPack = "liquid-glass";
+    const stop = observeDocumentMaterial((value) => materials.push(value));
+    try {
+      const settings = {
+        ...DEFAULT_APPEARANCE_SETTINGS,
+        lightThemeId: "liquid-glass",
+      };
+      for (const baseFontSizePx of [14, 15, 14]) {
+        applyAppearanceToDocument(
+          {
+            ...settings,
+            typography: { ...settings.typography, baseFontSizePx },
+          },
+          "light",
+        );
+        await Promise.resolve();
+      }
+      expect(materials).toEqual(["liquid"]);
+      for (const surface of ["solid", "gradient", "frosted", "liquid"]) {
+        root.dataset.kfSurface = surface;
+        await Promise.resolve();
+      }
+      stop();
+      root.dataset.kfSurface = "solid";
+      await Promise.resolve();
+      expect(materials).toEqual(["liquid", "solid", "frosted", "liquid"]);
+    } finally {
+      stop();
+      applyAppearanceToDocument(DEFAULT_APPEARANCE_SETTINGS, "light");
+      delete root.dataset.kfPack;
+    }
   });
 
   it("液态玻璃模式下保护 TabsTrigger asChild、Dialog 直接子布局、Dropdown 滚动与 Switch 受控及属性透传", async () => {

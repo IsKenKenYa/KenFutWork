@@ -383,7 +383,7 @@
     0 12px 32px rgba(0, 0, 0, 0.44);
 }
 
-[data-kf-pack="frosted-glass"]
+[data-kf-pack="frosted-glass"]:where(:not([data-kf-surface]))
   :where(
     [data-slot="surface"],
     [data-slot="dialog-content"],
@@ -403,8 +403,8 @@
     var(--kf-card) var(--kf-surface-alpha),
     transparent
   );
-  backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
   -webkit-backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
+  backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
   box-shadow: var(--kf-shadow-sm);
 }
 
@@ -418,8 +418,8 @@
       [data-slot="dropdown-menu-content"],
       [data-slot="settings-group"]
     ) {
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     background-color: Canvas;
     box-shadow: none;
   }
@@ -560,7 +560,7 @@
     0 12px 34px rgba(0, 0, 0, 0.48);
 }
 
-[data-kf-pack="liquid-glass"]
+[data-kf-pack="liquid-glass"]:where(:not([data-kf-surface]))
   :where(
     [data-slot="surface"],
     [data-slot="dialog-content"],
@@ -580,8 +580,8 @@
     var(--kf-card) var(--kf-surface-alpha),
     transparent
   );
-  backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
   -webkit-backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
+  backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
   box-shadow: var(--kf-shadow-sm);
 }
 
@@ -605,8 +605,8 @@
       [data-slot="context-menu-sub-content"],
       [data-slot="settings-group"]
     ) {
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     background-color: Canvas;
     box-shadow: none;
   }
@@ -797,8 +797,8 @@
     [data-slot="settings-group"]
   ):not([data-glass-frameless]) {
   background-color: var(--kf-card);
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 :root:not(.dark)[data-kf-surface="gradient"],
@@ -943,8 +943,8 @@
     var(--kf-card) var(--kf-surface-alpha),
     transparent
   );
-  backdrop-filter: saturate(185%) blur(var(--kf-backdrop-blur));
   -webkit-backdrop-filter: saturate(185%) blur(var(--kf-backdrop-blur));
+  backdrop-filter: saturate(185%) blur(var(--kf-backdrop-blur));
   box-shadow: var(--kf-shadow-sm);
 }
 
@@ -967,8 +967,8 @@
       [data-slot="dropdown-menu-content"],
       [data-slot="settings-group"]
     ) {
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     background-color: Canvas;
     box-shadow: none;
   }

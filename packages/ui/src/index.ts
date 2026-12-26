@@ -131,6 +131,7 @@ export {
   LiquidGlassSurfaceOverlay,
   type LiquidGlassSwitchAdapterProps,
   loadLiquidGlassExtendedKit,
+  observeDocumentMaterial,
   registerLiquidGlassExtendedLoader,
   registerLiquidGlassLoader,
   resetLiquidGlassHardwareProbeForTest,
