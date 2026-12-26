@@ -546,6 +546,13 @@ export function createProcessSandbox(
     );
   };
 
+  const closeEntry = async (entry: TaskEntry, reason: string) => {
+    if (entry.closeConfirmed) return;
+    entry.phase = "closed";
+    await entry.barrier.catch(() => {});
+    await closeHelper(entry, reason);
+  };
+
   const closeTask = async (
     taskId: string,
     reason: string,
@@ -561,10 +568,7 @@ export function createProcessSandbox(
     );
     closedTasks.set(taskId, floor);
     minimumGenerations.set(taskId, floor);
-    if (!entry || entry.closeConfirmed) return;
-    entry.phase = "closed";
-    await entry.barrier.catch(() => {});
-    await closeHelper(entry, reason);
+    if (entry) await closeEntry(entry, reason);
   };
 
   const spawn = async (
@@ -796,8 +800,9 @@ export function createProcessSandbox(
         Math.max(minimumGenerations.get(next.taskId) ?? 0, next.generation),
       );
       const entry = tasks.get(next.taskId);
-      // 已确认退出的helper不再接收RPC；保留新代际下限供下次真实spawn重建。
-      if (!entry || (entry.phase === "closed" && entry.closeConfirmed)) return;
+      if (!entry) return;
+      // 归档未完成后继续对话，先确认旧助手已关闭。新命令按本次权限建立连接。
+      if (entry.phase === "closed") return closeEntry(entry, reason);
       entry.generation = Math.max(entry.generation, next.generation);
       await runBarrier(entry, (connection) =>
         connection.rpc({ method: "scopechange", next, reason }),

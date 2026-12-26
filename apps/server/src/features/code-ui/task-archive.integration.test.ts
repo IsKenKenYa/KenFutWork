@@ -454,10 +454,9 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原Task归档与恢复的真实RPC及PostgreSQL integration",
   () => {
     const archiveTimeout = 90_000;
-    it.skipIf(process.platform !== "darwin").each([
-      "再次归档并恢复原任务",
-      "直接继续对话",
-    ])(
+    it
+      .skipIf(process.platform !== "darwin")
+      .each(["再次归档并恢复原任务", "直接继续对话"])(
       "归档等待命令退出超时，确认退出后可%s",
       async (action) => {
         const fixture = await createCodeUiHttpFixture();
