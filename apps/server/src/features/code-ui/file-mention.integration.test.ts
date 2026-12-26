@@ -52,6 +52,12 @@ async function checkSearchDuringPermissionChanges(
   await scopes.updateTask(fixture.actor, sessionId, {
     sandboxMode: "danger-full-access",
   });
+  const preview = await scopes.openTaskPreview(fixture.actor, sessionId);
+  const external = join(outside, "secret.txt");
+  expect(await preview.resolvePath(external, "read")).toBe(external);
+  await expect(preview.resolvePath(external, "write")).rejects.toMatchObject({
+    code: "read_only",
+  });
   await beforeSwitch.verify();
   const mainScan = await startScan(root);
   const scanning = await startScan(reference);
@@ -78,6 +84,9 @@ async function checkSearchDuringPermissionChanges(
     code: "scope_changed",
   });
   await mainScan.verify();
+  await expect(preview.resolvePath(external, "read")).rejects.toMatchObject({
+    code: "path_denied",
+  });
   const beforeReplacement = await startScan(root);
   await rename(root, moved);
   try {
@@ -165,13 +174,15 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         expect((await preview(original)).body.result).toMatchObject({
           content: "original",
         });
-        expect((await rpc("stat", { path: original })).body.result).toMatchObject({
+        expect(
+          (await rpc("stat", { path: original })).body.result,
+        ).toMatchObject({
           type: "file",
           size: 8,
         });
-        expect((await rpc("readdir", { path: root })).body.result).toContainEqual(
-          expect.objectContaining({ name: "mention.txt" }),
-        );
+        expect(
+          (await rpc("readdir", { path: root })).body.result,
+        ).toContainEqual(expect.objectContaining({ name: "mention.txt" }));
         for (const path of [
           join(reference, "reference.txt"),
           join(outside, "secret.txt"),

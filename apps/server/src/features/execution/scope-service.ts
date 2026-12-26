@@ -583,7 +583,8 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
           "Task 分支已经改变，旧执行句柄已失效。",
           409,
         );
-      if (purpose === "preview") return canonicalStoredScope(previewScope(stored));
+      if (purpose === "preview")
+        return canonicalStoredScope(previewScope(stored));
       const restoring = restoringGeneration !== undefined;
       if (
         restoring

@@ -431,6 +431,17 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           );
           expect(changed.body.result.status).toBe("failed");
           expect(changed.body.result.message).toContain("目录");
+          const latest = await snapshot(host);
+          const preference = await host.command(
+            "setFollowupMode",
+            { mode: "guide" },
+            undefined,
+            { baseRevision: latest.revision, baseLogEpoch: latest.logEpoch },
+          );
+          expect(preference.status, JSON.stringify(preference.body)).toBe(200);
+          expect(preference.body.result.status).toBe("accepted");
+          expect((await snapshot(host)).config.followupMode).toBe("guide");
+          expect(model.requests).toHaveLength(0);
         } finally {
           detach();
           await rename(moved, host.workspacePath);

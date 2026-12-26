@@ -730,7 +730,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           fileIndex = new CodeUiFileIndex();
           ctx.fileIndexes.set(connection, fileIndex);
         }
-        const opened = new Map<string, Pick<ExecutionScopeHandle, "resolvePath">>();
+        const opened = new Map<
+          string,
+          Pick<ExecutionScopeHandle, "resolvePath">
+        >();
         const scopes = ctx.deps.executionScopes;
         let search:
           | Awaited<ReturnType<typeof scopes.openTaskFileSearch>>
@@ -1116,10 +1119,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       envelope,
       codeUiCommandFingerprint(envelope),
       (root) => {
-        if (root.archived || root.execution_state !== "ready")
+        if (root.archived)
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task已关闭，不能修改追问偏好",
+            "任务已归档，请恢复后再修改追问设置。",
           );
         const state = structuredClone(root.state!);
         const snapshot = state.snapshots.find(
@@ -1142,7 +1145,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
                 envelope.baseRevision !== snapshot.revision
                   ? "proto.staleRevision"
                   : "proto.staleLogEpoch",
-              message: "Task配置已经改变，请刷新后再修改追问偏好",
+              message: "会话设置已改变，请刷新后再修改追问设置。",
               revisionAtDecision: snapshot.revision,
             },
           };
