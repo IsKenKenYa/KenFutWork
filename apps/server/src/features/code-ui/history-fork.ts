@@ -192,6 +192,7 @@ function forkState(
   },
 ) {
   const config = structuredClone(source.view.config);
+  config.mode = source.snapshot.config.mode;
   delete config.permissionGrant;
   delete config.planTransition;
   const state = createCodeUiConversation({

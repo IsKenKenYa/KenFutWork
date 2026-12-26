@@ -49,6 +49,7 @@ describe.skipIf(!enabled)("原历史分叉真实宿主 integration", () => {
       try {
         host = await createCodeSessionFixture(model.baseUrl, {
           client: fixture.client,
+          initialConfig: { mode: "yolo", planEnabled: false },
         });
         const marker = join(host.workspacePath, "fork-a.txt");
         await writeFile(marker, "FORK_A_REAL_READ_SENTINEL");
@@ -62,6 +63,17 @@ describe.skipIf(!enabled)("原历史分叉真实宿主 integration", () => {
         model.finish(1);
         await waitPhase(fixture, host.sessionId, "completedSuccess");
         const completed = await snapshot(fixture, host.sessionId);
+        expect(completed.config.mode).toBe("yolo");
+        const restricted = await host.command(
+          "switchCollaborationMode",
+          { mode: "build" },
+          undefined,
+          {
+            baseRevision: completed.revision,
+            baseLogEpoch: completed.logEpoch,
+          },
+        );
+        expect(restricted.body.result.status).toBe("accepted");
         expect(completed.usage.cumulative).toMatchObject({
           inputTokens: 20,
           outputTokens: 6,
@@ -141,6 +153,7 @@ describe.skipIf(!enabled)("原历史分叉真实宿主 integration", () => {
         const foreground = running.control.activeWorks.find(
           (work) => work.kind === "primaryTurn",
         )?.foregroundExecutionId;
+        expect(running.config.mode).toBe("build");
         expect(foreground).toEqual(expect.any(String));
         const id = randomUUID();
         proxy?.arm(id);
