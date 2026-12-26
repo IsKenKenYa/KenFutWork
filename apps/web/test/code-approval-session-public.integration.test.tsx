@@ -66,8 +66,8 @@ async function selectPermission(
   await waitFor(() => expect(trigger.textContent).toContain(label));
 }
 
-// 仅延后权限保存的真实回执，同时观察首条消息是否提前发到服务端。
-function holdDraftPermissionReply(fixture: Fixture) {
+// 仅延后权限保存的真实回执，同时观察消息是否提前发到服务端。
+function holdPermissionReply(fixture: Fixture) {
   const request = globalThis.fetch;
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -78,18 +78,21 @@ function holdDraftPermissionReply(fixture: Fixture) {
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
+      let sessionPermission = false;
       if (
         url === `${fixture.baseUrl}/api/code-ui/rpc` &&
         typeof init?.body === "string"
       ) {
         const command = JSON.parse(init.body).args?.[0]?.envelope;
+        sessionPermission = command?.type === "switchCollaborationMode";
         if (command?.type === "sendText" || command?.payload?.firstInput)
           state.submissions++;
       }
       const response = await request(input, init);
       if (
-        url === `${fixture.baseUrl}/api/permissions/tier` &&
-        init?.method === "PUT"
+        sessionPermission ||
+        (url === `${fixture.baseUrl}/api/permissions/tier` &&
+          init?.method === "PUT")
       ) {
         state.held = true;
         await gate;
@@ -208,7 +211,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       const fixture = await http.createCodeUiHttpFixture();
       let host: Host | undefined;
       let session: OriginalSessionView | undefined;
-      let pending: ReturnType<typeof holdDraftPermissionReply> | undefined;
+      let pending: ReturnType<typeof holdPermissionReply> | undefined;
       try {
         const task = await sessions.createCodeSessionFixture(fixture.baseUrl, {
           client: fixture.client,
@@ -241,7 +244,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         const { view } = session;
         await selectPermission(view, "完全访问");
         await selectPermission(view, "计划");
-        if (when === "立即") pending = holdDraftPermissionReply(fixture);
+        if (when === "立即") pending = holdPermissionReply(fixture);
         const { trigger, user } = await clickPermission(view, "变更前确认");
         if (pending) await vi.waitFor(() => expect(pending?.held).toBe(true));
         await waitFor(() => {
@@ -272,6 +275,100 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         await fixture.close();
       }
     }
+
+    it("本机智能体按当前会话显示权限，收紧后立即发送须等待确认", async () => {
+      const [http, sessions, drafts, agents] = await Promise.all([
+        import(fixturePath) as Promise<{
+          createCodeUiHttpFixture(): Promise<Fixture>;
+        }>,
+        import("../../server/src/features/code-ui/host-session.fixture.js"),
+        import("@zui/v4/composer/composerDraftStore.js"),
+        import("@zui/host/localAgentsPluginState.js"),
+      ]);
+      const fixture = await http.createCodeUiHttpFixture();
+      let host: Host | undefined;
+      let session: OriginalSessionView | undefined;
+      let pending: ReturnType<typeof holdPermissionReply> | undefined;
+      try {
+        const { client } = fixture;
+        const installed = await client.request("/api/plugins/install", {
+          builtin: "kenfutwork-local-agents",
+          allowLifecycleScripts: false,
+        });
+        expect(installed.status).toBe(201);
+        const task = await sessions.createCodeSessionFixture(undefined, {
+          client,
+          initialConfig: { mode: "yolo", planEnabled: false },
+        });
+        host = task;
+        // 检查真实会话和沙箱权限，不执行用户机器上的 CLI。
+        const saved = await client.request(
+          "/api/instance/settings",
+          {
+            cliDriverPreferences: {
+              codex: {
+                authMode: "native",
+                cliPath: join(task.workspacePath, "not-installed"),
+              },
+            },
+          },
+          "PATCH",
+        );
+        expect(saved.status).toBe(200);
+        const bound = await client.request(
+          `/api/conversations/${task.sessionId}/agent`,
+          { agentRef: "codex:default" },
+          "PATCH",
+        );
+        expect(bound.status).toBe(200);
+        await connectMenu(fixture);
+        const text = "确认当前会话的权限";
+        session = await renderOriginalSession(fixture, task, () => {
+          agents.notifyGroupChatsChanged();
+          drafts.persistV4ComposerDraft(
+            task.workspacePath,
+            JSON.stringify([task.projectId, task.workspacePath]),
+            task.sessionId,
+            { text },
+          );
+        });
+        releaseDom = session.releaseDom;
+        const { view } = session;
+        await waitFor(() => {
+          const menu = view.getByTestId("chat-mode-select-trigger");
+          expect(menu.getAttribute("data-agent-ref")).toBe("codex:default");
+          expect(menu.textContent).toContain("完全访问");
+          expect(view.getByTestId("v4-composer-input").textContent).toBe(text);
+        });
+        pending = holdPermissionReply(fixture);
+        const { user } = await clickPermission(view, "变更前确认");
+        await vi.waitFor(() => expect(pending?.held).toBe(true));
+        const send = view.getByTestId("v4-composer-send");
+        expect(send.hasAttribute("disabled")).toBe(false);
+        await user.click(send);
+        expect(pending.submissions).toBe(0);
+        pending.release();
+        await vi.waitFor(async () => {
+          const current = await task.snapshot();
+          expect(current.rows.window).toContainEqual(
+            expect.objectContaining({ kind: "userInput", text }),
+          );
+          expect(current.config.mode).toBe("build");
+        });
+        expect(pending.submissions).toBe(1);
+        const scope = await client.request(
+          `/api/code-ui/tasks/${task.sessionId}/scope`,
+        );
+        expect(
+          codeTaskScopeResponseSchema.parse(scope.body).scope.sandboxMode,
+        ).toBe("workspace-write");
+      } finally {
+        pending?.release();
+        session?.dispose();
+        await host?.dispose();
+        await fixture.close();
+      }
+    }, 120_000);
 
     it("切换权限仅影响当前任务，切换会话后保留选择并能改回原权限", async () => {
       const httpLoading: Promise<{

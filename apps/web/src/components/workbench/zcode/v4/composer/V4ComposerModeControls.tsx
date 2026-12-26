@@ -125,9 +125,7 @@ function V4ComposerModeSwitchImpl({
   } = executionModeController;
   const inPlanMode = executionMode === "plan" || planEnabled === true;
   const applyPermission =
-    sessionId && !isGroupChat && selectedAgentRef === "first-party"
-      ? onApplyPermission
-      : undefined;
+    sessionId && !isGroupChat ? onApplyPermission : undefined;
   const selectedMode = applyPermission
     ? sessionMode
     : !sessionId && !tierSaving && draftModeSource === "explicit"
