@@ -75,6 +75,15 @@ function shouldHydrateWorkspaceCatalog(params: {
   return params.slashCommands.length === 0 || !hasModePresentation;
 }
 
+type ComposerContent = Pick<
+  V4ComposerDraft,
+  "text" | "editorStateJson" | "mention"
+>;
+export type UpdateComposerContent = (
+  content: ComposerContent,
+  submitted?: ComposerContent,
+) => void;
+
 interface DraftConfigControl {
   modelSelectionRead: ModelSelectionRead;
   /** Renderer 下一次提交的配置；Session 只在 scope 首次初始化时提供种子。 */
@@ -84,9 +93,7 @@ interface DraftConfigControl {
   /** 当前草稿生命周期冻结的初始化 config；只供 prewarm/createSession 建立时使用。 */
   resolveInitialDraftConfig: () => Partial<SessionConfigState> | undefined;
   composerDraft: V4ComposerDraft;
-  updateComposerContent: (
-    content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">,
-  ) => void;
+  updateComposerContent: UpdateComposerContent;
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
   /** 新任务被接纳后，把当前完整 Root Draft 原子式转移到真实 Session scope。 */
   promoteComposerDraft: (createdSessionId: string) => void;
@@ -285,16 +292,36 @@ export function useDraftConfigControl(params: {
     return config;
   }, [appFollowupMode]);
 
-  const updateComposerContent = useCallback(
-    (content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">) => {
-      updateComposerDraft((current) => ({
+  const updateComposerContent = useCallback<UpdateComposerContent>(
+    (content, submitted) => {
+      const update = (current: V4ComposerDraft): V4ComposerDraft => ({
         ...current,
         editorStateJson: undefined,
         mention: undefined,
         ...content,
-      }));
+      });
+      // 原会话不再可见时，只清理与发送内容一致的草稿。
+      if (submitted && stateRef.current.scopeKey !== scopeKey) {
+        const saved = readV4ComposerDraft(
+          workspacePath,
+          workspaceIdentity,
+          scopeId,
+        );
+        if (
+          saved?.text === submitted.text &&
+          saved.editorStateJson === submitted.editorStateJson
+        )
+          persistV4ComposerDraft(
+            workspacePath,
+            workspaceIdentity,
+            scopeId,
+            update(saved),
+          );
+        return;
+      }
+      updateComposerDraft(update);
     },
-    [updateComposerDraft],
+    [updateComposerDraft, scopeKey, workspacePath, workspaceIdentity, scopeId],
   );
   const replaceComposerDraft = useCallback(
     (replacement: Omit<V4ComposerDraft, "updatedAt">) => {

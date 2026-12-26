@@ -6,7 +6,7 @@ import {
   codeTaskScopeResponseSchema,
   type zcodeUiProtocol as protocol,
 } from "@kenfutwork/shared";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { createCodeSessionFixture } from "../../server/src/features/code-ui/host-session.fixture.js";
 import {
@@ -334,13 +334,31 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       }
     }, 120_000);
 
-    it.each(["立即发送", "切换会话再发送"] as const)(
+    it.each([
+      "立即发送",
+      "切换会话再发送",
+      "发送并切换会话",
+      "发送并切回原会话",
+    ] as const)(
       "收紧权限后%s，等待原命令回执并按新权限提交",
       verifyRestrictedSend,
       120_000,
     );
+    it.each(["权限保存失败", "消息发送失败"] as const)(
+      "发送后切换会话且%s，两个会话各自保留原草稿",
+      verifyRestrictedSend,
+      120_000,
+    );
 
-    async function verifyRestrictedSend(action: "立即发送" | "切换会话再发送") {
+    async function verifyRestrictedSend(
+      action:
+        | "立即发送"
+        | "切换会话再发送"
+        | "发送并切换会话"
+        | "发送并切回原会话"
+        | "权限保存失败"
+        | "消息发送失败",
+    ) {
       const httpLoading: Promise<{
         createCodeUiHttpFixture(): Promise<Fixture>;
       }> = import(fixturePath);
@@ -359,6 +377,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       });
       let host: Host | undefined;
       let session: OriginalSessionView | undefined;
+      let dismissNotifications: (() => void) | undefined;
       try {
         const task = await sessions.createCodeSessionFixture(model.baseUrl, {
           client: fixture.client,
@@ -376,8 +395,11 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         await connectMenu(fixture);
         const request = globalThis.fetch;
         const sent: unknown[] = [];
-        let held = false;
-        // 仅延后真实权限命令的回执，让发送与权限选择发生在同一轮操作中。
+        const denied = action === "权限保存失败";
+        const sendFailed = action === "消息发送失败";
+        const heldCommand = sendFailed ? "sendText" : "switchCollaborationMode";
+        let heldStatus: number | undefined;
+        // 延后指定命令的真实回执。失败场景只让这一次请求缺少接入凭据。
         vi.stubGlobal(
           "fetch",
           async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -389,11 +411,15 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
               return request(input, init);
             const command = JSON.parse(init.body).args?.[0]?.envelope;
             if (command?.type === "sendText") sent.push(command.payload);
-            const response = await request(input, init);
-            if (command?.type === "switchCollaborationMode") {
-              held = true;
-              await gate;
+            if (command?.type !== heldCommand) return request(input, init);
+            if (denied || sendFailed) {
+              const headers = new Headers(init.headers);
+              headers.delete("authorization");
+              init = { ...init, headers, credentials: "omit" };
             }
+            const response = await request(input, init);
+            heldStatus = response.status;
+            await gate;
             return response;
           },
         );
@@ -408,6 +434,16 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           }),
         );
         releaseDom = session.releaseDom;
+        // 提示消息使用独立的 React 根，销毁窗口前按真实返回的 ID 关闭。
+        const notifications = await import("@zui/components/ui/toast.js");
+        const toast = vi.spyOn(notifications, "toast");
+        dismissNotifications = () => {
+          for (const result of toast.mock.results) {
+            if (result.type === "return")
+              notifications.dismissToast(result.value);
+          }
+          toast.mockRestore();
+        };
         const { view } = session;
         await waitFor(() => {
           expect(
@@ -418,16 +454,23 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
             modeSource: "explicit",
           });
         });
-        const { user } = await clickPermission(view, "变更前确认");
-        await vi.waitFor(() => expect(held).toBe(true));
+        const { user, trigger } = await clickPermission(view, "变更前确认");
+        if (sendFailed) {
+          await waitFor(() => {
+            expect(trigger.textContent).toContain("变更前确认");
+            expect(trigger.hasAttribute("disabled")).toBe(false);
+          });
+        } else {
+          await vi.waitFor(() => expect(heldStatus).toBe(denied ? 401 : 200));
+        }
         if (action === "切换会话再发送") {
           const sibling = await createPublicSiblingTask(task);
           session.showSession(sibling);
           release();
           await waitFor(() => {
-            const trigger = view.getByTestId("chat-mode-select-trigger");
-            expect(trigger.hasAttribute("disabled")).toBe(false);
-            expect(trigger.textContent).toContain("变更前确认");
+            const menu = view.getByTestId("chat-mode-select-trigger");
+            expect(menu.hasAttribute("disabled")).toBe(false);
+            expect(menu.textContent).toContain("变更前确认");
             expect(drafts.readV4ComposerDraft(...draftKey)).toMatchObject({
               text: "SEND_AFTER_RESTRICT",
               mode: "build",
@@ -447,7 +490,56 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         const send = view.getByTestId("v4-composer-send");
         expect(send.hasAttribute("disabled")).toBe(false);
         await user.click(send);
-        if (action === "立即发送") expect(sent).toHaveLength(0);
+        if (action !== "立即发送" && action !== "切换会话再发送") {
+          await waitFor(() => expect(send.hasAttribute("disabled")).toBe(true));
+          if (sendFailed) await vi.waitFor(() => expect(heldStatus).toBe(401));
+          const sibling = await createPublicSiblingTask(task);
+          drafts.persistV4ComposerDraft(draftKey[0], draftKey[1], sibling, {
+            text: "另一会话的草稿",
+          });
+          session.showSession(sibling);
+          const text = () => view.getByTestId("v4-composer-input").textContent;
+          await waitFor(() => expect(text()).toContain("另一会话的草稿"));
+          const returned = action === "发送并切回原会话";
+          if (returned) {
+            session.showSession(task.sessionId);
+            await waitFor(() => expect(text()).toBe("SEND_AFTER_RESTRICT"));
+          }
+          release();
+          if (!returned) {
+            await waitFor(() =>
+              expect(
+                view.getByTestId("v4-composer-send").hasAttribute("disabled"),
+              ).toBe(false),
+            );
+            expect(text()).toBe("另一会话的草稿");
+          }
+          const failed = denied || sendFailed;
+          const expectedText = failed ? "SEND_AFTER_RESTRICT" : "";
+          await waitFor(() =>
+            expect(drafts.readV4ComposerDraft(...draftKey)).toMatchObject({
+              text: expectedText,
+              mode: denied ? "yolo" : "build",
+            }),
+          );
+          expect(sent).toHaveLength(denied ? 0 : 1);
+          if (!returned) session.showSession(task.sessionId);
+          await waitFor(() => expect(text()).toBe(expectedText));
+          if (failed) return;
+        }
+        const nextText = "等待期间输入的新内容";
+        if (action === "立即发送") {
+          expect(sent).toHaveLength(0);
+          const editor = view.getByTestId(
+            "v4-composer-input",
+          ) as HTMLElement & {
+            __zcodeLexicalInputE2E: { setText(text: string): void };
+          };
+          await act(async () =>
+            editor.__zcodeLexicalInputE2E.setText(nextText),
+          );
+          expect(editor.textContent).toBe(nextText);
+        }
         release();
         const queued = await vi.waitFor(
           async () => {
@@ -464,9 +556,21 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         };
         expect(sent).toEqual([expect.objectContaining(input)]);
         expect(queued).toMatchObject(input);
+        if (action === "立即发送") {
+          await waitFor(() =>
+            expect(
+              view.getByTestId("v4-composer-send").hasAttribute("disabled"),
+            ).toBe(false),
+          );
+          expect(view.getByTestId("v4-composer-input").textContent).toBe(
+            nextText,
+          );
+          expect(drafts.readV4ComposerDraft(...draftKey)?.text).toBe(nextText);
+        }
       } finally {
         release();
         session?.dispose();
+        if (dismissNotifications) await act(dismissNotifications);
         if (host) await host.command("stop", {});
         await host?.dispose();
         await model.close();

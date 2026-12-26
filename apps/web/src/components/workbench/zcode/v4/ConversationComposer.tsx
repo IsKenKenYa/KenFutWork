@@ -150,6 +150,7 @@ import { PptxElementReferenceChip } from "@zui/v4/composer/PptxElementReferenceC
 import { useCodeCommentContexts } from "@zui/v4/composer/useCodeCommentContexts.js";
 import { useComposerAttachments } from "@zui/v4/composer/useComposerAttachments.js";
 import { useConversationSelectionReferences } from "@zui/v4/composer/useConversationSelectionReferences.js";
+import type { UpdateComposerContent } from "@zui/v4/composer/useDraftConfigControl.js";
 import { useOpenPptxElementReference } from "@zui/v4/composer/useOpenPptxElementReference.js";
 import { usePptxElementReferences } from "@zui/v4/composer/usePptxElementReferences.js";
 import { usePrimaryFollowupModifier } from "@zui/v4/composer/usePrimaryFollowupModifier.js";
@@ -438,9 +439,7 @@ interface ConversationComposerProps {
   draftConfig?: Partial<SessionConfigState>;
   /** SessionPane 注入的完整 Draft owner；生产路径不再由编辑器直接覆盖持久记录。 */
   composerDraft: V4ComposerDraft;
-  updateComposerContent: (
-    content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">,
-  ) => void;
+  updateComposerContent: UpdateComposerContent;
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
   /** 当前 Composer 是否能构造完整 Submission；空模型或空 Reasoning 时为 false。 */
   submissionReady?: boolean;
@@ -1412,7 +1411,7 @@ function ConversationComposerImpl({
       // session scope；若成功清理时再读可变 ref，会误清新 scope，并把首条输入残留在
       // __draft__，下次新建任务又恢复。发送开始时冻结真正提交的 scope。
       const submittedDraft = snapshotDraftOfEditor();
-      let cleanupRevision = contentRevisionRef.current;
+      const cleanupRevision = contentRevisionRef.current;
       const submission = createSubmissionFromComposer?.() ?? null;
       const taskControl = snapshotRef.current?.taskControl
         ? { ...snapshotRef.current.taskControl }
@@ -1494,8 +1493,13 @@ function ConversationComposerImpl({
       let promptHistoryAfterAppend: readonly string[] | null = null;
       let promptHistoryWasPersisted = false;
       let draftSubmissionClaimed = false;
-      let editorClearedOptimistically = false;
       const claimSubmittedDraft = () => {
+        if (
+          sessionId ||
+          draftScopeRef.current !== draftScopeId ||
+          contentRevisionRef.current !== cleanupRevision
+        )
+          return;
         if (draftPersistTimerRef.current !== null) {
           window.clearTimeout(draftPersistTimerRef.current);
           draftPersistTimerRef.current = null;
@@ -1515,25 +1519,30 @@ function ConversationComposerImpl({
         }
         suppressDraftPersistRef.current = false;
         draftSubmissionClaimed = false;
-        if (
-          editorClearedOptimistically &&
-          contentRevisionRef.current === cleanupRevision
-        ) {
-          if (submittedDraft.editorStateJson) {
-            inputApiRef.current?.setEditorStateJson(
-              submittedDraft.editorStateJson,
-            );
-          } else {
-            inputApiRef.current?.setText(submittedDraft.text);
-          }
-          updateText(submittedDraft.text);
-          editorClearedOptimistically = false;
-        }
       };
       const finalizeSubmittedDraft = () => {
-        if (!draftSubmissionClaimed) return;
-        suppressDraftPersistRef.current = false;
-        draftSubmissionClaimed = false;
+        if (sessionId) {
+          if (draftScopeRef.current !== draftScopeId) {
+            updateComposerContent({ text: "" }, submittedDraft);
+            return;
+          }
+          if (contentRevisionRef.current !== cleanupRevision) {
+            const current = snapshotDraftOfEditor();
+            if (
+              current.text !== submittedDraft.text ||
+              current.editorStateJson !== submittedDraft.editorStateJson
+            )
+              return;
+          }
+          updateComposerContent({ text: "" });
+        } else {
+          if (!draftSubmissionClaimed) return;
+          suppressDraftPersistRef.current = false;
+          draftSubmissionClaimed = false;
+          if (contentRevisionRef.current !== cleanupRevision) return;
+        }
+        inputApiRef.current?.clear();
+        updateText("");
       };
       const rollbackPromptHistory = () => {
         if (
@@ -1556,7 +1565,26 @@ function ConversationComposerImpl({
         }
         setPromptHistory(currentPromptHistory);
       };
+      const rejectBlocked = () => {
+        if (telemetrySeed.localTtft)
+          getLocalTtftObserver()?.exclude(telemetrySeed.localTtft, "rejected");
+        rollbackPromptHistory();
+        restoreSubmittedDraft();
+        conversationTelemetry?.settleSendResult({
+          seed: telemetrySeed,
+          sessionId: sessionId ?? null,
+          status: "fail",
+          reasonCode: "blocked",
+        });
+        sendAction.reject({
+          resultSource: "authority_ack",
+          admissionResult: "rejected",
+        });
+      };
       try {
+        // 已有会话收到发送成功回执后再清理点击时的正文。
+        if (sessionId || submission instanceof Promise)
+          updateComposerContent(submittedDraft);
         // 二次门禁：只消费预传完成的 ref，不在点击发送时回落上传。
         const readyAttachmentRefs = await attachmentsApi.prepareForSend();
         if (readyAttachmentRefs === null) {
@@ -1575,6 +1603,8 @@ function ConversationComposerImpl({
           sendAction.fail({ failureStage: "attachment_not_ready" });
           return;
         }
+        if (submission instanceof Promise && !(await submission))
+          return rejectBlocked();
         // 外部上下文不走协议附件；按 selection -> code comment -> web -> PPTX 的固定尾块顺序
         // 序列化，历史 user row 才能按相反顺序无损解析并隐藏内部 prompt block。
         //
@@ -1620,15 +1650,6 @@ function ConversationComposerImpl({
           }
         }
         claimSubmittedDraft();
-        if (requestedDelivery === "startNow") {
-          // 原子抢占需要等旧 turn 退出并提交新 TurnStarted ACK；
-          // 若编辑器也等整条链路才清空，用户会误以为快捷键未生效。
-          // 先清空可见正文；命令拒绝时用冻结 editor state 原样恢复。
-          inputApiRef.current?.clear();
-          updateText("");
-          cleanupRevision = contentRevisionRef.current;
-          editorClearedOptimistically = true;
-        }
         if (localAgentsDisabledForConversation) {
           rollbackPromptHistory();
           restoreSubmittedDraft();
@@ -1666,10 +1687,6 @@ function ConversationComposerImpl({
             return;
           }
           setHeldQueueConfirmation(null);
-          if (contentRevisionRef.current === cleanupRevision) {
-            inputApiRef.current?.clear();
-            updateText("");
-          }
           setSelectedMentionRefs([]);
           finalizeSubmittedDraft();
           sendAction.complete({
@@ -1706,28 +1723,7 @@ function ConversationComposerImpl({
               }
             : {}),
         });
-        if (sendResult === "blocked") {
-          if (telemetrySeed.localTtft)
-            getLocalTtftObserver()?.exclude(
-              telemetrySeed.localTtft,
-              "rejected",
-            );
-          // 产品 guard 是一次正常拒绝，不应借异常路径表达；回滚发送前暂记的 history，
-          // 同时不 clear editor/draft/附件，让用户切换模式后可以直接重试。
-          rollbackPromptHistory();
-          restoreSubmittedDraft();
-          conversationTelemetry?.settleSendResult({
-            seed: telemetrySeed,
-            sessionId: sessionId ?? null,
-            status: "fail",
-            reasonCode: "blocked",
-          });
-          sendAction.reject({
-            resultSource: "authority_ack",
-            admissionResult: "rejected",
-          });
-          return;
-        }
+        if (sendResult === "blocked") return rejectBlocked();
         if (sendResult === "confirmationRequired") {
           if (telemetrySeed.localTtft)
             getLocalTtftObserver()?.confirmation(telemetrySeed.localTtft, true);
@@ -1752,11 +1748,6 @@ function ConversationComposerImpl({
         setHeldQueueConfirmation(null);
         // 暂存内容只有在发送成功后才移交给 task；失败仍保留为可重试草稿。
         await attachmentsApi.adoptSentAttachments(submittedAttachmentIds);
-        // Bug 原因：发送等待期间产生的新正文属于下一次 Submission，旧 ACK 不能清除。
-        if (contentRevisionRef.current === cleanupRevision) {
-          inputApiRef.current?.clear();
-          updateText("");
-        }
         attachmentsApi.clearAttachments(submittedAttachmentIds);
         // 与附件相同，只移除本次冻结的引用；等待期间新加入的引用属于下一条消息。
         currentCodeCommentContexts.forEach(removeCodeCommentContext);
@@ -1805,6 +1796,7 @@ function ConversationComposerImpl({
       conversationSelectionReferences,
       conversationTelemetry,
       draftConfig,
+      draftScopeId,
       createSubmissionFromComposer,
       executionMode,
       submissionReady,
