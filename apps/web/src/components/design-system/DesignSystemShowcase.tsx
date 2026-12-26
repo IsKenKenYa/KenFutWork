@@ -437,7 +437,7 @@ export function DesignSystemShowcase() {
           跳至正文内容
         </a>
 
-        <header className="sticky top-0 z-30 border-b border-[var(--kf-border)] bg-[var(--kf-panel)]/85 backdrop-blur-md">
+        <header className="sticky top-0 z-30 overflow-x-clip border-b border-[var(--kf-border)] bg-[var(--kf-panel)]/85 backdrop-blur-md">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--kf-radius-md)] border border-[var(--kf-border-strong)] bg-[var(--kf-card)] font-mono text-xs font-semibold">
