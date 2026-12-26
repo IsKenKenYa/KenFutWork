@@ -35,6 +35,7 @@ import {
 import {
   CanvasFileStoreError,
   type CanvasWorkspaceStorageDriver,
+  invalidCanvasContent,
   localFolderCanvasStorageDriver,
 } from "./file-store.js";
 import { createCanvasNodeAssetStore } from "./node-asset-store.js";
@@ -904,10 +905,7 @@ function toCanvasContent(
   try {
     return canvasContentSchema.parse(value);
   } catch {
-    throw new CanvasFileStoreError(
-      "invalid_content",
-      "画布文件内容无效或为发布前旧格式，请删除后重建画布。",
-    );
+    throw invalidCanvasContent();
   }
 }
 

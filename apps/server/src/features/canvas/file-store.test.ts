@@ -401,6 +401,19 @@ it("发布前授权检查期间外部改动不被覆盖", async () => {
   ]);
 });
 
+it("无法识别画布格式时提示保留原文件并保持内容不变", async () => {
+  const { root, store } = await fixture();
+  await store.save("canvas", content, null);
+  const path = canvasContentPath(root, "canvas");
+  const original = '{"schemaVersion":0,"title":"原画布"}';
+  await writeFile(path, original);
+  await expect(store.read("canvas")).rejects.toMatchObject({
+    code: "invalid_content",
+    message: expect.stringContaining("保留原文件"),
+  });
+  expect(await readFile(path, "utf8")).toBe(original);
+});
+
 it("路径逃逸、目录及目标符号链接均拒绝且不写入外部", async () => {
   const { root, store } = await fixture();
   const outside = await fixture();

@@ -126,6 +126,11 @@ const invalidPath = () =>
     "invalid_path",
     "画布文件路径不可用，请重新关联项目目录。",
   );
+export const invalidCanvasContent = () =>
+  new CanvasFileStoreError(
+    "invalid_content",
+    "画布格式无法识别，请保留原文件并检查版本。",
+  );
 const conflict = () =>
   new CanvasFileStoreError(
     "revision_conflict",
@@ -250,10 +255,7 @@ async function readPath(path: string): Promise<CanvasFileSnapshot | null> {
       putCachedSnapshot(path, snapshot);
       return snapshot;
     } catch {
-      throw new CanvasFileStoreError(
-        "invalid_content",
-        "画布文件内容无效或为发布前旧格式，请删除后重建画布。",
-      );
+      throw invalidCanvasContent();
     }
   } catch (error) {
     if (missing(error)) return null;
