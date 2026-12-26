@@ -28,6 +28,15 @@ export interface CodeInputSettlement {
   ack: protocol.CommandAck;
 }
 
+export function pauseInterruptedQueue(
+  queue: protocol.ConversationSnapshot["queue"],
+  reason: "stopped" | "error",
+) {
+  if (queue.pauseReason === "manual") return;
+  queue.autoDrain = false;
+  queue.pauseReason = reason;
+}
+
 export function codeInputRouting(
   snapshot: protocol.ConversationSnapshot,
 ): protocol.InputRouting {

@@ -26,7 +26,10 @@ import {
   createHistoryPreparations,
   publishHistoryPreparation,
 } from "./history-preparation.js";
-import type { CodeInputSettlement } from "./queue-control.js";
+import {
+  type CodeInputSettlement,
+  pauseInterruptedQueue,
+} from "./queue-control.js";
 import { codeUiRunHasStopIntent, codeUiRunOutcome } from "./run-outcome.js";
 import { createTaskArchiveOperations } from "./task-archive-operations.js";
 import { createTaskPinOperations } from "./task-pin-operations.js";
@@ -574,11 +577,8 @@ export function createCodeUiRepository(
             (entry) => entry.sessionId === root.id,
           )!;
           if (interrupted) {
-            current.queue = {
-              items: [],
-              autoDrain: false,
-              pauseReason: "error",
-            };
+            current.queue.items = [];
+            pauseInterruptedQueue(current.queue, "error");
             current.inputRouting = { mode: "startNow" };
             current.pendingCommands = [];
             current.seq += 1;

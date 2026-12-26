@@ -120,6 +120,83 @@ async function withdrawDuringUpdate(
 
 // 真实HTTP/SSE、原V4命令、独占PG和真实Harness；仅外部模型保留确定性的流。
 describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
+  it.each(["停止", "手动暂停后停止", "失败"])(
+    "空队列遇到%s，新一轮排队只保留用户的手动暂停",
+    async (outcome) => {
+      const fixture = await createCodeUiHttpFixture();
+      const model = await heldModel(
+        outcome === "失败"
+          ? { rejectStatus: 422, rejectRequestIndexes: [0] }
+          : {},
+      );
+      let host: Host | undefined;
+      try {
+        const task = await createCodeSessionFixture(model.baseUrl, {
+          client: fixture.client,
+        });
+        host = task;
+        const paused = outcome === "手动暂停后停止";
+        await task.command("sendText", { text: "第一轮" });
+        if (outcome === "失败") {
+          await vi.waitFor(
+            async () =>
+              expect((await task.snapshot()).control.phase).toBe("error"),
+            { timeout: 30_000 },
+          );
+        } else {
+          const before = await waitForRunning(task, "正在运行 1");
+          if (paused) {
+            const pause = await task.command(
+              "setAutoDrain",
+              { autoDrain: false },
+              undefined,
+              { baseRevision: before.revision, baseLogEpoch: before.logEpoch },
+            );
+            expect(pause.body.result.status).toBe("accepted");
+          }
+          expect((await task.command("stop", {})).body.result.status).toBe(
+            "accepted",
+          );
+        }
+        await task.command("sendText", { text: "新一轮" });
+        await waitForRunning(task, "正在运行 2");
+        await task.command("sendText", {
+          text: "只排在新一轮后面",
+          requestedDelivery: "queue",
+        });
+        const current = protocol.conversationSnapshotSchema.parse(
+          await task.snapshot(),
+        );
+        expect(current.queue.items.map((item) => item.text)).toEqual([
+          "只排在新一轮后面",
+        ]);
+        expect(current.queue.autoDrain).toBe(!paused);
+        expect(current.queue.pauseReason).toBe(paused ? "manual" : undefined);
+        model.finish(1);
+        if (paused) {
+          await vi.waitFor(async () =>
+            expect((await task.snapshot()).control.phase).toBe(
+              "completedSuccess",
+            ),
+          );
+          expect(model.requests).toHaveLength(2);
+        } else {
+          await waitForRunning(task, "正在运行 3");
+          expect(JSON.stringify(model.requests[2]?.body.messages)).toContain(
+            "只排在新一轮后面",
+          );
+        }
+      } finally {
+        if (host && (await host.snapshot()).control.canStop)
+          await host.command("stop", {});
+        await host?.dispose();
+        await model.close();
+        await fixture.close();
+      }
+    },
+    90_000,
+  );
+
   it.each(["自动派发", "立即发送"])(
     "%s遇到无法读取的附件时结束该轮并保留后续队列",
     async (delivery) => {

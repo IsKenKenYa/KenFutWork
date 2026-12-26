@@ -66,6 +66,7 @@ import {
   applyCodeQueueCommand,
   CODE_QUEUE_COMMANDS,
   codeInputRouting,
+  pauseInterruptedQueue,
 } from "./queue-control.js";
 import {
   CodeUiRepositoryError,
@@ -1524,8 +1525,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
                 Date.now(),
                 ctx.goals,
               );
-              currentSnapshot.queue.autoDrain = false;
-              currentSnapshot.queue.pauseReason = "stopped";
+              pauseInterruptedQueue(currentSnapshot.queue, "stopped");
               currentSnapshot.seq += 1;
               currentSnapshot.revision += 1;
               return { state, activeRunId: current.active_run_id, settlements };

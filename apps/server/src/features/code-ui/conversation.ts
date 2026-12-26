@@ -24,7 +24,11 @@ import { projectGoalSnapshot } from "./goals.js";
 import { type CodeAdmittedInput, codeGuideMessageId } from "./input-intents.js";
 import type { OwnedHistoryOutput } from "./output-history-types.js";
 import type { CodeApprovedPlan } from "./planning-types.js";
-import { codeInputRouting, resolveHeldQueue } from "./queue-control.js";
+import {
+  codeInputRouting,
+  pauseInterruptedQueue,
+  resolveHeldQueue,
+} from "./queue-control.js";
 import { codeUiRunHasStopIntent } from "./run-outcome.js";
 import {
   previewToolOutput,
@@ -510,6 +514,15 @@ export function createCodeUiConversation(input: {
     createdAtSeq: snapshot.seq,
   });
   const beginExecution = (turn: ExecutionStart) => {
+    // 上一轮中断只暂停当时留下的消息。
+    if (
+      root.queue.items.length === 0 &&
+      (root.queue.pauseReason === "stopped" ||
+        root.queue.pauseReason === "error")
+    ) {
+      root.queue.autoDrain = true;
+      delete root.queue.pauseReason;
+    }
     const projectedRun = contextWindowProjections.get(root.sessionId);
     if (projectedRun && projectedRun !== turn.runId) {
       root.usage.contextWindow = null;
@@ -1471,11 +1484,11 @@ export function createCodeUiConversation(input: {
           active.status = "settled";
           active.intent.dispatch = { state: "drained" };
         }
-        if (event.type !== "run.completed") {
-          root.queue.autoDrain = false;
-          root.queue.pauseReason =
-            event.type === "run.canceled" ? "stopped" : "error";
-        }
+        if (event.type !== "run.completed")
+          pauseInterruptedQueue(
+            root.queue,
+            event.type === "run.canceled" ? "stopped" : "error",
+          );
       }
       const at = Date.parse(event.timestamp);
       if (event.type === "run.canceled" || event.type === "run.failed") {
