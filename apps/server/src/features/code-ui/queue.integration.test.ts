@@ -62,7 +62,7 @@ async function waitForRunning(host: Host, text: string) {
   return protocol.conversationSnapshotSchema.parse(await host.snapshot());
 }
 
-async function queueCommand(
+function queueCommandArgs(
   host: Host,
   type: protocol.CommandType,
   payload: unknown,
@@ -71,7 +71,7 @@ async function queueCommand(
 ) {
   const clientId = snapshot.queue.items[0]?.clientId;
   if (!clientId) throw new Error("队列验收必须沿用已接入输入的原clientId");
-  const result = await host.stream.rpc("sendConversationCommandV4", [
+  return [
     {
       workspacePath: host.workspacePath,
       projectId: host.projectId,
@@ -87,9 +87,35 @@ async function queueCommand(
         baseLogEpoch: snapshot.logEpoch,
       },
     },
-  ]);
+  ];
+}
+
+async function queueCommand(...args: Parameters<typeof queueCommandArgs>) {
+  const result = await args[0].stream.rpc(
+    "sendConversationCommandV4",
+    queueCommandArgs(...args),
+  );
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   return protocol.commandAckSchema.parse(result.body.result);
+}
+
+async function withdrawDuringUpdate(
+  fixture: Awaited<ReturnType<typeof createCodeUiHttpFixture>>,
+  task: Host,
+  before: protocol.ConversationSnapshot,
+  queueItemId: string,
+) {
+  // 等待撤回后的发布完成，确保此时菜单尚未把本次权限写入剩余消息。
+  const result = await fixture.app.kernel
+    .get("codeUi")
+    .transportRpc(
+      fixture.actor,
+      task.stream.ready.hello.connectionId,
+      "sendConversationCommandV4",
+      queueCommandArgs(task, "deleteQueueItem", { queueItemId }, before),
+    );
+  await result?.publish?.();
+  return result?.result;
 }
 
 // 真实HTTP/SSE、原V4命令、独占PG和真实Harness；仅外部模型保留确定性的流。
@@ -178,6 +204,107 @@ describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
     },
     120_000,
   );
+
+  it("切换权限期间可以调整顺序，当前回复结束后继续处理队首消息", async () => {
+    const fixture = await createCodeUiHttpFixture();
+    const model = await heldModel();
+    let host: Host | undefined;
+    try {
+      const task = await createCodeSessionFixture(model.baseUrl, {
+        client: fixture.client,
+        initialConfig: { mode: "build", planEnabled: false },
+      });
+      host = task;
+      await task.command("sendText", { text: "前台运行" });
+      await waitForRunning(task, "正在运行 1");
+      for (const text of ["稍后处理", "优先处理", "待撤回"])
+        await task.command("sendText", { text, requestedDelivery: "queue" });
+      const before = protocol.conversationSnapshotSchema.parse(
+        await task.snapshot(),
+      );
+      const [first, second, third] = before.queue.items;
+      if (!first || !second || !third) throw new Error("缺少排队消息");
+      const observed = {
+        baseRevision: before.revision,
+        baseLogEpoch: before.logEpoch,
+      };
+      const detach = fixture.app.kernel
+        .get("executionScopes")
+        .onRevoke(async ({ next }) => {
+          if (
+            next.taskId !== task.sessionId ||
+            next.sandboxMode !== "danger-full-access"
+          )
+            return;
+          const reordered = await task.command(
+            "reorderQueueItem",
+            {
+              queueItemId: second.queueItemId,
+              beforeQueueItemId: first.queueItemId,
+            },
+            undefined,
+            observed,
+          );
+          expect(reordered.body.result).toMatchObject({ status: "accepted" });
+          const other = await task.command("sendText", {
+            text: "另一窗口的消息",
+          });
+          expect(other.status).toBe(409);
+          expect(other.body.error.message).toContain("正在更新任务权限");
+          model.finish(0);
+          await vi.waitFor(async () =>
+            expect((await task.snapshot()).control.phase).toBe(
+              "completedSuccess",
+            ),
+          );
+          expect(model.requests).toHaveLength(1);
+        });
+      let withdrawn: unknown;
+      const afterUpdate = fixture.app.kernel
+        .get("executionScopes")
+        .onUpdated(async ({ next }) => {
+          if (
+            next.taskId === task.sessionId &&
+            next.sandboxMode === "danger-full-access"
+          )
+            withdrawn = await withdrawDuringUpdate(
+              fixture,
+              task,
+              before,
+              third.queueItemId,
+            );
+        });
+      try {
+        const changed = await task.command(
+          "switchCollaborationMode",
+          { mode: "yolo" },
+          undefined,
+          observed,
+        );
+        expect(changed.body.result.status, JSON.stringify(changed.body)).toBe(
+          "accepted",
+        );
+      } finally {
+        detach();
+        afterUpdate();
+      }
+      expect(withdrawn).toMatchObject({ status: "accepted" });
+      expect((await task.snapshot()).queue.autoDrain).toBe(true);
+      const active = await waitForRunning(task, "正在运行 2");
+      expect(active.queue.items.map((item) => item.text)).toEqual(["稍后处理"]);
+      expect(JSON.stringify(model.requests[1]?.body.messages)).toContain(
+        "优先处理",
+      );
+      expect(model.requests).toHaveLength(2);
+    } finally {
+      if (host) {
+        await host.command("stop", {});
+        await host.dispose();
+      }
+      await model.close();
+      await fixture.close();
+    }
+  }, 90_000);
 
   it("切换权限期间可撤回，旧授权消息不能中断当前回复", async () => {
     const fixture = await createCodeUiHttpFixture();

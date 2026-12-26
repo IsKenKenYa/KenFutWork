@@ -1738,16 +1738,19 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       envelope,
       codeUiCommandFingerprint(envelope),
       (root) => {
+        if (root.archived)
+          throw new CodeUiRepositoryError(
+            "command_conflict",
+            "任务已归档，请恢复后再调整队列。",
+          );
         if (
-          root.archived ||
-          (root.execution_state !== "ready" &&
-            envelope.type !== "deleteQueueItem")
+          root.execution_state !== "ready" &&
+          (envelope.type === "sendQueuedNow" ||
+            envelope.type === "setAutoDrain")
         )
           throw new CodeUiRepositoryError(
             "command_conflict",
-            root.archived
-              ? "任务已归档，请恢复后再调整队列。"
-              : "任务权限尚未更新，请稍后再调整队列。",
+            "任务权限尚未更新，请确认权限后再发送。",
           );
         const state = structuredClone(root.state!);
         const result = applyCodeQueueCommand(
@@ -1788,7 +1791,13 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           await started?.completion;
           return;
         }
-        if (ack.status === "accepted")
+        // 撤回和排序只改变消息列表。只有恢复队列和结束编辑能解除队首等待。
+        if (
+          ack.status === "accepted" &&
+          (envelope.type === "setAutoDrain" ||
+            envelope.type === "editQueueItem" ||
+            envelope.type === "releaseQueueItemEdit")
+        )
           await ctx.drainQueuedInput(user, loaded.root.id);
       },
     };

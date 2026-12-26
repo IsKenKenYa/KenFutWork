@@ -272,6 +272,21 @@ export async function resolveCodeExecutionMode(
   }
 }
 
+function requireOpenInputTarget(root: CodeUiSessionRecord) {
+  if (root.archived)
+    throw new CodeUiRepositoryError(
+      "command_conflict",
+      "任务已归档，请恢复后再发送。",
+    );
+  if (root.execution_state === "revoking")
+    throw new CodeUiRepositoryError(
+      "command_conflict",
+      root.state?.scopeUpdate
+        ? "正在更新任务权限，请稍后发送。"
+        : "正在更新任务，请稍后发送。",
+    );
+}
+
 function requireLiveUserInput(
   root: NonNullable<Awaited<ReturnType<CodeUiRepository["find"]>>>,
   event: ApprovalEvent | UserInputEvent,
@@ -2279,6 +2294,8 @@ export class CodeUiService {
     requestedMode?: ExecutionMode,
     automationId?: string,
   ) {
+    // 更新中的任务暂时无法查询线程，先说明原因，提交时再核对最新状态。
+    requireOpenInputTarget(loaded.root);
     const compact = envelope.type === "compact";
     if (compact) protocol.commandPayloadSchemas.compact.parse(envelope.payload);
     const payload = protocol.commandPayloadSchemas.sendText.parse(
@@ -2346,9 +2363,8 @@ export class CodeUiService {
           config: snapshot.config,
           state: root.state!,
         });
+        requireOpenInputTarget(root);
         if (
-          root.archived ||
-          root.execution_state === "revoking" ||
           Number(root.scope_generation) !==
             Number(loaded.root.scope_generation) ||
           Number(root.branch_generation) !==
@@ -2356,7 +2372,7 @@ export class CodeUiService {
         )
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task已关闭或工作域改变，请重新提交输入。",
+            "任务权限或工作目录已改变，请确认后发送。",
           );
         const current = host.getSnapshot();
         if (
@@ -2366,7 +2382,7 @@ export class CodeUiService {
         )
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task输入仍由其它执行宿主持有，请在原宿主完成或关闭运行。",
+            "任务正在其他实例中运行，请等待完成或在原处停止。",
           );
         const busy = current.control.phase === "running";
         if (
@@ -2967,7 +2983,7 @@ export class CodeUiService {
     )
       throw new CodeUiRepositoryError(
         "command_conflict",
-        "这条输入的Task授权或运行已改变，请重新提交。",
+        "任务或权限已改变，请确认后重新发送。",
       );
     const requestedSandboxMode = clampPendingSandboxMode({
       requested: input.pendingScopeSelection,
@@ -3017,7 +3033,7 @@ export class CodeUiService {
         )
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "权限更新期间Task已停止或授权改变，输入未执行。",
+            "任务已停止或权限已改变，请确认后重新发送。",
           );
         advanceInputScopes(
           state.inputs ?? [],

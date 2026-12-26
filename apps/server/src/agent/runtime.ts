@@ -3646,6 +3646,9 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
       }
       completions.get(runId)?.finish();
     }
+    // 结束事件已经发布。调用方接续队列前，等本轮已发起的权限选择写入排队消息。
+    if (terminal?.type === "run.completed")
+      await waitForPermissionChange(runId);
   };
   return service;
 }
