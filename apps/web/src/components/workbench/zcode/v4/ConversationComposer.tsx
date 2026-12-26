@@ -218,6 +218,8 @@ type CapturedSubmission =
   | Promise<ComposerSubmissionConfig | null>
   | null;
 
+type ComposerSendState = "pending" | { error: string };
+
 export interface ConversationComposerSendOptions {
   /** 点击发送时的 Task 控制事实，等待附件和配置期间保持原值。 */
   taskControl?: ConversationTaskControl | null;
@@ -650,14 +652,30 @@ function ConversationComposerImpl({
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   const configPickerScopeKey = `${workspaceKey}\0${draftScopeId}`;
   const [text, setText] = useState("");
-  const [pending, setPending] = useState(false);
+  // 输入框在会话之间复用。回执只更新提交时的草稿，切回时仍能识别未完成的发送。
+  const [sends, setSends] = useState(
+    () => new Map<string, ComposerSendState>(),
+  );
+  const sendsRef = useRef(sends);
+  const sendState = sends.get(configPickerScopeKey);
+  const pending = sendState === "pending";
+  const groupSendError = pending ? null : sendState?.error;
+  const setSendState = useCallback(
+    (state: ComposerSendState | null) => {
+      const next = new Map(sendsRef.current);
+      if (state) next.set(configPickerScopeKey, state);
+      else next.delete(configPickerScopeKey);
+      sendsRef.current = next;
+      setSends(next);
+    },
+    [configPickerScopeKey],
+  );
   const target = resolveComposerTarget(sessionId, snapshot, submissionReady);
   const activeGroupId = target === "group" ? sessionId : null;
   useEffect(() => {
     if (activeGroupId) return groupChatRuns.watch(activeGroupId);
   }, [activeGroupId]);
   const selectedMentionRefs = composerDraft.groupMentions;
-  const [groupSendError, setGroupSendError] = useState<string | null>(null);
   const { enabled: localAgentsPluginEnabled, loaded: localAgentsPluginLoaded } =
     useLocalAgentsPluginStatus();
   const singleAgent = useConversationAgentInfo(
@@ -671,7 +689,6 @@ function ConversationComposerImpl({
     agentRef: consumePendingDraftAgentRef(sessionId),
   }));
   if (agentSelection.scopeKey !== configPickerScopeKey) {
-    setGroupSendError(null);
     setAgentSelection({
       scopeKey: configPickerScopeKey,
       agentRef: consumePendingDraftAgentRef(sessionId),
@@ -769,7 +786,6 @@ function ConversationComposerImpl({
   // submit 经 ref 读取最新文本/pending，避免回调随每次输入变更引用。
   const textRef = useRef("");
   const contentRevisionRef = useRef(0);
-  const pendingRef = useRef(false);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   // 这条线断过一次：composer 原本读一个平行的 sharedContextImport prop，而 SessionPane 从没
@@ -1448,7 +1464,7 @@ function ConversationComposerImpl({
           !hasPendingPptxElementReferences &&
           !hasPendingConversationSelections &&
           !submittedShareContext) ||
-        pendingRef.current ||
+        sendsRef.current.get(configPickerScopeKey) === "pending" ||
         target === null ||
         (target === "single" &&
           createSubmissionFromComposer !== undefined &&
@@ -1463,8 +1479,8 @@ function ConversationComposerImpl({
         trigger: sendTriggerRef.current === "button" ? "button" : "shortcut",
         workspaceKind: workspaceIdentity?.trim() ? "remote" : "local",
       });
-      pendingRef.current = true;
-      setPending(true);
+      setSendState("pending");
+      let failure: ComposerSendState | null = null;
       // Bug 根因：草稿 intent 只保存用户显式改动，正常继承模型位于冻结初始化 config。
       // prewarm snapshot 尚未到达时若只读 draftConfig，send_btn 会错误落成空模型/glm。
       const telemetryConfig =
@@ -1674,9 +1690,6 @@ function ConversationComposerImpl({
         if (localAgentsDisabledForConversation) {
           rollbackPromptHistory();
           restoreSubmittedDraft();
-          setGroupSendError(
-            "智能体团队插件未安装或已停用，仅保留历史记录，无法继续对话。",
-          );
           sendAction.reject({
             resultSource: "authority_ack",
             admissionResult: "rejected",
@@ -1684,7 +1697,6 @@ function ConversationComposerImpl({
           return;
         }
         if (activeGroupId) {
-          setGroupSendError(null);
           const groupResult = await groupChatRuns.track(
             activeGroupId,
             sendGroupChatMessage(activeGroupId, {
@@ -1697,7 +1709,7 @@ function ConversationComposerImpl({
           if (!groupResult.ok) {
             rollbackPromptHistory();
             restoreSubmittedDraft();
-            setGroupSendError(groupResult.message);
+            failure = { error: groupResult.message };
             conversationTelemetry?.settleSendResult({
               seed: telemetrySeed,
               sessionId: sessionId ?? null,
@@ -1710,7 +1722,6 @@ function ConversationComposerImpl({
             });
             return;
           }
-          setHeldQueueConfirmation(null);
           finalizeSubmittedDraft();
           sendAction.complete({
             resultSource: "authority_ack",
@@ -1806,12 +1817,13 @@ function ConversationComposerImpl({
         });
         sendAction.fail({ failureStage: "composer_send" });
       } finally {
-        pendingRef.current = false;
-        setPending(false);
+        setSendState(failure);
       }
     },
     [
       activeGroupId,
+      configPickerScopeKey,
+      setSendState,
       localAgentsDisabledForConversation,
       selectedAgentRef,
       attachmentsApi,
@@ -2966,7 +2978,10 @@ function ConversationComposerImpl({
       <Dialog
         open={heldQueueConfirmation !== null}
         onOpenChange={(open) => {
-          if (!open && !pendingRef.current) {
+          if (
+            !open &&
+            sendsRef.current.get(configPickerScopeKey) !== "pending"
+          ) {
             if (heldQueueConfirmation?.telemetrySeed.localTtft)
               getLocalTtftObserver()?.exclude(
                 heldQueueConfirmation.telemetrySeed.localTtft,

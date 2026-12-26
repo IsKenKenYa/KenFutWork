@@ -291,5 +291,143 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         await fixture.close();
       }
     }, 120_000);
+
+    it("等待一个群聊的回执时，另一个群聊能独立发送并保留自己的状态", async () => {
+      const http: {
+        createCodeUiHttpFixture(): Promise<MenuFixture>;
+      } = await import(fixturePath);
+      const { createCodeSessionFixture } = await import(
+        "../../server/src/features/code-ui/host-session.fixture.js"
+      );
+      const fixture = await http.createCodeUiHttpFixture();
+      let host:
+        | Awaited<ReturnType<typeof createCodeSessionFixture>>
+        | undefined;
+      let session: OriginalSessionView | undefined;
+      let releaseFirst!: () => void;
+      let releaseSecond!: () => void;
+      const firstReply = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const secondReply = new Promise<void>((resolve) => {
+        releaseSecond = resolve;
+      });
+      try {
+        const { client } = fixture;
+        const installed = await client.request("/api/plugins/install", {
+          builtin: "kenfutwork-local-agents",
+          allowLifecycleScripts: false,
+        });
+        expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+        host = await createCodeSessionFixture(fixture.baseUrl, { client });
+        const { projectId, workspacePath } = host;
+        const identity = JSON.stringify([projectId, workspacePath]);
+        async function createGroup(title: string) {
+          const result = await client.request("/api/group-chats", {
+            title,
+            projectId,
+            adminAgentRef: "first-party",
+            members: [
+              {
+                agentRef: "first-party",
+                displayName: "内置",
+                iconKind: "first-party",
+                role: "admin",
+              },
+              {
+                agentRef: "custom-acp:review",
+                displayName: "复核",
+                iconKind: "acp",
+                role: "member",
+              },
+            ],
+          });
+          return groupChatSummarySchema.parse(result.body).id;
+        }
+        const first = await createGroup("项目讨论");
+        const second = await createGroup("资料复核");
+        await connectMenu(fixture);
+        const request = globalThis.fetch;
+        const statuses: number[] = [];
+        const accessError = "本机连接凭据缺失或无效，请从桌面重新连接。";
+        vi.stubGlobal(
+          "fetch",
+          async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = input instanceof Request ? input.url : String(input);
+            const base = `${fixture.baseUrl}/api/group-chats`;
+            const previous = url === `${base}/${first}/messages`;
+            if (!previous && url !== `${base}/${second}/messages`)
+              return request(input, init);
+            // 仅第一条请求不携带接入凭据。两条真实回执分开交给输入框。
+            const reply = await request(
+              input,
+              previous ? { ...init, credentials: "omit" } : init,
+            );
+            statuses.push(reply.status);
+            await (previous ? firstReply : secondReply);
+            return reply;
+          },
+        );
+        const drafts = await import("@zui/v4/composer/composerDraftStore.js");
+        session = await renderOriginalSession(
+          fixture,
+          { ...host, sessionId: first },
+          () => {
+            vi.stubGlobal("DOMParser", window.DOMParser);
+            for (const [id, text] of [
+              [first, "第一条"],
+              [second, "第二条"],
+            ] as const)
+              drafts.persistV4ComposerDraft(workspacePath, identity, id, {
+                text,
+              });
+          },
+        );
+        const { view } = session;
+        const sendButton = () => view.getByTestId("v4-composer-send");
+        const ready = (text: string) =>
+          waitFor(() => {
+            expect(view.getByTestId("v4-composer-input").textContent).toBe(
+              text,
+            );
+            expect(sendButton().hasAttribute("disabled")).toBe(false);
+          });
+        await ready("第一条");
+        fireEvent.click(sendButton());
+        await vi.waitFor(() => expect(statuses).toEqual([401]));
+        session.showSession(second);
+        await ready("第二条");
+        fireEvent.click(sendButton());
+        await vi.waitFor(() => expect(statuses).toEqual([401, 200]));
+        session.showSession(first);
+        await view.findByText("第一条");
+        expect(sendButton().hasAttribute("disabled")).toBe(true);
+        session.showSession(second);
+        await view.findByText("第二条");
+        releaseFirst();
+        session.showSession(first);
+        await view.findByText(accessError);
+        await ready("第一条");
+        session.showSession(second);
+        await view.findByText("第二条");
+        expect(view.queryByText(accessError)).toBeNull();
+        expect(sendButton().hasAttribute("disabled")).toBe(true);
+        releaseSecond();
+        await waitFor(() =>
+          expect(view.getByTestId("v4-composer-input").textContent).toBe(""),
+        );
+        session.showSession(first);
+        await ready("第一条");
+        expect(view.getByText(accessError)).toBeTruthy();
+        expect(statuses).toEqual([401, 200]);
+      } finally {
+        releaseFirst();
+        releaseSecond();
+        session?.dispose();
+        session?.releaseDom();
+        await host?.dispose();
+        await fixture.close();
+      }
+    }, 120_000);
   },
 );
