@@ -17,6 +17,7 @@ import {
   ExternalSkillSlugConflictError,
   externalSkillPackageDigest,
   importExternalSkill,
+  isSkillPackagePath,
   resolveExternalSkillRoots,
   scanExternalSkillDirectories,
 } from "./external-directory-import.js";
@@ -134,6 +135,21 @@ function scriptedDb(
 }
 
 describe("外部技能目录解析与扫描", () => {
+  it("只有暂存来源允许选择根目录，目录名称前缀相同不代表有权导入", () => {
+    const rootPath = createHome();
+    for (const [agent, canSelectRoot] of [
+      ["git", true],
+      ["zip", true],
+      ["claude", false],
+      ["codex", false],
+    ] as const) {
+      const root = { agent, rootPath };
+      expect(isSkillPackagePath(root, rootPath)).toBe(canSelectRoot);
+      expect(isSkillPackagePath(root, join(rootPath, "writer"))).toBe(true);
+      expect(isSkillPackagePath(root, `${rootPath}-outside`)).toBe(false);
+    }
+  });
+
   it("只解析存在的白名单目录，同一个真实目录只保留一次", () => {
     const home = createHome();
     writePackage(home, ".claude", "writer");
@@ -256,6 +272,7 @@ describe("外部技能目录解析与扫描", () => {
       homeDir: home,
       receipts: scriptedDb({
         receipt: {
+          installed: true,
           parameter_fingerprint: digest,
           skill_id: SKILL_ID,
           status: "imported",

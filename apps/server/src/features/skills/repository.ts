@@ -103,6 +103,7 @@ export type SkillImportReceipt = {
   status: SkillImportReceiptStatus;
   skillId: string | null;
   parameterFingerprint: string | null;
+  installed: boolean;
 };
 
 export type SkillImportAdmission = {
@@ -344,11 +345,16 @@ export function createSkillImportReceiptRepository(
         parameter_fingerprint: string | null;
         skill_id: string | null;
         status: SkillImportReceiptStatus;
+        installed: boolean;
       }>(
-        `select status, skill_id, parameter_fingerprint
-             from public.skill_import_receipts
-            where instance_id = :instance
-              and request_key = $1`,
+        `select status, skill_id, parameter_fingerprint,
+                exists (
+                  select 1 from public.instance_skills i
+                   where i.instance_id = r.instance_id and i.skill_id = r.skill_id
+                ) as installed
+           from public.skill_import_receipts r
+          where r.instance_id = :instance
+            and r.request_key = $1`,
         [requestKey],
       );
       if (!row) {
@@ -358,6 +364,7 @@ export function createSkillImportReceiptRepository(
         status: row.status,
         skillId: row.skill_id,
         parameterFingerprint: row.parameter_fingerprint,
+        installed: row.installed,
       };
     },
 

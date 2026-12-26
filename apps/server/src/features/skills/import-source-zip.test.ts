@@ -72,6 +72,22 @@ function extract(
 }
 
 describe("zip 来源解压", () => {
+  it("解压带当前目录前缀的技能包并拒绝前缀后的越界路径", async () => {
+    const { destination, promise } = extract(
+      zipOf({ "./SKILL.md": "写作", "./references/guide.md": "指南" }),
+    );
+    await expect(promise).resolves.toMatchObject({ fileCount: 2 });
+    expect(readFileSync(join(destination, "SKILL.md"), "utf8")).toBe("写作");
+    expect(readFileSync(join(destination, "references/guide.md"), "utf8")).toBe(
+      "指南",
+    );
+    for (const path of ["./../outside", ".//outside", "./C:/outside"]) {
+      await expect(extract(zipOf({ [path]: "越界" })).promise).rejects.toThrow(
+        /暂存目录之外/,
+      );
+    }
+  });
+
   it("文件与目录落盘，目录条目不计数", async () => {
     const { destination, promise } = extract(
       zipOf({

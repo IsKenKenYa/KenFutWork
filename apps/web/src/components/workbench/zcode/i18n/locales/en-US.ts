@@ -4315,6 +4315,11 @@ const enUS: Record<string, string> = {
   "settings.skills.importZip.choose": "Choose archive",
   "settings.skills.importZip.none": "No archive selected",
   "settings.skills.import.done": "Imported {count} skills",
+  "settings.skills.import.empty":
+    "No skills found. Check that the source contains a SKILL.md file.",
+  "settings.skills.import.failed": "Failed",
+  "settings.skills.import.sourceFailed":
+    "Could not import skills. Check the source and try again.",
   "settings.skills.import.existing": "All skills in this source already exist",
   "settings.skills.import.unavailable": "Skill import unavailable",
   "settings.skills.import.serviceUnavailable": "Skill import service unavailable",

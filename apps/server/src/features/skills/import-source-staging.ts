@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
@@ -114,6 +114,8 @@ export function createSkillImportSourceStager(
   const admit = async (
     source: SkillImportStagedSource,
   ): Promise<SkillImportStagedSource> => {
+    // 扫描和导入按真实路径检查边界，暂存目录可能经由 macOS 的 /var 别名创建。
+    source.rootPath = realpathSync(source.rootPath);
     sources.set(source.id, source);
     const { maxSources } = await options.readPolicy(source.instanceId);
     const own = [...sources.values()]

@@ -675,7 +675,10 @@ it("从 URL 导入打开专用对话框，提交后导入来源里的技能并�
   const detectCall = calls.find(
     (call) => call.service === "settings-sync" && call.method === "detect",
   );
-  expect(detectCall?.args[0]).toMatchObject({ categories: ["skills"] });
+  expect(detectCall?.args[0]).toMatchObject({
+    categories: ["skills"],
+    sourceId: "staged-git-1",
+  });
   const importCall = calls.find(
     (call) =>
       call.service === "settings-sync" && call.method === "importSelected",
@@ -742,6 +745,13 @@ it("从压缩包导入上传压缩包并导入其中技能", async () => {
       args: [{ id: "staged-zip-1" }],
     },
   ]);
+  const detectCall = calls.find(
+    (call) => call.service === "settings-sync" && call.method === "detect",
+  );
+  expect(detectCall?.args[0]).toMatchObject({
+    categories: ["skills"],
+    sourceId: "staged-zip-1",
+  });
   const importCall = calls.find(
     (call) =>
       call.service === "settings-sync" && call.method === "importSelected",

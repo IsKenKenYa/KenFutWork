@@ -5,7 +5,10 @@ import { readBinary } from "../code-tools/file-media.js";
 import type { ExecutionScopeHandle } from "../execution/scope-service.js";
 import { scopedPackageFiles } from "../execution/scoped-package-files.js";
 
-import { parseSkillManifest } from "./skill-import-service.js";
+import {
+  parseSkillManifest,
+  SKILL_ATTACHMENT_PATH,
+} from "./skill-import-service.js";
 
 /**
  * 沙箱工作目录里的技能包读取，供「从工作目录导入」使用。
@@ -143,6 +146,7 @@ export function listSandboxSkillPackages(
 export function readSandboxSkillPackage(
   root: string,
   relativePath: string,
+  options?: { onlySkillFiles: boolean },
 ): SandboxSkillFileEntry[] {
   const rootAbsolute = resolve(root);
   const packageRoot = resolveInsideRoot(rootAbsolute, relativePath);
@@ -162,6 +166,8 @@ export function readSandboxSkillPackage(
   while (queue.length > 0) {
     const dir = queue.shift();
     if (!dir) break;
+    // 仓库根目录可能同时包含项目源码，只有清单和附件属于该技能。
+    const filterRoot = options?.onlySkillFiles && dir === packageRoot;
     for (const entry of readdirSync(dir)) {
       if (entry.startsWith(".") || SKIP_DIRS.has(entry)) continue;
       const child = join(dir, entry);
@@ -172,11 +178,13 @@ export function readSandboxSkillPackage(
         continue;
       }
       if (stat.isDirectory()) {
-        queue.push(child);
+        if (!filterRoot || SKILL_ATTACHMENT_PATH.test(`${entry}/`))
+          queue.push(child);
         continue;
       }
       if (!stat.isFile()) continue;
       const isManifest = isSkillMd(entry);
+      if (filterRoot && !isManifest) continue;
       const limit = isManifest ? MAX_SKILL_MD_BYTES : MAX_FILE_BYTES;
       if (stat.size > limit) continue;
       if (files.length >= MAX_FILES) {

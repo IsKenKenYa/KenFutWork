@@ -3,7 +3,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
@@ -75,6 +77,27 @@ function fakePolicy(options: {
 }
 
 describe("暂存来源登记表", () => {
+  it("临时目录有别名时按真实目录登记技能来源", async () => {
+    const parent = createParentDirectory();
+    const alias = join(parent, "alias");
+    const target = join(parent, "staging");
+    mkdirSync(target);
+    symlinkSync(target, alias, "junction");
+    const stager = createSkillImportSourceStager({
+      readPolicy: async () => ({ ttlMs: 60_000, maxSources: 8 }),
+      parentDirectory: alias,
+    });
+    const staged = await stager.stageZip({
+      instanceId: INSTANCE_A,
+      fileName: "demo.zip",
+      stream: Readable.from([zipOf({ "writer/SKILL.md": "写作" })]),
+      limits: DEFAULT_LIMITS,
+    });
+    expect(staged.rootPath).toBe(realpathSync(staged.rootPath));
+    expect(await stager.release(INSTANCE_A, staged.id)).toBe(true);
+    expect(readdirSync(target)).toEqual([]);
+  });
+
   it("stageZip 后可按 id 找到，释放后目录一并删除", async () => {
     const parent = createParentDirectory();
     const stager = createSkillImportSourceStager({

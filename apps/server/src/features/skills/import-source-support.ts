@@ -127,7 +127,7 @@ export function classifyArchiveEntryPath(
   options: { backslashIsSeparator: boolean; destination: string },
 ): ArchiveEntryPath {
   const name = options.backslashIsSeparator
-    ? rawName.replaceAll("\\", "/")
+    ? rawName.replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "")
     : rawName;
   const directory = name.endsWith("/");
   const segments = (directory ? name.slice(0, -1) : name).split("/");
