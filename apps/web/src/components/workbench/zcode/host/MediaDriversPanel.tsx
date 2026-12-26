@@ -682,11 +682,7 @@ export function MediaDriversPanel({
       return;
     }
     if (configData === undefined) return;
-    const origins =
-      configCredentialOrigins.length > 0
-        ? configCredentialOrigins
-        : [...resolvedConfigDriver.currentVersion.approvedOrigins];
-    if (!origins.length) {
+    if (!configCredentialOrigins.length) {
       setConfigError("请至少勾选一个允许使用密钥的地址");
       return;
     }
@@ -733,7 +729,7 @@ export function MediaDriversPanel({
             expectedGeneration: resolvedConfigDriver.generation,
             expectedRevision: resolvedConfigDriver.revision,
             expectedConnectionRevision: configData?.revision ?? 0,
-            credentialOrigins: origins,
+            credentialOrigins: configCredentialOrigins,
             values,
             secrets,
           }),
