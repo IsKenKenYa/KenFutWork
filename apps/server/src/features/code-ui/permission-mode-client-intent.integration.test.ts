@@ -6,6 +6,7 @@ import {
   zcodeUiProtocol as protocol,
 } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
+import { runFileOperation } from "../code-tools/file-operations.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import { waitPhase } from "./history-fork.fixture.js";
 import { createCodeSessionFixture } from "./host-session.fixture.js";
@@ -270,6 +271,58 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         );
       });
     }
+
+    it.each(["build", "yolo"] as const)(
+      "从 %s 切换权限时仅中止失去授权的文件读取",
+      async (initial) => {
+        await withTask(initial, undefined, async (input) => {
+          const { host, fixture, outside } = input;
+          const handle = await fixture.app.kernel
+            .get("executionScopes")
+            .openTask(fixture.actor, host.sessionId);
+          const expanding = initial === "build";
+          const path = await handle.resolvePath(
+            expanding ? "inside.txt" : outside,
+            "read",
+          );
+          await writeFile(path, FILE_SENTINEL);
+          let release!: () => void;
+          const gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          const reading = runFileOperation(
+            handle,
+            undefined,
+            async (signal) => {
+              signal.addEventListener("abort", release, { once: true });
+              await gate;
+              return readFile(path, { encoding: "utf8", signal });
+            },
+          );
+          const mode = expanding ? "yolo" : "build";
+          const [result, changed] = await Promise.allSettled([
+            reading,
+            switchPermission(host, mode).finally(release),
+          ]);
+          if (changed.status === "rejected") throw changed.reason;
+          if (expanding)
+            expect(result).toEqual({
+              status: "fulfilled",
+              value: FILE_SENTINEL,
+            });
+          else
+            expect(result).toMatchObject({
+              status: "rejected",
+              reason: { name: "AbortError" },
+            });
+          // 旧操作仍受原授权和新授权的共同约束。
+          await expect(
+            handle.resolvePath(outside, "read"),
+          ).rejects.toMatchObject({ code: "path_denied" });
+        });
+      },
+      90_000,
+    );
 
     it("模型在权限切换途中返回工具时当前轮继续执行", async () => {
       let release!: () => void;

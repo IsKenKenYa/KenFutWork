@@ -137,7 +137,7 @@ it("现有active回调在abort后仍等待清理，回调拒绝不阻止撤销�
     "write",
   ).then(
     () => "completed",
-    () => "aborted",
+    (error: unknown) => error,
   );
   await entered.promise;
   const identity = writer.describe();
@@ -157,13 +157,16 @@ it("现有active回调在abort后仍等待清理，回调拒绝不阻止撤销�
     );
     await expect(
       runFileOperation(writer, undefined, async () => "late", "write"),
-    ).rejects.toThrow(/撤销/);
+    ).rejects.toThrow("正在结束上一次文件操作，请稍后重试。");
   } finally {
     cleanup.resolve();
     await stopping;
     await running;
   }
-  expect(await running).toBe("aborted");
+  expect(await running).toMatchObject({
+    name: "AbortError",
+    message: "文件操作已取消，请检查当前任务的权限。",
+  });
   expect(hasTaskFileOperations(identity.instanceId, identity.taskId)).toBe(
     false,
   );

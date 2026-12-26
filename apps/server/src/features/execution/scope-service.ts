@@ -46,6 +46,7 @@ export interface ExecutionScopeHandle {
 export type ScopeRevocation = {
   previous: CodeExecutionScope;
   next: CodeExecutionScope;
+  grantsFullAccess: boolean;
 } & Pick<TaskScopePatch, "interactionOwners">;
 export interface ExecutionScopes {
   openTask(actor: LocalActor, taskId: string): Promise<ExecutionScopeHandle>;
@@ -765,6 +766,12 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
           "Task 授权已被另一请求修改，请重新获取。",
           409,
         );
+      const grantsFullAccess =
+        stored.state === "ready" &&
+        stored.branchGeneration === pending.branchGeneration &&
+        patch.additionalDirectories === undefined &&
+        previous.sandboxMode === "workspace-write" &&
+        pending.scope.sandboxMode === "danger-full-access";
       let ready: CodeExecutionScope;
       try {
         const settled = await Promise.allSettled(
@@ -772,12 +779,10 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
             revoke({
               previous,
               next: pending.scope,
-              ...(patch.interactionOwners?.branchGeneration ===
-                pending.branchGeneration &&
-              stored.state === "ready" &&
-              patch.additionalDirectories === undefined &&
-              previous.sandboxMode === "workspace-write" &&
-              pending.scope.sandboxMode === "danger-full-access"
+              grantsFullAccess,
+              ...(grantsFullAccess &&
+              patch.interactionOwners?.branchGeneration ===
+                pending.branchGeneration
                 ? { interactionOwners: patch.interactionOwners }
                 : {}),
             }),
@@ -804,7 +809,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       }
       const delivered = await Promise.allSettled(
         [...updatedListeners].map((listener) =>
-          listener({ previous, next: ready }),
+          listener({ previous, next: ready, grantsFullAccess }),
         ),
       );
       for (const result of delivered) {
