@@ -21,7 +21,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import {
   Badge,
@@ -155,6 +155,10 @@ function createStoryboardId(prefix: string): string {
       ? crypto.randomUUID().slice(0, 8)
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   return `${prefix}-${suffix}`;
+}
+
+function hasShotPrompt(shot: StoryboardShotDraft): boolean {
+  return shot.prompt.trim().length > 0;
 }
 
 function createDefaultShotDraft(index: number): StoryboardShotDraft {
@@ -312,7 +316,7 @@ export function buildStoryboardGraphCommands(
   const effectiveNegativePrompt = styleLock?.negativePrompt?.trim() ?? "";
   const effectiveAspectRatio = styleLock?.aspectRatio;
   const effectiveStyleRefNodeId = styleLock?.referenceNodeId?.trim() ?? "";
-  const validShots = shots.filter((shot) => shot.prompt.trim().length > 0);
+  const validShots = shots.filter(hasShotPrompt);
   if (validShots.length === 0) {
     return { groupId: "", commands: [], shotCount: 0 };
   }
@@ -517,11 +521,14 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
   const [scriptInput, setScriptInput] = useState("");
   const [parsingScript, setParsingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
+  const draftRef = useRef({ shots, scriptInput });
+  draftRef.current = { shots, scriptInput };
 
-  const validShotCount = useMemo(
-    () => shots.filter((shot) => shot.prompt.trim().length > 0).length,
+  const pendingShots = useMemo(
+    () => shots.filter((shot) => !hasShotPrompt(shot)),
     [shots],
   );
+  const validShotCount = shots.length - pendingShots.length;
 
   const updateShot = (
     shotId: string,
@@ -570,6 +577,9 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
     const complete = adapter.aiText?.complete;
     const text = scriptInput.trim();
     if (!complete || !text) return;
+    const isCurrentDraft = () =>
+      draftRef.current.shots === shots &&
+      draftRef.current.scriptInput === scriptInput;
     setParsingScript(true);
     setScriptError(null);
     try {
@@ -577,6 +587,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
         prompt: text,
         systemPrompt: AI_SCRIPT_BREAKDOWN_SYSTEM_PROMPT,
       });
+      if (!isCurrentDraft()) return;
       const parsedShots = parseStoryboardScriptResponse(result.text);
       if (parsedShots.length === 0) {
         setScriptError("未解析到有效镜头");
@@ -585,7 +596,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
       setShots(parsedShots);
       setScriptOpen(false);
     } catch {
-      setScriptError("剧本拆解失败");
+      if (isCurrentDraft()) setScriptError("剧本拆解失败");
     } finally {
       setParsingScript(false);
     }
@@ -601,11 +612,13 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
     });
     if (!groupId || commands.length === 0) return;
     store.getState().dispatchBatch(commands);
-    // 仅在成功铺入画布后重置草稿，切换抽屉隐藏时保留编辑内容。
-    setShots([createDefaultShotDraft(0), createDefaultShotDraft(1)]);
-    setIncludeVideoNodes(true);
-    setScriptOpen(false);
-    setScriptInput("");
+    // 只移除已铺入画布的镜头，保留未完成的镜头和剧本原文。
+    setShots(
+      pendingShots.length
+        ? pendingShots
+        : [createDefaultShotDraft(0), createDefaultShotDraft(1)],
+    );
+    if (!pendingShots.length) setIncludeVideoNodes(true);
     setScriptError(null);
     onApplied(groupId);
   };

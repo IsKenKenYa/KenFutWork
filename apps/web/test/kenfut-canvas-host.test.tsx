@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CanvasStoreApi } from "@kenfut/canvas";
+import {
+  type CanvasStoreApi,
+  createCanvasStore,
+  createDemoHostAdapter,
+} from "@kenfut/canvas";
 import {
   type BackgroundJob,
   createEmptyCanvasDocument,
@@ -19,6 +23,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildStoryboardGraphCommands,
+  CanvasStoryboardStudio,
   type StoryboardShotDraft,
 } from "../src/components/canvas/canvas-storyboard-studio";
 import { formatTimelineSrt } from "../src/components/canvas/canvas-timeline-editor";
@@ -3035,6 +3040,14 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     fireEvent.change(screen.getByTestId("storyboard-shot-prompt-0"), {
       target: { value: "雨夜霓虹巷口回眸" },
     });
+    fireEvent.click(screen.getByTestId("storyboard-toggle-script"));
+    fireEvent.change(screen.getByTestId("storyboard-script-input"), {
+      target: { value: "夜间巡查剧本" },
+    });
+    fireEvent.change(screen.getByTestId("storyboard-shot-dialogue-1"), {
+      target: { value: "等雨停了再出发" },
+    });
+    fireEvent.click(screen.getByTestId("storyboard-shot-1-ref-node-role-1"));
     expect(applyButton.disabled).toBe(false);
 
     fireEvent.click(applyButton);
@@ -3072,6 +3085,23 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
         order: 0,
       });
     });
+
+    fireEvent.click(screen.getByTestId("toggle-storyboard-studio"));
+    expect(screen.queryByDisplayValue("雨夜霓虹巷口回眸")).toBeNull();
+    expect(screen.getByDisplayValue("等雨停了再出发")).toBe(
+      screen.getByTestId("storyboard-shot-dialogue-0"),
+    );
+    expect(
+      screen
+        .getByTestId("storyboard-shot-0-ref-node-role-1")
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    if (!screen.queryByTestId("storyboard-script-input")) {
+      fireEvent.click(screen.getByTestId("storyboard-toggle-script"));
+    }
+    expect(screen.getByDisplayValue("夜间巡查剧本")).toBe(
+      screen.getByTestId("storyboard-script-input"),
+    );
 
     // 验证 dispatchBatch 支持单步撤销。
     act(() => {
@@ -3257,6 +3287,53 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       systemPrompt: "润色提示词",
       modelId: "inst-1:gpt-test-mini",
       signal: controller.signal,
+    });
+  });
+
+  it("分镜工坊收到旧剧本结果时保留等待期间的编辑和删除", async () => {
+    const store = createCanvasStore();
+    render(
+      <CanvasStoryboardStudio
+        open
+        store={store}
+        adapter={createDemoHostAdapter()}
+        onClose={() => {}}
+        onApplied={(groupId) => store.getState().setFocusedNode(groupId)}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("storyboard-toggle-script"));
+    fireEvent.change(screen.getByTestId("storyboard-script-input"), {
+      target: { value: "原剧本" },
+    });
+    const submit = screen.getByTestId("storyboard-breakdown-submit");
+    fireEvent.click(submit);
+    fireEvent.change(screen.getByTestId("storyboard-shot-prompt-0"), {
+      target: { value: "等待时手写的镜头" },
+    });
+    fireEvent.click(screen.getByTestId("storyboard-shot-delete-1"));
+    await act(async () => {});
+    expect(screen.getByDisplayValue("等待时手写的镜头")).toBe(
+      screen.getByTestId("storyboard-shot-prompt-0"),
+    );
+    expect(screen.queryByTestId("storyboard-shot-1")).toBeNull();
+
+    fireEvent.click(submit);
+    fireEvent.change(screen.getByTestId("storyboard-script-input"), {
+      target: { value: "新剧本" },
+    });
+    await act(async () => {});
+    expect(screen.getByDisplayValue("新剧本")).toBe(
+      screen.getByTestId("storyboard-script-input"),
+    );
+    expect(screen.getByDisplayValue("等待时手写的镜头")).toBe(
+      screen.getByTestId("storyboard-shot-prompt-0"),
+    );
+    fireEvent.click(submit);
+    await waitFor(() => {
+      expect(
+        (screen.getByTestId("storyboard-shot-prompt-0") as HTMLTextAreaElement)
+          .value,
+      ).toContain("新剧本");
     });
   });
 
