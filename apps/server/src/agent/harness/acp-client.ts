@@ -940,8 +940,11 @@ export function createAcpHarnessProvider(
                   value,
                 },
                 startupTimeoutMs,
-              ).catch(() => {
-                /* 某些版本不支持指定模型时沿用 CLI 默认模型 */
+              ).catch((cause: unknown) => {
+                throw new ClientFacingRunError(
+                  `${spec.displayName} 未能切换模型，请检查智能体的模型设置。`,
+                  { cause },
+                );
               });
             }
             const effectiveHistory =

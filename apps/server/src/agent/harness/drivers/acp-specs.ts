@@ -167,9 +167,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     nativeConfigDirs: [".config/opencode", ".local/share/opencode"],
     selectModelConfigId: "model",
     formatModelWireValue: (model, authMode) =>
-      authMode === "host-provider" && !model.startsWith("kenfutwork/")
-        ? `kenfutwork/${model}`
-        : model,
+      authMode === "host-provider" ? `kenfutwork/${model}` : model,
     hostProviderEnv: ({ apiKey, baseUrl, protocol }) =>
       protocol === "anthropic"
         ? {

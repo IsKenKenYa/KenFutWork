@@ -428,8 +428,53 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
       opencode?.formatModelWireValue?.("claude-probe", "host-provider"),
     ).toBe("kenfutwork/claude-probe");
     expect(
+      opencode?.formatModelWireValue?.("kenfutwork/review", "host-provider"),
+    ).toBe("kenfutwork/kenfutwork/review");
+    expect(
       opencode?.formatModelWireValue?.("opencode/big-pickle", "native"),
     ).toBe("opencode/big-pickle");
+  });
+
+  it("DeepSeek Harness 拒绝指定模型时不会把正文发给默认模型", {
+    timeout: 60_000,
+  }, async ({ skip, onTestFinished }) => {
+    const cli = await findLocalCli({ names: ["dsh"], cacheTtlMs: 0 });
+    if (!cli) return skip("本机未安装 DeepSeek Harness");
+    const spec = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === "deepseek");
+    if (!spec?.prepareHostProviderLaunch) throw new Error("缺少 DeepSeek 驱动");
+    const probe = await startLocalProbeServer();
+    onTestFinished(() => probe.close());
+    const prepared = await spec.prepareHostProviderLaunch({
+      protocol: "openai-compatible",
+      model: "default-model",
+      baseUrl: probe.url,
+      apiKey: "kfw-probe",
+      env: {},
+    });
+    onTestFinished(() => prepared.cleanup?.());
+    const provider = createAcpHarnessProvider(spec, () => ({
+      authMode: "native",
+      model: "kenfutwork/missing-model",
+      env: { ...process.env, ...prepared.env },
+    }));
+    const session = await provider.open({
+      systemPrompt: "Test",
+      runId: "run-acp-model",
+      sessionId: "sess-acp-model",
+      conversationId: "conv-acp-model",
+      tools: { catalog: [], execute: async () => ({}) },
+    });
+    onTestFinished(() => session.release?.());
+    const failures: string[] = [];
+    for await (const event of session.stream({
+      messages: [{ content: "只交给指定模型" }],
+    })) {
+      if (event.type === "run.failed") failures.push(event.error.message);
+    }
+    expect(probe.hits.map((hit) => JSON.parse(hit.body).model)).toEqual([]);
+    expect(failures).toEqual([
+      "DeepSeek Harness 未能切换模型，请检查智能体的模型设置。",
+    ]);
   });
 
   it("真实 DeepSeek Harness 与 OpenCode 走 host-provider 时确实请求宿主注入端点与模型", {
@@ -460,7 +505,10 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
         if (!spec) throw new Error(`缺少 ${driver} 驱动`);
         const anthropic = path === "/v1/messages";
         const apiKey = `kfw-${driver}-token`;
-        const model = `org/kfw-${driver}-model`;
+        const model =
+          driver === "opencode" && anthropic
+            ? "kenfutwork/review"
+            : `org/kfw-${driver}-model`;
         const context = makeCtx(`${driver}-${path.split("/").at(-1)}`);
         const provider = createAcpHarnessProvider(spec, () => ({
           authMode: "host-provider",
