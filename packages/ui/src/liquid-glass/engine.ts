@@ -3927,6 +3927,12 @@ function createEngine(): GlassEngine | null {
     { passive: true, capture: true },
   )
 
+  // 记录指针位置供下次显示使用，离开玻璃主题后不再申请绘制帧或延后显存回收。
+  const lightMoved = () => {
+    if (!views.size) return
+    pointer.moved = true
+    wake()
+  }
   window.addEventListener(
     'pointermove',
     (e) => {
@@ -3934,15 +3940,13 @@ function createEngine(): GlassEngine | null {
       pointer.x = e.clientX
       pointer.y = e.clientY
       pointer.active = true
-      pointer.moved = true
-      wake()
+      lightMoved()
     },
     { passive: true },
   )
   document.documentElement.addEventListener('pointerleave', () => {
     pointer.active = false
-    pointer.moved = true
-    wake()
+    lightMoved()
   })
   // Pull (PULL): a press holds the innermost glass under it that asks to be pulled, and it is
   // followed over the whole window until it lets go.
@@ -3998,11 +4002,6 @@ function createEngine(): GlassEngine | null {
   window.addEventListener('pointerup', unhold, { passive: true, capture: true })
   window.addEventListener('pointercancel', unhold, { passive: true, capture: true })
   // Pointer light (LIGHT): where the lighting pointer is, what it is over and whether it is held.
-  // Which glass that lights is decided when each glass is drawn, so every change asks for a frame.
-  const lightMoved = () => {
-    pointer.moved = true
-    wake()
-  }
   window.addEventListener(
     'pointermove',
     (e) => {
