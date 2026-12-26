@@ -1846,6 +1846,10 @@ export class CodeUiService {
       throw new AggregateError(failures, "Code连接资源尚未全部确认关闭。");
   }
 
+  retainTaskWatchers(previous: CodeExecutionScope, generation: number): void {
+    this.watchers.retainTask(previous, generation);
+  }
+
   closeTaskWatchers(instanceId: string, taskId: string): Promise<void> {
     return this.watchers.closeTask(instanceId, taskId);
   }
@@ -3764,10 +3768,11 @@ export class CodeUiService {
     path: string,
   ) {
     if (viewerScope.kind === "task") {
-      const scope = await this.deps.executionScopes.openTask(
+      const scope = await this.deps.executionScopes.openTaskPreview(
         actor,
         viewerScope.taskId,
       );
+      const target = await scope.resolvePath(path, "read");
       const identity = scope.describe();
       return {
         instanceId: identity.instanceId,
@@ -3775,7 +3780,7 @@ export class CodeUiService {
         rootDirectory: identity.rootDirectory,
         generation: identity.generation,
         viewerScope,
-        path: await scope.resolvePath(path, "read"),
+        path: target,
       };
     }
     const project = await this.requireWorkspace(actor, viewerScope.projectId);

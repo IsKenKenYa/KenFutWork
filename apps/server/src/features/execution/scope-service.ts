@@ -53,7 +53,7 @@ export interface ExecutionScopes {
   openTaskPreview(
     actor: LocalActor,
     taskId: string,
-  ): Promise<Pick<ExecutionScopeHandle, "resolvePath">>;
+  ): Promise<Pick<ExecutionScopeHandle, "resolvePath" | "describe">>;
   /** 人工选择文件只查询目录，不签发执行权限。 */
   openTaskFileSearch(
     actor: LocalActor,

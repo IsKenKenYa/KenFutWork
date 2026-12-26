@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type FSWatcher, watch } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import {
+  type CodeExecutionScope,
   type CodeUiViewerScope,
   codeUiViewerScopeSchema,
 } from "@kenfutwork/shared";
@@ -37,6 +38,7 @@ export interface CodeUiFileWatchers {
     connection: CodeUiHostConnection,
   ): Promise<{ result: unknown } | null>;
   closeConnection(instanceId: string, connectionId: string): Promise<void>;
+  retainTask(previous: CodeExecutionScope, generation: number): void;
   closeTask(instanceId: string, taskId: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -229,6 +231,17 @@ export function createCodeUiFileWatchers(deps: {
           owner.instanceId === instanceId &&
           owner.connectionId === connectionId,
       ),
+    retainTask(previous, generation) {
+      for (const { target } of entries.values()) {
+        if (
+          target.instanceId === previous.instanceId &&
+          target.viewerScope.kind === "task" &&
+          target.viewerScope.taskId === previous.taskId &&
+          target.generation === previous.generation
+        )
+          target.generation = generation;
+      }
+    },
     closeTask: (instanceId, taskId) =>
       closeMatching(
         (owner, viewer) =>
