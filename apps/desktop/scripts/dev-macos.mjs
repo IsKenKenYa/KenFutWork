@@ -84,8 +84,7 @@ export function buildSourceArtifacts(runCommand = command) {
     "turbo",
     "run",
     "build",
-    "--filter=@kenfutwork/shared",
-    "--filter=@zcode/ui",
+    "--filter=@kenfutwork/web^...",
     "--filter=@zcode/window-controller",
     "--concurrency=1",
   ]);
