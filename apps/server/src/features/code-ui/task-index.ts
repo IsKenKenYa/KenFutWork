@@ -2,6 +2,14 @@ import type { ZCodeTaskMeta } from "@kenfutwork/shared";
 import { canonicalLocalWorkspaceIdentity } from "@zcode/shared";
 import type { CodeUiSessionRecord } from "./repository.js";
 
+/** 更新目录或权限时仍可整理会话，归档、迁移和历史变更期间保持原限制。 */
+export function isTaskClosing(root: CodeUiSessionRecord) {
+  return (
+    root.execution_state === "revoking" &&
+    root.state?.scopeUpdate?.generation !== Number(root.scope_generation)
+  );
+}
+
 /** 仅适配原 Task 元信息；会话正文仍由原 V4 snapshots/rows 消费。 */
 export function codeUiTaskMeta(
   record: CodeUiSessionRecord,

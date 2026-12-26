@@ -33,6 +33,7 @@ import {
   CodeUiRepositoryError,
   type CodeUiSessionRecord,
 } from "./repository.js";
+import { isTaskClosing } from "./task-index.js";
 
 type WorkCandidate = {
   kind: "work";
@@ -741,8 +742,8 @@ export function createCodeUiOutputHistory(deps: {
     async readView(actor, expected, id, input) {
       const root = await currentRoot(actor, expected);
       if (!ownedHistoryOutputSchema.shape.id.safeParse(id).success) return null;
-      if (root.execution_state === "revoking")
-        throw conflict("Task正在关闭，暂不能读取日志。");
+      if (isTaskClosing(root))
+        throw conflict("任务正在变更，请稍后再查看日志。");
       const settings = await deps.settings.getInstanceSettings(
         actor,
         root.instance_id,
@@ -802,8 +803,8 @@ export function createCodeUiOutputHistory(deps: {
         };
       }
       const after = await currentRoot(actor, root);
-      if (after.execution_state === "revoking")
-        throw conflict("Task已进入关闭，日志读取已失效。");
+      if (isTaskClosing(after))
+        throw conflict("任务正在变更，请稍后再查看日志。");
       return value;
     },
     async prepare(actor, sourceRoot, target, rows, planObject) {

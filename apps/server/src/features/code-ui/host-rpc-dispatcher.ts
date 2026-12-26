@@ -77,7 +77,7 @@ import type {
   CodeUiServiceDeps,
 } from "./service.js";
 import { listCodeSessionSubagents } from "./subagent-directory.js";
-import { codeUiTaskMeta } from "./task-index.js";
+import { codeUiTaskMeta, isTaskClosing } from "./task-index.js";
 import type {
   CodeUserInputService,
   UserInputResolutionResult,
@@ -939,8 +939,16 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         const state = structuredClone(root.state!);
         const goal = state.goalRecord;
         if (goalControl) ctx.requireGoalFence(goal, goalControl);
-        if (!goal || root.archived || root.execution_state !== "ready")
-          throw new Error("当前Task没有可控制目标");
+        if (!goal || root.archived || isTaskClosing(root))
+          throw new CodeUiRepositoryError(
+            "command_conflict",
+            "目标已不可用，请刷新会话。",
+          );
+        if (envelope.type === "resumeGoal" && root.execution_state !== "ready")
+          throw new CodeUiRepositoryError(
+            "command_conflict",
+            "请确认任务权限后再继续目标。",
+          );
         state.goalRecord =
           envelope.type === "pauseGoal"
             ? goals.pause(goal, {
@@ -1055,10 +1063,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       envelope,
       codeUiCommandFingerprint(envelope),
       (root) => {
-        if (root.execution_state === "revoking")
+        if (isTaskClosing(root))
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task 正在关闭，请稍后重试。",
+            "任务正在变更，请稍后再改名。",
           );
         const state = structuredClone(root.state!);
         const snapshot = state.snapshots.find(

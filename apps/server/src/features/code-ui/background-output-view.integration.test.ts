@@ -194,6 +194,27 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           ],
         });
         expect(wrongFile.status).toBe(404);
+        const scopes = fixture.app.kernel.get("executionScopes");
+        let duringUpdate: unknown;
+        const detach = scopes.onRevoke(async ({ next }) => {
+          if (next.taskId !== currentHost.sessionId) return;
+          const preview = await currentHost.stream.rpc(
+            "backgroundBashOutputV4",
+            [query],
+          );
+          duringUpdate = preview.body.result;
+        });
+        try {
+          await scopes.updateTask(fixture.actor, host.sessionId, {
+            sandboxMode: "workspace-write",
+          });
+        } finally {
+          detach();
+        }
+        expect(duringUpdate).toMatchObject({
+          kind: "output",
+          output: file.body.result.content,
+        });
       } finally {
         if (host) await host.dispose();
         await model.close();

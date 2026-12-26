@@ -374,9 +374,10 @@ async function restoreAndReplayPausedGoal(
   expect(model.requests).toHaveLength(1);
 }
 
-async function resumeObservedGoal(
+async function controlObservedGoal(
   host: Host,
   before: protocol.ConversationSnapshot,
+  type: "pauseGoal" | "resumeGoal",
 ) {
   const subscribed = await host.stream.rpc("subscribeConversationV4", [
     {
@@ -405,7 +406,7 @@ async function resumeObservedGoal(
         commandId: randomUUID(),
         clientId: host.clientId,
         sessionId: host.sessionId,
-        type: "resumeGoal",
+        type,
         payload: {},
         baseRevision: before.revision,
         taskControl: before.taskControl,
@@ -417,7 +418,7 @@ async function resumeObservedGoal(
 
 async function resumeRestoredGoal(fixture: Fixture, host: Host, model: Model) {
   const before = await snapshot(fixture, host.sessionId);
-  const resumed = await resumeObservedGoal(host, before);
+  const resumed = await controlObservedGoal(host, before, "resumeGoal");
   expect(resumed.status, JSON.stringify(resumed.body)).toBe(200);
   expect(protocol.commandAckSchema.parse(resumed.body.result).status).toBe(
     "accepted",
@@ -454,6 +455,48 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原Task归档与恢复的真实RPC及PostgreSQL integration",
   () => {
     const archiveTimeout = 90_000;
+    it("切换权限时可以暂停当前目标，暂停后不再继续", async () => {
+      const fixture = await createCodeUiHttpFixture();
+      const model = await heldModel();
+      let host: Host | undefined;
+      try {
+        const task = await createCodeSessionFixture(model.baseUrl, {
+          client: fixture.client,
+          initialConfig: { mode: "build", planEnabled: false },
+        });
+        host = task;
+        await startPublicGoal(task, "整理文档");
+        await vi.waitFor(() => expect(model.requests).toHaveLength(1), {
+          timeout: 30_000,
+        });
+        const before = await snapshot(fixture, task.sessionId);
+        const scopes = fixture.app.kernel.get("executionScopes");
+        let response: unknown;
+        const detach = scopes.onRevoke(async ({ next }) => {
+          if (next.taskId === task.sessionId)
+            response = await controlObservedGoal(task, before, "pauseGoal");
+        });
+        try {
+          await scopes.updateTask(fixture.actor, task.sessionId, {
+            sandboxMode: "danger-full-access",
+          });
+        } finally {
+          detach();
+        }
+        expect(response).toMatchObject({
+          status: 200,
+          body: { result: { status: "accepted" } },
+        });
+        await vi.waitFor(() => expect(model.requests[0]?.closed).toBe(true));
+        expect((await snapshot(fixture, task.sessionId)).goal?.status).toBe(
+          "paused",
+        );
+        expect(model.requests).toHaveLength(1);
+      } finally {
+        await closeFixture(fixture, model, host);
+      }
+    }, 90_000);
+
     it
       .skipIf(process.platform !== "darwin")
       .each(["再次归档并恢复原任务", "直接继续对话"])(
