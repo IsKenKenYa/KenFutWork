@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 import { getMediaJobErrorMessage } from "@kenfutwork/shared";
+import { ProcessSandboxError } from "../features/process-sandbox/types.js";
 import { classifyProviderRateLimit } from "./provider-rate-limit.js";
 import { redactSecrets } from "./redact-secrets.js";
 
@@ -174,6 +175,11 @@ export function sanitizeErrorForClient(error: unknown, runId?: string): string {
   if (clientFacing && clientFacing.length <= 200) {
     return redactSecrets(clientFacing);
   }
+  if (
+    error instanceof ProcessSandboxError &&
+    (error.code === "spawn_failed" || error.code === "enforcement_unavailable")
+  )
+    return "本机命令未能启动，请重试本次操作。";
   const httpMessage = httpFailureMessage(error);
   if (httpMessage) return httpMessage;
   if (AUTH_STATUS_PATTERN.test(diagnostic) || AUTH_PATTERN.test(diagnostic))

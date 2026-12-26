@@ -1,12 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { StreamIdleTimeoutError } from "../agent/stream-idle-guard.js";
+import { ProcessSandboxError } from "../features/process-sandbox/types.js";
 import {
   describeErrorDetail,
   sanitizeErrorForClient,
 } from "./error-sanitizer.js";
 
 describe("error-sanitizer 的面向用户错误透传", () => {
+  it.each(["spawn_failed", "enforcement_unavailable"] as const)(
+    "命令启动失败时说明出错位置并保留本机诊断信息 %s",
+    (code) => {
+      const error = new ProcessSandboxError(
+        code,
+        "命令启动失败：原生启动握手超时。",
+      );
+      expect(sanitizeErrorForClient(error)).toBe(
+        "本机命令未能启动，请重试本次操作。",
+      );
+      expect(describeErrorDetail(error)).toContain("原生启动握手超时");
+    },
+  );
+
   it("标记 exposeToClient 的错误原样透传（可执行信息不被压成通用文案）", () => {
     const error = new StreamIdleTimeoutError(180_000);
     const message = sanitizeErrorForClient(error);
