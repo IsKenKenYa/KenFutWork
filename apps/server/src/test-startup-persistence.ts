@@ -28,7 +28,7 @@ export function createStartupPersistenceFixture(): PersistenceService & {
     async query<T extends SqlRow>(statement: string): Promise<T[]> {
       if (
         /^select\b/i.test(statement.trim()) &&
-        /\bfrom public\.(code_ui_sessions|code_history_preparations|mcp_servers|provider_instances|design_task_goals|design_task_executions|design_task_inputs)\b/i.test(
+        /\bfrom public\.(code_ui_sessions|code_history_preparations|mcp_servers|provider_instances|design_task_goals|design_task_executions|design_task_inputs|project_directory_relink_operations)\b/i.test(
           statement,
         )
       )
@@ -70,11 +70,6 @@ export function createStartupPersistenceFixture(): PersistenceService & {
         )
       )
         row = null;
-      else if (
-        statement ===
-        "select count(*) as count from public.project_directory_relink_operations where instance_id=:instance and phase<>'complete'"
-      )
-        row = { count: 0 };
       else return unsupported(statement);
       // SQL驱动的泛型行边界；具体结果由上述精确语句白名单决定。
       return row as T | null;

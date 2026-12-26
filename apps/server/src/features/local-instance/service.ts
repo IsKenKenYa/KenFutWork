@@ -21,8 +21,12 @@ export class LocalInstanceMaintenanceError extends Error {
   readonly code = "instance_draining";
   readonly statusCode = 503;
   readonly exposeToClient = true;
-  constructor() {
-    super("本地实例正在准备数据目录迁移，暂不接收新任务。");
+  constructor(projectId?: string) {
+    super(
+      projectId
+        ? "项目目录正在恢复，请完成恢复后再打开文件。"
+        : "本地实例正在准备数据目录迁移，暂不接收新任务。",
+    );
   }
 }
 
@@ -33,10 +37,8 @@ export function createLocalInstanceService(options: {
   bindRoot?: (instanceId: string, dataDir: string) => Promise<string>;
 }): LocalInstanceService {
   let pending: Promise<InstanceContext> | undefined;
-  let draining = false;
-  let admissions = 0;
-  let maintenance: Promise<void> | undefined;
-  let maintenanceGeneration = 0;
+  const admissions = new Map<string | undefined, number>();
+  const maintenance = new Map<string | undefined, Promise<void>>();
   const dataDir = resolve(options.dataDir);
 
   function getContext(): Promise<InstanceContext> {
@@ -59,42 +61,47 @@ export function createLocalInstanceService(options: {
 
   return {
     getContext,
-    isDraining: () => draining,
-    activeAdmissionCount: () => admissions,
-    beginAdmission() {
-      this.assertReady();
-      admissions += 1;
+    isDraining: (projectId) =>
+      maintenance.has(undefined) || maintenance.has(projectId),
+    activeAdmissionCount(projectId) {
+      if (projectId !== undefined) return admissions.get(projectId) ?? 0;
+      let total = 0;
+      for (const count of admissions.values()) total += count;
+      return total;
+    },
+    beginAdmission(projectId) {
+      this.assertReady(projectId);
+      admissions.set(projectId, (admissions.get(projectId) ?? 0) + 1);
       let released = false;
       return () => {
         if (released) return;
         released = true;
-        admissions -= 1;
+        const count = admissions.get(projectId);
+        if (count && count > 1) admissions.set(projectId, count - 1);
+        else admissions.delete(projectId);
       };
     },
-    assertReady() {
-      if (draining) {
-        throw new LocalInstanceMaintenanceError();
-      }
+    assertReady(projectId) {
+      if (maintenance.has(undefined)) throw new LocalInstanceMaintenanceError();
+      if (maintenance.has(projectId))
+        throw new LocalInstanceMaintenanceError(projectId);
     },
-    beginMaintenance(waitUntilIdle) {
-      if (maintenance) return maintenance;
-      draining = true;
-      const generation = ++maintenanceGeneration;
-      maintenance = Promise.resolve()
+    beginMaintenance(waitUntilIdle, projectId) {
+      const current = maintenance.get(projectId);
+      if (current) return current;
+      if (projectId !== undefined) this.assertReady();
+      const operation = Promise.resolve()
         .then(waitUntilIdle)
         .catch((error: unknown) => {
-          if (generation === maintenanceGeneration) {
-            draining = false;
-            maintenance = undefined;
-          }
+          if (maintenance.get(projectId) === operation)
+            maintenance.delete(projectId);
           throw error;
         });
-      return maintenance;
+      maintenance.set(projectId, operation);
+      return operation;
     },
-    cancelMaintenance() {
-      maintenanceGeneration += 1;
-      draining = false;
-      maintenance = undefined;
+    cancelMaintenance(projectId) {
+      maintenance.delete(projectId);
     },
     async resolve(actor) {
       const context = await getContext();

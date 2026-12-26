@@ -220,6 +220,7 @@ export function createProjectService(options: {
           404,
         );
       }
+      if (project.kind === "flow") localInstance.cancelMaintenance(projectId);
     },
 
     async getProject(actor, projectId) {
