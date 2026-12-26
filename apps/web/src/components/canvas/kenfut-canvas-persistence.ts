@@ -15,6 +15,7 @@ import { shouldRefuseEmptySave } from "../../lib/canvas-save-guard";
 import {
   createCanvasSaveSession,
   initialCanvasFileReferences,
+  isCanvasRevisionConflict,
 } from "../../lib/canvas-save-session";
 import {
   canvasSceneKey,
@@ -125,6 +126,7 @@ export interface UseKenFutCanvasPersistenceOptions {
 
 export interface UseKenFutCanvasPersistenceResult {
   guardError: string | null;
+  retrySave: (() => void) | null;
   getCurrentRevision: () => string;
   performSave: (doc: CanvasContent) => Promise<void>;
   syncToExpectedRevision: (expectedRevision: string) => Promise<void>;
@@ -153,6 +155,9 @@ export function useKenFutCanvasPersistence(
   const revisionRef = useRef(revision);
   revisionRef.current = revision;
   const [guardError, setGuardError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<"failed" | "conflict" | null>(
+    null,
+  );
 
   const drafts = useCanvasDrafts(projectId, canvasId);
   const draftsRef = useRef(drafts);
@@ -216,6 +221,30 @@ export function useKenFutCanvasPersistence(
     [sceneState],
   );
 
+  const sendSave = useCallback(
+    async (
+      payload: CanvasContent,
+      expectedRevision: string | null,
+      ...options: [options?: { keepalive: boolean }]
+    ) => {
+      try {
+        const saved = await saveCanvas(
+          accessTokenRef.current,
+          canvasId,
+          payload,
+          expectedRevision,
+          ...options,
+        );
+        setSaveError(null);
+        return saved;
+      } catch (error) {
+        setSaveError(isCanvasRevisionConflict(error) ? "conflict" : "failed");
+        throw error;
+      }
+    },
+    [accessTokenRef, canvasId],
+  );
+
   const performSave = useCallback(
     async (doc: CanvasContent) => {
       cancelDraftDebounce();
@@ -235,32 +264,19 @@ export function useKenFutCanvasPersistence(
           : null,
       });
 
-      const result = await saveSession.save(
-        doc,
-        (payload, expectedRevision) =>
-          saveCanvas(
-            accessTokenRef.current,
-            canvasId,
-            payload,
-            expectedRevision,
-          ),
-        () => {
-          setGuardError("画布版本冲突请刷新");
-        },
-      );
+      const result = await saveSession.save(doc, sendSave);
       sceneState.acknowledgeSave(snapshot, result.revision);
       revisionRef.current = result.revision;
       onRevisionChangedRef.current(result.revision);
       await receipt.acknowledge(result);
     },
     [
-      accessTokenRef,
       cancelDraftDebounce,
       canSaveDocument,
-      canvasId,
       onRevisionChangedRef,
       saveSession,
       sceneState,
+      sendSave,
     ],
   );
 
@@ -290,6 +306,9 @@ export function useKenFutCanvasPersistence(
       lastObservedDocRef.current = doc;
       lastObservedKeyRef.current = nextKey;
       sceneState.observe(doc);
+      if (!sceneState.isDirty) {
+        setSaveError((error) => (error === "failed" ? null : error));
+      }
       draftsRef.current.write({
         content: doc,
         base: {
@@ -537,13 +556,7 @@ export function useKenFutCanvasPersistence(
       if (!sceneState.isDirty) return;
       const doc = store.getState().document;
       saveSession.saveKeepalive(doc, (payload, expectedRevision) =>
-        saveCanvas(
-          accessTokenRef.current,
-          canvasId,
-          payload,
-          expectedRevision,
-          { keepalive: true },
-        ),
+        sendSave(payload, expectedRevision, { keepalive: true }),
       );
     };
     const onVisibilityChange = () => {
@@ -570,17 +583,26 @@ export function useKenFutCanvasPersistence(
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [
-    accessTokenRef,
-    canvasId,
     flushPendingDraft,
     flushPendingSave,
     saveSession,
     sceneState,
+    sendSave,
     store,
   ]);
 
   return {
-    guardError,
+    guardError:
+      guardError ??
+      (saveError === "conflict"
+        ? "画布版本冲突请刷新"
+        : saveError === "failed"
+          ? "画布保存失败"
+          : drafts.error),
+    retrySave:
+      !guardError && saveError === "failed"
+        ? () => void flushPendingSave().catch(() => {})
+        : null,
     getCurrentRevision: useCallback(
       () => saveSession.revision ?? revisionRef.current,
       [saveSession],

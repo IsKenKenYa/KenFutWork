@@ -426,6 +426,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
 
   const {
     guardError,
+    retrySave,
     getCurrentRevision,
     performSave,
     syncToExpectedRevision,
@@ -1048,7 +1049,18 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           padding="none"
           className="absolute bottom-16 left-1/2 z-30 -translate-x-1/2 rounded-md px-3 py-1.5 text-xs text-destructive"
         >
-          <p role="alert">{guardError}</p>
+          <p role="alert">
+            {guardError}
+            {retrySave && (
+              <button
+                type="button"
+                className="ml-3 font-medium underline underline-offset-2"
+                onClick={retrySave}
+              >
+                重新保存
+              </button>
+            )}
+          </p>
         </Surface>
       )}
     </section>
