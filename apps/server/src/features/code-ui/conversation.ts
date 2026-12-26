@@ -514,7 +514,7 @@ export function createCodeUiConversation(input: {
     createdAt: at,
     createdAtSeq: snapshot.seq,
   });
-  const beginExecution = (turn: ExecutionStart) => {
+  const resumeEmptyQueue = () => {
     // 上一轮中断只暂停当时留下的消息。
     if (
       root.queue.items.length === 0 &&
@@ -524,6 +524,9 @@ export function createCodeUiConversation(input: {
       root.queue.autoDrain = true;
       delete root.queue.pauseReason;
     }
+  };
+  const beginExecution = (turn: ExecutionStart) => {
+    resumeEmptyQueue();
     const projectedRun = contextWindowProjections.get(root.sessionId);
     if (projectedRun && projectedRun !== turn.runId) {
       root.usage.contextWindow = null;
@@ -674,6 +677,7 @@ export function createCodeUiConversation(input: {
       const admitted = structuredClone(record);
       inputs.push(admitted);
       if (record.status === "queued") {
+        if (root.control.phase !== "running") resumeEmptyQueue();
         root.queue.items.push(protocol.queueItemSchema.parse(record.intent));
         root.seq += 1;
         root.revision += 1;

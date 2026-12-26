@@ -120,7 +120,7 @@ async function withdrawDuringUpdate(
 
 // 真实HTTP/SSE、原V4命令、独占PG和真实Harness；仅外部模型保留确定性的流。
 describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
-  it.each(["停止", "手动暂停后停止", "失败"])(
+  it.each(["停止", "手动暂停后停止", "失败", "停止后直接排队"])(
     "空队列遇到%s，新一轮排队只保留用户的手动暂停",
     async (outcome) => {
       const fixture = await createCodeUiHttpFixture();
@@ -158,7 +158,14 @@ describe.skipIf(!enabled)("原队列公开宿主 integration", () => {
             "accepted",
           );
         }
-        await task.command("sendText", { text: "新一轮" });
+        await task.command("sendText", {
+          text: "新一轮",
+          ...(outcome === "停止后直接排队"
+            ? { requestedDelivery: "queue" }
+            : {}),
+        });
+        if (outcome === "停止后直接排队")
+          expect((await task.snapshot()).queue.autoDrain).toBe(true);
         await waitForRunning(task, "正在运行 2");
         await task.command("sendText", {
           text: "只排在新一轮后面",
