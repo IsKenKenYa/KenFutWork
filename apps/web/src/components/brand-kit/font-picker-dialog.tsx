@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -114,17 +115,21 @@ export function FontPickerDialog({
   // Font CSS is loaded via useEffect above (visibleFamilies), not during render
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45"
-      onClick={onClose}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div
-        role="dialog"
+      <DialogContent
+        size="auto"
+        showCloseButton={false}
         aria-modal="true"
-        aria-label="选择字体"
-        className="w-[420px] max-h-[520px] bg-popover text-foreground rounded-xl shadow-lg border border-border flex flex-col"
-        onClick={(e) => e.stopPropagation()}
+        aria-describedby={undefined}
+        overlayClassName="bg-black/45"
+        className="flex max-h-[min(88dvh,520px)] w-[420px] flex-col gap-0 p-0"
       >
+        <DialogTitle className="sr-only">选择字体</DialogTitle>
         {/* Search */}
         <div className="p-3 border-b border-border">
           <input
@@ -205,7 +210,7 @@ export function FontPickerDialog({
             添加
           </button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
