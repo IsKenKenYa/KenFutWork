@@ -2037,7 +2037,20 @@ export class CodeUiService {
             "Task 执行资源关闭器不可用，不能报告已关闭。",
             503,
           );
-        await this.deps.beforeCloseTask(actor, target.taskId, "archive");
+        try {
+          await this.deps.beforeCloseTask(actor, target.taskId, "archive");
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            "code" in error &&
+            error.code === "stop_unconfirmed"
+          )
+            throw new CodeUiRepositoryError(
+              "command_conflict",
+              "上个命令尚未停止，请等它结束后再次归档。",
+            );
+          throw error;
+        }
         await this.attachments?.releaseTask(owner.instanceId, target.taskId);
         forgetTaskFileState(owner.instanceId, target.taskId);
       },

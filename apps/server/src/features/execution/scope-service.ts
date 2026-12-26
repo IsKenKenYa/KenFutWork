@@ -121,7 +121,19 @@ async function canonicalDirectory(path: string): Promise<string> {
       "授权目录必须是绝对路径。",
       400,
     );
-  const canonical = await realpath(path);
+  const canonical = await realpath(path).catch((error: unknown) => {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      ["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(String(error.code))
+    )
+      throw new ExecutionScopeError(
+        "scope_directory_unavailable",
+        "无法打开授权目录，请检查目录位置和访问权限。",
+        409,
+      );
+    throw error;
+  });
   if (!(await stat(canonical)).isDirectory())
     throw new ExecutionScopeError(
       "invalid_scope",
@@ -756,6 +768,16 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
           );
       } catch (error) {
         await options.repository.finishUpdate(pending.scope, "failed");
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "stop_unconfirmed"
+        )
+          throw new ExecutionScopeError(
+            "stop_unconfirmed",
+            "上个命令尚未停止，请等它结束后再发送消息。",
+            409,
+          );
         throw error;
       }
       const delivered = await Promise.allSettled(
