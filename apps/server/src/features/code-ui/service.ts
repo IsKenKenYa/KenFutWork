@@ -1840,8 +1840,8 @@ export class CodeUiService {
       throw new AggregateError(failures, "Code连接资源尚未全部确认关闭。");
   }
 
-  retainTaskWatchers(previous: CodeExecutionScope, generation: number): void {
-    this.watchers.retainTask(previous, generation);
+  retainTaskWatchers(previous: CodeExecutionScope, next: CodeExecutionScope) {
+    return this.watchers.retainTask(previous, next);
   }
 
   closeTaskWatchers(instanceId: string, taskId: string): Promise<void> {

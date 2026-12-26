@@ -520,14 +520,12 @@ export function createCodeUiPlugin(): PluginDefinition {
         );
       }
       ctx.effect(() =>
-        ctx
-          .get("executionScopes")
-          .onRevoke(async ({ previous, next, grantsFullAccess }) => {
-            const ui = ctx.get("codeUi");
-            if (grantsFullAccess)
-              return ui.retainTaskWatchers(previous, next.generation);
-            await ui.closeTaskWatchers(previous.instanceId, previous.taskId);
-          }),
+        ctx.get("executionScopes").onRevoke(({ previous, next }) => {
+          const ui = ctx.get("codeUi");
+          return previous.sandboxMode !== next.sandboxMode
+            ? ui.retainTaskWatchers(previous, next)
+            : ui.closeTaskWatchers(previous.instanceId, previous.taskId);
+        }),
       );
       ctx.effect(() => () => ctx.get("codeUi").closeConnections());
       ctx.get("capabilities").register("task-close", {

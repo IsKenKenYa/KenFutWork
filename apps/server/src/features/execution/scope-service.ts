@@ -106,7 +106,7 @@ function inside(root: string, path: string): boolean {
   );
 }
 
-function accessAt(
+export function accessAt(
   scope: Pick<
     CodeExecutionScope,
     "rootDirectory" | "additionalDirectories" | "sandboxMode"
@@ -522,9 +522,9 @@ async function requireStored(
   return stored;
 }
 
-// 任务主目录在创建时固定，权限变更完成前只允许在此目录预览。
+// 只切换权限时，数据库保留的目录仍可预览。恢复文件或变更目录时只预览主目录。
 function previewScope(stored: StoredExecutionScope): CodeExecutionScope {
-  return stored.state === "ready"
+  return stored.state === "ready" || stored.changingMode
     ? stored.scope
     : { ...stored.scope, sandboxMode: "read-only", additionalDirectories: [] };
 }
