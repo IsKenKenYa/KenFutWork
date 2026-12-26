@@ -21,6 +21,7 @@ export type StoredExecutionScope = {
   scope: CodeExecutionScope;
   state: ScopeState;
   branchGeneration: number;
+  changingMode?: SandboxMode;
 };
 export type TaskScopePatch = {
   additionalDirectories?: AdditionalDirectory[] | undefined;
@@ -65,6 +66,7 @@ type ScopeRow = SqlRow & {
   scope_generation: number | string;
   branch_generation: number | string;
   execution_state: ScopeState;
+  changing_mode?: SandboxMode | null;
 };
 
 function fromRow(
@@ -75,6 +77,7 @@ function fromRow(
     preset,
     branchGeneration: Number(row.branch_generation),
     state: row.execution_state,
+    ...(row.changing_mode ? { changingMode: row.changing_mode } : {}),
     scope: codeExecutionScopeSchema.parse({
       instanceId: row.instance_id,
       projectId: row.project_id,
@@ -96,7 +99,9 @@ export function createScopeRepository(
     async load(instanceId, taskId) {
       const row = await persistence.forInstance(instanceId).queryOne<ScopeRow>(
         `select s.id, s.project_id, s.instance_id, s.root_directory,
-                s.additional_directories, s.sandbox_mode, s.scope_generation, s.execution_state, s.branch_generation
+                s.additional_directories, s.sandbox_mode, s.scope_generation, s.execution_state, s.branch_generation,
+                case when s.execution_state = 'revoking'
+                  then s.state #>> '{scopeUpdate,sandboxMode}' end as changing_mode
            from public.code_ui_sessions s
            join public.projects p on p.id = s.project_id and p.instance_id = s.instance_id
            join public.chat_sessions c on c.id = s.chat_session_id and c.project_id = p.id
@@ -129,7 +134,8 @@ export function createScopeRepository(
           `update public.code_ui_sessions s
             set additional_directories = $3::jsonb, sandbox_mode = $4,
                 state = jsonb_set(s.state, '{scopeUpdate}', jsonb_build_object(
-                  'hostId', $8::text, 'generation', s.scope_generation + 1)),
+                  'hostId', $8::text, 'generation', s.scope_generation + 1,
+                  'sandboxMode', case when s.execution_state = 'ready' then $9::text end)),
                 scope_generation = scope_generation + 1, execution_state = 'revoking'
            from public.projects p
           where s.instance_id = :instance and p.instance_id = :instance
@@ -168,6 +174,9 @@ export function createScopeRepository(
                 ])
               : null,
             hostId,
+            patch.additionalDirectories === undefined
+              ? patch.sandboxMode
+              : null,
           ],
         );
       if (!row) return null;

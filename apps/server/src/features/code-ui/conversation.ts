@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   AGENT_GOVERNANCE_DEFAULTS,
   zcodeUiProtocol as protocol,
+  type SandboxMode,
   type StreamEvent,
 } from "@kenfutwork/shared";
 import type { z } from "zod";
@@ -121,7 +122,11 @@ export interface CodeUiConversationState {
   detachedChildSessionIds?: string[];
   inputs?: CodeAdmittedInput[];
   inputOwner?: { hostId: string; runtimeId: string };
-  scopeUpdate?: { hostId: string; generation: number };
+  scopeUpdate?: {
+    hostId: string;
+    generation: number;
+    sandboxMode: SandboxMode | null;
+  };
   runUsage?: Array<[string, RunUsageTotals]>;
   /** Private provenance for windows derived by this consumer, never runtime facts. */
   contextWindowProjections?: Array<[string, string]>;

@@ -324,6 +324,27 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       90_000,
     );
 
+    it("放宽权限途中原文件搜索可以继续检查路径，仍不能越界", async () => {
+      await withTask("build", undefined, async ({ fixture, host, outside }) => {
+        const scopes = fixture.app.kernel.get("executionScopes");
+        const handle = await scopes.openTask(fixture.actor, host.sessionId);
+        const path = await handle.resolvePath("inside.txt", "write");
+        await writeFile(path, FILE_SENTINEL);
+        const detach = scopes.onRevoke(async () => {
+          const page = await handle.backend.globPage({ pattern: "*.txt" });
+          expect(page.files.map((file) => file.path)).toContain(path);
+          await expect(
+            handle.resolvePath(outside, "read"),
+          ).rejects.toMatchObject({ code: "path_denied" });
+        });
+        try {
+          await switchPermission(host, "yolo");
+        } finally {
+          detach();
+        }
+      });
+    }, 90_000);
+
     it("模型在权限切换途中返回工具时当前轮继续执行", async () => {
       let release!: () => void;
       const response = new Promise<void>((resolve) => {

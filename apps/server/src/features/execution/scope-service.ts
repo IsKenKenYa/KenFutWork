@@ -592,6 +592,14 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       if (purpose === "preview")
         return canonicalStoredScope(previewScope(stored), path ?? ".");
       const restoring = restoringGeneration !== undefined;
+      // 原文件操作仍按库中保留的权限检查每个路径。新任务和文件恢复沿用各自的检查。
+      if (
+        !restoring &&
+        path !== undefined &&
+        stored.changingMode === "danger-full-access" &&
+        stored.scope.sandboxMode === "workspace-write"
+      )
+        return canonicalStoredScope(stored.scope);
       if (
         restoring
           ? stored.state !== "revoking" ||
