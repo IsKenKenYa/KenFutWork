@@ -213,6 +213,7 @@ async function canonicalTarget(path: string): Promise<string> {
 
 async function canonicalStoredScope(
   input: CodeExecutionScope,
+  previewPath?: string,
 ): Promise<CodeExecutionScope> {
   const scope = codeExecutionScopeSchema.parse(input);
   const rootDirectory = await canonicalDirectory(scope.rootDirectory);
@@ -222,7 +223,11 @@ async function canonicalStoredScope(
       "Task 固定主目录的真实路径已改变，请重新处理目录授权。",
       409,
     );
+  // 预览只核对本次访问经过的目录。执行和权限变更仍核对全部授权。
+  const requested =
+    previewPath === undefined ? undefined : resolve(rootDirectory, previewPath);
   for (const directory of scope.additionalDirectories) {
+    if (requested !== undefined && !inside(directory.path, requested)) continue;
     const actual = await canonicalTarget(directory.path);
     if (actual !== directory.path)
       throw new ExecutionScopeError(
@@ -378,7 +383,7 @@ class ScopeHandle implements ExecutionScopeHandle {
   readonly backend: ScopedBackend;
   private live: CodeExecutionScope;
   constructor(
-    private readonly load: () => Promise<CodeExecutionScope>,
+    private readonly load: (path?: string) => Promise<CodeExecutionScope>,
     private readonly ceiling: CodeExecutionScope,
     readonly preset: ExecutionPreset,
     readonly branchGeneration: number,
@@ -455,12 +460,12 @@ class ScopeHandle implements ExecutionScopeHandle {
         "路径不能为空或包含空字符。",
         400,
       );
-    this.live = await this.load();
+    this.live = await this.load(path);
     const target = await canonicalTarget(
       resolve(this.current.rootDirectory, path),
     );
     // realpath 等待期间发生撤销时，本操作也必须拒绝。
-    this.live = await this.load();
+    this.live = await this.load(target);
     if (this.unrestrictedReadActive) {
       if (
         operation === "read" ||
@@ -565,7 +570,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
         "Task 恢复代际不匹配或不处于恢复屏障内。",
         409,
       );
-    const load = async () => {
+    const load = async (path?: string) => {
       const stored = await requireStored(
         options.repository,
         workspace.instanceId,
@@ -584,7 +589,7 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
           409,
         );
       if (purpose === "preview")
-        return canonicalStoredScope(previewScope(stored));
+        return canonicalStoredScope(previewScope(stored), path ?? ".");
       const restoring = restoringGeneration !== undefined;
       if (
         restoring
@@ -629,10 +634,10 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
           instanceId,
           taskId,
         );
-        const scope = await canonicalStoredScope({
-          ...previewScope(stored),
-          sandboxMode: "read-only",
-        });
+        const scope = await canonicalStoredScope(
+          { ...previewScope(stored), sandboxMode: "read-only" },
+          rootPath,
+        );
         return { scope, branchGeneration: stored.branchGeneration };
       };
       const initial = await load();

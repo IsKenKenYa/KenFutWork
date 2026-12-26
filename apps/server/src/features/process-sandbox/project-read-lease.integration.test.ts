@@ -7,6 +7,7 @@ import {
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -112,8 +113,13 @@ describe.skipIf(
         server.listen(0, "127.0.0.1", resolve),
       );
       const port = (server.address() as AddressInfo).port;
+      const redirected = join(fixture.directory, "redirected");
+      await symlink(fixture.directory, redirected, "dir");
       const lease = await fixture.sandbox.openProjectReadLease({
-        scope: fixture.scope,
+        scope: {
+          ...fixture.scope,
+          additionalDirectories: [fixture.reference, redirected],
+        },
         limits,
       });
       const main = join(fixture.root, "main.txt");
@@ -148,6 +154,12 @@ process.stdout.write(main+'/'+reference+'\\0');process.stdout.write(Buffer.conca
       expect(await readFile(main, "utf8")).toBe("main");
       expect(await readFile(reference, "utf8")).toBe("reference");
       await lease.close("读取完成");
+      await expect(
+        fixture.sandbox.openProjectReadLease({
+          scope: { ...fixture.scope, rootDirectory: redirected },
+          limits,
+        }),
+      ).rejects.toMatchObject({ code: "scope_revoked" });
       expect(await readdir(join(fixture.directory, "capture"))).toEqual([]);
       await expect(
         lease.exec({

@@ -154,6 +154,34 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         expect(
           (await preview(join(reference, "reference.txt"))).body.result,
         ).toMatchObject({ content: "reference" });
+        const moved = join(fixture.directory, "moved-reference");
+        await rename(reference, moved);
+        for (const replacement of ["file", "link"]) {
+          if (replacement === "file") await writeFile(reference, "replaced");
+          else await symlink(outside, reference, "junction");
+          const available = await search(root);
+          expect(available.status, JSON.stringify(available.body)).toBe(200);
+          expect(available.body.result).toContainEqual(
+            expect.objectContaining({ name: "mention.txt" }),
+          );
+          expect((await preview(original)).body.result).toMatchObject({
+            content: "original",
+          });
+          expect(
+            (await rpc("readdir", { path: root })).body.result,
+          ).toContainEqual(expect.objectContaining({ name: "mention.txt" }));
+          expect((await search(reference)).status).toBeGreaterThanOrEqual(400);
+          const denied =
+            replacement === "file" ? reference : join(reference, "secret.txt");
+          expect((await preview(denied)).status).toBeGreaterThanOrEqual(400);
+          await expect(
+            scopes.openTask(fixture.actor, task.sessionId),
+          ).rejects.toMatchObject({
+            code: replacement === "file" ? "invalid_scope" : "scope_changed",
+          });
+          await unlink(reference);
+        }
+        await rename(moved, reference);
         await checkSearchDuringPermissionChanges(
           fixture,
           task,
