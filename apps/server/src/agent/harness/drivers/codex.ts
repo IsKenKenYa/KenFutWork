@@ -143,27 +143,18 @@ export function createCodexHarnessProvider(
         serverName: "kenfutwork-host",
       });
       const bridgeToolNames = new Set(bridge.tools.map((tool) => tool.name));
-      const env: Record<string, string | undefined> = {
+      const childEnv = withLoopbackNoProxy({
         ...(options.env ?? process.env),
         ...(cli.extraEnv ?? {}),
-      };
-      if (authMode === "host-provider" && options.hostProvider) {
-        if (options.hostProvider.apiKey) {
-          env.OPENAI_API_KEY = options.hostProvider.apiKey;
-        }
-        if (options.hostProvider.baseUrl) {
-          env.OPENAI_BASE_URL = options.hostProvider.baseUrl;
-        }
-      }
-      const childEnv = withLoopbackNoProxy({
-        ...env,
         KENFUTWORK_HOST_MCP_SECRET: bridge.secret,
       });
 
+      const hostProvider =
+        authMode === "host-provider" ? options.hostProvider : undefined;
       const model = resolveCliRequestedModel({
         authMode,
         preferenceModel: options.model,
-        hostProviderModel: options.hostProvider?.model,
+        hostProviderModel: hostProvider?.model,
         routeModel: context.modelRoute?.model,
       });
       const contextFingerprint = buildExternalSessionFingerprint({
@@ -172,12 +163,41 @@ export function createCodexHarnessProvider(
         sandboxMode: context.sandboxMode,
         planEnabled: context.planEnabled,
       });
+      // Codex 会合并同名配置。进程和会话共用独立的供应商名称，密钥只通过 stdio 传递。
+      const providerId = `kenfutwork-${contextFingerprint}`;
+      const threadOptions = {
+        cwd,
+        sandbox: codexSandbox,
+        approvalPolicy: codexApprovalPolicy,
+        ...(hostProvider
+          ? {
+              model,
+              modelProvider: providerId,
+              config: {
+                [`model_providers.${providerId}.experimental_bearer_token`]:
+                  hostProvider.apiKey,
+              },
+            }
+          : {}),
+      };
       const writableAdditionalDirs = (context.additionalDirectories ?? [])
         .filter((entry) => entry.access === "read-write" && entry.path.trim())
         .map((entry) => entry.path.trim());
       const args = [
         ...cli.prefixArgs,
         "app-server",
+        ...(hostProvider
+          ? [
+              "-c",
+              `model_provider=${JSON.stringify(providerId)}`,
+              "-c",
+              `model_providers.${providerId}.name="KenFutWork"`,
+              "-c",
+              `model_providers.${providerId}.base_url=${JSON.stringify(hostProvider.baseUrl)}`,
+              "-c",
+              `model_providers.${providerId}.wire_api="responses"`,
+            ]
+          : []),
         ...(writableAdditionalDirs.length > 0 &&
         codexSandbox === "workspace-write"
           ? [
@@ -193,7 +213,9 @@ export function createCodexHarnessProvider(
               `mcp_servers.kenfutwork_host.http_headers.${HOST_MCP_SECRET_HEADER}=${JSON.stringify(bridge.secret)}`,
             ]
           : []),
-        ...(model ? ["-c", `model=${JSON.stringify(model)}`] : []),
+        ...(model && !hostProvider
+          ? ["-c", `model=${JSON.stringify(model)}`]
+          : []),
       ];
 
       const child = spawn(cli.command, args, {
@@ -578,9 +600,7 @@ export function createCodexHarnessProvider(
                   "thread/resume",
                   {
                     threadId: resumeBinding.externalSessionId,
-                    cwd,
-                    sandbox: codexSandbox,
-                    approvalPolicy: codexApprovalPolicy,
+                    ...threadOptions,
                   },
                   startupTimeoutMs,
                 )) as { thread?: { id?: string } };
@@ -596,9 +616,7 @@ export function createCodexHarnessProvider(
               const thread = (await request(
                 "thread/start",
                 {
-                  cwd,
-                  sandbox: codexSandbox,
-                  approvalPolicy: codexApprovalPolicy,
+                  ...threadOptions,
                   ...(context.systemPrompt.trim()
                     ? { developerInstructions: context.systemPrompt.trim() }
                     : {}),
