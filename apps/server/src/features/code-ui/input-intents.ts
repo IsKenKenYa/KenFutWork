@@ -5,6 +5,8 @@ import type {
 } from "@kenfutwork/shared";
 import type { ToolContributionSnapshot } from "../../kernel/types.js";
 import type { ModelInvocationSnapshot } from "../../providers/types.js";
+import type { CodeApprovalMode } from "../permissions/approval-types.js";
+import { narrowCodeApprovalMode } from "../permissions/code-policy.js";
 
 /** Durable canonical input; credentials and attachment bytes remain outside persisted state. */
 export interface CodeAdmittedInput {
@@ -38,3 +40,42 @@ export const codeInputKey = (
 
 export const codeGuideMessageId = (input: CodeAdmittedInput): string =>
   `guide:${codeInputKey(input.intent)}`;
+
+/** 只承接同一分支内的用户授权变更，排队时未选权限的消息不能继承后来的完全访问。 */
+export function advanceInputScopes(
+  inputs: CodeAdmittedInput[],
+  previous: Pick<CodeAdmittedInput, "scopeGeneration" | "branchGeneration">,
+  generation: number,
+  previousMode: SandboxMode,
+  selection?: {
+    mode: CodeApprovalMode;
+    queue: protocol.ConversationSnapshot["queue"];
+  },
+) {
+  const { scopeGeneration, branchGeneration } = previous;
+  for (const input of inputs) {
+    if (
+      input.scopeGeneration !== scopeGeneration ||
+      input.branchGeneration !== branchGeneration ||
+      (input.status !== "active" && input.status !== "queued")
+    )
+      continue;
+    input.scopeGeneration = generation;
+    if (input.status !== "queued") continue;
+    if (scopeGeneration !== generation && previousMode !== "danger-full-access")
+      input.pendingScopeSelection ??= previousMode;
+    // 收紧权限也约束已排队的输入，出队时不能重新签发旧的完全访问。
+    if (selection?.mode !== "build" && selection?.mode !== "edit") continue;
+    if (input.pendingScopeSelection === "danger-full-access")
+      input.pendingScopeSelection = "workspace-write";
+    if (!input.intent.mode) continue;
+    input.intent.mode = narrowCodeApprovalMode(
+      input.intent.mode,
+      selection.mode,
+    );
+    const item = selection.queue.items.find(
+      (entry) => entry.queueItemId === input.intent.queueItemId,
+    );
+    if (item) item.mode = input.intent.mode;
+  }
+}

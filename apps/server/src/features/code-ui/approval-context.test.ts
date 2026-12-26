@@ -7,7 +7,7 @@ import type { ToolExecutionContext } from "../../kernel/types.js";
 import { createGoalService } from "../goals/service.js";
 import { readCodeApprovalContext } from "./approval-context.js";
 import { createCodeUiConversation } from "./conversation.js";
-import type { CodeAdmittedInput } from "./input-intents.js";
+import { type CodeAdmittedInput, codeGuideMessageId } from "./input-intents.js";
 import type { CodeUiRepository, CodeUiSessionRecord } from "./repository.js";
 
 const scope: CodeExecutionScope = {
@@ -190,6 +190,32 @@ it("已接纳guide按admission顺序保留，消费guide不改变要求版本", 
   expect(await readCodeApprovalContext(f.repository, f.context)).toEqual(
     pending,
   );
+});
+
+it("同轮指导消息在权限切换后送达时保留用户最新选择", () => {
+  const { conversation } = fixture();
+  const guide = admitted(currentRun, 2, "只修改减法逻辑。");
+  guide.status = "queued";
+  guide.intent.delivery = { requested: "guide", admitted: "guide" };
+  guide.intent.steer = { state: "steering" };
+  guide.intent.dispatch = { state: "queued" };
+  conversation.admitInput(guide);
+  const state = conversation.exportState();
+  const config = state.snapshots[0]!.config;
+  config.mode = "yolo";
+  config.planEnabled = true;
+  state.runApprovalCeilings = [[currentRun, "yolo"]];
+  const updated = createCodeUiConversation({
+    sessionId: scope.taskId,
+    workspacePath: scope.rootDirectory,
+    config,
+    state,
+  });
+  updated.consumeGuides(new Set([codeGuideMessageId(guide)]));
+  expect(updated.getSnapshot().config).toMatchObject({
+    mode: "yolo",
+    planEnabled: true,
+  });
 });
 
 it("未来普通队列输入不能成为当前Run的自动执行授权", async () => {

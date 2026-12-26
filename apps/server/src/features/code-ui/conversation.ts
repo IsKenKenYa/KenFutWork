@@ -998,8 +998,6 @@ export function createCodeUiConversation(input: {
         record.intent.dispatch = { state: "drained" };
         root.config = protocol.sessionConfigStateSchema.parse({
           ...root.config,
-          mode: record.intent.mode,
-          planEnabled: record.intent.planEnabled,
           ...(record.intent.modelSelection
             ? {
                 modelSelection: record.intent.modelSelection,

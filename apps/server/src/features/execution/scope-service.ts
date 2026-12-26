@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { lstat, realpath, stat } from "node:fs/promises";
 import {
@@ -45,9 +46,19 @@ export interface ExecutionScopeHandle {
 export type ScopeRevocation = {
   previous: CodeExecutionScope;
   next: CodeExecutionScope;
+  activeRunId?: string;
 };
 export interface ExecutionScopes {
   openTask(actor: LocalActor, taskId: string): Promise<ExecutionScopeHandle>;
+  /** 人工选择文件只查询目录，不签发执行权限。 */
+  openTaskFileSearch(
+    actor: LocalActor,
+    taskId: string,
+    rootPath: string,
+  ): Promise<{
+    resolvePath(path: string): Promise<string>;
+    verify(): Promise<void>;
+  }>;
   /** 仅系统恢复 consumer；普通 HTTP/Run 不得调用此权限入口。 */
   openRestoringTask(
     actor: LocalActor,
@@ -229,6 +240,16 @@ export async function resolveReadOnlyProjectPath(
       access: "read-only" as const,
     })),
   );
+  return resolveReadOnlyPath({ rootDirectory, additionalDirectories }, path);
+}
+
+async function resolveReadOnlyPath(
+  {
+    rootDirectory,
+    additionalDirectories,
+  }: Pick<CodeExecutionScope, "rootDirectory" | "additionalDirectories">,
+  path: string,
+): Promise<string> {
   const target = await canonicalTarget(resolve(rootDirectory, path));
   if (
     !accessAt(
@@ -289,10 +310,25 @@ function intersect(
   };
 }
 
+// 文件工具按运行共享同一个后端。只把本次调用获准的权限传给它，不能影响并行的旧审批。
+const toolAccess = new AsyncLocalStorage<{
+  handle: ExecutionScopeHandle;
+  scope: CodeExecutionScope;
+  fullAccess: boolean;
+}>();
+
+export function withToolScope<T>(
+  handle: ExecutionScopeHandle,
+  scope: CodeExecutionScope,
+  fullAccess: boolean,
+  execute: () => T,
+): T {
+  return toolAccess.run({ handle, scope, fullAccess }, execute);
+}
+
 class ScopeHandle implements ExecutionScopeHandle {
   readonly backend: ScopedBackend;
-  private current: CodeExecutionScope;
-  private unrestrictedReadActive: boolean;
+  private live: CodeExecutionScope;
   constructor(
     private readonly load: () => Promise<CodeExecutionScope>,
     private readonly ceiling: CodeExecutionScope,
@@ -305,9 +341,32 @@ class ScopeHandle implements ExecutionScopeHandle {
     private readonly unrestrictedRead = ceiling.sandboxMode ===
       "danger-full-access",
   ) {
-    this.current = intersect(ceiling, ceiling, readOnly);
-    this.unrestrictedReadActive = unrestrictedRead;
+    this.live = ceiling;
     this.backend = createScopedBackend(this, limits ? { limits } : {});
+  }
+  private get callCeiling() {
+    const access = toolAccess.getStore();
+    if (access?.handle !== this || this.role !== "main" || this.readOnly)
+      return this.ceiling;
+    if (
+      access.fullAccess &&
+      access.scope.generation === this.live.generation &&
+      access.scope.sandboxMode === "workspace-write" &&
+      this.live.sandboxMode === "danger-full-access"
+    )
+      return this.live;
+    return access.scope;
+  }
+  private get current() {
+    return intersect(this.live, this.callCeiling, this.readOnly);
+  }
+  private get unrestrictedReadActive() {
+    return (
+      this.live.sandboxMode === "danger-full-access" &&
+      (this.readOnly
+        ? this.unrestrictedRead
+        : this.callCeiling.sandboxMode === "danger-full-access")
+    );
   }
   describe(): CodeExecutionScope {
     return structuredClone(this.current);
@@ -348,19 +407,13 @@ class ScopeHandle implements ExecutionScopeHandle {
         "路径不能为空或包含空字符。",
         400,
       );
-    const opened = await this.load();
-    this.unrestrictedReadActive =
-      this.unrestrictedRead && opened.sandboxMode === "danger-full-access";
-    this.current = intersect(opened, this.ceiling, this.readOnly);
+    this.live = await this.load();
     const target = await canonicalTarget(
       resolve(this.current.rootDirectory, path),
     );
     // realpath 等待期间发生撤销时，本操作也必须拒绝。
-    const live = await this.load();
-    this.unrestrictedReadActive =
-      this.unrestrictedRead && live.sandboxMode === "danger-full-access";
-    this.current = intersect(live, this.ceiling, this.readOnly);
-    if (this.unrestrictedRead && live.sandboxMode === "danger-full-access") {
+    this.live = await this.load();
+    if (this.unrestrictedReadActive) {
       if (
         operation === "read" ||
         (!this.readOnly && this.current.sandboxMode === "danger-full-access")
@@ -504,6 +557,53 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
   };
   return {
     openTask: (actor, taskId) => open(actor, taskId),
+    async openTaskFileSearch(actor, taskId, rootPath) {
+      const { instanceId } = await options.localInstance.resolve(actor);
+      const load = async () => {
+        const stored = await requireStored(
+          options.repository,
+          instanceId,
+          taskId,
+        );
+        // 主目录在任务创建时固定。授权变更尚未完成时，附加目录不能当成已授权目录。
+        const scope = await canonicalStoredScope({
+          ...stored.scope,
+          sandboxMode: "read-only",
+          additionalDirectories:
+            stored.state === "ready" ? stored.scope.additionalDirectories : [],
+        });
+        return { scope, branchGeneration: stored.branchGeneration };
+      };
+      const initial = await load();
+      const target = await resolveReadOnlyPath(initial.scope, rootPath);
+      const before = await stat(target);
+      const search = { rootDirectory: target, additionalDirectories: [] };
+      return {
+        resolvePath: (path) =>
+          resolveReadOnlyPath(
+            search,
+            resolve(initial.scope.rootDirectory, path),
+          ),
+        async verify() {
+          const current = await load();
+          const after =
+            accessAt(current.scope, target) && (await lstat(target));
+          if (
+            current.branchGeneration !== initial.branchGeneration ||
+            current.scope.projectId !== initial.scope.projectId ||
+            current.scope.rootDirectory !== initial.scope.rootDirectory ||
+            !after ||
+            before.dev !== after.dev ||
+            before.ino !== after.ino
+          )
+            throw new ExecutionScopeError(
+              "scope_changed",
+              "目录授权已改变，请重新搜索文件。",
+              409,
+            );
+        },
+      };
+    },
     openRestoringTask: (actor, taskId, expectedGeneration) =>
       open(actor, taskId, expectedGeneration),
     async updateTask(actor, taskId, patch, inputFence) {
@@ -604,7 +704,17 @@ export function createExecutionScopes(options: ScopeOptions): ExecutionScopes {
       try {
         const settled = await Promise.allSettled(
           [...revokers].map((revoke) =>
-            revoke({ previous, next: pending.scope }),
+            revoke({
+              previous,
+              next: pending.scope,
+              ...(patch.activeRunId &&
+              stored.state === "ready" &&
+              patch.additionalDirectories === undefined &&
+              previous.sandboxMode === "workspace-write" &&
+              pending.scope.sandboxMode === "danger-full-access"
+                ? { activeRunId: patch.activeRunId }
+                : {}),
+            }),
           ),
         );
         const failed = settled.find((result) => result.status === "rejected");

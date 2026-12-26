@@ -1,7 +1,13 @@
+import type { CodeExecutionScope } from "@kenfutwork/shared";
 import { z } from "zod";
 import type { EnginePlugin, EngineTool } from "../../agent/engine/types.js";
-import type { AgentRunExtensionContext } from "../../agent/run-extension.js";
+import type {
+  AgentEventIdentity,
+  AgentRunExtensionContext,
+} from "../../agent/run-extension.js";
 import type { ToolDefinition } from "../../kernel/types.js";
+import { executionScopePromptSection } from "../execution/prompt.js";
+import { withToolScope } from "../execution/scope-service.js";
 import type { CodeApprovalMode } from "../permissions/approval-types.js";
 import {
   allowsPlanControl,
@@ -51,14 +57,42 @@ export function catalogue(
   context: AgentRunExtensionContext,
   activation: ToolActivation,
   resolveLimit: () => Promise<number>,
+  identity: AgentEventIdentity = {},
 ) {
+  const handle = context.execution.scopeHandle;
+  const main =
+    handle?.role === "main" && !identity.agentCallId && !identity.agentName;
   let approvalMode: CodeApprovalMode | undefined;
+  let activeCeiling: CodeApprovalMode | undefined;
+  let previousScope: CodeExecutionScope | undefined;
   const refresh = async () => {
     context.execution.signal?.throwIfAborted();
-    await context.execution.scopeHandle?.resolvePath(".", "read");
     const policy = await context.execution.codeApproval?.resolve();
+    await handle?.resolvePath(".", "read");
     approvalMode = policy?.mode;
-    return policy;
+    let scope = handle?.describe();
+    activeCeiling =
+      main && scope && policy?.scopeGeneration === scope.generation
+        ? policy.activeCeiling
+        : undefined;
+    if (
+      handle &&
+      scope &&
+      activeCeiling === "yolo" &&
+      approvalMode === "yolo"
+    ) {
+      scope = withToolScope(handle, scope, true, () => handle.describe());
+      // 仅同一轮从工作目录扩至完全访问时沿用已发现的工具。下方仍核对注册和角色。
+      if (
+        previousScope?.sandboxMode === "workspace-write" &&
+        previousScope.generation === activation.generation &&
+        scope.generation === activation.generation + 1 &&
+        scope.sandboxMode === "danger-full-access"
+      )
+        activation.generation = scope.generation;
+    }
+    previousScope = scope;
+    return { scope, policy, activeCeiling };
   };
   const available = (): ToolDefinition[] => {
     const generation =
@@ -90,7 +124,7 @@ export function catalogue(
       );
     const permitted = definitions.filter((definition) => {
       const scope = context.execution.scopeHandle;
-      const ceiling = context.execution.codeApproval?.ceiling;
+      const ceiling = activeCeiling ?? context.execution.codeApproval?.ceiling;
       if (!scope || !approvalMode || !ceiling) return true;
       return (
         codePermissionPolicy({
@@ -161,8 +195,9 @@ export function createToolCatalogueEngineExtension(
   context: AgentRunExtensionContext,
   activation: ToolActivation,
   resolveLimit: () => Promise<number>,
+  identity: AgentEventIdentity = {},
 ): { plugin: EnginePlugin; tools: EngineTool[] } {
-  const state = catalogue(context, activation, resolveLimit);
+  const state = catalogue(context, activation, resolveLimit, identity);
   const discover: EngineTool = {
     name: "ToolSearch",
     description: searchDescription,
@@ -190,7 +225,32 @@ export function createToolCatalogueEngineExtension(
         );
       },
       async beforeModelRequest(request) {
-        await state.refresh();
+        const { scope, policy, activeCeiling } = await state.refresh();
+        const initial = context.prompt?.composition;
+        if (
+          initial?.executionScope &&
+          scope &&
+          policy &&
+          activeCeiling &&
+          (initial.approvalMode !== policy.mode ||
+            initial.approvalCeiling !== activeCeiling ||
+            initial.executionScope.sandboxMode !== scope.sandboxMode)
+        ) {
+          const update = await executionScopePromptSection.resolve({
+            ...initial,
+            executionScope: scope,
+            approvalMode: policy.mode,
+            approvalCeiling: activeCeiling,
+            planEnabled: policy.planEnabled,
+          });
+          request.dynamicSystemContext = [
+            request.dynamicSystemContext,
+            "本轮权限已更新，后续操作以下列权限为准。",
+            update,
+          ]
+            .filter(Boolean)
+            .join("\n");
+        }
         const definitions = new Map(
           state.available().map((definition) => [definition.name, definition]),
         );

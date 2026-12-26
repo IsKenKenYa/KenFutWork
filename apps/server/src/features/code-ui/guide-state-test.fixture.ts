@@ -235,10 +235,13 @@ export async function assertErrorToolFact(
     (row) => row.kind === "toolCall" && row.toolName === "Write",
   );
   expect(tools).toHaveLength(1);
+  // 规划期间未提供 Write。模型请求中的参数由调用方核验，未执行的工具事件不发布参数。
   expect(tools[0]).toMatchObject({
+    toolCallId: `${runId}/${GUIDE_MODE_WRITE_CALL}`,
     status: "error",
-    input: { file_path: GUIDE_MODE_FILE, content: GUIDE_MODE_FILE_CONTENT },
+    inputText: "{}",
   });
+  expect(tools[0]).not.toHaveProperty("input");
   const facts = await createCodeUiRepository(
     fixture.database.persistence,
   ).readToolCompletions(fixture.actor.instanceId, host.sessionId, runId, {

@@ -135,7 +135,7 @@ import {
   type CodeUiHostRpcHandler,
 } from "./host-rpc-handler.js";
 import type { CodeUiHostTargetRequest } from "./host-service-rpc.js";
-import type { CodeAdmittedInput } from "./input-intents.js";
+import { advanceInputScopes, type CodeAdmittedInput } from "./input-intents.js";
 import {
   prepareCodeInputExecution,
   prepareCodeInputRecord,
@@ -152,6 +152,7 @@ import {
   type CodeUiSessionRecord,
   codeUiTaskControlRejection,
 } from "./repository.js";
+import { codeUiRunOutcome } from "./run-outcome.js";
 import {
   createStreamingEventFlusher,
   type StreamingEventFlusher,
@@ -332,6 +333,23 @@ export function clampPendingSandboxMode(input: {
   return input.requested === "danger-full-access"
     ? "workspace-write"
     : input.requested;
+}
+
+/** 只有输入授权已开始、尚未完成的这一代，才能由下一条手动发送重新核验。 */
+function hasFailedInputScope(root: CodeUiSessionRecord): boolean {
+  return (
+    root.execution_state === "failed" &&
+    root.state?.inputs?.some(
+      (input) =>
+        input.status === "settled" &&
+        input.pendingScopeSelection === root.sandbox_mode &&
+        input.scopeGeneration + 1 === Number(root.scope_generation) &&
+        input.branchGeneration === Number(root.branch_generation) &&
+        !input.historyOf &&
+        !input.automationId &&
+        codeUiRunOutcome(root.state, input.runId) === "failed",
+    ) === true
+  );
 }
 
 /** 服务定义的具体 Provider；原 GUI 仅调用该域提供的 RPC/会话消费接口。 */
@@ -2337,7 +2355,7 @@ export class CodeUiService {
         });
         if (
           root.archived ||
-          root.execution_state !== "ready" ||
+          root.execution_state === "revoking" ||
           Number(root.scope_generation) !==
             Number(loaded.root.scope_generation) ||
           Number(root.branch_generation) !==
@@ -2407,8 +2425,10 @@ export class CodeUiService {
           active?.intent.kind === "sendText" &&
           (!this.deps.captureContributions || !!active.frozenContributions) &&
           active.executionMode === executionMode &&
-          active.intent.mode === execution.mode &&
-          active.intent.planEnabled === execution.planEnabled &&
+          (root.state?.runApprovalCeilings?.find(
+            ([id]) => id === previous,
+          )?.[1] ?? active.intent.mode) === execution.mode &&
+          (current.config.planEnabled ?? false) === execution.planEnabled &&
           (requestedSandboxMode === undefined ||
             root.sandbox_mode === requestedSandboxMode) &&
           canonical(workContextForRun(root.state!, previous!)) ===
@@ -2426,6 +2446,19 @@ export class CodeUiService {
                 current.queue.items.length > 0)
             ? "queue"
             : "startNow";
+        if (
+          root.execution_state === "failed" &&
+          (envelope.type !== "sendText" ||
+            automationId ||
+            root.active_run_id ||
+            delivery !== "startNow" ||
+            !requestedSandboxMode ||
+            !hasFailedInputScope(root))
+        )
+          throw new CodeUiRepositoryError(
+            "command_conflict",
+            "权限更新未完成，请重新选择权限后发送。",
+          );
         let settlements: CodeInputSettlement[] = [];
         if (
           !busy &&
@@ -2924,7 +2957,7 @@ export class CodeUiService {
     if (
       !before ||
       before.archived ||
-      before.execution_state !== "ready" ||
+      (before.execution_state !== "ready" && !hasFailedInputScope(before)) ||
       before.active_run_id !== runId ||
       input.scopeGeneration !== Number(before.scope_generation) ||
       input.branchGeneration !== Number(before.branch_generation) ||
@@ -2940,6 +2973,7 @@ export class CodeUiService {
         this.deps.permissions?.getSettings().policy.sandbox.enabled !== false,
     });
     const updated =
+      before.execution_state === "ready" &&
       before.sandbox_mode === requestedSandboxMode
         ? { generation: Number(before.scope_generation) }
         : await this.deps.executionScopes.updateTask(
@@ -2983,14 +3017,12 @@ export class CodeUiService {
             "command_conflict",
             "权限更新期间Task已停止或授权改变，输入未执行。",
           );
-        // 只承接本次内部授权变化；外部撤权的代际不在此迁移。
-        for (const record of state.inputs ?? [])
-          if (
-            ["active", "queued"].includes(record.status) &&
-            record.scopeGeneration === input.scopeGeneration &&
-            record.branchGeneration === input.branchGeneration
-          )
-            record.scopeGeneration = updated.generation;
+        advanceInputScopes(
+          state.inputs ?? [],
+          input,
+          updated.generation,
+          before.sandbox_mode,
+        );
         delete active.pendingScopeSelection;
         return { state, activeRunId: root.active_run_id };
       },

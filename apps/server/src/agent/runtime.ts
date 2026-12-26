@@ -449,6 +449,7 @@ type RuntimeRunRecord = RunCreateRequest & {
   workContext?: protocol.ConversationWorkContext | undefined;
   frozenContributions?: ToolContributionSnapshot;
   acceptedCancellation?: Promise<void>;
+  permissionChanges?: Set<Promise<unknown>>;
   branchGeneration?: number | undefined;
   turnBoundaryWrites?: Partial<
     Record<
@@ -510,8 +511,12 @@ type CreateAgentRuntimeOptions = {
   resolveCodeApprovalMode?: (
     scope: ExecutionScopeHandle,
     actor: LocalActor,
+    runId: string,
   ) => Promise<{
     mode: import("../features/permissions/approval-types.js").CodeApprovalMode;
+    activeCeiling?:
+      | import("../features/permissions/approval-types.js").CodeApprovalMode
+      | undefined;
     baseMode?: import("../features/permissions/approval-types.js").CodeApprovalMode;
     planEnabled?: boolean | undefined;
     planningEpoch?: number | undefined;
@@ -733,6 +738,12 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
   const now = options.now ?? (() => new Date().toISOString());
   const runs = new Map<string, RuntimeRunRecord>();
   const runIdFactory = options.runIdFactory ?? (() => randomUUID());
+
+  // 菜单接收命令结果。审批答复和新调用等同一轮的更新结束，再读取已生效的权限。
+  async function waitForPermissionChange(runId: string) {
+    const pending = runs.get(runId)?.permissionChanges;
+    if (pending?.size) await Promise.allSettled(pending);
+  }
 
   const persistBoundary = async (
     run: RuntimeRunRecord,
@@ -1045,6 +1056,21 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
 
     hasRun(runId: string) {
       return runs.has(runId);
+    },
+    waitForPermissionChange,
+    async applyPermissionChange<T>(
+      runId: string | null,
+      change: Promise<T>,
+    ): Promise<T> {
+      const run = runId && runs.get(runId);
+      if (!run) return change;
+      run.permissionChanges ??= new Set();
+      run.permissionChanges.add(change);
+      try {
+        return await change;
+      } finally {
+        run.permissionChanges.delete(change);
+      }
     },
     getRunIdentity(runId: string) {
       const run = runs.get(runId);
@@ -2061,12 +2087,16 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               run.scopeHandle,
               runId,
             );
+            const offloadHandle = run.scopeHandle;
             taskWorkContext = {
               ...taskWorkContext,
+              // 前台工具和下一次模型请求读取同一份已核验的任务权限。
+              get scope() {
+                return offloadHandle.describe();
+              },
               signal: run.controller.signal,
             };
             run.branchGeneration = taskWorkContext.branchGeneration;
-            const offloadHandle = run.scopeHandle;
             const offloadScope = offloadHandle.describe();
             // 只读 Task 保留原工具输出。允许写入时，写盘仍须复查执行作用域。
             if (offloadScope.sandboxMode !== "read-only") {
@@ -2282,7 +2312,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             const handle = run.scopeHandle;
             const resolver = options.resolveCodeApprovalMode;
             if (!resolver) throw new Error("Code Task 权限模式解析器未装配。");
-            const resolve = () => resolver(handle, run.actor);
+            const resolve = async () => {
+              await waitForPermissionChange(runId);
+              return resolver(handle, run.actor, runId);
+            };
             const current = await resolve();
             codeApproval = {
               ceiling: run.approvalCeiling ?? current.baseMode ?? current.mode,
@@ -2536,11 +2569,8 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 run.controller.signal.throwIfAborted();
                 const policy = await codeApproval?.resolve();
                 if (run.scopeHandle) {
+                  await run.scopeHandle.resolvePath(".", "read");
                   const scope = run.scopeHandle.describe();
-                  await run.scopeHandle.resolvePath(
-                    scope.rootDirectory,
-                    "read",
-                  );
                   if (
                     policy?.scopeGeneration !== scope.generation ||
                     policy.branchGeneration !==

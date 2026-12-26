@@ -213,10 +213,15 @@ export function createCodeApprovalService(
   }
 
   const service: CodeApprovalService = {
-    async revalidate(input) {
+    async revalidate(input, scopeGeneration = input.scopeGeneration) {
+      const call = find(input);
+      if (
+        (call?.request.identity.scopeGeneration ?? input.scopeGeneration) !==
+        scopeGeneration
+      )
+        return deny("等待审批期间任务权限已改变。");
       const result = service.peek(input);
       if (result.decision !== "allow") return result;
-      const call = find(input);
       const grant = call?.reviewGrant;
       if (grant) {
         let current = false;
@@ -416,6 +421,26 @@ export function createCodeApprovalService(
             call.request.identity.taskId === taskId,
         )
         .map((call) => structuredClone(call.request));
+    },
+    retainPending(owner, nextGeneration) {
+      for (const call of calls.values()) {
+        const id = call.request.identity;
+        if (
+          call.state !== "pending" ||
+          id.instanceId !== owner.instanceId ||
+          id.taskId !== owner.taskId ||
+          id.runId !== owner.runId ||
+          id.scopeGeneration !== owner.scopeGeneration ||
+          id.role !== "main"
+        )
+          continue;
+        // 原参数签名和权限上限不变。新授权只用于核验用户答复，不能代替答复。
+        call.stopReview();
+        call.request.identity = Object.freeze({
+          ...id,
+          scopeGeneration: nextGeneration,
+        });
+      }
     },
     async cancel(selector, reason) {
       const affected = [...calls.values()].filter((call) =>

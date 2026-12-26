@@ -18,6 +18,7 @@ import type {
 import {
   createExecutionScopes,
   type ExecutionScopes,
+  withToolScope,
 } from "./scope-service.js";
 
 it("Task 工作域拒绝越界和符号链接逃逸，只读角色不能提升父目录授权", async () => {
@@ -208,6 +209,36 @@ async function withTaskScope(
     await rm(extra, { recursive: true, force: true });
   }
 }
+
+it("来回切换完全访问后，旧审批仍限原目录，并行的新调用使用最新权限", async () => {
+  await withTaskScope(async ({ scopes, taskId, extra }) => {
+    scopes.onRevoke(async ({ previous, next }) => {
+      expect(next.generation).toBe(previous.generation + 1);
+    });
+    const main = await scopes.openTask(actor, taskId);
+    await scopes.updateTask(actor, taskId, { sandboxMode: "workspace-write" });
+    await main.resolvePath(".", "read");
+    const pending = main.describe();
+    await scopes.updateTask(actor, taskId, {
+      sandboxMode: "danger-full-access",
+    });
+    await main.resolvePath(".", "read");
+    const next = main.describe();
+    await Promise.all([
+      withToolScope(main, pending, false, async () => {
+        await expect(main.resolvePath(extra, "read")).rejects.toThrow(
+          "授权目录",
+        );
+        await expect(main.resolvePath(extra, "write")).rejects.toThrow(
+          "授权目录",
+        );
+      }),
+      withToolScope(main, next, true, async () => {
+        expect(await main.resolvePath(extra, "write")).toBe(extra);
+      }),
+    ]);
+  }, "danger-full-access");
+});
 
 it("收紧授权先拒绝新操作，真实撤销完成后既有句柄保持只读", async () => {
   await withTaskScope(async ({ scopes, root, taskId }) => {

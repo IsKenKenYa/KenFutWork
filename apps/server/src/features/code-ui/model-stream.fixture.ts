@@ -16,7 +16,7 @@ export async function heldModel(
     rejectStatus?: number;
     rejectError?: { message: string; code?: string; type?: string };
     rejectRequestIndexes?: readonly number[];
-    onRequest?(index: number): void;
+    onRequest?(index: number): void | Promise<void>;
   } = {},
 ) {
   const requests: Array<{ closed: boolean; body: Record<string, unknown> }> =
@@ -55,7 +55,7 @@ export async function heldModel(
     requests.push(entry);
     responses.push(response);
     firstRequestReceived();
-    options.onRequest?.(requests.length - 1);
+    if (options.onRequest) await options.onRequest(requests.length - 1);
     response.on("close", () => {
       entry.closed = true;
     });

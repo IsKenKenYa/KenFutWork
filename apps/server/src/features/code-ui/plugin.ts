@@ -495,12 +495,27 @@ export function createCodeUiPlugin(): PluginDefinition {
       ctx.effect(() =>
         ctx
           .get("executionScopes")
-          .onRevoke(({ previous }) =>
-            permissions.cancel(
-              { instanceId: previous.instanceId, taskId: previous.taskId },
+          .onRevoke(({ previous, next, activeRunId }) => {
+            const owner = {
+              instanceId: previous.instanceId,
+              taskId: previous.taskId,
+            };
+            if (activeRunId)
+              permissions.retainPending(
+                {
+                  ...owner,
+                  runId: activeRunId,
+                  scopeGeneration: previous.generation,
+                },
+                next.generation,
+              );
+            return permissions.cancel(
+              activeRunId
+                ? { ...owner, scopeGeneration: previous.generation }
+                : owner,
               "Task 授权发生变更",
-            ),
-          ),
+            );
+          }),
       );
       ctx.effect(() =>
         ctx

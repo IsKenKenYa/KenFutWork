@@ -16,6 +16,8 @@ export type StoredExecutionScope = {
 export type TaskScopePatch = {
   additionalDirectories?: AdditionalDirectory[] | undefined;
   sandboxMode?: SandboxMode | undefined;
+  /** 仅由根会话权限菜单传入，标识要保留已有人工审批的前台运行。 */
+  activeRunId?: string;
 };
 /** 仅新输入的权限效果使用；与原Task/Run/输入身份同一CAS校验。 */
 export type TaskScopeInputFence = {

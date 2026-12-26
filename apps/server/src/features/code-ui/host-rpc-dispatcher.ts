@@ -51,7 +51,7 @@ import type { createCodeUiHistoryEdit } from "./history-edit.js";
 import type { createCodeUiHistoryFork } from "./history-fork.js";
 import type { createCodeUiFileWatchers } from "./host-file-watcher.js";
 import type { CodeUiHostGitRpc } from "./host-git-rpc.js";
-import type { CodeAdmittedInput } from "./input-intents.js";
+import { advanceInputScopes, type CodeAdmittedInput } from "./input-intents.js";
 import {
   createCodeUiOwnedHistory,
   requireHistoryFileChanges,
@@ -716,19 +716,28 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           ctx.fileIndexes.set(connection, fileIndex);
         }
         const opened = new Map<string, ExecutionScopeHandle>();
-        return codeUiViewerRpc({
+        const scopes = ctx.deps.executionScopes;
+        let search:
+          | Awaited<ReturnType<typeof scopes.openTaskFileSearch>>
+          | undefined;
+        const result = await codeUiViewerRpc({
           method,
           value: args[0],
           limits: settings,
           fileIndex,
           resolvePath: async (viewer, path, operation = "read") => {
             if (viewer.kind === "task") {
-              let scope = opened.get(viewer.taskId);
-              if (!scope) {
-                scope = await ctx.deps.executionScopes.openTask(
+              if (method === "searchWorkspaceFiles" && operation === "read") {
+                search ??= await scopes.openTaskFileSearch(
                   user,
                   viewer.taskId,
+                  path,
                 );
+                return search.resolvePath(path);
+              }
+              let scope = opened.get(viewer.taskId);
+              if (!scope) {
+                scope = await scopes.openTask(user, viewer.taskId);
                 opened.set(viewer.taskId, scope);
               }
               return scope.resolvePath(path, operation);
@@ -756,6 +765,8 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
             );
           },
         });
+        await search?.verify();
+        return result;
       }
     }
     if (service === "zcode-task") return taskIndexRpc(user, method, args);
@@ -1166,16 +1177,37 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       protocol.commandPayloadSchemas.switchCollaborationMode.parse(
         envelope.payload,
       );
-    const ack = await ctx.deps.repository.applyScopeCommand(
+    let switched:
+      | {
+          runId: string | null;
+          scopeGeneration: number;
+          branchGeneration: number;
+          previousMode: CodeExecutionScope["sandboxMode"];
+          generation: number;
+        }
+      | undefined;
+    const change = ctx.deps.repository.applyScopeCommand(
       loaded.instanceId,
       envelope,
       codeUiCommandFingerprint(envelope),
-      async () => {
+      async (root) => {
         // 规划别名只收窄应用策略，不撤销或扩大用户已经授权的物理工作域。
         if (mode === "plan") return;
-        await ctx.deps.executionScopes.updateTask(user, loaded.root.id, {
-          sandboxMode: ctx.sandboxModeFor(mode, "workspace-write"),
-        });
+        const scope = await ctx.deps.executionScopes.updateTask(
+          user,
+          loaded.root.id,
+          {
+            sandboxMode: ctx.sandboxModeFor(mode, "workspace-write"),
+            ...(root.active_run_id ? { activeRunId: root.active_run_id } : {}),
+          },
+        );
+        switched = {
+          runId: root.active_run_id,
+          scopeGeneration: Number(root.scope_generation),
+          branchGeneration: Number(root.branch_generation),
+          previousMode: root.sandbox_mode,
+          generation: scope.generation,
+        };
       },
       (root) => {
         const state = structuredClone(root.state!);
@@ -1184,8 +1216,35 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         );
         if (!snapshot)
           throw new CodeUiRepositoryError("not_found", "Task 根快照不存在");
+        if (switched) {
+          if (
+            root.execution_state !== "ready" ||
+            Number(root.scope_generation) !== switched.generation ||
+            Number(root.branch_generation) !== switched.branchGeneration ||
+            root.archived
+          )
+            throw new CodeUiRepositoryError(
+              "command_conflict",
+              "会话已改变，请重新选择权限。",
+            );
+          if (root.active_run_id && root.active_run_id === switched.runId) {
+            const ceiling = state.runApprovalCeilings?.find(
+              ([id]) => id === root.active_run_id,
+            );
+            if (ceiling) ceiling[1] = mode;
+          }
+          advanceInputScopes(
+            state.inputs ?? [],
+            switched,
+            switched.generation,
+            switched.previousMode,
+            { mode, queue: snapshot.queue },
+          );
+        }
         const execution = resolveExecutionState(
-          { mode },
+          mode !== "plan" && snapshot.config.planEnabled
+            ? { mode, planEnabled: true }
+            : { mode },
           resolveExecutionState({
             mode: snapshot.config.mode,
             ...(snapshot.config.planEnabled !== undefined
@@ -1211,6 +1270,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           },
         };
       },
+    );
+    const ack = await ctx.deps.agentRuns.applyPermissionChange(
+      loaded.root.active_run_id,
+      change,
     );
     return {
       result: ack,
@@ -1246,6 +1309,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
     const payload = protocol.commandPayloadSchemas.resolveInteraction.parse(
       envelope.payload,
     );
+    if (loaded.root.active_run_id)
+      await ctx.deps.agentRuns.waitForPermissionChange(
+        loaded.root.active_run_id,
+      );
     let resolution:
       | Awaited<ReturnType<PermissionService["resolve"]>>
       | UserInputResolutionResult

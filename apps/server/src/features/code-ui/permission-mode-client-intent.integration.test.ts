@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   codeTaskScopeResponseSchema,
@@ -19,6 +20,21 @@ const FILE_SENTINEL = "PERMISSION_SUBMISSION_REAL_FILE_532d";
 
 async function snapshot(host: Host) {
   return protocol.conversationSnapshotSchema.parse(await host.snapshot());
+}
+
+async function switchPermission(host: Host, mode: "build" | "yolo") {
+  const current = await snapshot(host);
+  const changed = await host.command(
+    "switchCollaborationMode",
+    { mode },
+    undefined,
+    {
+      baseRevision: current.revision,
+      baseLogEpoch: current.logEpoch,
+    },
+  );
+  expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+  expect(changed.body.result.status).toBe("accepted");
 }
 
 async function scope(host: Host) {
@@ -71,6 +87,7 @@ async function withTask(
     fixture: HttpFixture;
     toolsByRequest: ModelTools;
   }) => Promise<void>,
+  onRequest?: (index: number) => Promise<void>,
 ) {
   const fixture = await createCodeUiHttpFixture();
   const outside = join(fixture.directory, "permission-outside.txt");
@@ -78,6 +95,7 @@ async function withTask(
   const toolsByRequest: ModelTools = {};
   const model = await heldModel({
     toolsByRequest,
+    ...(onRequest ? { onRequest } : {}),
     ...(tool
       ? {
           initialTool: {
@@ -113,6 +131,280 @@ async function withTask(
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "基础权限点击接纳与真实Task工作域 integration",
   () => {
+    it.each(["allowOnce", "deny"])(
+      "本轮切换完全访问保留原审批 %s，下一次操作按新权限执行",
+      async (optionId) => {
+        await withTask(
+          "build",
+          undefined,
+          async ({ host, outside, model, toolsByRequest }) => {
+            const inside = join(host.workspacePath, "original.txt");
+            toolsByRequest[0] = {
+              id: "pending-write",
+              name: "Write",
+              arguments: { file_path: inside, content: FILE_SENTINEL },
+            };
+            toolsByRequest[1] = {
+              id: "next-write",
+              name: "Write",
+              arguments: { file_path: outside, content: FILE_SENTINEL },
+            };
+            await host.command("sendText", { text: "在原会话继续写文件" });
+            const waiting = await vi.waitFor(
+              async () => {
+                const current = await snapshot(host);
+                expect(current.pendingInteractions).toHaveLength(1);
+                return current;
+              },
+              { timeout: 30_000 },
+            );
+            const interactionId = waiting.pendingInteractions[0]!.interactionId;
+            await switchPermission(host, "yolo");
+            const updated = await snapshot(host);
+            expect(updated.pendingInteractions).toEqual(
+              waiting.pendingInteractions,
+            );
+            expect(updated.config.mode).toBe("yolo");
+            expect((await scope(host)).sandboxMode).toBe("danger-full-access");
+            expect(await fileContent(inside)).toBeNull();
+            const answered = await host.command("resolveInteraction", {
+              interactionId,
+              answer: { optionId },
+            });
+            expect(answered.body.result.status).toBe("accepted");
+            await vi.waitFor(
+              async () => {
+                expect(await fileContent(outside)).toBe(FILE_SENTINEL);
+              },
+              { timeout: 15_000 },
+            );
+            expect(await fileContent(inside)).toBe(
+              optionId === "allowOnce" ? FILE_SENTINEL : null,
+            );
+            expect(JSON.stringify(model.requests[1]?.body.messages)).toContain(
+              "文件模式：danger-full-access",
+            );
+            const current = await snapshot(host);
+            expect(current.pendingInteractions).toEqual([]);
+            expect(
+              current.control.activeWorks.map(
+                (work) => work.foregroundExecutionId,
+              ),
+            ).toEqual(
+              waiting.control.activeWorks.map(
+                (work) => work.foregroundExecutionId,
+              ),
+            );
+          },
+        );
+      },
+      90_000,
+    );
+
+    it.each(["切换途中", "切换完成后"] as const)(
+      "打开完全访问时保留已弹出的计划审批，%s确认后才退出规划",
+      checkPlanApproval,
+      90_000,
+    );
+
+    async function checkPlanApproval(when: "切换途中" | "切换完成后") {
+      await withTask("build", undefined, async (input) => {
+        const { host, toolsByRequest, fixture } = input;
+        toolsByRequest[0] = {
+          id: "request-plan-approval",
+          name: "ExitPlanMode",
+          arguments: { plan: "检查现有测试，再修改计算器。" },
+        };
+        await host.command("sendText", { text: "提交计划", planEnabled: true });
+        const pending = await vi.waitFor(
+          async () => {
+            const current = await snapshot(host);
+            expect(current.pendingInteractions).toHaveLength(1);
+            return current.pendingInteractions[0]!;
+          },
+          { timeout: 30_000 },
+        );
+        expect(pending.payload).toMatchObject({ toolName: "ExitPlanMode" });
+        const approve = () =>
+          host.command("resolveInteraction", {
+            interactionId: pending.interactionId,
+            answer: { action: "accept", content: { answer_0: "approve" } },
+          });
+        let response: Awaited<ReturnType<typeof approve>>;
+        if (when === "切换途中") {
+          let answer!: ReturnType<typeof approve>;
+          const detach = fixture.app.kernel
+            .get("executionScopes")
+            .onRevoke(async () => {
+              answer = approve();
+              await new Promise((resolve) => setTimeout(resolve, 300));
+            });
+          try {
+            await switchPermission(host, "yolo");
+            response = await answer;
+          } finally {
+            detach();
+          }
+        } else {
+          await switchPermission(host, "yolo");
+          const current = await snapshot(host);
+          expect(current.pendingInteractions).toEqual([pending]);
+          expect(current.config).toMatchObject({
+            mode: "yolo",
+            planEnabled: true,
+          });
+          response = await approve();
+        }
+        expect(response.body.result.status).toBe("accepted");
+        await vi.waitFor(
+          async () => {
+            const updated = await snapshot(host);
+            expect(updated.config).toMatchObject({
+              mode: "yolo",
+              planEnabled: false,
+            });
+            expect(updated.pendingInteractions).toEqual([]);
+          },
+          { timeout: 15_000 },
+        );
+      });
+    }
+
+    it("模型在权限切换途中返回工具时当前轮继续执行", async () => {
+      let release!: () => void;
+      const response = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await withTask(
+        "build",
+        "Read",
+        async ({ host, fixture, model }) => {
+          const detach = fixture.app.kernel
+            .get("executionScopes")
+            .onRevoke(async () => {
+              release();
+              await vi.waitFor(() =>
+                expect(model.requests[0]?.closed).toBe(true),
+              );
+              // 让模型的工具调用在这次真实权限更新期间到达。
+              await new Promise((resolve) => setTimeout(resolve, 300));
+            });
+          try {
+            await host.command("sendText", { text: "读取文件" });
+            await model.firstRequest;
+            await switchPermission(host, "yolo");
+            expect((await snapshot(host)).control.lastError).toBeNull();
+            const read = await toolResult(host, "Read");
+            expect(read.status).toBe("success");
+            expect(JSON.stringify(read.output)).toContain(FILE_SENTINEL);
+          } finally {
+            release();
+            detach();
+          }
+        },
+        () => response,
+      );
+    }, 90_000);
+
+    it("切换权限后队列中未显式选档的输入仍受原目录限制", async () => {
+      await withTask(
+        "build",
+        undefined,
+        async ({ host, outside, model, toolsByRequest }) => {
+          await writeFile(outside, FILE_SENTINEL);
+          toolsByRequest[1] = {
+            id: "queued-read",
+            name: "Read",
+            arguments: { file_path: outside },
+          };
+          await host.command("sendText", { text: "正在处理" });
+          await model.firstRequest;
+          await host.command("sendText", {
+            text: "按已有授权排队",
+            requestedDelivery: "queue",
+          });
+          await switchPermission(host, "yolo");
+          model.finish(0);
+          const result = await toolResult(host, "Read");
+          expect(result.status).toBe("error");
+          expect(JSON.stringify(result.output)).not.toContain(FILE_SENTINEL);
+          expect((await scope(host)).sandboxMode).toBe("workspace-write");
+        },
+      );
+    }, 90_000);
+
+    it("菜单收紧后已排队的全权输入不能重新扩大权限", async () => {
+      await withTask(
+        "yolo",
+        undefined,
+        async ({ host, outside, model, toolsByRequest }) => {
+          await writeFile(outside, FILE_SENTINEL);
+          toolsByRequest[1] = {
+            id: "queued-restricted-read",
+            name: "Read",
+            arguments: { file_path: outside },
+          };
+          await host.command("sendText", { text: "正在处理" });
+          await model.firstRequest;
+          await host.command("sendText", {
+            text: "排队读取文件",
+            mode: "yolo",
+            requestedDelivery: "queue",
+          });
+          await switchPermission(host, "build");
+          model.finish(0);
+          const result = await toolResult(host, "Read");
+          expect(result.status).toBe("error");
+          expect(JSON.stringify(result.output)).not.toContain(FILE_SENTINEL);
+          expect((await snapshot(host)).config.mode).toBe("build");
+          expect((await scope(host)).sandboxMode).toBe("workspace-write");
+        },
+      );
+    }, 90_000);
+
+    it("上次授权未完成时新消息按本次选择核验权限，只执行新输入", async () => {
+      await withTask("build", undefined, async ({ host, fixture, model }) => {
+        const moved = join(fixture.directory, "moved-project");
+        const detach = fixture.app.kernel
+          .get("executionScopes")
+          .onRevoke(() => rename(host.workspacePath, moved));
+        const commandId = randomUUID();
+        const original = { text: "上次输入", mode: "yolo" };
+        try {
+          const sent = await host.command("sendText", original, commandId);
+          expect(sent.body.result.status).toBe("accepted");
+          await vi.waitFor(
+            async () =>
+              expect((await snapshot(host)).control.phase).toBe("error"),
+            { timeout: 30_000 },
+          );
+        } finally {
+          detach();
+          await rename(moved, host.workspacePath);
+        }
+        expect(
+          (await host.command("sendText", original, commandId)).status,
+        ).toBe(200);
+        expect(
+          (await host.command("sendText", { text: "未选择权限" })).status,
+        ).toBe(409);
+        expect(model.requests).toHaveLength(0);
+        const next = await host.command("sendText", {
+          text: "这次输入",
+          mode: "yolo",
+        });
+        expect(next.status, JSON.stringify(next.body)).toBe(200);
+        expect(next.body.result.status).toBe("accepted");
+        await vi.waitFor(() => expect(model.requests).toHaveLength(1), {
+          timeout: 30_000,
+        });
+        expect(JSON.stringify(model.requests[0]!.body.messages)).toContain(
+          "这次输入",
+        );
+        expect((await scope(host)).sandboxMode).toBe("danger-full-access");
+      });
+    }, 90_000);
+
     it("已有build Task发送yolo输入后，公开作用域及实际Run都能写授权根外的本机文件", async () => {
       await withTask("build", "Write", async ({ host, outside }) => {
         expect((await scope(host)).sandboxMode).toBe("workspace-write");
