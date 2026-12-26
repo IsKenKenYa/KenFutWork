@@ -151,6 +151,30 @@ describe.skipIf(!enabled)("原历史分叉真实宿主 integration", () => {
           baseRevision: running.revision,
           baseLogEpoch: running.logEpoch,
         };
+        model.writeText(2, "，继续回复");
+        const latest = await vi.waitFor(async () => {
+          const updated = await snapshot(fixture, sourceTaskId);
+          expect(updated.revision).toBeGreaterThan(guard.baseRevision);
+          expect(updated.rows.window).toContainEqual(
+            expect.objectContaining({ text: "正在运行 3，继续回复" }),
+          );
+          return updated;
+        });
+        for (const [invalid, reasonCode] of [
+          [{ baseRevision: latest.revision + 1 }, "proto.staleRevision"],
+          [{ baseLogEpoch: randomUUID() }, "proto.staleLogEpoch"],
+        ] as const) {
+          const rejected = await host.command(
+            "forkAssistant",
+            payload,
+            undefined,
+            { ...guard, ...invalid },
+          );
+          expect(rejected.body.result).toMatchObject({
+            status: "stale",
+            reasonCode,
+          });
+        }
         const forked = await host.command("forkAssistant", payload, id, guard);
         expect(forked.status, JSON.stringify(forked.body)).toBe(200);
         if (proxy) {
