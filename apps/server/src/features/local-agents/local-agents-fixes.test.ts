@@ -160,6 +160,22 @@ function createFakeContext(deps: {
   return { ctx, state, cleanups };
 }
 
+it("指定的 CLI 不存在时不会改用默认程序，取消指定后仍可自动查找", async () => {
+  const options = { names: [process.execPath], cacheTtlMs: 0 };
+  for (const explicitPath of [
+    `${process.execPath}.missing`,
+    "kenfutwork-missing-cli",
+  ]) {
+    expect(await findLocalCli({ ...options, explicitPath })).toBeNull();
+  }
+  expect(
+    await findLocalCli({ ...options, explicitPath: process.execPath }),
+  ).toMatchObject({ binaryPath: process.execPath });
+  expect(await findLocalCli(options)).toMatchObject({
+    binaryPath: process.execPath,
+  });
+});
+
 describe("Pi 与 Copilot shim 探测修复", () => {
   it("Pi 未安装时 listAgents 诚实返回 available: false", async () => {
     clearCliProbeCache();

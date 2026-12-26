@@ -341,15 +341,10 @@ export async function findLocalCli(
   const generation = cacheGeneration;
   const runProbe = async (): Promise<DetectedCli | null> => {
     let foundPath: string | null = null;
-    let searchNames: readonly string[] = options.names;
-    if (options.explicitPath?.trim()) {
-      const candidate = options.explicitPath.trim();
-      if (await isExecutableFile(candidate)) {
-        foundPath = candidate;
-      } else if (!isAbsolute(candidate)) {
-        searchNames = [candidate, ...options.names];
-      }
-    }
+    const explicitPath = options.explicitPath?.trim();
+    const searchNames = explicitPath ? [explicitPath] : options.names;
+    if (explicitPath && (await isExecutableFile(explicitPath)))
+      foundPath = explicitPath;
 
     if (!foundPath) {
       const searchDirs = await buildCliSearchDirs(env);
