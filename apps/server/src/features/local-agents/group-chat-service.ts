@@ -169,19 +169,28 @@ export function extractMemberMentionsFromText(
   members: readonly GroupMember[],
 ): string[] {
   if (!text.includes("@")) return [];
-  const hits: string[] = [];
-  const seen = new Set<string>();
-  for (const member of members) {
-    const patterns = [`@${member.agentRef}`, `@${member.displayName}`];
-    if (
-      patterns.some((token) => text.includes(token)) &&
-      !seen.has(member.agentRef)
-    ) {
-      seen.add(member.agentRef);
-      hits.push(member.agentRef);
-    }
+  const names = members
+    .flatMap(({ agentRef, displayName }) => [
+      { name: agentRef, agentRef },
+      { name: displayName, agentRef },
+    ])
+    .sort((a, b) => b.name.length - a.name.length);
+  const hits = new Set<string>();
+  // 中文和标点后可直接提及成员，排除邮箱，较长的完整名称优先。
+  for (const match of text.matchAll(/(?<![a-zA-Z0-9._%+-])@/gu)) {
+    const start = match.index + 1;
+    const member = names.find(
+      ({ name }) =>
+        text.startsWith(name, start) &&
+        /^(?:$|[\s，。！？、；：,!?;:]|\p{Ps}|\p{Pe}|\.(?!\w))/u.test(
+          text.slice(start + name.length),
+        ),
+    );
+    if (member) hits.add(member.agentRef);
   }
-  return hits;
+  return members
+    .map((member) => member.agentRef)
+    .filter((ref) => hits.has(ref));
 }
 
 export interface GroupChatDispatchOutcome {

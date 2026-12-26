@@ -72,6 +72,27 @@ describe("group-chat-service mention resolution", () => {
     ).toEqual(["opencode:default", "command-code:default"]);
   });
 
+  it("邮箱和名称前缀不指定成员，完整名称可包含空格或紧跟中文标点", () => {
+    expect(
+      extractMemberMentionsFromText(
+        "地址是 team@OpenCode.example，请检查 @OpenCodePlus",
+        MEMBERS,
+      ),
+    ).toEqual([]);
+    expect(
+      extractMemberMentionsFromText(
+        "@DeepSeek Harness，交给 @OpenCode。再请 @OpenCode 复核",
+        MEMBERS,
+      ),
+    ).toEqual(["deepseek:default", "opencode:default"]);
+    expect(
+      extractMemberMentionsFromText(
+        "请@OpenCode、@Command Code（确认后回复）",
+        MEMBERS,
+      ),
+    ).toEqual(["opencode:default", "command-code:default"]);
+  });
+
   it("buildInitialGroupChatState 生成可被 Code UI 恢复的合法根快照", () => {
     const sessionId = "11111111-1111-4111-8111-111111111111";
     const projectId = "22222222-2222-4222-8222-222222222222";
