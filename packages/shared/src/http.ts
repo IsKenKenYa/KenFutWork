@@ -990,12 +990,9 @@ export const instanceSettingsResponseSchema = z.object({
   settings: instanceSettingsSchema,
 });
 
+export const WALLPAPER_DATA_URL_MAX_LENGTH = 12 * 1024 * 1024;
 export const appearanceWallpaperUploadRequestSchema = z.object({
-  dataUrl: z
-    .string()
-    .trim()
-    .min(32)
-    .max(12 * 1024 * 1024),
+  dataUrl: z.string().trim().min(32).max(WALLPAPER_DATA_URL_MAX_LENGTH),
 });
 export type AppearanceWallpaperUploadRequest = z.infer<
   typeof appearanceWallpaperUploadRequestSchema

@@ -5,6 +5,7 @@ import {
   instanceSettingsResponseSchema,
   instanceSettingsUpdateRequestSchema,
   unauthenticatedErrorResponseSchema,
+  WALLPAPER_DATA_URL_MAX_LENGTH,
 } from "@kenfutwork/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { LocalAccessService } from "../features/local-access/types.js";
@@ -110,25 +111,29 @@ export async function registerSettingsRoutes(
     }
   });
 
-  app.post("/api/instance/settings/wallpaper", async (request, reply) => {
-    try {
-      const actor = await options.localAccess.authenticate(request);
-      if (!actor) return sendUnauthorized(reply);
-      const { instanceId } = await options.localInstance.resolve(actor);
-      const payload = appearanceWallpaperUploadRequestSchema.parse(
-        request.body,
-      );
-      const saved = await wallpaperStorage.saveFromDataUrl(
-        instanceId,
-        payload.dataUrl,
-      );
-      return reply
-        .code(200)
-        .send(appearanceWallpaperUploadResponseSchema.parse(saved));
-    } catch (error) {
-      return sendSettingsError(error, reply);
-    }
-  });
+  app.post(
+    "/api/instance/settings/wallpaper",
+    { bodyLimit: WALLPAPER_DATA_URL_MAX_LENGTH },
+    async (request, reply) => {
+      try {
+        const actor = await options.localAccess.authenticate(request);
+        if (!actor) return sendUnauthorized(reply);
+        const { instanceId } = await options.localInstance.resolve(actor);
+        const payload = appearanceWallpaperUploadRequestSchema.parse(
+          request.body,
+        );
+        const saved = await wallpaperStorage.saveFromDataUrl(
+          instanceId,
+          payload.dataUrl,
+        );
+        return reply
+          .code(200)
+          .send(appearanceWallpaperUploadResponseSchema.parse(saved));
+      } catch (error) {
+        return sendSettingsError(error, reply);
+      }
+    },
+  );
 
   app.delete("/api/instance/settings/wallpaper", async (request, reply) => {
     try {
