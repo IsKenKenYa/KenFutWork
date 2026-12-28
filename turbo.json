@@ -34,6 +34,10 @@
       "dependsOn": ["^build"],
       "outputs": []
     },
+    "@kenfutwork/ui#test": {
+      "dependsOn": ["build"],
+      "outputs": []
+    },
     "typecheck": {
       "dependsOn": ["^build", "^typecheck"],
       "outputs": []
