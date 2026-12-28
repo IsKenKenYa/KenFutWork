@@ -1,7 +1,11 @@
+import {
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
+} from "@kenfutwork/ui";
 import type { EditorInfo } from "@zcode/shared";
 import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
-import { Button } from "@zui/components/ui/button.js";
 import { toast } from "@zui/components/ui/toast.js";
 import type { MessageFileLinkTarget } from "@zui/components/ai-elements/message.js";
 import {
@@ -194,16 +198,13 @@ export function OpenSplitButton({
 
   if (hideOpenWithMenu) {
     return (
-      <div
-        className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
+      <ButtonGroup
+        size="sm"
+        aria-label={intl.formatMessage({ id: "common.open" })}
         onClick={stopEventPropagation}
         onPointerDown={stopEventPropagation}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="default"
-          className="h-7 rounded-none border-0 gap-1 px-2"
+        <ButtonGroupItem
           disabled={!canPreview}
           onClick={(event) => {
             stopEventPropagation(event);
@@ -211,23 +212,23 @@ export function OpenSplitButton({
           }}
         >
           {intl.formatMessage({ id: "common.open" })}
-        </Button>
-      </div>
+        </ButtonGroupItem>
+      </ButtonGroup>
     );
   }
 
   return (
-    <DropdownMenu onOpenChange={(open) => open && void loadEditors()}>
-      <div
-        className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
+    <DropdownMenu
+      glassBehavior="stretch"
+      onOpenChange={(open) => open && void loadEditors()}
+    >
+      <ButtonGroup
+        size="sm"
+        aria-label={intl.formatMessage({ id: "common.open" })}
         onClick={stopEventPropagation}
         onPointerDown={stopEventPropagation}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="default"
-          className="h-7 rounded-none border-0 gap-1 pr-1.5"
+        <ButtonGroupItem
           disabled={!canPreview}
           onClick={(event) => {
             stopEventPropagation(event);
@@ -235,21 +236,19 @@ export function OpenSplitButton({
           }}
         >
           {intl.formatMessage({ id: "common.open" })}
-        </Button>
+        </ButtonGroupItem>
+        <ButtonGroupSeparator />
         <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-md"
-            className="!w-5 rounded-none border-0 text-foreground-subtlest"
+          <ButtonGroupItem
+            className="min-w-5! px-1! text-foreground-subtlest"
             aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
             title={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
             onClick={stopEventPropagation}
           >
             <ChevronDownIcon className="size-3.5" />
-          </Button>
+          </ButtonGroupItem>
         </DropdownMenuTrigger>
-      </div>
+      </ButtonGroup>
       <DropdownMenuContent align="end" side="top" className="w-44" onClick={stopEventPropagation}>
         {target.type === "website" ? (
           <DropdownMenuItem onSelect={handleOpenExternal}>

@@ -414,6 +414,72 @@ async function deleteRenamedTask(
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原Task改名的真实V4命令与PostgreSQL integration",
   () => {
+    it("切换权限时仍可改名、置顶和标记未读，完成后保留这些操作", async () => {
+      const fixture = await createCodeUiHttpFixture();
+      const model = await heldModel();
+      let host: Host | undefined;
+      try {
+        const task = await createCodeSessionFixture(model.baseUrl, {
+          client: fixture.client,
+          initialConfig: { mode: "build", planEnabled: false },
+        });
+        host = task;
+        const before = await prepareCompletedTask(fixture, task, model);
+        const meta = await readMeta(task);
+        const title = "整理资料";
+        const request = createRenameRequest(task, before, title);
+        const organize = (method: string, update: Record<string, unknown>) =>
+          task.client.request("/api/code-ui/rpc", {
+            service: "zcode-task",
+            method,
+            args: [
+              {
+                taskId: task.sessionId,
+                workspacePath: meta.workspacePath,
+                workspaceIdentity: meta.workspaceIdentity,
+                taskControl: meta.taskControl,
+                ...update,
+              },
+            ],
+          });
+        const responses: Array<{ status: number }> = [];
+        const scopes = fixture.app.kernel.get("executionScopes");
+        const detach = scopes.onRevoke(async ({ next }) => {
+          if (next.taskId !== task.sessionId) return;
+          responses.push(
+            await sendRename(task, request),
+            await organize("setTaskPinned", {
+              observedPinRevision: meta.pinRevision,
+              pinned: true,
+            }),
+            await organize("setTaskUnread", {
+              observedLastUnreadAt: meta.lastUnreadAt,
+              unread: true,
+            }),
+          );
+        });
+        try {
+          await scopes.updateTask(fixture.actor, task.sessionId, {
+            sandboxMode: "danger-full-access",
+          });
+        } finally {
+          detach();
+        }
+        expect(
+          responses.map(({ status }) => status),
+          JSON.stringify(responses),
+        ).toEqual([200, 200, 200]);
+        expect(await readTreeTask(task)).toMatchObject({
+          title,
+          pinned: true,
+          unreadAt: expect.any(Number),
+        });
+        expect((await readScope(task)).sandboxMode).toBe("danger-full-access");
+      } finally {
+        await closeFixture(fixture, model, host);
+      }
+    }, 120_000);
+
     it("原renameSession更新唯一持久标题并保留正文、Run、Goal、活动时间与目录权限", async () => {
       const fixture = await createCodeUiHttpFixture();
       const model = await heldModel();

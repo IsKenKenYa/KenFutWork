@@ -62,12 +62,19 @@ export const messageDeltaEventSchema = z.object({
   timestamp: timestampSchema,
 });
 
+export const toolEventSourceSchema = z.enum(["host", "external-native"]);
+export type ToolEventSource = z.infer<typeof toolEventSourceSchema>;
+
 export const toolStartedEventSchema = z.object({
   type: z.literal("tool.started"),
   runId: runIdSchema,
   toolCallId: toolCallIdSchema,
   toolName: z.string().min(1),
   input: z.record(z.string(), z.unknown()).optional(),
+  /** 工具执行来源：缺省为宿主内核（host），external-native 表示外部 CLI 原生工具观测。 */
+  source: toolEventSourceSchema.optional(),
+  /** 群聊发言者归因（普通单人内置对话可省略）。 */
+  sender: messageSenderSchema.optional(),
   /**
    * 子代理归因（DEC-19）：该工具调用发生在哪个具名子代理里。
    * 来源是 langchain run metadata 的 `lc_agent_name`（`parent_ids` 在
@@ -94,6 +101,10 @@ export const toolCompletedEventSchema = z.object({
   status: z.enum(["success", "error", "cancelled"]).optional(),
   outputSummary: z.string().optional(),
   artifacts: z.array(toolArtifactSchema).optional(),
+  /** 工具执行来源：缺省为宿主内核（host），external-native 表示外部 CLI 原生工具观测。 */
+  source: toolEventSourceSchema.optional(),
+  /** 群聊发言者归因（普通单人内置对话可省略）。 */
+  sender: messageSenderSchema.optional(),
   /** 子代理归因，同 {@link toolStartedEventSchema.agentName}。 */
   agentName: z.string().min(1).optional(),
   /** 派发调用 id，同 {@link toolStartedEventSchema.agentCallId}。 */

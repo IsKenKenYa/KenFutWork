@@ -69,6 +69,14 @@ test("workspace includes apps and packages globs", async () => {
   assert.match(workspace, /packages\/\*/);
 });
 
+test("Git 能识别所有已登记的子模块，无需下载参考仓库", {
+  skip: !existsSync(path.join(rootDir, ".git")),
+}, async () => {
+  await execFileAsync("git", ["submodule", "status", "--cached"], {
+    cwd: rootDir,
+  });
+});
+
 test("LightCraft 中文包走上游 xtask web-site 构建链", async () => {
   const builder = await readText("scripts/build-work-editor-zh.mjs");
   assert.match(builder, /XTASK_APPS = new Set\(\[[^\]]*"lightcraft"/);
@@ -1393,6 +1401,8 @@ test("桌面分发保留上下文分析的两份许可、声明和文件来源",
   const expected = [
     ["legal/COPYRIGHT.md", "COPYRIGHT.md"],
     ["licenses/loomic-MIT.txt", "loomic-MIT.txt"],
+    ["licenses/liquid-glass-MIT.txt", "upstream/liquid-glass-MIT.txt"],
+    ["licenses/ui-sdk-Apache-2.0.txt", "upstream/ui-sdk-Apache-2.0.txt"],
     [
       "packages/context-insights-ui/vendor/dsh-context/LICENSE",
       "upstream/dsh-context-LICENSE.txt",
@@ -1444,6 +1454,8 @@ test("contribution, CLA, and commercial-license documents are wired", async () =
     "legal/COMMERCIAL-LICENSING.md",
     "legal/COPYRIGHT.md",
     "licenses/loomic-MIT.txt",
+    "licenses/liquid-glass-MIT.txt",
+    "licenses/ui-sdk-Apache-2.0.txt",
     ".github/PULL_REQUEST_TEMPLATE.md",
     ".github/ISSUE_TEMPLATE/bug_report.yml",
     ".github/ISSUE_TEMPLATE/feature_request.yml",
@@ -1481,6 +1493,8 @@ test("contribution, CLA, and commercial-license documents are wired", async () =
   const packageLegal = await readText("scripts/package-legal.mjs");
   assert.match(packageLegal, /legal\/COPYRIGHT\.md/);
   assert.match(packageLegal, /licenses\/loomic-MIT\.txt/);
+  assert.match(packageLegal, /licenses\/liquid-glass-MIT\.txt/);
+  assert.match(packageLegal, /licenses\/ui-sdk-Apache-2\.0\.txt/);
 
   const eula = await readText("legal/EULA.md");
   assert.match(eula, /社区版/);

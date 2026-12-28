@@ -192,6 +192,7 @@ function forkState(
   },
 ) {
   const config = structuredClone(source.view.config);
+  config.mode = source.snapshot.config.mode;
   delete config.permissionGrant;
   delete config.planTransition;
   const state = createCodeUiConversation({
@@ -386,7 +387,7 @@ function checkForkGuard(operation: ForkOperation, root: CodeUiSessionRecord) {
       ? "proto.missingBaseRevision"
       : snapshot.logEpoch !== envelope.baseLogEpoch
         ? "proto.staleLogEpoch"
-        : snapshot.revision !== envelope.baseRevision
+        : envelope.baseRevision > snapshot.revision
           ? "proto.staleRevision"
           : null;
   if (!reason) return false;

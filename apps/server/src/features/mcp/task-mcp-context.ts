@@ -84,6 +84,7 @@ export function taskMcpContext(
     work.scope.instanceId !== scope.instanceId ||
     work.scope.taskId !== scope.taskId ||
     work.scope.projectId !== scope.projectId ||
+    work.branchGeneration !== handle.branchGeneration ||
     !Number.isSafeInteger(work.branchGeneration) ||
     work.branchGeneration < 1
   )

@@ -19,7 +19,7 @@ export type EngineMessage = LlmMessage;
 export type EngineToolResult = Pick<
   Extract<EngineMessage, { role: "toolResult" }>,
   "content" | "isError"
-> & { offloaded?: true };
+> & { offloaded?: true; exitCode?: number };
 export interface EngineTool extends LlmToolDefinition {
   execute(
     args: Record<string, unknown>,
@@ -52,6 +52,7 @@ export interface ModelCallTiming {
 }
 export interface EnginePlugin {
   captureFullState?: boolean;
+  onUserMessage?(context: EngineRunContext): void;
   hasPendingModelInput?(context: EngineRunContext): Promise<boolean> | boolean;
   beforeModelRequest?(
     request: LlmRequest,

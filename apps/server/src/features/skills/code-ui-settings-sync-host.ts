@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { basename, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import type {
   SettingsSyncAgent,
   SettingsSyncDiscoveryResult,
@@ -13,6 +13,7 @@ import { z as zod } from "zod";
  * 这里用窄接口，避免宿主与暂存实现互相依赖。
  */
 export interface StagedSkillImportSource {
+  id: string;
   kind: "git" | "zip";
   label: string;
   rootPath: string;
@@ -31,6 +32,7 @@ import {
   ExternalSkillSlugConflictError,
   importExternalSkill,
   importStagedSkill,
+  isSkillPackagePath,
   resolveExternalSkillRoots,
   scanExternalSkillDirectories,
 } from "./external-directory-import.js";
@@ -42,6 +44,7 @@ import {
 } from "./repository.js";
 
 const detectRequestSchema = zod.object({
+  sourceId: zod.string().min(1).optional(),
   workspacePath: zod.string().optional(),
   workspaceIdentity: zod.string().optional(),
   categories: zod.array(zod.string()).optional(),
@@ -102,7 +105,7 @@ function sourceRootFor(
     (candidate) => {
       const summary = {
         name: candidate.name,
-        path: `${root.rootPath}${sep}${candidate.relativePath.split("/").join(sep)}`,
+        path: join(root.rootPath, candidate.relativePath),
         importable:
           !candidate.imported && !candidate.changed && !candidate.deleted,
       };
@@ -134,9 +137,7 @@ function resolveSelection(
       400,
     );
   }
-  const root = roots.find((entry) =>
-    realPath.startsWith(`${entry.rootPath}${sep}`),
-  );
+  const root = roots.find((entry) => isSkillPackagePath(entry, realPath));
   if (!root) {
     throw new CodeUiHostRpcError(
       "settings_sync_path_outside_whitelist",
@@ -146,7 +147,7 @@ function resolveSelection(
   }
   return {
     root,
-    relativePath: relative(root.rootPath, realPath).split(sep).join("/"),
+    relativePath: relative(root.rootPath, realPath).split(sep).join("/") || ".",
     name: basename(realPath),
   };
 }
@@ -216,8 +217,12 @@ export function createCodeUiSettingsSyncHost(deps: {
             400,
           );
         }
+        const sources =
+          (await deps.stagedSources?.list(owner.instanceId)) ?? [];
         const staged = stagedScanRoots(
-          (await deps.stagedSources?.list(owner.instanceId)) ?? [],
+          input.sourceId
+            ? sources.filter((source) => source.id === input.sourceId)
+            : sources,
         );
         // 层数上限现读实例设置：改设置后下一次扫描立刻生效
         const scanDepth = deps.readMaxDepth
@@ -227,11 +232,12 @@ export function createCodeUiSettingsSyncHost(deps: {
           instanceId: owner.instanceId,
           receipts: deps.receipts,
           ...(deps.homeDir ? { homeDir: deps.homeDir } : {}),
+          ...(input.sourceId ? { roots: [] } : {}),
           ...(staged.length > 0 ? { stagedRoots: staged } : {}),
           ...(scanDepth !== undefined ? { maxDepth: scanDepth } : {}),
         });
         const roots: Array<ExternalSkillScanRoot & { displayPath?: string }> = [
-          ...resolveExternalSkillRoots(deps.homeDir),
+          ...(input.sourceId ? [] : resolveExternalSkillRoots(deps.homeDir)),
           ...staged,
         ];
         const agents = roots.flatMap((root) => {
@@ -309,10 +315,12 @@ export function createCodeUiSettingsSyncHost(deps: {
                 resolved.root.agent === "git" ||
                 resolved.root.agent === "zip"
               ) {
-                await importStagedSkill({
+                const imported = await importStagedSkill({
                   ...common,
                   stagedRoot: resolved.root,
                 });
+                if (resolved.relativePath === ".")
+                  resolved.name = imported.name;
               } else {
                 await importExternalSkill({
                   ...common,

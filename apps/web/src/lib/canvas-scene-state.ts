@@ -233,7 +233,6 @@ export function createCanvasSceneState(initial: {
 }) {
   let currentKey = canvasSceneKey(initial.content);
   let savedKey = currentKey;
-  let confirmedKey = currentKey;
   let confirmedNodeCount = initial.content.nodes.length;
   let version = 0;
   let savedVersion = 0;
@@ -252,7 +251,6 @@ export function createCanvasSceneState(initial: {
     hydrate(scene: CanvasContent) {
       observe(scene);
       savedKey = currentKey;
-      confirmedKey = currentKey;
       confirmedNodeCount = scene.nodes.length;
       savedVersion = version;
     },
@@ -267,26 +265,19 @@ export function createCanvasSceneState(initial: {
       knownRevisions.add(revision);
       if (snapshot.version < savedVersion) return;
       savedKey = snapshot.key;
-      confirmedKey = snapshot.key;
       confirmedNodeCount = canvasSceneFromKey(snapshot.key).nodes.length;
       savedVersion = snapshot.version;
     },
-    acceptRemote(
-      scene: CanvasContent,
-      revision: string,
-      confirmed: CanvasContent = scene,
-    ) {
+    acceptRemote(scene: CanvasContent, revision: string) {
       observe(scene);
       savedKey = currentKey;
-      confirmedKey = canvasSceneKey(confirmed);
-      confirmedNodeCount = confirmed.nodes.length;
+      confirmedNodeCount = scene.nodes.length;
       savedVersion = version;
       knownRevisions.add(revision);
     },
     reconcileRemote(local: CanvasContent, remote: CanvasContent) {
       return reconcileCanvasScene({
-        base: canvasSceneFromKey(confirmedKey),
-        localBase: canvasSceneFromKey(savedKey),
+        base: canvasSceneFromKey(savedKey),
         local,
         remote,
       });
@@ -304,10 +295,7 @@ export function createCanvasSceneState(initial: {
       return version;
     },
     get baseline() {
-      return {
-        confirmed: canvasSceneFromKey(confirmedKey),
-        local: canvasSceneFromKey(savedKey),
-      };
+      return canvasSceneFromKey(savedKey);
     },
   };
 }

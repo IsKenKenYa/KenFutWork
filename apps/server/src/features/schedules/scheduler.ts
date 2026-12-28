@@ -165,14 +165,18 @@ export function createScheduleScheduler(options: {
 
   return {
     async start() {
-      if (started) return;
+      if (started || stopped) return;
       started = true;
-      stopped = false;
-      const actor = await options.localInstance.serviceActor();
-      instanceId = actor.instanceId;
-      await tick();
-      if (stopped) return;
-      scheduleNextTick();
+      const boot = (async () => {
+        const actor = await options.localInstance.serviceActor();
+        if (stopped) return;
+        instanceId = actor.instanceId;
+        await tick();
+        if (stopped) return;
+        scheduleNextTick();
+      })();
+      pending = boot;
+      await boot;
     },
 
     async close() {

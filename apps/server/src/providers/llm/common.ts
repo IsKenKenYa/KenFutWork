@@ -1,3 +1,4 @@
+import { modelToolName } from "../../utils/tool-name.js";
 import {
   mergeInvocationParameters,
   validateInstanceModelExtraBody,
@@ -69,6 +70,17 @@ export function isTokenCount(value: unknown): value is number {
 export class Output {
   constructor(private readonly protocol?: LlmProtocol) {}
   readonly content: LlmContentPart[] = [];
+  private readonly originalNames = new Map<string, string>();
+  toolDefinitions(request: LlmRequest) {
+    const tools = [...(request.tools ?? []), ...(request.dynamicTools ?? [])];
+    for (const [index, tool] of tools.entries()) {
+      const name = modelToolName(tool.name);
+      if (name === tool.name) continue;
+      this.originalNames.set(name, tool.name);
+      tools[index] = { ...tool, name };
+    }
+    return tools;
+  }
   private readonly tools = new Map<
     number,
     { part: LlmToolCall; raw: string; done: boolean }
@@ -128,7 +140,7 @@ export class Output {
       type: "tool_call_delta",
       index,
       id: tool.part.id,
-      name: tool.part.name,
+      name: this.originalNames.get(tool.part.name) ?? tool.part.name,
       delta,
     };
   }
@@ -136,6 +148,7 @@ export class Output {
     const tool = this.tools.get(index);
     if (!tool || tool.done) return;
     tool.done = true;
+    tool.part.name = this.originalNames.get(tool.part.name) ?? tool.part.name;
     let error: string | undefined;
     try {
       const args: unknown = JSON.parse(raw ?? (tool.raw || "{}"));

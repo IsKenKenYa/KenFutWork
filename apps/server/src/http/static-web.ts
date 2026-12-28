@@ -9,6 +9,11 @@ import {
   relative,
   sep,
 } from "node:path";
+import {
+  brotliCompressSync,
+  gzipSync,
+  constants as zlibConstants,
+} from "node:zlib";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 /**
@@ -42,15 +47,71 @@ const MIME_TYPES: Record<string, string> = {
 const STATIC_CACHE_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const STATIC_CACHE_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 const RESOLVED_PATH_CACHE_MAX_ENTRIES = 512;
+const COMPRESS_MIN_BYTES = 1024;
 
 type CachedStaticFile = {
   body: Buffer;
+  br?: Buffer;
+  gzip?: Buffer;
   contentType: string;
   etag: string;
   immutable: boolean;
   mtimeMs: number;
   size: number;
 };
+
+function isCompressibleContentType(contentType: string): boolean {
+  return (
+    contentType.startsWith("text/") ||
+    contentType.startsWith("application/javascript") ||
+    contentType.startsWith("application/json") ||
+    contentType.startsWith("application/manifest+json") ||
+    contentType.startsWith("image/svg+xml")
+  );
+}
+
+function parseEncodingQuality(accept: string, target: "br" | "gzip"): number {
+  let quality = -1;
+  for (const part of accept.split(",")) {
+    const segments = part.trim().split(";");
+    const token = segments[0]?.trim().toLowerCase();
+    if (token !== target) continue;
+    let q = 1;
+    for (const param of segments.slice(1)) {
+      const [key, value] = param.split("=").map((item) => item.trim());
+      if (key?.toLowerCase() === "q" && value !== undefined) {
+        const parsed = Number.parseFloat(value);
+        if (Number.isFinite(parsed)) q = parsed;
+      }
+    }
+    quality = Math.max(quality, q);
+  }
+  return quality;
+}
+
+function negotiateEncoding(
+  request: FastifyRequest,
+  contentType: string,
+  size: number,
+): "br" | "gzip" | null {
+  if (size < COMPRESS_MIN_BYTES || !isCompressibleContentType(contentType)) {
+    return null;
+  }
+  const accept = request.headers["accept-encoding"];
+  if (typeof accept !== "string" || !accept) return null;
+  const brQ = parseEncodingQuality(accept, "br");
+  const gzipQ = parseEncodingQuality(accept, "gzip");
+  if (brQ <= 0 && gzipQ <= 0) return null;
+  return brQ >= gzipQ ? "br" : "gzip";
+}
+
+function cachedEntryBytes(entry: CachedStaticFile): number {
+  return (
+    entry.body.byteLength +
+    (entry.br?.byteLength ?? 0) +
+    (entry.gzip?.byteLength ?? 0)
+  );
+}
 
 function isPrefix(parent: string, child: string): boolean {
   const rel = normalize(child).slice(parent.length);
@@ -122,6 +183,8 @@ export function registerStaticWebRoutes(
 
   const indexFile = join(distDir, "index.html");
   const notFoundHtml = join(distDir, "404.html");
+  // 启动期缓存 index.html 存在性，避免每次静态资源请求都重复 stat(index.html)。
+  let indexFileVerified = existsSync(indexFile);
   const pathCache = new Map<string, string>();
   const fileCache = new Map<string, CachedStaticFile>();
   let fileCacheBytes = 0;
@@ -136,24 +199,63 @@ export function registerStaticWebRoutes(
     }
   };
 
-  const rememberFile = (file: string, entry: CachedStaticFile) => {
-    const previous = fileCache.get(file);
-    if (previous) {
-      fileCacheBytes -= previous.body.byteLength;
-      fileCache.delete(file);
-    }
-    fileCache.set(file, entry);
-    fileCacheBytes += entry.body.byteLength;
+  const deleteCachedFile = (file: string) => {
+    const existing = fileCache.get(file);
+    if (!existing) return;
+    fileCacheBytes -= cachedEntryBytes(existing);
+    fileCache.delete(file);
+  };
+
+  const evictFileCacheToBudget = (keepKey?: string) => {
     while (
       fileCacheBytes > STATIC_CACHE_MAX_TOTAL_BYTES &&
       fileCache.size > 1
     ) {
-      const oldestKey = fileCache.keys().next().value;
+      let oldestKey: string | undefined;
+      for (const key of fileCache.keys()) {
+        if (key !== keepKey) {
+          oldestKey = key;
+          break;
+        }
+      }
       if (oldestKey === undefined) break;
-      const oldest = fileCache.get(oldestKey);
-      fileCache.delete(oldestKey);
-      if (oldest) fileCacheBytes -= oldest.body.byteLength;
+      deleteCachedFile(oldestKey);
     }
+  };
+
+  const rememberFile = (file: string, entry: CachedStaticFile) => {
+    deleteCachedFile(file);
+    fileCache.set(file, entry);
+    fileCacheBytes += cachedEntryBytes(entry);
+    evictFileCacheToBudget(file);
+  };
+
+  const compressedPayloadFor = (
+    file: string,
+    entry: CachedStaticFile,
+    encoding: "br" | "gzip",
+  ): Buffer => {
+    const isCached = fileCache.get(file) === entry;
+    if (encoding === "br") {
+      if (!entry.br) {
+        entry.br = brotliCompressSync(entry.body, {
+          params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
+        });
+        if (isCached) {
+          fileCacheBytes += entry.br.byteLength;
+          evictFileCacheToBudget(file);
+        }
+      }
+      return entry.br;
+    }
+    if (!entry.gzip) {
+      entry.gzip = gzipSync(entry.body, { level: 6 });
+      if (isCached) {
+        fileCacheBytes += entry.gzip.byteLength;
+        evictFileCacheToBudget(file);
+      }
+    }
+    return entry.gzip;
   };
 
   const resolveFile = async (urlPath: string): Promise<string | null> => {
@@ -192,6 +294,48 @@ export function registerStaticWebRoutes(
     return null;
   };
 
+  const sendCachedBody = (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    file: string,
+    entry: CachedStaticFile,
+    code: number,
+    cacheControl: string,
+  ) => {
+    const encoding = negotiateEncoding(request, entry.contentType, entry.size);
+    const etag = encoding
+      ? entry.etag.replace(/"$/, `-${encoding}"`)
+      : entry.etag;
+    const ifNoneMatch = request.headers["if-none-match"];
+    if (code === 200 && (ifNoneMatch === etag || ifNoneMatch === entry.etag)) {
+      reply
+        .code(304)
+        .header("etag", etag)
+        .header("cache-control", cacheControl);
+      if (isCompressibleContentType(entry.contentType)) {
+        reply.header("vary", "Accept-Encoding");
+      }
+      return reply.send();
+    }
+    reply
+      .code(code)
+      .header("content-type", entry.contentType)
+      .header("etag", etag)
+      .header("cache-control", cacheControl);
+    if (isCompressibleContentType(entry.contentType)) {
+      reply.header("vary", "Accept-Encoding");
+    }
+    if (encoding) {
+      reply.header("content-encoding", encoding);
+    }
+    if (request.method === "HEAD") {
+      return reply.send();
+    }
+    return reply.send(
+      encoding ? compressedPayloadFor(file, entry, encoding) : entry.body,
+    );
+  };
+
   const sendFile = async (
     request: FastifyRequest,
     reply: FastifyReply,
@@ -199,7 +343,6 @@ export function registerStaticWebRoutes(
     code = 200,
   ) => {
     const { cacheControl, immutable } = resolveCacheControl(distDir, file);
-    const ifNoneMatch = request.headers["if-none-match"];
     const cached = fileCache.get(file);
 
     // 内容哈希静态资源命中内存缓存时直接零磁盘系统调用返回。
@@ -207,19 +350,7 @@ export function registerStaticWebRoutes(
       // 刷新 LRU 顺序
       fileCache.delete(file);
       fileCache.set(file, cached);
-      if (code === 200 && ifNoneMatch === cached.etag) {
-        return reply
-          .code(304)
-          .header("etag", cached.etag)
-          .header("cache-control", cacheControl)
-          .send();
-      }
-      reply
-        .code(code)
-        .header("content-type", cached.contentType)
-        .header("etag", cached.etag)
-        .header("cache-control", cacheControl);
-      return request.method === "HEAD" ? reply.send() : reply.send(cached.body);
+      return sendCachedBody(request, reply, file, cached, code, cacheControl);
     }
 
     let info: Awaited<ReturnType<typeof stat>>;
@@ -231,7 +362,7 @@ export function registerStaticWebRoutes(
         });
       }
     } catch {
-      fileCache.delete(file);
+      deleteCachedFile(file);
       return reply.code(404).send({
         error: { code: "not_found", message: "Route not found." },
       });
@@ -241,6 +372,31 @@ export function registerStaticWebRoutes(
     const contentType =
       MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
 
+    if (
+      cached &&
+      cached.size === info.size &&
+      cached.mtimeMs === info.mtimeMs
+    ) {
+      fileCache.delete(file);
+      fileCache.set(file, cached);
+      return sendCachedBody(request, reply, file, cached, code, cacheControl);
+    }
+
+    if (info.size <= STATIC_CACHE_MAX_FILE_BYTES) {
+      const body = await readFile(file);
+      const entry: CachedStaticFile = {
+        body,
+        contentType,
+        etag,
+        immutable,
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+      };
+      rememberFile(file, entry);
+      return sendCachedBody(request, reply, file, entry, code, cacheControl);
+    }
+
+    const ifNoneMatch = request.headers["if-none-match"];
     if (code === 200 && ifNoneMatch === etag) {
       return reply
         .code(304)
@@ -259,29 +415,6 @@ export function registerStaticWebRoutes(
       return reply.send();
     }
 
-    if (
-      cached &&
-      cached.size === info.size &&
-      cached.mtimeMs === info.mtimeMs
-    ) {
-      fileCache.delete(file);
-      fileCache.set(file, cached);
-      return reply.send(cached.body);
-    }
-
-    if (info.size <= STATIC_CACHE_MAX_FILE_BYTES) {
-      const body = await readFile(file);
-      rememberFile(file, {
-        body,
-        contentType,
-        etag,
-        immutable,
-        mtimeMs: info.mtimeMs,
-        size: info.size,
-      });
-      return reply.send(body);
-    }
-
     return reply.send(createReadStream(file));
   };
 
@@ -295,10 +428,18 @@ export function registerStaticWebRoutes(
         error: { code: "not_found", message: "Route not found." },
       });
     }
-    if (isApi || !(await isRegularFile(indexFile))) {
+    if (isApi) {
       return reply.code(404).send({
         error: { code: "not_found", message: "Route not found." },
       });
+    }
+    if (!indexFileVerified) {
+      if (!(await isRegularFile(indexFile))) {
+        return reply.code(404).send({
+          error: { code: "not_found", message: "Route not found." },
+        });
+      }
+      indexFileVerified = true;
     }
 
     const resolved = pathOnly === "/" ? indexFile : await resolveFile(pathOnly);

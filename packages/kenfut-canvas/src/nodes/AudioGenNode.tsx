@@ -1,6 +1,10 @@
 import type { NodeProps } from "@xyflow/react";
 import { AudioLines, Square, Wand2 } from "lucide-react";
 import { memo } from "react";
+import {
+  CanvasSelect,
+  type CanvasSelectOption,
+} from "../components/CanvasSelect.js";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -10,6 +14,19 @@ import { runNodeGeneration } from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
 import { NodeShell, ParamSection } from "./NodeShell.js";
+
+const AUDIO_VOICE_OPTIONS: readonly CanvasSelectOption[] = [
+  { value: "标准女声", label: "标准女声" },
+  { value: "沉稳男声", label: "沉稳男声" },
+  { value: "旁白男声", label: "旁白男声" },
+];
+
+const AUDIO_EMOTION_OPTIONS: readonly CanvasSelectOption[] = [
+  { value: "自然", label: "自然" },
+  { value: "欢快", label: "欢快" },
+  { value: "沉稳", label: "沉稳" },
+  { value: "紧张", label: "紧张" },
+];
 
 export const audioGenNodeDefinition: NodeTypeDefinition = {
   type: "audio-gen",
@@ -220,31 +237,26 @@ export const AudioGenNode = memo(function AudioGenNode(props: NodeProps) {
           >
             <div className="kfc-expanded-stack">
               <div className="kfc-grid-2">
-                <label className="kfc-field">
-                  <span>音色</span>
-                  <select
-                    className="kfc-select"
+                <div className="kfc-field">
+                  <label htmlFor={`kfc-audio-voice-${id}`}>音色</label>
+                  <CanvasSelect
+                    id={`kfc-audio-voice-${id}`}
+                    ariaLabel="音色"
                     value={voice}
-                    onChange={(e) => updateParam({ voice: e.target.value })}
-                  >
-                    <option value="标准女声">标准女声</option>
-                    <option value="沉稳男声">沉稳男声</option>
-                    <option value="旁白男声">旁白男声</option>
-                  </select>
-                </label>
-                <label className="kfc-field">
-                  <span>情感</span>
-                  <select
-                    className="kfc-select"
+                    onValueChange={(next) => updateParam({ voice: next })}
+                    options={AUDIO_VOICE_OPTIONS}
+                  />
+                </div>
+                <div className="kfc-field">
+                  <label htmlFor={`kfc-audio-emotion-${id}`}>情感</label>
+                  <CanvasSelect
+                    id={`kfc-audio-emotion-${id}`}
+                    ariaLabel="情感"
                     value={emotion}
-                    onChange={(e) => updateParam({ emotion: e.target.value })}
-                  >
-                    <option value="自然">自然</option>
-                    <option value="欢快">欢快</option>
-                    <option value="沉稳">沉稳</option>
-                    <option value="紧张">紧张</option>
-                  </select>
-                </label>
+                    onValueChange={(next) => updateParam({ emotion: next })}
+                    options={AUDIO_EMOTION_OPTIONS}
+                  />
+                </div>
               </div>
               <label className="kfc-field">
                 <span>语速 {speed}x</span>

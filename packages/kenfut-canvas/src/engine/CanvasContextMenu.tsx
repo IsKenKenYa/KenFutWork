@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import type { CanvasPosition } from "../schema/index.js";
+import { useCanvasGlassChrome } from "./context.js";
 import { BUILTIN_CANVAS_TEMPLATES } from "./templates.js";
 
 type MenuIcon = ComponentType<{ size?: number | string; className?: string }>;
@@ -108,6 +109,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps) {
     onFitView,
     onClose,
   } = props;
+  const renderGlassChrome = useCanvasGlassChrome();
   const menuRef = useRef<HTMLDivElement>(null);
   const [addSectionOpen, setAddSectionOpen] = useState(true);
   const [templateSectionOpen, setTemplateSectionOpen] = useState(false);
@@ -135,192 +137,201 @@ export function CanvasContextMenu(props: CanvasContextMenuProps) {
       ref={menuRef}
       role="menu"
       aria-label="画布快捷菜单"
+      data-glass-host={renderGlassChrome ? "" : undefined}
       className="kfc-context-menu nodrag nopan nowheel"
       style={{ left: x, top: y }}
     >
-      <button
-        type="button"
-        role="menuitem"
-        aria-expanded={addSectionOpen}
-        className="kfc-context-menu__item kfc-context-menu__item--parent"
-        onClick={() => setAddSectionOpen((open) => !open)}
-      >
-        <Plus size={14} />
-        <span>添加节点</span>
-        <span className="kfc-context-menu__chevron">
-          {addSectionOpen ? (
-            <ChevronDown size={13} />
-          ) : (
-            <ChevronRight size={13} />
-          )}
-        </span>
-      </button>
+      {renderGlassChrome?.({
+        surface: "frosted",
+        floating: true,
+        swell: false,
+        pull: false,
+      })}
+      <div className="kfc-context-menu__scroll">
+        <button
+          type="button"
+          role="menuitem"
+          aria-expanded={addSectionOpen}
+          className="kfc-context-menu__item kfc-context-menu__item--parent"
+          onClick={() => setAddSectionOpen((open) => !open)}
+        >
+          <Plus size={14} />
+          <span>添加节点</span>
+          <span className="kfc-context-menu__chevron">
+            {addSectionOpen ? (
+              <ChevronDown size={13} />
+            ) : (
+              <ChevronRight size={13} />
+            )}
+          </span>
+        </button>
 
-      {addSectionOpen ? (
-        <div className="kfc-context-menu__categories">
-          {ADD_NODE_CATEGORIES.map((category) => {
-            const expanded = openCategoryId === category.id;
-            const CategoryIcon = category.icon;
-            return (
-              <div key={category.id} className="kfc-context-menu__group">
-                <button
-                  type="button"
-                  role="menuitem"
-                  aria-expanded={expanded}
-                  className="kfc-context-menu__item kfc-context-menu__item--category"
-                  onClick={() =>
-                    setOpenCategoryId((current) =>
-                      current === category.id ? null : category.id,
-                    )
-                  }
-                >
-                  <CategoryIcon size={13} />
-                  <span>{category.label}</span>
-                  <span className="kfc-context-menu__chevron">
-                    {expanded ? (
-                      <ChevronDown size={12} />
-                    ) : (
-                      <ChevronRight size={12} />
-                    )}
-                  </span>
-                </button>
-                {expanded ? (
-                  <div className="kfc-context-menu__sublist">
-                    {category.items.map((item) => {
-                      const ItemIcon = item.icon;
-                      return (
-                        <button
-                          key={item.type}
-                          type="button"
-                          role="menuitem"
-                          className="kfc-context-menu__item kfc-context-menu__item--sub"
-                          onClick={() => {
-                            onAddNode(item.type, flow);
-                            onClose();
-                          }}
-                        >
-                          <ItemIcon size={13} />
-                          <span>{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
+        {addSectionOpen ? (
+          <div className="kfc-context-menu__categories">
+            {ADD_NODE_CATEGORIES.map((category) => {
+              const expanded = openCategoryId === category.id;
+              const CategoryIcon = category.icon;
+              return (
+                <div key={category.id} className="kfc-context-menu__group">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-expanded={expanded}
+                    className="kfc-context-menu__item kfc-context-menu__item--category"
+                    onClick={() =>
+                      setOpenCategoryId((current) =>
+                        current === category.id ? null : category.id,
+                      )
+                    }
+                  >
+                    <CategoryIcon size={13} />
+                    <span>{category.label}</span>
+                    <span className="kfc-context-menu__chevron">
+                      {expanded ? (
+                        <ChevronDown size={12} />
+                      ) : (
+                        <ChevronRight size={12} />
+                      )}
+                    </span>
+                  </button>
+                  {expanded ? (
+                    <div className="kfc-context-menu__sublist">
+                      {category.items.map((item) => {
+                        const ItemIcon = item.icon;
+                        return (
+                          <button
+                            key={item.type}
+                            type="button"
+                            role="menuitem"
+                            className="kfc-context-menu__item kfc-context-menu__item--sub"
+                            onClick={() => {
+                              onAddNode(item.type, flow);
+                              onClose();
+                            }}
+                          >
+                            <ItemIcon size={13} />
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {onApplyTemplate ? (
+          <>
+            <hr className="kfc-context-menu__sep" />
+            <button
+              type="button"
+              role="menuitem"
+              aria-expanded={templateSectionOpen}
+              className="kfc-context-menu__item kfc-context-menu__item--parent"
+              onClick={() => setTemplateSectionOpen((open) => !open)}
+            >
+              <LayoutTemplate size={14} />
+              <span>使用模板</span>
+              <span className="kfc-context-menu__chevron">
+                {templateSectionOpen ? (
+                  <ChevronDown size={13} />
+                ) : (
+                  <ChevronRight size={13} />
+                )}
+              </span>
+            </button>
+            {templateSectionOpen ? (
+              <div className="kfc-context-menu__sublist">
+                {BUILTIN_CANVAS_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    role="menuitem"
+                    className="kfc-context-menu__item kfc-context-menu__item--sub"
+                    onClick={() => {
+                      onApplyTemplate(tpl.id, flow);
+                      onClose();
+                    }}
+                  >
+                    <LayoutTemplate size={13} />
+                    <span>{tpl.name}</span>
+                  </button>
+                ))}
               </div>
-            );
-          })}
-        </div>
-      ) : null}
+            ) : null}
+          </>
+        ) : null}
 
-      {onApplyTemplate ? (
-        <>
-          <hr className="kfc-context-menu__sep" />
-          <button
-            type="button"
-            role="menuitem"
-            aria-expanded={templateSectionOpen}
-            className="kfc-context-menu__item kfc-context-menu__item--parent"
-            onClick={() => setTemplateSectionOpen((open) => !open)}
-          >
-            <LayoutTemplate size={14} />
-            <span>使用模板</span>
-            <span className="kfc-context-menu__chevron">
-              {templateSectionOpen ? (
-                <ChevronDown size={13} />
-              ) : (
-                <ChevronRight size={13} />
-              )}
-            </span>
-          </button>
-          {templateSectionOpen ? (
-            <div className="kfc-context-menu__sublist">
-              {BUILTIN_CANVAS_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  role="menuitem"
-                  className="kfc-context-menu__item kfc-context-menu__item--sub"
-                  onClick={() => {
-                    onApplyTemplate(tpl.id, flow);
-                    onClose();
-                  }}
-                >
-                  <LayoutTemplate size={13} />
-                  <span>{tpl.name}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </>
-      ) : null}
+        <hr className="kfc-context-menu__sep" />
 
-      <hr className="kfc-context-menu__sep" />
+        <button
+          type="button"
+          role="menuitem"
+          className="kfc-context-menu__item"
+          onClick={() => {
+            onArrange("LR");
+            onClose();
+          }}
+        >
+          <ArrowRight size={14} />
+          <span>水平整理</span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="kfc-context-menu__item"
+          onClick={() => {
+            onArrange("TB");
+            onClose();
+          }}
+        >
+          <ArrowDown size={14} />
+          <span>垂直整理</span>
+        </button>
 
-      <button
-        type="button"
-        role="menuitem"
-        className="kfc-context-menu__item"
-        onClick={() => {
-          onArrange("LR");
-          onClose();
-        }}
-      >
-        <ArrowRight size={14} />
-        <span>水平整理</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className="kfc-context-menu__item"
-        onClick={() => {
-          onArrange("TB");
-          onClose();
-        }}
-      >
-        <ArrowDown size={14} />
-        <span>垂直整理</span>
-      </button>
+        <hr className="kfc-context-menu__sep" />
 
-      <hr className="kfc-context-menu__sep" />
-
-      <button
-        type="button"
-        role="menuitem"
-        disabled={!canUndo}
-        className="kfc-context-menu__item"
-        onClick={() => {
-          onUndo();
-          onClose();
-        }}
-      >
-        <Undo2 size={14} />
-        <span>撤销</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        disabled={!canRedo}
-        className="kfc-context-menu__item"
-        onClick={() => {
-          onRedo();
-          onClose();
-        }}
-      >
-        <Redo2 size={14} />
-        <span>重做</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className="kfc-context-menu__item"
-        onClick={() => {
-          onFitView();
-          onClose();
-        }}
-      >
-        <Maximize size={14} />
-        <span>适应视图</span>
-      </button>
+        <button
+          type="button"
+          role="menuitem"
+          disabled={!canUndo}
+          className="kfc-context-menu__item"
+          onClick={() => {
+            onUndo();
+            onClose();
+          }}
+        >
+          <Undo2 size={14} />
+          <span>撤销</span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          disabled={!canRedo}
+          className="kfc-context-menu__item"
+          onClick={() => {
+            onRedo();
+            onClose();
+          }}
+        >
+          <Redo2 size={14} />
+          <span>重做</span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="kfc-context-menu__item"
+          onClick={() => {
+            onFitView();
+            onClose();
+          }}
+        >
+          <Maximize size={14} />
+          <span>适应视图</span>
+        </button>
+      </div>
     </div>
   );
 }

@@ -696,6 +696,9 @@ function readPackageAuthorName(author: unknown): string | null {
   return null;
 }
 
+/** 技能附件随所属技能导入，其中的示例不作为独立技能安装。 */
+export const SKILL_ATTACHMENT_PATH = /^(scripts|references|assets)\//i;
+
 /**
  * 从压缩包条目构建技能（tarball 与 zip 共用）。
  *
@@ -769,13 +772,10 @@ function buildSkillFromArchiveEntries(
     `[skill-import] Parsed ${label} manifest: name="${manifest.name}" version="${manifest.version ?? "unversioned"}"`,
   );
 
-  // Collect files from allowed subdirectories
-  const ALLOWED_DIR_PATTERN = /^(scripts|references|assets)\//i;
-
   const files: ImportedSkillFile[] = entries
     .filter((entry) => {
       // Must be in an allowed subdirectory
-      if (!ALLOWED_DIR_PATTERN.test(entry.path)) return false;
+      if (!SKILL_ATTACHMENT_PATH.test(entry.path)) return false;
       // Must not be binary
       if (isBinaryFile(entry.path)) return false;
       return true;

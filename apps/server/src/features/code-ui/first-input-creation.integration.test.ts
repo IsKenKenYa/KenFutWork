@@ -83,6 +83,7 @@ function assertSingleInputTurn(
   snapshot: protocol.ConversationSnapshot,
   text: string,
 ) {
+  expect(snapshot.queue.items).toEqual([]);
   expect(
     snapshot.rows.window.filter((row) => row.kind === "userInput"),
   ).toEqual([expect.objectContaining({ text, origin: "realUser" })]);
@@ -149,6 +150,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
               workspaceId: project.id,
               firstInput: {
                 text,
+                harnessId: "first-party",
                 modelSelection: selection,
                 mode: "build",
                 planEnabled: true,
@@ -178,6 +180,12 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           await readProjectTaskIds(stream, project.id, project.workDir),
         ).toEqual([]);
         expect(model.requests).toHaveLength(0);
+        const changed = await fixture.client.request(
+          "/api/instance/settings",
+          { defaultHarnessId: "codex:default" },
+          "PATCH",
+        );
+        expect(changed.body.settings.defaultHarnessId).toBe("codex:default");
         const concurrent = await Promise.all([
           stream.rpc("sendConversationCommandV4", [request]),
           stream.rpc("sendConversationCommandV4", [request]),
@@ -202,6 +210,18 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         });
         const initial = await readTaskSnapshot(fixture, taskId);
         assertSingleInputTurn(initial, text);
+        const record = await fixture.database.persistence.queryOne<{
+          inputs: unknown[];
+        }>(
+          "select state->'inputs' as inputs from public.code_ui_sessions where id=$1",
+          [taskId],
+        );
+        expect(record?.inputs).toMatchObject([
+          {
+            harnessId: "first-party",
+            intent: { text, sourceCommandId: request.envelope.commandId },
+          },
+        ]);
         expect(initial.config).toMatchObject({
           mode: "build",
           planEnabled: true,

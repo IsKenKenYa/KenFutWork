@@ -30,7 +30,10 @@ import {
 } from "../zcode-protocol/index.js";
 import { sharedContextRefSchema } from "./shared-context-ref.js";
 import { conversationWorkContextSchema } from "./work-context.js";
+import { groupMemberSchema } from "./group-member.js";
 export type { SharedContextRef } from "./shared-context-ref.js";
+
+const submissionHarnessId = groupMemberSchema.shape.agentRef.optional();
 
 const createSessionRequestedConfigSchema = z.object({
   modelSelection: modelSelectionSchema.optional(),
@@ -55,6 +58,7 @@ export const commandPayloadSchemas = {
       .object({
         text: z.string(),
         attachments: z.array(attachmentRefSchema).optional(),
+        harnessId: submissionHarnessId,
         modelSelection: modelSelectionSchema.optional(),
         mode: submissionModeSchema.optional(),
         planEnabled: z.boolean().optional(),
@@ -89,6 +93,7 @@ export const commandPayloadSchemas = {
     .object({
       text: z.string(),
       attachments: z.array(attachmentRefSchema).optional(),
+      harnessId: submissionHarnessId,
       // Desktop Cmd/Ctrl+Enter 只覆盖本次 busy input，不改 session followupMode。
       // startNow 由 CLI 原子抢占当前 turn，不经过 queue admission。
       requestedDelivery: z.enum(["startNow", "queue", "guide"]).optional(),
@@ -143,6 +148,7 @@ export const commandPayloadSchemas = {
   sendGoalCommand: z.object({
     text: z.string(),
     displayText: z.string().optional(),
+    harnessId: submissionHarnessId,
     modelSelection: modelSelectionSchema.optional(),
     mode: submissionModeSchema.optional(),
     planEnabled: z.boolean().optional(),

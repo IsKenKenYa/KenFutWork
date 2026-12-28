@@ -1,3 +1,8 @@
+import {
+  LiquidGlassLensOverlay,
+  LiquidGlassSurfaceOverlay,
+  useLiquidGlassRuntime,
+} from "@kenfutwork/ui";
 import type { HostWorkbenchMode, HostWorkbenchNavigation } from "@zcode/shared";
 import appLogoUrl from "@zui/assets/kenfutwork-mark.png";
 
@@ -14,6 +19,11 @@ import { ProjectDirectoryRecovery } from "./ProjectDirectoryRecovery";
 
 // 与 AboutSection 同一边界：Code 宿主的 Vite PNG 导入在运行时为 URL 字符串。
 const logoSrc = appLogoUrl as unknown as string;
+const GLASS_TRACK_OPTICS = Object.freeze({
+  pointerLight: false,
+  cursorLight: false,
+  mirror: 0,
+});
 
 /** 展示顺序（用户口径）：Code → Design → Work → Flow，与可用性无关，缺档自动跳过。 */
 const MODE_ORDER: readonly HostWorkbenchMode[] = [
@@ -48,6 +58,7 @@ export function WorkbenchModeNavigation({
   onModeChange: (mode: HostWorkbenchMode) => void;
   collapsed?: boolean;
 }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const modeItems = MODE_ORDER.filter((id) => availableModes.includes(id)).map(
     (id) => ({ id, label: MODE_LABELS[id], icon: MODE_ICONS[id] }),
   );
@@ -58,48 +69,110 @@ export function WorkbenchModeNavigation({
       <div
         role="radiogroup"
         aria-label="模式切换"
-        className="flex flex-col items-center gap-1"
+        data-glass-host={liquidGlassActive ? "" : undefined}
+        className={
+          liquidGlassActive
+            ? "relative isolate flex flex-col items-center gap-1 rounded-full bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70"
+            : "flex flex-col items-center gap-1"
+        }
       >
-        {modeItems.map((item) => (
-          // biome-ignore lint/a11y/useSemanticElements: 与展开态同款 radio 按钮，保持图标和布局
-          <button
-            key={item.id}
-            type="button"
-            role="radio"
-            aria-checked={mode === item.id}
-            title={item.label}
-            aria-label={item.label}
-            data-active={mode === item.id}
-            onClick={() => onModeChange(item.id)}
-            className="rounded-md p-2 hover:bg-surface-hover data-[active=true]:bg-selected data-[active=true]:text-foreground data-[active=false]:text-foreground-subtle"
-          >
-            {item.icon}
-          </button>
-        ))}
+        {liquidGlassActive ? (
+          <>
+            <LiquidGlassSurfaceOverlay
+              surface="hybrid"
+              swell={false}
+              optics={GLASS_TRACK_OPTICS}
+            />
+            <LiquidGlassLensOverlay
+              value={mode}
+              orientation="vertical"
+              surface="hybrid"
+            />
+          </>
+        ) : null}
+        {modeItems.map((item) => {
+          const isActive = mode === item.id;
+          return (
+            // biome-ignore lint/a11y/useSemanticElements: 与展开态同款 radio 按钮，保持图标和布局
+            <button
+              key={item.id}
+              type="button"
+              role="radio"
+              aria-checked={isActive}
+              title={item.label}
+              aria-label={item.label}
+              data-active={isActive}
+              onClick={() => onModeChange(item.id)}
+              className={
+                liquidGlassActive
+                  ? "relative rounded-full p-2 text-foreground-subtle data-[active=true]:text-foreground [[data-glass-moving]_&]:transition-none"
+                  : "rounded-md p-2 hover:bg-surface-hover data-[active=true]:bg-selected data-[active=true]:text-foreground data-[active=false]:text-foreground-subtle"
+              }
+            >
+              {liquidGlassActive && isActive ? (
+                <span
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  className="pointer-events-none absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34] [[data-glass-moving]_&]:opacity-0"
+                />
+              ) : null}
+              <span className="relative z-20 flex">{item.icon}</span>
+            </button>
+          );
+        })}
       </div>
     );
   return (
     <div className="px-2 pt-3 pb-1">
-      {/* 用户口径：保留模式行上下两条分界线（tab 轨道），每档自己是圆角卡片。 */}
+      {/* 用户口径：保留模式行上下两条分界线（tab 轨道），液态玻璃主题下升级为 WebGL2 光学透镜胶囊轨道。 */}
       <div
         role="radiogroup"
         aria-label="模式切换"
-        className="flex items-stretch border-y border-foreground/20"
+        data-glass-host={liquidGlassActive ? "" : undefined}
+        className={
+          liquidGlassActive
+            ? "relative isolate flex items-stretch gap-1 rounded-full bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70"
+            : "flex items-stretch border-y border-foreground/20"
+        }
       >
-        {modeItems.map((item) => (
-          // biome-ignore lint/a11y/useSemanticElements: 提取现有分段radio按钮，保持文字分档的布局
-          <button
-            key={item.id}
-            type="button"
-            role="radio"
-            aria-checked={mode === item.id}
-            data-active={mode === item.id}
-            onClick={() => onModeChange(item.id)}
-            className="flex min-h-[34px] min-w-0 flex-1 items-center justify-center rounded-md py-1.5 text-[13px] whitespace-nowrap text-foreground-subtle transition-colors hover:bg-surface-hover hover:text-foreground data-[active=true]:bg-selected data-[active=true]:text-foreground"
-          >
-            <span className="truncate">{item.label}</span>
-          </button>
-        ))}
+        {liquidGlassActive ? (
+          <>
+            <LiquidGlassSurfaceOverlay
+              surface="hybrid"
+              swell={false}
+              optics={GLASS_TRACK_OPTICS}
+            />
+            <LiquidGlassLensOverlay value={mode} surface="hybrid" />
+          </>
+        ) : null}
+        {modeItems.map((item) => {
+          const isActive = mode === item.id;
+          return (
+            // biome-ignore lint/a11y/useSemanticElements: 提取现有分段radio按钮，保持文字分档的布局
+            <button
+              key={item.id}
+              type="button"
+              role="radio"
+              aria-checked={isActive}
+              data-active={isActive}
+              onClick={() => onModeChange(item.id)}
+              className={
+                liquidGlassActive
+                  ? "relative flex min-h-[32px] min-w-0 flex-1 items-center justify-center rounded-full py-1 text-[13px] font-medium whitespace-nowrap text-foreground-subtle transition-colors hover:text-foreground data-[active=true]:text-foreground [[data-glass-moving]_&]:transition-none"
+                  : "flex min-h-[34px] min-w-0 flex-1 items-center justify-center rounded-md py-1.5 text-[13px] whitespace-nowrap text-foreground-subtle transition-colors hover:bg-surface-hover hover:text-foreground data-[active=true]:bg-selected data-[active=true]:text-foreground"
+              }
+            >
+              {liquidGlassActive && isActive ? (
+                <span
+                  aria-hidden="true"
+                  data-glass-highlight=""
+                  className="pointer-events-none absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34] [[data-glass-moving]_&]:opacity-0"
+                />
+              ) : null}
+              <span className="relative z-20 truncate">{item.label}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

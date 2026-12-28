@@ -14,6 +14,7 @@ import {
 import { PtySessionRange } from "./pty-session-range.js";
 import type {
   SandboxProcessSnapshot as ManagedProcessSnapshot,
+  NativeProcessLimits,
   ProcessExit,
   ProcessOutputStream,
   SandboxProcessRequest as ProcessSpawnRequest,
@@ -90,7 +91,9 @@ export class UnixManagedProcess {
 
   constructor(
     descriptor: { argv: string[]; env: NodeJS.ProcessEnv },
-    private readonly request: ProcessSpawnRequest,
+    private readonly request: ProcessSpawnRequest & {
+      limits: NativeProcessLimits;
+    },
     cwd: string,
     private readonly capture: ProcessOutputCapture,
     initial: ManagedProcessSnapshot,
@@ -559,12 +562,13 @@ export class UnixManagedProcess {
   }
 
   stop(reason: string): Promise<ProcessExit> {
+    if (this.snapshotValue.exit !== null)
+      return Promise.resolve(this.snapshotValue.exit);
     this.stopPromise ??= this.stopOwnedRange(reason);
     return this.stopPromise;
   }
 
   private async stopOwnedRange(reason: string): Promise<ProcessExit> {
-    if (this.snapshotValue.exit !== null) return this.snapshotValue.exit;
     this.requestedReason = reason;
     this.liveOutputClosed = true;
     this.pty?.resume();

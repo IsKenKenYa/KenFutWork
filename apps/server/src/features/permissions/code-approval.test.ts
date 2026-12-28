@@ -42,6 +42,53 @@ function binding(input: PermissionInvocation) {
 }
 
 describe("Code 逐调用审批公共服务", () => {
+  it("仅保留同分支活跃子会话的审批，批准只允许原参数和原权限上限", async () => {
+    const service = createPermissionService();
+    const child = invocation({
+      role: "worker",
+      agentId: "child",
+      runId: "child-run",
+    });
+    const owner = {
+      ...binding(child),
+      activeRuns: new Map([["child", "child-run"]]),
+    };
+    const request = service.admit(child);
+    try {
+      const pending = pendingFor(service);
+      service.retainPending({ ...owner, branchGeneration: 2 }, 2);
+      service.retainPending(
+        { ...owner, activeRuns: new Map([["other-child", "child-run"]]) },
+        2,
+      );
+      expect(pendingFor(service)).toEqual(pending);
+      service.retainPending(owner, 2);
+      const next = { ...binding(child), scopeGeneration: 2 };
+      expect(pendingFor(service)).toEqual({
+        ...pending,
+        identity: { ...pending.identity, ...next },
+      });
+      await service.resolve({
+        interactionId: pending.interaction.interactionId,
+        binding: next,
+        answer: { optionId: "allowOnce" },
+      });
+      expect((await request).decision).toBe("allow");
+      expect((await service.revalidate(child, 2)).decision).toBe("allow");
+      expect(
+        service.claim({ ...child, args: { file_path: "other.ts" } }).decision,
+      ).toBe("deny");
+      expect(
+        service.claim({ ...child, approvalCeiling: "yolo" }).decision,
+      ).toBe("deny");
+      expect(service.claim({ ...child, mode: "yolo" }).decision).toBe("allow");
+      expect(service.claim(child).decision).toBe("deny");
+    } finally {
+      await service.cancel({ instanceId: "workspace", taskId: "task" }, "结束");
+      await request;
+    }
+  });
+
   it("审批展示隐藏环境值，批准仍绑定完整原始参数，换Key不能借同一展示重放", async () => {
     const service = createPermissionService();
     const input = invocation({

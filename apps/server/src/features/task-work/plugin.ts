@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
-import { resolve } from "node:path";
 import type { PluginDefinition } from "../../kernel/types.js";
+import { executionHostId } from "../execution/scope-repository.js";
 import { losesExecutionRights } from "../process-sandbox/scope-change.js";
 import { createTaskCommandTools } from "./command-tools.js";
 import { createTaskWorkStore } from "./repository.js";
@@ -18,9 +17,7 @@ export function createTaskWorkPlugin(): PluginDefinition {
       ctx.register("taskWork", () =>
         createTaskWorkManager({
           store: createTaskWorkStore(ctx.get("persistence")),
-          executionHostId: createHash("sha256")
-            .update(resolve(ctx.env.checkpointRoot ?? "data/checkpoints"))
-            .digest("hex"),
+          executionHostId: executionHostId(ctx.env.checkpointRoot),
           resolveMaxConcurrent: async (context) => {
             if (!context.actor) throw new Error("后台派发缺少可信用户身份。");
             return (
@@ -88,10 +85,15 @@ export function createTaskWorkPlugin(): PluginDefinition {
                 ? {
                     ...tool,
                     scope: "shared" as const,
+                    layer: "primitive" as const,
                     readonlyExecution:
                       ctx.get("processSandbox").readonlyExecution === true,
                   }
-                : { ...tool, scope: "shared" as const };
+                : {
+                    ...tool,
+                    scope: "shared" as const,
+                    layer: "primitive" as const,
+                  };
             },
           });
         }
@@ -171,8 +173,7 @@ export function createTaskWorkPlugin(): PluginDefinition {
       );
       ctx.effect(() =>
         ctx.get("executionScopes").onRevoke(async ({ previous, next }) => {
-          if (!losesExecutionRights(previous, next)) return;
-          // 仅停止受收紧影响的后台工作；扩权不放大旧 executor 的派发上限。
+          // 上次停止未完成时，任务已保存新权限，仍需按每项工作的启动权限检查。
           const context = {
             scope: previous,
             agentId: "host",

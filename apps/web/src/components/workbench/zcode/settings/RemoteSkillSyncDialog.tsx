@@ -11,6 +11,7 @@ import {
   type SkillSyncSizeLimitErrorData,
 } from "@zcode/shared";
 import type { ISkillSyncService } from "@zcode/services";
+import { Checkbox } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader } from "@zui/components/ui/dialog.js";
 import { useZCodeIntl, type IntlInstance } from "@zui/i18n/IntlProvider.js";
@@ -161,11 +162,9 @@ function RemoteSkillSyncExistingFilterCheckbox({
 
   return (
     <label className="inline-flex h-6 cursor-pointer items-center gap-2 rounded-md px-1 text-ui-base text-foreground-subtle hover:text-foreground">
-      <input
-        type="checkbox"
-        className="size-4"
+      <Checkbox
         checked={checked}
-        onChange={(event) => onCheckedChange(event.currentTarget.checked)}
+        onCheckedChange={(v) => onCheckedChange(v === true)}
       />
       <span>{intl.formatMessage({ id: "settings.skills.remoteSync.showExisting" })}</span>
     </label>
@@ -214,17 +213,10 @@ function RemoteSkillSyncBulkSelectionCheckbox({
   onClearAll: () => void;
 }) {
   const { intl } = useZCodeIntl();
-  const inputRef = useRef<HTMLInputElement>(null);
   const selectionState = getRemoteSkillSyncBulkSelectionState({
     selectedCount,
     totalSelectable,
   });
-
-  useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.indeterminate = selectionState.indeterminate;
-    }
-  }, [selectionState.indeterminate]);
 
   return (
     <label
@@ -232,17 +224,11 @@ function RemoteSkillSyncBulkSelectionCheckbox({
         selectionState.disabled ? "opacity-50" : "cursor-pointer hover:text-foreground"
       }`}
     >
-      <input
-        ref={inputRef}
-        type="checkbox"
-        className="size-4"
-        checked={selectionState.checked}
+      <Checkbox
+        checked={selectionState.indeterminate ? "indeterminate" : selectionState.checked}
         disabled={selectionState.disabled}
-        aria-checked={
-          selectionState.indeterminate ? "mixed" : selectionState.checked ? "true" : "false"
-        }
-        onChange={(event) => {
-          if (event.currentTarget.checked) {
+        onCheckedChange={(next) => {
+          if (next === true) {
             onSelectAll();
           } else {
             onClearAll();

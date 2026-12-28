@@ -220,4 +220,43 @@ describe("WS本机客户端连接身份与心跳准入", () => {
       await data.close();
     }
   });
+
+  it("鉴权未完成期间发送超限缓冲消息立即返回 1009 并拒绝注册", async () => {
+    const data = await fixture();
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const authenticate = data.service.authenticate.bind(data.service);
+    vi.spyOn(data.service, "authenticate").mockImplementation(
+      async (request) => {
+        await blocked;
+        return authenticate(request);
+      },
+    );
+    try {
+      let overflowClosed!: Promise<number>;
+      const client = await data.connect(
+        "early-overflow",
+        data.request.headers,
+        (socket) => {
+          overflowClosed = closing(socket);
+        },
+      );
+      // 超过 256 KiB 缓冲上限
+      const bigPayload = "x".repeat(64 * 1024);
+      for (let i = 0; i < 6; i += 1) {
+        if (client.readyState === 1) {
+          client.send(bigPayload);
+        }
+      }
+      expect(await overflowClosed).toBe(1009);
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(data.manager.get("early-overflow")).toBeUndefined();
+    } finally {
+      release();
+      await data.close();
+    }
+  });
 });

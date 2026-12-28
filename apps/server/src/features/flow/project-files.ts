@@ -256,13 +256,13 @@ export function createFlowProjectFiles(deps: {
     token: string,
     run: (handle: BindingHandle) => Promise<T>,
   ): Promise<T> => {
-    const release = deps.localInstance.beginAdmission();
+    purgeExpired();
+    if (disposed || !token || token.length > 2048) throw invalidBinding();
+    const hash = sha256(token);
+    const value = bindings.get(hash);
+    if (!value) throw invalidBinding();
+    const release = deps.localInstance.beginAdmission(value.projectId);
     try {
-      purgeExpired();
-      if (disposed || !token || token.length > 2048) throw invalidBinding();
-      const hash = sha256(token);
-      const value = bindings.get(hash);
-      if (!value) throw invalidBinding();
       const handle = { hash, value };
       await assertCurrent(handle);
       return await run(handle);
@@ -301,7 +301,7 @@ export function createFlowProjectFiles(deps: {
 
   return {
     async issue(actor, projectId) {
-      const release = deps.localInstance.beginAdmission();
+      const release = deps.localInstance.beginAdmission(projectId);
       try {
         purgeExpired();
         if (disposed)

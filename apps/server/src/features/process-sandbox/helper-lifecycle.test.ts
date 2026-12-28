@@ -465,6 +465,16 @@ test("helper运行中先断连后退出：后续RPC保留首因、私有日志�
       firstEvent: { kind: "disconnect" },
     });
     await expect(
+      sandbox.applyScopeChange(
+        input.scope,
+        { ...input.scope, generation: 2 },
+        "after_disconnect",
+      ),
+    ).rejects.toMatchObject({
+      code: "stop_unconfirmed",
+      cause: { diagnosticId: cause.diagnosticId },
+    });
+    await expect(
       sandbox.spawn({
         ...input,
         scope: { ...input.scope, generation: 2 },

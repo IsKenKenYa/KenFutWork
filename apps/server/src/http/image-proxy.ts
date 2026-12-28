@@ -5,11 +5,65 @@ import type { FastifyInstance } from "fastify";
  * Used by the frontend to load generated images into Excalidraw canvas.
  */
 
-// 重定向上限是本路由的协议行为常量（防跟跳循环），不进治理表。
+// 重定向上限与单图体积/超时护栏，防止外部大响应或慢连接耗尽服务端内存。
 const MAX_REDIRECT_HOPS = 3;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const DEFAULT_MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 15_000;
 
-export function registerImageProxyRoute(app: FastifyInstance) {
+export interface ImageProxyOptions {
+  maxBytes?: number;
+  timeoutMs?: number;
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.name === "TimeoutError" || error.name === "AbortError";
+}
+
+async function readBoundedBody(
+  response: Response,
+  maxBytes: number,
+): Promise<Buffer | null> {
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+
+  if (!response.body) {
+    const arrayBuffer = await response.arrayBuffer();
+    if (arrayBuffer.byteLength > maxBytes) return null;
+    return Buffer.from(arrayBuffer);
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, totalBytes);
+}
+
+export function registerImageProxyRoute(
+  app: FastifyInstance,
+  options: ImageProxyOptions = {},
+) {
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_IMAGE_BYTES;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
   // Build allowed domains list: static CDNs + dynamic Supabase host
   const staticAllowed = [
     "replicate.delivery",
@@ -65,10 +119,24 @@ export function registerImageProxyRoute(app: FastifyInstance) {
     // 就是现成的 SSRF。改手动跟跳：每一跳都重新过协议与主机白名单。
     let current = parsedUrl;
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
-      const response = await fetch(current, { redirect: "manual" });
+      let response: Response;
+      try {
+        response = await fetch(current, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (error) {
+        if (isTimeoutError(error)) {
+          return reply
+            .status(504)
+            .send({ error: "Upstream request timed out" });
+        }
+        return reply.status(502).send({ error: "Failed to fetch image" });
+      }
       const location = response.headers.get("location");
 
       if (REDIRECT_STATUSES.has(response.status) && location !== null) {
+        await response.body?.cancel().catch(() => {});
         let next: URL;
         try {
           next = new URL(location, current);
@@ -83,10 +151,12 @@ export function registerImageProxyRoute(app: FastifyInstance) {
       }
 
       if (REDIRECT_STATUSES.has(response.status)) {
+        await response.body?.cancel().catch(() => {});
         return reply.status(502).send({ error: "Failed to fetch image" });
       }
 
       if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
         return reply
           .status(response.status)
           .send({ error: "Upstream fetch failed" });
@@ -94,7 +164,22 @@ export function registerImageProxyRoute(app: FastifyInstance) {
 
       const contentType =
         response.headers.get("content-type") ?? "application/octet-stream";
-      const buffer = Buffer.from(await response.arrayBuffer());
+      let buffer: Buffer | null;
+      try {
+        buffer = await readBoundedBody(response, maxBytes);
+      } catch (error) {
+        if (isTimeoutError(error)) {
+          return reply
+            .status(504)
+            .send({ error: "Upstream request timed out" });
+        }
+        return reply.status(502).send({ error: "Failed to fetch image" });
+      }
+      if (!buffer) {
+        return reply
+          .status(413)
+          .send({ error: "Image exceeds maximum allowed size" });
+      }
 
       return reply
         .header("content-type", contentType)

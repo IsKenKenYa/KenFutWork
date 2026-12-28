@@ -1,7 +1,7 @@
 import type { NodeProps } from "@xyflow/react";
 import { Pause, Play, Scissors, Volume2 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
-import WaveSurfer from "wavesurfer.js";
+import type WaveSurfer from "wavesurfer.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
@@ -73,26 +73,35 @@ export const AudioNode = memo(function AudioNode(props: NodeProps) {
     // 无头 jsdom 缺失完整媒体/Canvas API 时跳过 WaveSurfer 实例初始化。
     if (typeof window === "undefined" || typeof Audio === "undefined") return;
 
+    let cancelled = false;
     let instance: WaveSurfer | null = null;
-    try {
-      instance = WaveSurfer.create({
-        container,
-        height: 44,
-        waveColor: "#64748b",
-        progressColor: "#22c55e",
-        cursorColor: "#f8fafc",
-        barWidth: 2,
-        url: audioUrl,
+    void import("wavesurfer.js")
+      .then(({ default: WaveSurferCtor }) => {
+        if (cancelled) return;
+        try {
+          instance = WaveSurferCtor.create({
+            container,
+            height: 44,
+            waveColor: "#64748b",
+            progressColor: "#22c55e",
+            cursorColor: "#f8fafc",
+            barWidth: 2,
+            url: audioUrl,
+          });
+          instance.on("play", () => setPlaying(true));
+          instance.on("pause", () => setPlaying(false));
+          instance.on("finish", () => setPlaying(false));
+          wsRef.current = instance;
+        } catch {
+          wsRef.current = null;
+        }
+      })
+      .catch(() => {
+        if (!cancelled) wsRef.current = null;
       });
-      instance.on("play", () => setPlaying(true));
-      instance.on("pause", () => setPlaying(false));
-      instance.on("finish", () => setPlaying(false));
-      wsRef.current = instance;
-    } catch {
-      wsRef.current = null;
-    }
 
     return () => {
+      cancelled = true;
       if (instance) {
         try {
           instance.destroy();

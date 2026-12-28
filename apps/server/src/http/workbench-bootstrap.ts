@@ -12,7 +12,12 @@ import {
 } from "@kenfutwork/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import type { CodeUiService } from "../features/code-ui/service.js";
 import type { LocalAccessVerifier } from "../features/local-access/types.js";
+import type { LocalInstanceService } from "../features/local-instance/types.js";
+import type { PluginRegistryService } from "../features/plugins/plugin-registry-service.js";
+import type { SettingsService } from "../features/settings/settings-service.js";
+import type { VoiceService } from "../features/voice/voice-service.js";
 
 const FORWARDED_HEADER_KEYS = [
   "cookie",
@@ -59,16 +64,25 @@ async function fetchInternalJson<T>(
 const pluginsArraySchema = z.array(pluginMarketEntrySchema);
 const workspacesArraySchema = z.array(codeUiWorkspaceSchema);
 
+export interface WorkbenchBootstrapDirectDeps {
+  localInstance?: LocalInstanceService;
+  settings?: SettingsService;
+  plugins?: PluginRegistryService;
+  codeUi?: CodeUiService;
+  voice?: VoiceService;
+}
+
 /**
  * 工作台首屏聚合启动路由（`GET /api/workbench/bootstrap`）。
  *
- * 在服务端进程内并行汇聚 8 路只读冷启动元数据，零 TCP 开销且完全复用各子路由的权威实现与鉴权；
- * 任一子域在精简 profile 中未挂载时返回 `null`，不阻断其余就绪状态。
+ * 已装配核心领域服务时在进程内直接并行读取（零嵌套 `app.inject`、零重复鉴权与双次序列化），
+ * 仅对宿主状态路由或未注入服务的测试夹具回退到 `app.inject`；任一子域未挂载或失败返回 `null`。
  */
 export async function registerWorkbenchBootstrapRoutes(
   app: FastifyInstance,
   options: {
     localAccess: LocalAccessVerifier;
+    direct?: WorkbenchBootstrapDirectDeps;
   },
 ): Promise<void> {
   app.get("/api/workbench/bootstrap", async (request, reply) => {
@@ -86,6 +100,103 @@ export async function registerWorkbenchBootstrapRoutes(
     }
 
     const headers = buildForwardedHeaders(request);
+    const direct = options.direct;
+    const directPlugins = direct?.plugins;
+    const directVoice = direct?.voice;
+    const directLocalInstance = direct?.localInstance;
+
+    const settingsPromise = direct?.settings
+      ? direct.settings
+          .getInstanceSettings(actor, actor.instanceId)
+          .then((value) => {
+            const parsed = instanceSettingsSchema.safeParse(value);
+            return parsed.success ? parsed.data : null;
+          })
+          .catch(() => null)
+      : fetchInternalJson(app, "/api/instance/settings", headers, (body) => {
+          const raw =
+            body && typeof body === "object"
+              ? (body as { settings?: unknown }).settings
+              : undefined;
+          const parsed = instanceSettingsSchema.safeParse(raw);
+          return parsed.success ? parsed.data : null;
+        });
+
+    const instancePromise = direct?.localInstance
+      ? direct.localInstance
+          .resolve(actor)
+          .then((value) => {
+            const parsed = instanceResponseSchema.safeParse(value);
+            return parsed.success ? parsed.data : null;
+          })
+          .catch(() => null)
+      : fetchInternalJson(app, "/api/instance", headers, (body) => {
+          const parsed = instanceResponseSchema.safeParse(body);
+          return parsed.success ? parsed.data : null;
+        });
+
+    const pluginsPromise =
+      directPlugins && direct?.settings
+        ? settingsPromise
+            .then(async (resolvedSettings) => {
+              const list = await directPlugins.list(
+                resolvedSettings
+                  ? {
+                      maxFields: resolvedSettings.pluginCardMaxFields,
+                      maxValueCharacters:
+                        resolvedSettings.pluginCardFieldValueMaxChars,
+                    }
+                  : undefined,
+              );
+              const parsed = pluginsArraySchema.safeParse(list);
+              return parsed.success ? parsed.data : null;
+            })
+            .catch(() => null)
+        : fetchInternalJson(app, "/api/plugins", headers, (body) => {
+            const raw =
+              body && typeof body === "object"
+                ? (body as { plugins?: unknown }).plugins
+                : undefined;
+            const parsed = pluginsArraySchema.safeParse(raw);
+            return parsed.success ? parsed.data : null;
+          });
+
+    const voiceSettingsPromise =
+      directVoice && directLocalInstance
+        ? directLocalInstance
+            .resolve(actor)
+            .then(() => directVoice.getSettings(actor, actor.instanceId))
+            .then((value) => {
+              const parsed = voiceSettingsSchema.safeParse(value);
+              return parsed.success ? parsed.data : null;
+            })
+            .catch(() => null)
+        : fetchInternalJson(app, "/api/voice/settings", headers, (body) => {
+            const raw =
+              body && typeof body === "object"
+                ? (body as { settings?: unknown }).settings
+                : undefined;
+            const parsed = voiceSettingsSchema.safeParse(raw);
+            return parsed.success ? parsed.data : null;
+          });
+
+    const workspacesPromise = direct?.codeUi
+      ? direct.codeUi
+          .listWorkspaces(actor)
+          .then((value) => {
+            const parsed = workspacesArraySchema.safeParse(value);
+            return parsed.success ? parsed.data : null;
+          })
+          .catch(() => null)
+      : fetchInternalJson(app, "/api/code-ui/workspaces", headers, (body) => {
+          const raw =
+            body && typeof body === "object"
+              ? (body as { workspaces?: unknown }).workspaces
+              : undefined;
+          const parsed = workspacesArraySchema.safeParse(raw);
+          return parsed.success ? parsed.data : null;
+        });
+
     const [
       instance,
       settings,
@@ -96,34 +207,10 @@ export async function registerWorkbenchBootstrapRoutes(
       openDesignStatus,
       workspaces,
     ] = await Promise.all([
-      fetchInternalJson(app, "/api/instance", headers, (body) => {
-        const parsed = instanceResponseSchema.safeParse(body);
-        return parsed.success ? parsed.data : null;
-      }),
-      fetchInternalJson(app, "/api/instance/settings", headers, (body) => {
-        const raw =
-          body && typeof body === "object"
-            ? (body as { settings?: unknown }).settings
-            : undefined;
-        const parsed = instanceSettingsSchema.safeParse(raw);
-        return parsed.success ? parsed.data : null;
-      }),
-      fetchInternalJson(app, "/api/plugins", headers, (body) => {
-        const raw =
-          body && typeof body === "object"
-            ? (body as { plugins?: unknown }).plugins
-            : undefined;
-        const parsed = pluginsArraySchema.safeParse(raw);
-        return parsed.success ? parsed.data : null;
-      }),
-      fetchInternalJson(app, "/api/voice/settings", headers, (body) => {
-        const raw =
-          body && typeof body === "object"
-            ? (body as { settings?: unknown }).settings
-            : undefined;
-        const parsed = voiceSettingsSchema.safeParse(raw);
-        return parsed.success ? parsed.data : null;
-      }),
+      instancePromise,
+      settingsPromise,
+      pluginsPromise,
+      voiceSettingsPromise,
       fetchInternalJson(app, "/api/flow/host/status", headers, (body) => {
         const parsed = flowHostStatusResponseSchema.safeParse(body);
         return parsed.success ? parsed.data : null;
@@ -141,14 +228,7 @@ export async function registerWorkbenchBootstrapRoutes(
           return parsed.success ? parsed.data : null;
         },
       ),
-      fetchInternalJson(app, "/api/code-ui/workspaces", headers, (body) => {
-        const raw =
-          body && typeof body === "object"
-            ? (body as { workspaces?: unknown }).workspaces
-            : undefined;
-        const parsed = workspacesArraySchema.safeParse(raw);
-        return parsed.success ? parsed.data : null;
-      }),
+      workspacesPromise,
     ]);
 
     return reply.send(

@@ -37,6 +37,7 @@ function marketEntry(overrides: Record<string, unknown> = {}) {
     scope: null,
     ui: [],
     cards: [CARD],
+    themes: [],
     ...overrides,
   };
 }

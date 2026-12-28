@@ -45,6 +45,20 @@ interface ProcessInvocation {
   cancellation?: Promise<ManagedProcessSnapshot | null>;
 }
 
+/** 探针先于用户命令执行。未确认退出的探针保留原错误，不能释放写入范围。 */
+function failProof(error: unknown, clear: () => void): never {
+  if (error instanceof ProcessSandboxError && error.code === "stop_unconfirmed")
+    throw error;
+  clear();
+  if (error instanceof ProcessSandboxError && error.code !== "spawn_failed")
+    throw error;
+  throw new ProcessSandboxError(
+    "enforcement_unavailable",
+    error instanceof Error ? error.message : "沙箱检查未通过。",
+    { cause: error },
+  );
+}
+
 class TaskProcessHelper {
   private ownerKey = "";
   private projectScope: ProjectReadSandboxScope | undefined;
@@ -70,6 +84,7 @@ class TaskProcessHelper {
   private readonly readOnlyProofs = new Map<string, Promise<void>>();
   private readonly accountHome = homedir();
   private sandboxInitialization: Promise<void> | undefined;
+  private sandboxStarted = false;
 
   async execute(input: HelperRequest): Promise<unknown> {
     if (input.method === "initialize") {
@@ -124,7 +139,9 @@ class TaskProcessHelper {
     ) {
       throw new ProcessSandboxError(
         "scope_revoked",
-        "Task 权限已收紧，旧命令不再接受 stdin。",
+        input.method === "resize"
+          ? "任务权限已更改，请重新打开终端。"
+          : "任务权限已更改，请重新运行命令。",
       );
     }
     if (input.method === "resize") {
@@ -268,11 +285,16 @@ class TaskProcessHelper {
           "enforcement_unavailable",
           `真实沙箱不可用：${dependencies.errors.join("；")}`,
         );
+      this.sandboxStarted = true;
       await SandboxManager.initialize(policy, undefined, true);
       if (request.scope.sandboxMode === "read-only")
         await this.ensureReadOnlyProof(request);
       else await this.probe(request);
-    })();
+    })().catch((error: unknown) =>
+      failProof(error, () => {
+        this.sandboxInitialization = undefined;
+      }),
+    );
     return this.sandboxInitialization;
   }
 
@@ -312,6 +334,7 @@ class TaskProcessHelper {
   }
 
   private async probe(request: ProcessSpawnRequest): Promise<void> {
+    const id = randomUUID();
     const protectedFile = join(this.privateDirectory, "probe.txt");
     await writeFile(protectedFile, "private runtime probe", { mode: 0o600 });
     // Linux tmpfs 隐藏 private parent 时返回 ENOENT；Darwin seatbelt 返回 EACCES/EPERM。
@@ -327,13 +350,13 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
         {
           scope: request.scope,
           agentId: request.agentId,
-          invocationId: `probe:${randomUUID()}`,
+          invocationId: `probe:${id}`,
           argv: { executable: process.execPath, args: ["-e", program] },
           background: false,
           limits: request.limits,
-          timeoutMs: request.limits.killGraceMs,
+          timeoutMs: this.requireOptions().probeTimeoutMs,
         },
-        true,
+        id,
       );
       const exited = await probe.wait();
       if (exited.exitCode !== 0 || !exited.rangeEmpty) {
@@ -343,6 +366,16 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
           `操作系统未落实读取/写入隔离：${evidence}`,
         );
       }
+    } catch (error) {
+      const owner = this.processes.get(id);
+      if (owner && !owner.snapshot().exit?.rangeEmpty)
+        throw new ProcessSandboxError(
+          "stop_unconfirmed",
+          "沙箱检查进程尚未确认退出。",
+          { cause: error },
+        );
+      this.processes.delete(id);
+      throw error;
     } finally {
       await Promise.all(
         checks.targets.map((path) => rm(path, { force: true })),
@@ -359,7 +392,9 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
     const key = JSON.stringify(request.scope);
     let proof = this.readOnlyProofs.get(key);
     if (!proof) {
-      proof = this.probe(request);
+      proof = this.probe(request).catch((error: unknown) =>
+        failProof(error, () => this.readOnlyProofs.delete(key)),
+      );
       this.readOnlyProofs.set(key, proof);
     }
     return proof;
@@ -414,7 +449,7 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
             this.assertReady(request);
             return await this.launch(
               request,
-              false,
+              undefined,
               internalWriteRoots,
               invocation,
             );
@@ -482,10 +517,11 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
 
   private async launch(
     request: ProcessSpawnRequest,
-    probe = false,
+    probeId?: string,
     internalWriteRoots: readonly string[] = [],
     invocation?: ProcessInvocation,
   ): Promise<ProcessOwner> {
+    const probe = probeId !== undefined;
     const abort = invocation?.controller ?? new AbortController();
     this.wrapping.add(abort);
     let wrapped = false;
@@ -495,7 +531,7 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
       const cwd = await commandDirectory(request.scope, request.cwd);
       abort.signal.throwIfAborted();
       this.assertReady(request, probe);
-      const id = randomUUID();
+      const id = probeId ?? randomUUID();
       if (this.windowsBroker) {
         if (
           request.scope.sandboxMode !== "danger-full-access" &&
@@ -623,7 +659,13 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
       const { output, snapshot } = this.captureProcess(request, id);
       const child = new UnixManagedProcess(
         descriptor,
-        request,
+        {
+          ...request,
+          limits: {
+            ...request.limits,
+            probeTimeoutMs: this.requireOptions().probeTimeoutMs,
+          },
+        },
         cwd,
         output,
         snapshot,
@@ -757,7 +799,7 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
     ) {
       throw new ProcessSandboxError(
         "scope_revoked",
-        "Task 执行授权已撤销或正在收紧。",
+        "任务权限已更改，请重新运行命令。",
       );
     }
   }
@@ -772,14 +814,19 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
     for (const abort of this.wrapping)
       abort.abort(new ProcessSandboxError("scope_revoked", reason));
     try {
-      const affected = [...this.processes.values()].filter(
-        (child) => !next || losesExecutionRights(child.scope, next),
-      );
-      for (const child of affected)
-        this.invalidatedProcesses.add(child.snapshot().id);
-      const outcomes = await Promise.all(
-        affected.map((child) => child.stop(reason)),
-      );
+      const stopping: Promise<ProcessExit>[] = [];
+      for (const [id, child] of this.processes) {
+        // 已要求停止的命令仍需确认退出，重新扩大权限也不能跳过。
+        if (
+          next &&
+          !this.invalidatedProcesses.has(id) &&
+          !losesExecutionRights(child.scope, next)
+        )
+          continue;
+        this.invalidatedProcesses.add(id);
+        stopping.push(child.stop(reason));
+      }
+      const outcomes = await Promise.all(stopping);
       if (outcomes.some((outcome) => !outcome.rangeEmpty))
         throw new ProcessSandboxError(
           "stop_unconfirmed",
@@ -804,10 +851,13 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
       );
       this.phase = "closed";
       if (this.windowsBroker) await this.windowsBroker.close();
-      else if (this.sandboxInitialization) await SandboxManager.reset();
+      else if (this.sandboxStarted) await SandboxManager.reset();
       if (this.temporaryDirectory)
         await rm(this.temporaryDirectory, { recursive: true, force: true });
-    })();
+    })().catch((error: unknown) => {
+      this.closePromise = undefined;
+      throw error;
+    });
     return this.closePromise;
   }
 

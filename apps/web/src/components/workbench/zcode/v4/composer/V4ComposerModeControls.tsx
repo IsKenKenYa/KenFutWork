@@ -1,6 +1,7 @@
-// 已修改（KenFutWork）：切换权限档时同步会话/草稿的审批模式，并在初始化与退出规划时与当前权限档保持一致；
+// 已修改（KenFutWork）：权限档与规划状态分别保存，首条消息使用当前草稿的权限。
 // 本机智能体插件启用时，在同一面板右侧并列展示第三列「智能体」，不再在输入工具条单独占位。
 import type { RegisteredHarnessProviderSummary } from "@kenfutwork/shared";
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_V4_COMPOSER_INPUT,
@@ -30,6 +31,7 @@ import {
   type PermissionTier,
   permissionTierIcons,
   permissionTierLabel,
+  sessionPermissionTier,
   tierToCodeMode,
   usePermissionTier,
 } from "@zui/host/PermissionTierControl.js";
@@ -49,6 +51,7 @@ import {
 import type { V4ComposerToolbarProps } from "@zui/v4/composer/V4ComposerToolbar.js";
 import { ChevronDownIcon, WorkflowIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 function noop(): void {}
 
@@ -66,6 +69,9 @@ function V4ComposerModeSwitchImpl({
   onConfigPickerOpenChange,
   executionModeController,
   onSwitchMode,
+  onApplyPermission,
+  permissionMenuTarget,
+  sessionMode,
   onSyncDefaultMode,
   sessionId = null,
   draftMode,
@@ -83,6 +89,11 @@ function V4ComposerModeSwitchImpl({
   /** 执行方式控制器（composer 持有唯一策略状态，菜单只借用它的读与写）。 */
   executionModeController: ExecutionModeController;
   onSwitchMode?: ((mode: string) => void) | undefined;
+  onApplyPermission?:
+    | ((mode: string, draftSave?: Promise<boolean>) => Promise<boolean>)
+    | undefined;
+  permissionMenuTarget?: HTMLDivElement | null;
+  sessionMode?: string | undefined;
   onSyncDefaultMode?: ((mode: string) => void) | undefined;
   sessionId?: string | null | undefined;
   draftMode?: string | undefined;
@@ -94,9 +105,11 @@ function V4ComposerModeSwitchImpl({
   onSelectAgentRef?: ((agentRef: string) => void) | undefined;
   onRequestNewChatWithAgent?: ((agentRef: string) => void) | undefined;
 }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const { intl } = useZCodeIntl();
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
-  const { tier, save } = usePermissionTier();
+  const { tier: defaultTier, save } = usePermissionTier();
+  const menuRef = useRef<HTMLDivElement>(null);
   const [tierSaving, setTierSaving] = useState(false);
   const pluginEnabled = useLocalAgentsPluginEnabled();
   const [agents, setAgents] = useState<RegisteredHarnessProviderSummary[]>([]);
@@ -111,19 +124,23 @@ function V4ComposerModeSwitchImpl({
     select: selectExecutionMode,
   } = executionModeController;
   const inPlanMode = executionMode === "plan" || planEnabled === true;
-  const inPlanRef = useRef(inPlanMode);
-  inPlanRef.current = inPlanMode;
-  const tierChangedInPlanRef = useRef(false);
-  /** 权限档保存序号：保存完成时只有最新一次请求允许改会话模式。 */
-  const tierSaveSeqRef = useRef(0);
-  const prevExecutionModeRef = useRef(executionMode);
+  const applyPermission =
+    sessionId && !isGroupChat ? onApplyPermission : undefined;
+  const selectedMode = applyPermission
+    ? sessionMode
+    : !sessionId && !tierSaving && draftModeSource === "explicit"
+      ? draftMode
+      : undefined;
+  const tier =
+    selectedMode && defaultTier
+      ? sessionPermissionTier(selectedMode, defaultTier)
+      : defaultTier;
+  const savingTierRef = useRef(false);
   const initialTierSyncedScopeRef = useRef<string | null>(null);
   const scopeKey = sessionId ?? "__draft__";
   const prevScopeKeyRef = useRef(scopeKey);
   if (prevScopeKeyRef.current !== scopeKey) {
     prevScopeKeyRef.current = scopeKey;
-    tierChangedInPlanRef.current = false;
-    prevExecutionModeRef.current = executionMode;
     if (agentBlockedTarget !== null) setAgentBlockedTarget(null);
     if (agentError !== null) setAgentError(null);
   }
@@ -133,9 +150,9 @@ function V4ComposerModeSwitchImpl({
     if (sessionId && executionMode === undefined && planEnabled === undefined) {
       return;
     }
-    if (initialTierSyncedScopeRef.current === scopeKey) return;
+    if (initialTierSyncedScopeRef.current === scopeKey || inPlanMode) return;
     initialTierSyncedScopeRef.current = scopeKey;
-    if (inPlanMode || draftModeSource === "explicit") return;
+    if (draftModeSource === "explicit") return;
     (onSyncDefaultMode ?? onSwitchMode)?.(tierToCodeMode(tier));
   }, [
     draftMode,
@@ -147,35 +164,6 @@ function V4ComposerModeSwitchImpl({
     planEnabled,
     scopeKey,
     sessionId,
-    tier,
-  ]);
-
-  useEffect(() => {
-    const prev = prevExecutionModeRef.current;
-    prevExecutionModeRef.current = executionMode;
-    if (
-      prev === "plan" &&
-      executionMode !== undefined &&
-      executionMode !== "plan"
-    ) {
-      const tierChangedInPlan = tierChangedInPlanRef.current;
-      tierChangedInPlanRef.current = false;
-      if (tier === null) return;
-      if (tierChangedInPlan) {
-        onSwitchMode?.(tierToCodeMode(tier));
-      } else if (
-        draftMode !== undefined &&
-        (draftModeSource !== "explicit" || draftMode === "plan")
-      ) {
-        (onSyncDefaultMode ?? onSwitchMode)?.(tierToCodeMode(tier));
-      }
-    }
-  }, [
-    draftMode,
-    draftModeSource,
-    executionMode,
-    onSwitchMode,
-    onSyncDefaultMode,
     tier,
   ]);
 
@@ -282,33 +270,42 @@ function V4ComposerModeSwitchImpl({
     [tier],
   );
   const selectTier = useCallback(
-    (next: PermissionTier) => {
-      tierSaveSeqRef.current += 1;
-      const seq = tierSaveSeqRef.current;
+    async (next: PermissionTier) => {
+      if (savingTierRef.current) return;
+      savingTierRef.current = true;
       setTierSaving(true);
-      // 先落盘再动会话模式：保存失败不能留下「模式已切、档位没存」的错位，
-      // 也不能在规划期间留下待应用的修改标记。
-      void save(next)
-        .then((ok) => {
-          if (!ok || seq !== tierSaveSeqRef.current) return;
-          if (inPlanRef.current) {
-            tierChangedInPlanRef.current = true;
-          } else {
-            onSwitchMode?.(tierToCodeMode(next));
-          }
-        })
-        .finally(() => {
-          if (seq === tierSaveSeqRef.current) setTierSaving(false);
-        });
+      try {
+        const mode = tierToCodeMode(next);
+        if (applyPermission) {
+          await applyPermission(mode);
+          return;
+        }
+        if (!sessionId && onApplyPermission) {
+          await onApplyPermission(mode, save(next));
+          return;
+        }
+        if (!(await save(next)) || prevScopeKeyRef.current !== scopeKey) return;
+        onSwitchMode?.(mode);
+      } finally {
+        savingTierRef.current = false;
+        setTierSaving(false);
+      }
     },
-    [onSwitchMode, save],
+    [
+      applyPermission,
+      onApplyPermission,
+      onSwitchMode,
+      save,
+      scopeKey,
+      sessionId,
+    ],
   );
   const cycle = useCallback(() => {
     // 保存中的快捷键不再排队：重复触发会连续写权限档。
     if (tierSaving) return;
     const next = getNextConfigSelectValue(modeOption);
     if (next) {
-      selectTier(next as PermissionTier);
+      void selectTier(next as PermissionTier);
     }
   }, [modeOption, selectTier, tierSaving]);
   useToolbarShortcutBindings({
@@ -327,14 +324,22 @@ function V4ComposerModeSwitchImpl({
   const ModeIcon = currentMode
     ? (executionModeIcons[currentMode.id] ?? WorkflowIcon)
     : null;
-  return (
-    <div className="flex min-w-0 items-center gap-1">
+  const TriggerIcon =
+    ModeIcon ?? (tier ? permissionTierIcons[tier] : WorkflowIcon);
+  const modeSummaryLabel = currentMode
+    ? `${currentMode.label} · ${selectedLabel}`
+    : selectedLabel;
+  // 审批卡会隐藏输入区，原菜单随卡片移动，保留同一份选择与快捷键。
+  const target = applyPermission ? permissionMenuTarget : null;
+  const menu = (
+    <div ref={menuRef} className="flex min-w-0 items-center gap-1">
       <DropdownMenu
+        glassBehavior="grow"
         open={activeConfigPicker === "mode"}
         onOpenChange={(open) => onConfigPickerOpenChange("mode", open)}
       >
         <ControlHintTooltip
-          title={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
+          title={`${intl.formatMessage({ id: "chat.toolbar.mode.label" })}：${modeSummaryLabel}`}
           shortcut={modeShortcutLabel}
           open={activeConfigPicker === "mode" ? false : undefined}
         >
@@ -349,34 +354,46 @@ function V4ComposerModeSwitchImpl({
               data-agent-ref={effectiveAgentRef}
               aria-label={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
               className={cn(
-                "group/mode h-7 gap-1 rounded-lg px-2 text-ui-base",
+                "group/mode h-7 gap-1 rounded-lg px-2 text-ui-base data-[composer-compact=true]:size-7 data-[composer-compact=true]:justify-center data-[composer-compact=true]:gap-0 data-[composer-compact=true]:px-0",
                 tier === "full-access" &&
                   "text-warning hover:text-warning aria-expanded:text-warning",
               )}
             >
-              <span className="flex min-w-0 items-center gap-1">
-                {ModeIcon && currentMode ? (
+              <span className="flex min-w-0 items-center gap-1 group-data-[composer-compact=true]/mode:gap-0">
+                <TriggerIcon className="size-3.5 shrink-0" />
+                {currentMode ? (
                   <>
-                    <ModeIcon className="size-3.5 shrink-0" />
-                    <span>{currentMode.label}</span>
-                    <span>·</span>
+                    <span className="whitespace-nowrap group-data-[composer-compact=true]/mode:hidden">
+                      {currentMode.label}
+                    </span>
+                    <span className="group-data-[composer-compact=true]/mode:hidden">
+                      ·
+                    </span>
                   </>
                 ) : null}
-                <span className="min-w-0 truncate">{selectedLabel}</span>
+                <span className="min-w-0 truncate group-data-[composer-compact=true]/mode:hidden">
+                  {selectedLabel}
+                </span>
               </span>
-              <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle" />
+              <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle group-data-[composer-compact=true]/mode:hidden" />
             </Button>
           </DropdownMenuTrigger>
         </ControlHintTooltip>
         <DropdownMenuContent
           side="top"
           sideOffset={4}
-          className="w-auto max-w-[min(32rem,calc(100vw-2rem))]"
+          className={
+            liquidGlassActive
+              ? "w-auto max-w-[min(42rem,calc(100vw-2rem))]"
+              : "w-auto max-w-[min(32rem,calc(100vw-2rem))]"
+          }
           onCloseAutoFocus={(event) => {
+            if (target) return;
             event.preventDefault();
             if (!isCoarseTouchDevice())
-              document
-                .querySelector<HTMLElement>(
+              menuRef.current
+                ?.closest("form")
+                ?.querySelector<HTMLElement>(
                   `[data-testid="${TID_V4_COMPOSER_INPUT}"]`,
                 )
                 ?.focus();
@@ -384,7 +401,7 @@ function V4ComposerModeSwitchImpl({
         >
           {/* 并列面板：左列执行方式、中列权限，智能体团队插件启用时右侧并列第三列智能体（超出时独立滚动）。 */}
           <div className="flex items-stretch gap-1 p-1">
-            <div className="w-28 shrink-0">
+            <div className={liquidGlassActive ? "w-36 shrink-0" : "w-28 shrink-0"}>
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 执行方式
               </div>
@@ -400,7 +417,12 @@ function V4ComposerModeSwitchImpl({
                       key={mode.id}
                       value={mode.id}
                       disabled={disabled}
-                      className="min-h-9 pl-2 pr-7"
+                      className={cn(
+                        "min-h-9",
+                        liquidGlassActive
+                          ? "h-9! gap-1.5! px-2.5! text-sm! [&>span:last-child]:pl-2!"
+                          : "pl-2 pr-7",
+                      )}
                     >
                       <ModeIcon className="size-4 shrink-0" />
                       <span className="truncate">{mode.label}</span>
@@ -413,25 +435,25 @@ function V4ComposerModeSwitchImpl({
               className="my-1 w-px self-stretch bg-border"
               aria-hidden="true"
             />
-            <div className="w-36 shrink-0">
+            <div className={liquidGlassActive ? "w-44 shrink-0" : "w-36 shrink-0"}>
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 权限
               </div>
-              <DropdownMenuRadioGroup
-                value={tier ?? ""}
-                onValueChange={(next) => {
-                  selectTier(next as PermissionTier);
-                }}
-                aria-label="权限"
-              >
+              <DropdownMenuRadioGroup value={tier ?? ""} aria-label="权限">
                 {permissions.map((entry) => {
                   const TierIcon = permissionTierIcons[entry.value];
                   return (
                     <DropdownMenuRadioItem
                       key={entry.value}
                       value={entry.value}
+                      onSelect={() => void selectTier(entry.value)}
                       disabled={disabled || tierSaving}
-                      className="min-h-9 items-center pl-2 pr-7"
+                      className={cn(
+                        "min-h-9 items-center",
+                        liquidGlassActive
+                          ? "h-9! gap-1.5! px-2.5! text-sm! [&>span:last-child]:pl-2!"
+                          : "pl-2 pr-7",
+                      )}
                     >
                       <TierIcon className="size-4 shrink-0" />
                       <span className="truncate">{entry.label}</span>
@@ -446,7 +468,13 @@ function V4ComposerModeSwitchImpl({
                   className="my-1 w-px self-stretch bg-border"
                   aria-hidden="true"
                 />
-                <div className="flex w-48 shrink-0 flex-col">
+                <div
+                  className={
+                    liquidGlassActive
+                      ? "flex w-56 shrink-0 flex-col"
+                      : "flex w-48 shrink-0 flex-col"
+                  }
+                >
                   <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                     智能体
                   </div>
@@ -467,7 +495,15 @@ function V4ComposerModeSwitchImpl({
                             key={ref}
                             value={ref}
                             disabled={disabled || agentSaving}
-                            className="min-h-9 pl-2 pr-7"
+                            closeOnClick={
+                              !(hasMessages && ref !== effectiveAgentRef)
+                            }
+                            className={cn(
+                              "min-h-9",
+                              liquidGlassActive
+                                ? "h-9! gap-1.5! px-2.5! text-sm! [&>span:last-child]:pl-2!"
+                                : "pl-2 pr-7",
+                            )}
                             onSelect={(event) => {
                               if (hasMessages && ref !== effectiveAgentRef) {
                                 event.preventDefault();
@@ -523,5 +559,6 @@ function V4ComposerModeSwitchImpl({
       </DropdownMenu>
     </div>
   );
+  return target ? createPortal(menu, target) : menu;
 }
 export const V4ComposerModeSwitch = memo(V4ComposerModeSwitchImpl);

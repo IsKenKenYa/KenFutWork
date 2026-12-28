@@ -204,9 +204,8 @@ export function createMcpPlugin(): PluginDefinition {
             (await ctx.get("localInstance").getContext()).dataDir,
             raw,
           ),
-        // 运行态在持久缓存缺失或过期时后台自动预热，避免首次点开市场再从零抓取；
-        // 单测环境不自动发起外网请求。
-        prewarm: !process.env.VITEST && process.env.NODE_ENV !== "test",
+        // 市场快照改为首次访问按需加载并复用磁盘持久化缓存，避免每次启动发起数百次 GitHub 外网请求。
+        prewarm: false,
         logger: console,
       });
       ctx.effect(() => () => marketplace?.shutdown());

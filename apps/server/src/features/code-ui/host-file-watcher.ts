@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { type FSWatcher, watch } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import {
+  type CodeExecutionScope,
   type CodeUiViewerScope,
   codeUiViewerScopeSchema,
 } from "@kenfutwork/shared";
 import type { FileWatchEvent } from "@zcode/shared";
 import { z } from "zod";
+import { accessAt } from "../execution/scope-service.js";
 import type { LocalActor } from "../local-instance/types.js";
 import type {
   CodeUiHostConnection,
@@ -37,6 +39,10 @@ export interface CodeUiFileWatchers {
     connection: CodeUiHostConnection,
   ): Promise<{ result: unknown } | null>;
   closeConnection(instanceId: string, connectionId: string): Promise<void>;
+  retainTask(
+    previous: CodeExecutionScope,
+    next: CodeExecutionScope,
+  ): Promise<void>;
   closeTask(instanceId: string, taskId: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -125,13 +131,16 @@ export function createCodeUiFileWatchers(deps: {
     match: (
       connection: CodeUiHostConnection,
       viewer: CodeUiViewerScope,
+      target?: CodeUiWatchTarget,
     ) => boolean,
   ) => {
     for (const item of pending)
       if (match(item.connection, item.viewer)) item.cancelled = true;
     await Promise.all(
       [...entries.values()]
-        .filter((entry) => match(entry.connection, entry.target.viewerScope))
+        .filter((entry) =>
+          match(entry.connection, entry.target.viewerScope, entry.target),
+        )
         .map(stop),
     );
   };
@@ -229,6 +238,26 @@ export function createCodeUiFileWatchers(deps: {
           owner.instanceId === instanceId &&
           owner.connectionId === connectionId,
       ),
+    async retainTask(previous, next) {
+      for (const { target } of entries.values()) {
+        if (
+          target.instanceId === previous.instanceId &&
+          target.viewerScope.kind === "task" &&
+          target.viewerScope.taskId === previous.taskId &&
+          target.generation === previous.generation &&
+          accessAt(next, target.path)
+        )
+          target.generation = next.generation;
+      }
+      if (next.sandboxMode === "danger-full-access") return;
+      await closeMatching(
+        (owner, viewer, target) =>
+          owner.instanceId === previous.instanceId &&
+          viewer.kind === "task" &&
+          viewer.taskId === previous.taskId &&
+          target?.generation !== next.generation,
+      );
+    },
     closeTask: (instanceId, taskId) =>
       closeMatching(
         (owner, viewer) =>

@@ -174,6 +174,24 @@ async function startComfyStub() {
 }
 
 describe("ComfyUI 线协议适配器", () => {
+  it("ComfyUI 已断开时，取消请求不能报告已发送", async () => {
+    const server = createServer();
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const address = server.address();
+    await server[Symbol.asyncDispose]();
+    if (!address || typeof address === "string")
+      throw new Error("缺少测试端口");
+    const provider = createInstanceImageProvider({
+      credentials: { apiKey: "", baseUrl: `http://127.0.0.1:${address.port}` },
+      models: [],
+    });
+    await expect(provider.cancelAsync?.("offline")).rejects.toMatchObject({
+      cause: { code: "ECONNREFUSED" },
+    });
+  });
+
   it("支持图片生成：上传参考图、自定义工作流占位符注入、异步轮询与产物下载", async () => {
     const stub = await startComfyStub();
     const provider = createInstanceImageProvider({

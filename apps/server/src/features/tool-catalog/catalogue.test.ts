@@ -68,7 +68,7 @@ it.each(["code", "design"] as const)(
   },
 );
 
-it("下一模型请求重新核验真实scope代际，收紧权限撤销旧激活和写入schema", async () => {
+it("本轮开启完全访问保留已发现工具，收紧权限撤销旧激活和写入能力", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "kfw-tool-catalog-"));
   try {
     const root = await realpath(temporary);
@@ -131,7 +131,24 @@ it("下一模型请求重新核验真实scope代际，收紧权限撤销旧激�
           backendFactory: () => handle.backend,
           scopeHandle: handle,
         },
-        execution: { scopeHandle: handle },
+        execution: {
+          scopeHandle: handle,
+          codeApproval: {
+            ceiling: "build",
+            resolve: async () => {
+              const mode =
+                stored.scope.sandboxMode === "danger-full-access"
+                  ? "yolo"
+                  : "build";
+              return {
+                mode,
+                activeCeiling: mode,
+                scopeGeneration: stored.scope.generation,
+                branchGeneration: stored.branchGeneration,
+              };
+            },
+          },
+        },
       },
       activation,
       async () => 5,
@@ -156,8 +173,14 @@ it("下一模型请求重新核验真实scope代际，收紧权限撤销旧激�
       "ToolSearch",
     ]);
     stored.scope.generation = 2;
+    stored.scope.sandboxMode = "danger-full-access";
+    expect(await modelToolNames()).toContain("mcp__docs__lookup");
+    stored.scope.generation = 3;
     stored.scope.sandboxMode = "read-only";
     expect(await modelToolNames()).toEqual(["Read", "ToolSearch"]);
+    stored.scope.generation = 4;
+    stored.scope.sandboxMode = "danger-full-access";
+    expect(await modelToolNames()).toEqual(["Read", "Write", "ToolSearch"]);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

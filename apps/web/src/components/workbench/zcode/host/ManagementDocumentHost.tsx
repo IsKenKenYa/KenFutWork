@@ -41,8 +41,12 @@ export interface ManagementDocumentHostProps {
    */
   sharedClient?: CodeHttpChannelClient | null;
   /**
-   * 主工作台完成首帧提交后允许在浏览器空闲片静默预热设置页，
-   * 既不拖慢冷启动，又让首次点开设置页零等待。
+   * 仅在主工作台空闲后静默预取管理页 JS 模块，不提前挂载第二套 React/Store 树，
+   * 兼顾冷启动零主线程尖峰与首次点击秒开。
+   */
+  prefetchModuleOnIdle?: boolean;
+  /**
+   * 主工作台完成首帧提交后允许在浏览器空闲片静默预热挂载设置页（显式 opt-in）。
    */
   idlePrewarm?: boolean;
 }
@@ -67,6 +71,7 @@ export function ManagementDocumentHost({
   onClose,
   onCreateTask,
   sharedClient,
+  prefetchModuleOnIdle = false,
   idlePrewarm = false,
 }: ManagementDocumentHostProps) {
   // 冷启动阶段不抢占主线程与连接；等主工作台空闲后再静默预热，或用户主动点开时立即激活。
@@ -91,25 +96,30 @@ export function ManagementDocumentHost({
   }, [visible]);
 
   useEffect(() => {
-    if (activated || !idlePrewarm) return;
+    if (activated || (!idlePrewarm && !prefetchModuleOnIdle)) return;
     let cancelled = false;
     let timerId: ReturnType<typeof setTimeout> | null = null;
     let idleId: number | null = null;
     const prewarmInBackground = () => {
       if (cancelled) return;
       void loadManagementDocument();
-      setActivated(true);
-    };
-    timerId = setTimeout(() => {
-      if (cancelled) return;
-      if (typeof window !== "undefined" && "requestIdleCallback" in window) {
-        idleId = window.requestIdleCallback(prewarmInBackground, {
-          timeout: 1_500,
-        });
-      } else {
-        prewarmInBackground();
+      if (idlePrewarm) {
+        setActivated(true);
       }
-    }, 400);
+    };
+    timerId = setTimeout(
+      () => {
+        if (cancelled) return;
+        if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+          idleId = window.requestIdleCallback(prewarmInBackground, {
+            timeout: idlePrewarm ? 1_500 : 2_500,
+          });
+        } else {
+          prewarmInBackground();
+        }
+      },
+      idlePrewarm ? 400 : 1_500,
+    );
     return () => {
       cancelled = true;
       if (timerId !== null) clearTimeout(timerId);
@@ -121,7 +131,7 @@ export function ManagementDocumentHost({
         window.cancelIdleCallback(idleId);
       }
     };
-  }, [activated, idlePrewarm]);
+  }, [activated, idlePrewarm, prefetchModuleOnIdle]);
 
   const usesSharedClient = sharedClient !== undefined;
   useEffect(() => {

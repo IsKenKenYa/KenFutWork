@@ -32,6 +32,8 @@ export const healthResponseSchema = z.object({
   ok: z.literal(true),
   service: z.literal("kenfutwork-server"),
   version: z.string().min(1),
+  /** 当前服务端是否直接托管静态 Web 界面（KENFUTWORK_WEB_DIST 已启用）。 */
+  servesUi: z.boolean().optional(),
 });
 
 export const runCancelResponseSchema = z.object({
@@ -987,6 +989,23 @@ export type ApplicationErrorResponse = z.infer<
 export const instanceSettingsResponseSchema = z.object({
   settings: instanceSettingsSchema,
 });
+
+export const WALLPAPER_DATA_URL_MAX_LENGTH = 12 * 1024 * 1024;
+export const appearanceWallpaperUploadRequestSchema = z.object({
+  dataUrl: z.string().trim().min(32).max(WALLPAPER_DATA_URL_MAX_LENGTH),
+});
+export type AppearanceWallpaperUploadRequest = z.infer<
+  typeof appearanceWallpaperUploadRequestSchema
+>;
+
+export const appearanceWallpaperUploadResponseSchema = z.object({
+  url: z.string().min(1),
+  contentType: z.string().min(1),
+  bytes: z.number().int().nonnegative(),
+});
+export type AppearanceWallpaperUploadResponse = z.infer<
+  typeof appearanceWallpaperUploadResponseSchema
+>;
 
 /**
  * 去掉字段上的 `.default(...)`。

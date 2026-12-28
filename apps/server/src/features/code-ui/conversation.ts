@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   AGENT_GOVERNANCE_DEFAULTS,
   zcodeUiProtocol as protocol,
+  type SandboxMode,
   type StreamEvent,
 } from "@kenfutwork/shared";
 import type { z } from "zod";
@@ -24,7 +25,11 @@ import { projectGoalSnapshot } from "./goals.js";
 import { type CodeAdmittedInput, codeGuideMessageId } from "./input-intents.js";
 import type { OwnedHistoryOutput } from "./output-history-types.js";
 import type { CodeApprovedPlan } from "./planning-types.js";
-import { codeInputRouting, resolveHeldQueue } from "./queue-control.js";
+import {
+  codeInputRouting,
+  pauseInterruptedQueue,
+  resolveHeldQueue,
+} from "./queue-control.js";
 import { codeUiRunHasStopIntent } from "./run-outcome.js";
 import {
   previewToolOutput,
@@ -102,18 +107,26 @@ export interface CodeUiConversationState {
   goalRecord?: GoalRecord | null;
   goalModel?: {
     goalId: string;
+    harnessId: string;
     selection: NonNullable<Config["modelSelection"]>;
     invocation: ModelInvocationSnapshot;
     workContext?: protocol.ConversationWorkContext;
   } | null;
   version: 1;
   runId: string;
+  /** 立即发送只允许停止用户看到的这一轮。 */
+  foregroundStartedRevision?: number;
   snapshots: Snapshot[];
   dispatches: Array<[string, string]>;
   closedRuns: string[];
   detachedChildSessionIds?: string[];
   inputs?: CodeAdmittedInput[];
   inputOwner?: { hostId: string; runtimeId: string };
+  scopeUpdate?: {
+    hostId: string;
+    generation: number;
+    sandboxMode: SandboxMode | null;
+  };
   runUsage?: Array<[string, RunUsageTotals]>;
   /** Private provenance for windows derived by this consumer, never runtime facts. */
   contextWindowProjections?: Array<[string, string]>;
@@ -396,6 +409,8 @@ export function createCodeUiConversation(input: {
   workspacePath: string;
   config: z.input<typeof protocol.sessionConfigStateSchema>;
   taskControl?: protocol.ConversationTaskControl;
+  agentRef?: string | null | undefined;
+  groupMembers?: protocol.GroupMember[] | undefined;
   goals?: GoalService;
   clock?: () => number;
   state?: CodeUiConversationState;
@@ -448,6 +463,7 @@ export function createCodeUiConversation(input: {
     storedGoalModel
       ? {
           goalId: storedGoalModel.goalId,
+          harnessId: storedGoalModel.harnessId,
           selection: structuredClone(storedGoalModel.selection),
           invocation: structuredClone(storedGoalModel.invocation),
           ...(storedGoalModel.workContext
@@ -476,6 +492,7 @@ export function createCodeUiConversation(input: {
     snapshots.get(input.sessionId) ?? emptySnapshot(input.sessionId, config);
   snapshots.set(root.sessionId, root);
   let runId = input.state?.runId ?? "";
+  let foregroundStartedRevision = input.state?.foregroundStartedRevision;
   const goals = input.goals ?? createGoalService();
   projectGoalSnapshot(root, goalRecord);
 
@@ -505,7 +522,19 @@ export function createCodeUiConversation(input: {
     createdAt: at,
     createdAtSeq: snapshot.seq,
   });
+  const resumeEmptyQueue = () => {
+    // 上一轮中断只暂停当时留下的消息。
+    if (
+      root.queue.items.length === 0 &&
+      (root.queue.pauseReason === "stopped" ||
+        root.queue.pauseReason === "error")
+    ) {
+      root.queue.autoDrain = true;
+      delete root.queue.pauseReason;
+    }
+  };
   const beginExecution = (turn: ExecutionStart) => {
+    resumeEmptyQueue();
     const projectedRun = contextWindowProjections.get(root.sessionId);
     if (projectedRun && projectedRun !== turn.runId) {
       root.usage.contextWindow = null;
@@ -540,6 +569,7 @@ export function createCodeUiConversation(input: {
     const at = clock();
     root.seq += 1;
     root.revision += 1;
+    foregroundStartedRevision = root.revision;
     root.control = {
       ...root.control,
       phase: "running",
@@ -600,6 +630,9 @@ export function createCodeUiConversation(input: {
         goalModel,
         version: 1,
         runId,
+        ...(foregroundStartedRevision !== undefined
+          ? { foregroundStartedRevision }
+          : {}),
         initialWorkContext,
         runWorkContexts: [...runWorkContexts],
         runContributions: [...runContributions],
@@ -627,6 +660,9 @@ export function createCodeUiConversation(input: {
         planningEpoch,
         ...(approvedPlan ? { approvedPlan } : {}),
         ...(inputOwner ? { inputOwner } : {}),
+        ...(input.state?.scopeUpdate
+          ? { scopeUpdate: input.state.scopeUpdate }
+          : {}),
       });
     },
     setInputOwner(owner: { hostId: string; runtimeId: string }) {
@@ -646,11 +682,14 @@ export function createCodeUiConversation(input: {
         !stopRequestedRuns.includes(record.previousRunId)
       )
         stopRequestedRuns.push(record.previousRunId);
-      inputs.push(structuredClone(record));
+      const admitted = structuredClone(record);
+      inputs.push(admitted);
       if (record.status === "queued") {
+        if (root.control.phase !== "running") resumeEmptyQueue();
         root.queue.items.push(protocol.queueItemSchema.parse(record.intent));
         root.seq += 1;
         root.revision += 1;
+        admitted.queueItemRevision = root.revision;
       } else if (record.status === "reserved") {
         root.pendingCommands.push({
           commandId: record.intent.sourceCommandId,
@@ -998,8 +1037,6 @@ export function createCodeUiConversation(input: {
         record.intent.dispatch = { state: "drained" };
         root.config = protocol.sessionConfigStateSchema.parse({
           ...root.config,
-          mode: record.intent.mode,
-          planEnabled: record.intent.planEnabled,
           ...(record.intent.modelSelection
             ? {
                 modelSelection: record.intent.modelSelection,
@@ -1046,7 +1083,9 @@ export function createCodeUiConversation(input: {
       const execution = {
         runId: record.runId,
         commandId: record.intent.sourceCommandId,
-        modelSelection: record.intent.modelSelection!,
+        ...(record.intent.modelSelection
+          ? { modelSelection: record.intent.modelSelection }
+          : {}),
         executionMode: record.executionMode,
         mode: record.intent.mode,
         planEnabled: record.intent.planEnabled,
@@ -1460,11 +1499,11 @@ export function createCodeUiConversation(input: {
           active.status = "settled";
           active.intent.dispatch = { state: "drained" };
         }
-        if (event.type !== "run.completed") {
-          root.queue.autoDrain = false;
-          root.queue.pauseReason =
-            event.type === "run.canceled" ? "stopped" : "error";
-        }
+        if (event.type !== "run.completed")
+          pauseInterruptedQueue(
+            root.queue,
+            event.type === "run.canceled" ? "stopped" : "error",
+          );
       }
       const at = Date.parse(event.timestamp);
       if (event.type === "run.canceled" || event.type === "run.failed") {
@@ -1753,9 +1792,20 @@ export function createCodeUiConversation(input: {
       }
     },
     getSnapshot(sessionId = input.sessionId): Snapshot {
+      const snapshot = requireSnapshot(sessionId);
       return protocol.conversationSnapshotSchema.parse(
         structuredClone({
-          ...requireSnapshot(sessionId),
+          ...snapshot,
+          meta:
+            sessionId === input.sessionId
+              ? {
+                  ...snapshot.meta,
+                  ...(input.agentRef ? { agentRef: input.agentRef } : {}),
+                  ...(input.groupMembers
+                    ? { groupMembers: input.groupMembers }
+                    : {}),
+                }
+              : snapshot.meta,
           ...(input.taskControl ? { taskControl: input.taskControl } : {}),
         }),
       );

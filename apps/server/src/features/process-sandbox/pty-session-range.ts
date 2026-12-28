@@ -3,7 +3,7 @@ import { constants } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { executionEnvironment } from "./environment.js";
-import type { ProcessLimits } from "./types.js";
+import type { NativeProcessLimits, ProcessLimits } from "./types.js";
 import { ProcessSandboxError } from "./types.js";
 
 export interface PosixSessionIdentity {
@@ -35,12 +35,12 @@ export class PtySessionRange {
   static async open(
     binary: string,
     leader: number,
-    limits: ProcessLimits,
+    limits: NativeProcessLimits,
   ): Promise<PtySessionRange> {
     const identity = await PtySessionRange.call(
       binary,
       ["open", String(leader), "0", "0"],
-      limits,
+      limits.probeTimeoutMs,
     );
     if (identity.sessionId !== leader)
       throw new ProcessSandboxError(
@@ -54,7 +54,7 @@ export class PtySessionRange {
   static async adopt(
     binary: string,
     identity: PosixSessionIdentity,
-    limits: ProcessLimits,
+    limits: NativeProcessLimits,
   ): Promise<PtySessionRange> {
     if (
       !Number.isSafeInteger(identity.sessionId) ||
@@ -77,7 +77,7 @@ export class PtySessionRange {
         String(identity.startSec),
         String(identity.startUsec),
       ],
-      limits,
+      limits.probeTimeoutMs,
     );
     const leader = snapshot.members.find(
       (member) => member.pid === identity.sessionId,
@@ -101,12 +101,12 @@ export class PtySessionRange {
   private static async call(
     binary: string,
     args: string[],
-    limits: ProcessLimits,
+    timeout: number,
   ): Promise<SessionSnapshot> {
     try {
       const result = await execute(binary, args, {
         env: executionEnvironment(process.env),
-        timeout: limits.killGraceMs,
+        timeout,
         // 私有身份协议使用 execFile 的默认有界缓冲，不受模型输出预览长度截断。
       });
       const snapshot = JSON.parse(result.stdout) as SessionSnapshot;
@@ -134,7 +134,7 @@ export class PtySessionRange {
       String(identity.startUsec),
     ];
     if (signal) args.push(String(constants.signals[signal]));
-    return PtySessionRange.call(this.binary, args, this.limits);
+    return PtySessionRange.call(this.binary, args, this.limits.killGraceMs);
   }
 
   stop(): Promise<void> {

@@ -90,6 +90,7 @@ import type {
   PromptCompositionContext,
   SystemPromptRegistry,
   ToolContributionSnapshot,
+  ToolDefinition,
   ToolExecutionContext,
   ToolRegistry,
 } from "../kernel/types.js";
@@ -141,6 +142,7 @@ import {
   type AgentRuntimeProvider,
   consumeAgentProviderStream,
   openAgentProviderSession,
+  resolveHarnessId,
 } from "./provider-contract.js";
 import { createAgentProviderTools } from "./provider-tools.js";
 import type {
@@ -449,6 +451,7 @@ type RuntimeRunRecord = RunCreateRequest & {
   workContext?: protocol.ConversationWorkContext | undefined;
   frozenContributions?: ToolContributionSnapshot;
   acceptedCancellation?: Promise<void>;
+  permissionChanges?: Set<Promise<unknown>>;
   branchGeneration?: number | undefined;
   turnBoundaryWrites?: Partial<
     Record<
@@ -510,8 +513,12 @@ type CreateAgentRuntimeOptions = {
   resolveCodeApprovalMode?: (
     scope: ExecutionScopeHandle,
     actor: LocalActor,
+    runId: string,
   ) => Promise<{
     mode: import("../features/permissions/approval-types.js").CodeApprovalMode;
+    activeCeiling?:
+      | import("../features/permissions/approval-types.js").CodeApprovalMode
+      | undefined;
     baseMode?: import("../features/permissions/approval-types.js").CodeApprovalMode;
     planEnabled?: boolean | undefined;
     planningEpoch?: number | undefined;
@@ -734,6 +741,12 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
   const runs = new Map<string, RuntimeRunRecord>();
   const runIdFactory = options.runIdFactory ?? (() => randomUUID());
 
+  // 菜单接收命令结果。审批答复和新调用等同一轮的更新结束，再读取已生效的权限。
+  async function waitForPermissionChange(runId: string) {
+    const pending = runs.get(runId)?.permissionChanges;
+    if (pending?.size) await Promise.allSettled(pending);
+  }
+
   const persistBoundary = async (
     run: RuntimeRunRecord,
     phase: AgentTurnBoundaryPhase,
@@ -830,6 +843,9 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
     options.agentPersistenceService ?? createAgentPersistenceService({});
 
   const service = {
+    ...(options.defaultHarnessId
+      ? { defaultHarnessId: options.defaultHarnessId }
+      : {}),
     async getContextBranchPreparation(
       targetThreadId: string,
       instanceId?: string,
@@ -1045,6 +1061,21 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
 
     hasRun(runId: string) {
       return runs.has(runId);
+    },
+    waitForPermissionChange,
+    async applyPermissionChange<T>(
+      runId: string | null,
+      change: Promise<T>,
+    ): Promise<T> {
+      const run = runId && runs.get(runId);
+      if (!run) return change;
+      run.permissionChanges ??= new Set();
+      run.permissionChanges.add(change);
+      try {
+        return await change;
+      } finally {
+        run.permissionChanges.delete(change);
+      }
     },
     getRunIdentity(runId: string) {
       const run = runs.get(runId);
@@ -1715,29 +1746,35 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         let requestedHarnessId: string | undefined;
         let pluggedProvider: AgentRuntimeProvider | undefined;
         try {
+          let deferredModelError: unknown;
           let resolvedModel = options.model;
           if (
             run.modelOverride &&
             options.modelProviders &&
             parseInstanceSpecifier(run.modelOverride)
           ) {
-            const execution = await resolveInstanceModelExecution({
-              actor: run.actor,
-              specifier: run.modelOverride,
-              invocation: run.modelInvocation,
-              providers: options.modelProviders,
-              catalog: options.modelCatalog,
-              headers: { sessionId: run.sessionId, threadId: run.threadId },
-            });
-            resolvedModel = execution.model;
-            run.usageMeta = {
-              provider: execution.owner.provider,
-              model: execution.owner.model,
-              ...(execution.owner.providerInstanceId
-                ? { providerInstanceId: execution.owner.providerInstanceId }
-                : {}),
-            };
-            modelCapabilities = execution.capabilities;
+            try {
+              const execution = await resolveInstanceModelExecution({
+                actor: run.actor,
+                specifier: run.modelOverride,
+                invocation: run.modelInvocation,
+                providers: options.modelProviders,
+                catalog: options.modelCatalog,
+                headers: { sessionId: run.sessionId, threadId: run.threadId },
+              });
+              resolvedModel = execution.model;
+              run.usageMeta = {
+                provider: execution.owner.provider,
+                model: execution.owner.model,
+                ...(execution.owner.providerInstanceId
+                  ? { providerInstanceId: execution.owner.providerInstanceId }
+                  : {}),
+              };
+              modelCapabilities = execution.capabilities;
+            } catch (modelError) {
+              // 待确认最终 Harness 驱动后再决定是否抛出：外部 CLI 原生登录不依赖宿主 BYOK 凭据。
+              deferredModelError = modelError;
+            }
           } else if (resolvedModel) {
             run.usageMeta = {
               provider: resolvedModel.protocol,
@@ -2019,12 +2056,11 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             };
           }
 
-          requestedHarnessId =
-            run.harnessId?.trim() ||
-            run.agentRef?.trim() ||
-            options.defaultHarnessId?.trim() ||
-            settingsForRun?.defaultHarnessId?.trim() ||
-            undefined;
+          requestedHarnessId = resolveHarnessId(
+            run.harnessId?.trim() || run.agentRef,
+            options.defaultHarnessId,
+            settingsForRun?.defaultHarnessId?.trim() || undefined,
+          );
           pluggedProvider = options.runtimeProvider
             ? undefined
             : options.resolveHarnessProvider?.(requestedHarnessId);
@@ -2035,8 +2071,15 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             !pluggedProvider
           )
             throw new ClientFacingRunError(
-              `未找到已注册的 Harness 驱动：${requestedHarnessId}。`,
+              "当前智能体不可用，请检查本机智能体插件或改选其他智能体。",
             );
+          if (
+            deferredModelError !== undefined &&
+            !options.runtimeProvider &&
+            !pluggedProvider
+          ) {
+            throw deferredModelError;
+          }
 
           // 统一后台任务注册表（DEC-15）：每 run 一个（状态随 run 生命周期，
           // 纯内存——run 结束即无意义）；并发上限来自治理设置
@@ -2048,12 +2091,16 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               run.scopeHandle,
               runId,
             );
+            const offloadHandle = run.scopeHandle;
             taskWorkContext = {
               ...taskWorkContext,
+              // 前台工具和下一次模型请求读取同一份已核验的任务权限。
+              get scope() {
+                return offloadHandle.describe();
+              },
               signal: run.controller.signal,
             };
             run.branchGeneration = taskWorkContext.branchGeneration;
-            const offloadHandle = run.scopeHandle;
             const offloadScope = offloadHandle.describe();
             // 只读 Task 保留原工具输出。允许写入时，写盘仍须复查执行作用域。
             if (offloadScope.sandboxMode !== "read-only") {
@@ -2269,7 +2316,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             const handle = run.scopeHandle;
             const resolver = options.resolveCodeApprovalMode;
             if (!resolver) throw new Error("Code Task 权限模式解析器未装配。");
-            const resolve = () => resolver(handle, run.actor);
+            const resolve = async () => {
+              await waitForPermissionChange(runId);
+              return resolver(handle, run.actor, runId);
+            };
             const current = await resolve();
             codeApproval = {
               ceiling: run.approvalCeiling ?? current.baseMode ?? current.mode,
@@ -2486,7 +2536,14 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               ? { omitInstanceInstructions: true }
               : {}),
           };
+          const activeHarnessProvider =
+            options.runtimeProvider ?? pluggedProvider;
+          const externalNativeTools =
+            activeHarnessProvider?.capabilities?.nativeTools === true;
           const initialPolicy = await codeApproval?.resolve();
+          if (externalNativeTools) {
+            promptCompositionContext.externalNativeTools = true;
+          }
           if (run.scopeHandle) {
             promptCompositionContext.scopeHandle = run.scopeHandle;
             promptCompositionContext.executionScope =
@@ -2516,11 +2573,8 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 run.controller.signal.throwIfAborted();
                 const policy = await codeApproval?.resolve();
                 if (run.scopeHandle) {
+                  await run.scopeHandle.resolvePath(".", "read");
                   const scope = run.scopeHandle.describe();
-                  await run.scopeHandle.resolvePath(
-                    scope.rootDirectory,
-                    "read",
-                  );
                   if (
                     policy?.scopeGeneration !== scope.generation ||
                     policy.branchGeneration !==
@@ -2683,6 +2737,34 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               }
             : undefined;
           const harnessThreadId = run.threadId;
+          const scopeSnapshot = run.scopeHandle?.describe();
+          const workingDirectory =
+            scopeSnapshot?.rootDirectory ?? backendResult.sandboxDir;
+          const additionalDirectories =
+            scopeSnapshot?.additionalDirectories.map((entry) => ({
+              path: entry.path,
+              access: entry.access,
+            }));
+          const effectivePlanEnabled =
+            initialPolicy?.planEnabled === true ||
+            initialPolicy?.mode === "plan" ||
+            run.executionMode === "plan";
+          // 原生工具由外部驱动执行。显式指定或禁用的工具仍由宿主核对。
+          const usesNativeTool = (tool: ToolDefinition) =>
+            externalNativeTools &&
+            tool.layer === "primitive" &&
+            !run.toolAllowlist &&
+            !run.toolDenylist?.includes(tool.name);
+          const hostRegisteredToolNames = kernelToolRegistry
+            ? new Set(
+                [
+                  ...kernelToolRegistry.list(),
+                  ...kernelToolRegistry.resolveRunTools(toolResolutionContext),
+                ]
+                  .filter((tool) => !usesNativeTool(tool))
+                  .map((tool) => tool.name),
+              )
+            : undefined;
           providerContext = {
             systemPrompt,
             instanceId: run.actor.instanceId,
@@ -2693,6 +2775,17 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             conversationId: run.conversationId,
             ...(requestedHarnessId ? { harnessId: requestedHarnessId } : {}),
             ...(run.sender ? { sender: run.sender } : {}),
+            ...(workingDirectory ? { workingDirectory } : {}),
+            ...(additionalDirectories?.length ? { additionalDirectories } : {}),
+            ...(scopeSnapshot?.sandboxMode
+              ? { sandboxMode: scopeSnapshot.sandboxMode }
+              : {}),
+            ...(initialPolicy?.mode
+              ? { approvalMode: initialPolicy.mode }
+              : {}),
+            planEnabled: effectivePlanEnabled,
+            ...(externalNativeTools ? { externalNativeTools: true } : {}),
+            ...(hostRegisteredToolNames ? { hostRegisteredToolNames } : {}),
             ...(modelRoute ? { modelRoute } : {}),
             limits: {
               maxTurns: governanceMaxTurns,
@@ -2760,7 +2853,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                   kernelToolRegistry,
                   toolResolutionContext,
                   runToolContext,
-                  (name) => toolAllowedForRun(run, name),
+                  (name, definition) =>
+                    toolAllowedForRun(run, name) &&
+                    !!definition &&
+                    !usesNativeTool(definition),
                   (name, args, toolCallId) => {
                     const verdict = toolGate?.(name, undefined, args);
                     if (verdict && !verdict.allowed) {
@@ -3154,7 +3250,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             const content = await codeInputContent(
               run.codeInputs,
               codeInputLimits,
-              modelCapabilities,
+              agent.attachmentCapabilities ?? modelCapabilities,
               run.controller.signal,
             );
             userMessage = {
@@ -3553,6 +3649,9 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
       }
       completions.get(runId)?.finish();
     }
+    // 结束事件已经发布。调用方接续队列前，等本轮已发起的权限选择写入排队消息。
+    if (terminal?.type === "run.completed")
+      await waitForPermissionChange(runId);
   };
   return service;
 }

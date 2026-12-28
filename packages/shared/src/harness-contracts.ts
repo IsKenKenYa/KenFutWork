@@ -1,4 +1,17 @@
+import {
+  type GroupMember,
+  groupMemberSchema,
+  harnessIconKindSchema,
+} from "@zcode/shared/zcode-protocol-v4";
 import { z } from "zod";
+import type { ProviderChatApi } from "./provider-contracts.js";
+
+export {
+  type GroupMember,
+  groupMemberSchema,
+  type HarnessIconKind,
+  harnessIconKindSchema,
+} from "@zcode/shared/zcode-protocol-v4";
 
 /** 本机多智能体与群聊自带插件包名（用于插件市场与侧边栏门控）。 */
 export const LOCAL_AGENTS_PLUGIN_BUNDLE_NAME = "kenfutwork-local-agents";
@@ -10,35 +23,24 @@ export const LOCAL_AGENTS_PLUGIN_BUNDLE_NAME = "kenfutwork-local-agents";
 export const harnessAuthModeSchema = z.enum(["native", "host-provider"]);
 export type HarnessAuthMode = z.infer<typeof harnessAuthModeSchema>;
 
-/** 统一图标分类：覆盖内置引擎、Pi RPC 及吸收自 OpenMausBot Apache-2.0 的全部本机 CLI 驱动。 */
-export const harnessIconKindSchema = z.enum([
-  "first-party",
-  "claude-code",
-  "codex",
-  "opencode",
-  "deepseek",
-  "command-code",
-  "antigravity",
-  "pi",
-  "grok",
-  "gemini",
-  "qwen",
-  "kimi",
-  "kiro",
-  "qoder",
-  "cline",
-  "copilot",
-  "devin",
-  "droid",
-  "hermes",
-  "minimax-code",
-  "mistral-vibe",
-  "muse-code",
-  "omp",
-  "acp",
-  "generic",
-]);
-export type HarnessIconKind = z.infer<typeof harnessIconKindSchema>;
+/** 仅列出驱动能同时指定供应商地址、凭据和模型的对话接口。 */
+export function localAgentChatApis(
+  driverId: string,
+  hasCustomHeaders = false,
+): readonly ProviderChatApi[] {
+  switch (driverId) {
+    case "deepseek":
+      return ["completions", "responses", "anthropic"];
+    case "opencode":
+      return ["completions", "anthropic"];
+    case "codex":
+      return hasCustomHeaders ? [] : ["responses"];
+    case "claude-code":
+      return hasCustomHeaders ? [] : ["anthropic"];
+    default:
+      return [];
+  }
+}
 
 export const conversationKindSchema = z.enum(["single", "group"]);
 export type ConversationKind = z.infer<typeof conversationKindSchema>;
@@ -52,17 +54,6 @@ export const messageSenderSchema = z
   })
   .strict();
 export type MessageSender = z.infer<typeof messageSenderSchema>;
-
-/** 群聊成员记录：与 `code_ui_sessions.group_members` jsonb 形状一致。 */
-export const groupMemberSchema = z
-  .object({
-    agentRef: z.string().trim().min(1).max(160),
-    displayName: z.string().trim().min(1).max(120),
-    iconKind: harnessIconKindSchema,
-    role: z.enum(["admin", "member"]),
-  })
-  .strict();
-export type GroupMember = z.infer<typeof groupMemberSchema>;
 
 /** 本机 CLI 驱动的认证与模型偏好（写入 `instance_settings.cliDriverPreferences`）。 */
 export const cliDriverPreferenceSchema = z
@@ -151,6 +142,35 @@ export const groupChatSummarySchema = z
   })
   .strict();
 export type GroupChatSummary = z.infer<typeof groupChatSummarySchema>;
+
+/** 从正文中提取当前群聊成员，排除邮箱，优先匹配完整的较长名称。 */
+export function extractMemberMentionsFromText(
+  text: string,
+  members: readonly GroupMember[],
+): string[] {
+  if (!text.includes("@")) return [];
+  const names = members
+    .flatMap(({ agentRef, displayName }) => [
+      { name: agentRef, agentRef },
+      { name: displayName, agentRef },
+    ])
+    .sort((a, b) => b.name.length - a.name.length);
+  const hits = new Set<string>();
+  for (const match of text.matchAll(/(?<![a-zA-Z0-9._%+-])@/gu)) {
+    const start = match.index + 1;
+    const member = names.find(
+      ({ name }) =>
+        text.startsWith(name, start) &&
+        /^(?:$|[\s，。！？、；：,!?;:]|\p{Ps}|\p{Pe}|\.(?!\w))/u.test(
+          text.slice(start + name.length),
+        ),
+    );
+    if (member) hits.add(member.agentRef);
+  }
+  return members
+    .map((member) => member.agentRef)
+    .filter((ref) => hits.has(ref));
+}
 
 export const groupChatUpdateRequestSchema = z
   .object({

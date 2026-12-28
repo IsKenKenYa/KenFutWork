@@ -3,9 +3,11 @@ import { registerHarnessStorageMetricsRoutes } from "../../http/harness-storage-
 import { registerSettingsRoutes } from "../../http/settings.js";
 import type { PluginDefinition } from "../../kernel/types.js";
 import { toInstanceSpecifier } from "../model-providers/model-catalog-service.js";
+import { createAppearanceThemeToolEntries } from "./appearance-tools.js";
 import { createSettingsRepository } from "./repository.js";
 import { createRuntimeSettingsToolEntries } from "./runtime-tools.js";
 import { createSettingsService } from "./settings-service.js";
+import { createWallpaperStorageService } from "./wallpaper-storage.js";
 
 /** 设置服务只依赖实例、模型目录及存储；本机访问门可据此读取治理值。 */
 export function createSettingsPlugin(): PluginDefinition {
@@ -38,19 +40,43 @@ export function createSettingsPlugin(): PluginDefinition {
       );
       const tools = ctx.tryGet("tools");
       if (tools) {
-        for (const entry of createRuntimeSettingsToolEntries({
+        const sharedDeps = {
           settings: {
-            getInstanceSettings: (actor, instanceId) =>
-              ctx.get("settings").getInstanceSettings(actor, instanceId),
-            updateInstanceSettings: (actor, instanceId, patch) =>
+            getInstanceSettings: (
+              actor: Parameters<
+                ReturnType<typeof createSettingsService>["getInstanceSettings"]
+              >[0],
+              instanceId: string,
+            ) => ctx.get("settings").getInstanceSettings(actor, instanceId),
+            updateInstanceSettings: (
+              actor: Parameters<
+                ReturnType<
+                  typeof createSettingsService
+                >["updateInstanceSettings"]
+              >[0],
+              instanceId: string,
+              patch: Parameters<
+                ReturnType<
+                  typeof createSettingsService
+                >["updateInstanceSettings"]
+              >[2],
+            ) =>
               ctx
                 .get("settings")
                 .updateInstanceSettings(actor, instanceId, patch),
           },
           localInstance: {
-            resolve: (actor) => ctx.get("localInstance").resolve(actor),
+            resolve: (
+              actor: Parameters<
+                ReturnType<typeof createSettingsService>["getInstanceSettings"]
+              >[0],
+            ) => ctx.get("localInstance").resolve(actor),
           },
-        })) {
+        };
+        for (const entry of [
+          ...createRuntimeSettingsToolEntries(sharedDeps),
+          ...createAppearanceThemeToolEntries(sharedDeps),
+        ]) {
           tools.registerDynamic(entry);
         }
       }
@@ -81,6 +107,9 @@ export function createSettingsRoutesPlugin(): PluginDefinition {
         localInstance: ctx.get("localInstance"),
         settingsService: ctx.get("settings"),
         modelCatalog: ctx.get("modelCatalog"),
+        wallpaperStorage: createWallpaperStorageService({
+          desktopDataDir: ctx.env.desktopDataDir,
+        }),
       });
     },
   };

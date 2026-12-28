@@ -203,8 +203,10 @@ test("session/new 拒绝未知 Task（应用错误 -32000，不回内部错误�
     harnessed.actor,
     request("session/new", { taskId: randomUUID() }),
   );
-  expect(response?.error).toMatchObject({ code: -32000 });
-  expect(String(response?.error?.message)).toContain("Task");
+  expect(response?.error).toMatchObject({
+    code: -32000,
+    message: "找不到这个任务，请刷新任务列表。",
+  });
 });
 
 test("session/new 参数校验：缺 taskId 回 -32602", async () => {

@@ -752,6 +752,11 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
   return (
     <div
       data-testid="database-workbench"
+      data-workspace-pane-surface={
+        surfaceMode === "side-pane" || surfaceMode === "main-full"
+          ? "true"
+          : undefined
+      }
       data-surface-mode={surfaceMode}
       className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background text-foreground"
     >

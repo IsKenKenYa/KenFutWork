@@ -43,12 +43,12 @@ h1 { font-size: 25px; line-height: 1.5; font-weight: 400; margin: 0 0 16px; }
 .tagline { font-size: 17px; white-space: nowrap; color: var(--muted); margin: 0 0 22px; }
 .hero-actions { display: flex; gap: 10px; }
 .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 20px; min-height: 51px; padding: 0 18px; background: var(--brand); border: 1px solid var(--brand); color: #fff; font-size: 15px; white-space: nowrap; transition: background .2s, transform .2s, box-shadow .2s; }
-.primary-button:hover { background: #214ada; border-color: #214ada; transform: translateY(-2px); box-shadow: 0 5px 18px #2e63fa26; }
+.primary-button:hover { background: var(--kf-brand-hover); border-color: var(--kf-brand-hover); transform: translateY(-2px); box-shadow: 0 5px 18px #2e63fa26; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid #808a9a; background: #ffffffb3; color: #4b5463; }
 .about-button { width: 51px; height: 51px; transition: color .2s, border-color .2s; }
 .about-button:hover { color: var(--brand); border-color: var(--brand); }
-.hero-note { font: 11px/1.6 ui-monospace, "SFMono-Regular", monospace; color: #697385; letter-spacing: .8px; margin: 18px 0 0; }
-.footer { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding: 0 4.4vw 44px; font: 12px/1.5 ui-monospace, "SFMono-Regular", monospace; color: #424b5a; letter-spacing: .3px; }
+.hero-note { font: 11px/1.6 var(--kf-brand-font-mono); color: #697385; letter-spacing: .8px; margin: 18px 0 0; }
+.footer { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding: 0 4.4vw 44px; font: 12px/1.5 var(--kf-brand-font-mono); color: #424b5a; letter-spacing: .3px; }
 .footer p { margin: 0 0 4px; }
 .footer .footer-motto { font-size: 10px; letter-spacing: 1px; }
 .footer > a { display: inline-flex; align-items: center; gap: 12px; font-size: 10px; letter-spacing: 1px; }
@@ -58,10 +58,10 @@ h1 { font-size: 25px; line-height: 1.5; font-weight: 400; margin: 0 0 16px; }
 .skip-link { position: fixed; top: 10px; left: 10px; padding: 12px; background: #fff; z-index: 5; transform: translateY(-200%); }
 .skip-link:focus { transform: translateY(0); }
 
-.dialog { width: min(620px, calc(100% - 32px)); max-height: calc(100svh - 40px); overflow-y: auto; padding: 34px; color: #171b23; border: 1px solid #e4e9f5; border-radius: 8px; box-shadow: 0 30px 100px #13235526; }
+.dialog { width: min(620px, calc(100% - 32px)); max-height: calc(100svh - 40px); overflow-y: auto; padding: 34px; color: var(--kf-brand-ink); border: 1px solid #e4e9f5; border-radius: 8px; box-shadow: 0 30px 100px #13235526; }
 .dialog::backdrop { background: #101d3945; backdrop-filter: blur(8px); }
 .dialog-heading { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
-.eyebrow { font: 10px/1 ui-monospace, monospace; letter-spacing: 2px; color: var(--brand); }
+.eyebrow { font: 10px/1 var(--kf-brand-font-mono); letter-spacing: 2px; color: var(--brand); }
 .dialog h2 { font-size: 25px; font-weight: 500; margin: 11px 0 0; letter-spacing: -.5px; }
 .close-button { width: 32px; height: 32px; border: 0; background: transparent; }
 .close-button:hover { color: var(--brand); }
@@ -83,7 +83,7 @@ h1 { font-size: 25px; line-height: 1.5; font-weight: 400; margin: 0 0 16px; }
 .mode-switch button { background: transparent; border: 0; padding: 8px 23px; color: var(--muted); border-radius: 2px; }
 .mode-switch button[aria-pressed="true"] { background: white; color: var(--brand); box-shadow: 0 1px 4px #1b305a12; }
 .mode-detail { margin: 26px 0; padding: 26px; background: #f7f9ff; color: var(--brand); border: 1px solid #e4eafe; }
-.mode-detail h3 { color: #171b23; font-size: 24px; font-weight: 500; margin: 18px 0 9px; }
+.mode-detail h3 { color: var(--kf-brand-ink); font-size: 24px; font-weight: 500; margin: 18px 0 9px; }
 .mode-detail p { font-size: 14px; margin: 0; color: var(--muted); }
 .product-facts { display: flex; gap: 24px; margin-bottom: 27px; }
 .product-facts span { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }

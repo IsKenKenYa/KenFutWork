@@ -33,7 +33,7 @@ export function Providers({ children }: { children: ReactNode }) {
       // 切档瞬间禁用全局 transition，避免半套浅色/深色 token 交错闪一下。
       disableTransitionOnChange
     >
-      <AppearanceBridge>
+      <AppearanceBridge applyToDocument={normalizedPath !== "/design-system"}>
         {isStandalonePreview ? (
           <ToastProvider>{children}</ToastProvider>
         ) : (

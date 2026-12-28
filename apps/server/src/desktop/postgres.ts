@@ -1,11 +1,60 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  cp,
+  mkdir,
+  readdir,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
+import { promisify } from "node:util";
 
 import { Client } from "pg";
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Postgres 17 启动必需的空目录清单。
+ * Tauri 打包 macOS `.app` 时资源收集器会剥离空目录，首启动复制模板后补齐这些目录可避免
+ * `could not open directory "pg_tblspc"` / `pg_stat_tmp` 导致内嵌库起不来。
+ */
+export const PG_REQUIRED_SUBDIRS = [
+  "pg_notify",
+  "pg_replslot",
+  "pg_stat_tmp",
+  "pg_snapshots",
+  "pg_serial",
+  "pg_twophase",
+  "pg_tblspc",
+  "pg_dynshmem",
+  "pg_commit_ts",
+  "pg_logical/snapshots",
+  "pg_logical/mappings",
+  "pg_wal/archive_status",
+  "pg_wal/summaries",
+] as const;
+
+const TEMPLATE_EXCLUDED_NAMES = new Set([
+  ".template-password",
+  "postmaster.pid",
+  "postmaster.opts",
+]);
+
+/** 补齐 Postgres 17 数据目录必需子目录，并在 POSIX 上收敛到 0700 权限。 */
+export async function ensurePgClusterSubdirs(dataDir: string): Promise<void> {
+  await Promise.all(
+    PG_REQUIRED_SUBDIRS.map((rel) =>
+      mkdir(join(dataDir, rel), { recursive: true, mode: 0o700 }),
+    ),
+  );
+  if (process.platform !== "win32") {
+    await chmod(dataDir, 0o700);
+  }
+}
 
 /**
  * 内嵌 Postgres 生命周期（FORM-2 桌面供给）。
@@ -601,24 +650,46 @@ function quoteLiteral(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
+async function tryApfsCloneTemplate(
+  templateDir: string,
+  dataDir: string,
+): Promise<boolean> {
+  if (process.platform !== "darwin") {
+    return false;
+  }
+  const entries = (await readdir(templateDir)).filter(
+    (name) => !TEMPLATE_EXCLUDED_NAMES.has(name),
+  );
+  if (entries.length === 0) {
+    return true;
+  }
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  try {
+    // macOS APFS 走 copy-on-write 克隆（零字节复制、毫秒级完成）；非 APFS 卷返回错误后自动回退 Node cp。
+    await execFileAsync("/bin/cp", [
+      "-cRp",
+      ...entries.map((name) => join(templateDir, name)),
+      dataDir,
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function defaultCopyTemplate(
   templateDir: string,
   dataDir: string,
 ): Promise<void> {
-  await cp(templateDir, dataDir, {
-    recursive: true,
-    filter: (source) => {
-      const name = basename(source);
-      return (
-        name !== TEMPLATE_PASSWORD_FILE &&
-        name !== POSTMASTER_PID &&
-        name !== "postmaster.opts"
-      );
-    },
-  });
-  // Postgres 只接受 0700 或 0750 的数据目录。initdb 路径会自行设成 0700；模板复制不经过
-  // initdb，而目标目录是 mkdir 默认的 0755（cp 不改已存在目录的权限），这里补上同一权限。
-  await chmod(dataDir, 0o700);
+  const cloned = await tryApfsCloneTemplate(templateDir, dataDir);
+  if (!cloned) {
+    await cp(templateDir, dataDir, {
+      recursive: true,
+      filter: (source) => !TEMPLATE_EXCLUDED_NAMES.has(basename(source)),
+    });
+  }
+  // 补齐打包可能剥离的 13 个 PG 必需空目录，并确保数据目录权限为 0700（否则 Postgres 拒绝启动）。
+  await ensurePgClusterSubdirs(dataDir);
 }
 
 async function defaultRotatePassword(

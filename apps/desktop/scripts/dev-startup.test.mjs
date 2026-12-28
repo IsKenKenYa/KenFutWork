@@ -68,6 +68,17 @@ test("桌面源码启动按依赖图重建宿主与服务端协议，先于界�
     tasks.has("@kenfutwork/shared#build"),
     "启动需同步构建跨端共享协议包 @kenfutwork/shared",
   );
+  for (const dependency of [
+    "@kenfut/canvas",
+    "@kenfut/canvas-previs3d",
+    "@kenfutwork/ui",
+  ]) {
+    assert.ok(
+      tasks.has(`${dependency}#build`),
+      `启动缺少界面依赖 ${dependency}`,
+    );
+  }
+  assert.ok(!tasks.has("@kenfutwork/web#build"), "开发服务按需编译页面");
   for (const dependency of ["@zcode/shared#build", "@zcode/services#build"]) {
     assert.ok(tasks.has(dependency), `缺少协议依赖 ${dependency}`);
     assert.ok(host.dependencies.includes(dependency));

@@ -3,8 +3,12 @@
 import "@kenfut/canvas/styles.css";
 
 import {
+  type CanvasGlassChromeRenderer,
   type CanvasNode,
+  type CanvasSelectProps,
+  type CanvasSelectRenderer,
   type CanvasStoreApi,
+  canvasThemeTokensToCssVars,
   createCanvasStore,
   createNodeRegistry,
   executeCanvasTool,
@@ -29,13 +33,23 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import {
   Badge,
-  Button,
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
+  LiquidGlassSurfaceOverlay,
   SegmentedControl,
   type SegmentedControlOption,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Surface,
+  useLiquidGlassRuntime,
 } from "@/components/ui";
 import { useCanvasGenerationJobs } from "../../hooks/use-canvas-generation-jobs";
 import type { WebSocketHandle } from "../../hooks/use-websocket";
@@ -52,7 +66,10 @@ import {
 import { CanvasListView } from "./canvas-list-view";
 import { CanvasStoryboardStudio } from "./canvas-storyboard-studio";
 import { CanvasStyleLockPanel } from "./canvas-style-lock";
-import { CanvasTimelineEditor } from "./canvas-timeline-editor";
+import {
+  CanvasTimelineEditor,
+  type MediaProcessStatus,
+} from "./canvas-timeline-editor";
 import {
   type KenFutCanvasHostActions,
   PREVIS3D_NODE_TYPE,
@@ -127,6 +144,145 @@ export interface KenFutCanvasHostProps {
   onSelectionChange?: ((elements: CanvasSelectedElement[]) => void) | undefined;
   sessionId?: string | undefined;
   brandKitId?: string | null | undefined;
+  /** 可选顶部工具栏中段插槽：传入时将视图切换与辅助面板组挂载到宿主统一顶栏，消除窄屏重叠。 */
+  toolbarContainer?: HTMLElement | null | undefined;
+  /** 宿主统一顶栏高度（px），用于动态让位节点悬浮条与提示条。 */
+  topClearancePx?: number | undefined;
+}
+
+/**
+ * 画布节点宿主下拉选择器：
+ * - 将弹层宽度收敛在紧凑区间，避免节点随 React Flow 高倍缩放时把 `--radix-select-trigger-width` 撑成数百像素宽条；
+ * - 展开态监听画布视口缩放/平移与捏合滚轮并立即收起，避免缩小时浮层滞留在旧缩放尺寸与旧坐标。
+ */
+function CanvasHostSelect({
+  store,
+  id,
+  ariaLabel,
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  disabled,
+  className,
+}: CanvasSelectProps & { store: CanvasStoreApi }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
+  const [open, setOpen] = useState(false);
+
+  const normalizedOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{
+      value: string;
+      label: string;
+      disabled?: boolean | undefined;
+    }> = [];
+    for (const opt of options) {
+      if (seen.has(opt.value)) continue;
+      seen.add(opt.value);
+      list.push(opt);
+    }
+    if (value !== "" && !seen.has(value)) {
+      list.unshift({ value, label: value });
+    }
+    return list;
+  }, [options, value]);
+
+  useEffect(() => {
+    if (disabled && open) {
+      setOpen(false);
+    }
+  }, [disabled, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const initialViewport = store.getState().document.viewport;
+    const unsubscribe = store.subscribe((state) => {
+      const next = state.document.viewport;
+      if (
+        next.x !== initialViewport.x ||
+        next.y !== initialViewport.y ||
+        next.zoom !== initialViewport.zoom
+      ) {
+        setOpen(false);
+      }
+    });
+    const onWheel = (event: WheelEvent) => {
+      const rawTarget = event.target;
+      const targetEl =
+        rawTarget instanceof Element
+          ? rawTarget
+          : rawTarget instanceof Node
+            ? rawTarget.parentElement
+            : null;
+      if (!event.ctrlKey && targetEl?.closest('[data-slot="select-content"]')) {
+        return;
+      }
+      setOpen(false);
+    };
+    window.addEventListener("wheel", onWheel, { capture: true, passive: true });
+    return () => {
+      unsubscribe();
+      window.removeEventListener("wheel", onWheel, true);
+    };
+  }, [open, store]);
+
+  return (
+    <Select
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (disabled && nextOpen) return;
+        setOpen(nextOpen);
+      }}
+      value={value}
+      onValueChange={onValueChange}
+      items={normalizedOptions}
+      {...(disabled !== undefined ? { disabled } : {})}
+    >
+      <SelectTrigger
+        id={id}
+        variant="ghost"
+        aria-label={ariaLabel}
+        chevronClassName="inline-flex items-center kfc-select__chevron"
+        className={
+          className
+            ? `kfc-select kfc-select--trigger nodrag nopan [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:flex-1 [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:text-left ${className}`
+            : "kfc-select kfc-select--trigger nodrag nopan [&_[data-slot=select-value]]:min-w-0 [&_[data-slot=select-value]]:flex-1 [&_[data-slot=select-value]]:truncate [&_[data-slot=select-value]]:text-left"
+        }
+      >
+        <SelectValue placeholder={placeholder ?? "请选择"} />
+      </SelectTrigger>
+      <SelectContent
+        className={
+          liquidGlassActive
+            ? "z-[120] max-h-[min(16rem,var(--radix-select-content-available-height))] w-max min-w-[clamp(8.5rem,var(--radix-select-trigger-width),13rem)] max-w-[min(16rem,calc(100vw-2rem))] rounded-2xl p-1 text-xs"
+            : "z-[120] max-h-[min(16rem,var(--radix-select-content-available-height))] w-max min-w-[clamp(8.5rem,var(--radix-select-trigger-width),13rem)] max-w-[min(16rem,calc(100vw-2rem))] p-1 text-xs"
+        }
+      >
+        {normalizedOptions.length === 0 ? (
+          <div className="px-2.5 py-2 text-center text-xs text-[var(--kf-fg-muted)]">
+            暂无可选项
+          </div>
+        ) : (
+          normalizedOptions.map((opt) => (
+            <SelectItem
+              key={opt.value}
+              value={opt.value}
+              className={
+                liquidGlassActive
+                  ? "rounded-xl py-1 pr-7 pl-2.5 text-xs"
+                  : "py-1 pr-7 pl-2.5 text-xs"
+              }
+              {...(opt.disabled !== undefined
+                ? { disabled: opt.disabled }
+                : {})}
+            >
+              {opt.label}
+            </SelectItem>
+          ))
+        )}
+      </SelectContent>
+    </Select>
+  );
 }
 
 /**
@@ -152,10 +308,19 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     onSelectionChange,
     sessionId,
     brandKitId,
+    toolbarContainer,
+    topClearancePx,
   } = props;
 
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const containerRef = useRef<HTMLElement>(null);
-  const [canvasTheme, setCanvasTheme, followWorkbench] = useKenFutCanvasTheme();
+  const [
+    canvasTheme,
+    setCanvasTheme,
+    followWorkbench,
+    setFollowWorkbench,
+    hostTheme,
+  ] = useKenFutCanvasTheme();
   const [viewMode, setViewMode] = useState<CanvasViewMode>("canvas");
   const [timelineVisited, setTimelineVisited] = useState(false);
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false);
@@ -182,7 +347,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   >(undefined);
   const previsLoadedRef = useRef(false);
   const previsPromiseRef = useRef<Promise<void> | null>(null);
-  const [mediaProcessAvailable, setMediaProcessAvailable] = useState(false);
+  const [mediaProcessStatus, setMediaProcessStatus] =
+    useState<MediaProcessStatus>("checking");
+  const mediaProcessAvailable = mediaProcessStatus === "available";
 
   const registry = useMemo(
     () => registerBuiltinNodes(createNodeRegistry()),
@@ -236,43 +403,30 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     const hasPrevis = store
       .getState()
       .document.nodes.some((node) => node.type === PREVIS3D_NODE_TYPE);
+    // 仅在文档已有 3D 预演节点时加载 Three.js（新建或远端同步 3D 节点时各自调用 ensurePrevis3D），避免纯 2D 画布预载 600KB+ 3D 运行时。
     if (hasPrevis) {
       void ensurePrevis3D();
-      return;
     }
-    if (typeof window === "undefined") return;
-    const idleApi = window as unknown as {
-      requestIdleCallback?: (cb: () => void) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof idleApi.requestIdleCallback === "function") {
-      const id = idleApi.requestIdleCallback(() => {
-        void ensurePrevis3D();
-      });
-      return () => idleApi.cancelIdleCallback?.(id);
-    }
-    const timer = setTimeout(() => {
-      void ensurePrevis3D();
-    }, 50);
-    return () => clearTimeout(timer);
   }, [ensurePrevis3D, store]);
 
-  useEffect(() => {
-    let active = true;
-    void fetchMediaProcessCapabilities(accessToken)
-      .then((res) => {
-        if (active) setMediaProcessAvailable(res.available);
-      })
-      .catch(() => {
-        if (active) setMediaProcessAvailable(false);
-      });
-    return () => {
-      active = false;
-    };
+  const checkMediaProcess = useCallback(async () => {
+    setMediaProcessStatus("checking");
+    const result = await fetchMediaProcessCapabilities(accessToken).catch(
+      () => null,
+    );
+    if (accessTokenRef.current !== accessToken) return;
+    setMediaProcessStatus(
+      !result ? "failed" : result.available ? "available" : "missing",
+    );
   }, [accessToken]);
+
+  useEffect(() => {
+    void checkMediaProcess();
+  }, [checkMediaProcess]);
 
   const {
     guardError,
+    retrySave,
     getCurrentRevision,
     performSave,
     syncToExpectedRevision,
@@ -561,49 +715,97 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
 
   const shouldMountTimeline = timelineVisited || viewMode === "timeline";
 
-  const hostCanvasLayoutStyle = useMemo(
-    () =>
-      ({
-        "--kfc-floating-bar-top": "56px",
-        "--kfc-notice-top": "104px",
-        "--kfc-inspector-dock-bottom": "64px",
-      }) as CSSProperties,
+  const resolvedCanvasTheme = followWorkbench
+    ? (hostTheme.basePreset ?? canvasTheme)
+    : canvasTheme;
+  const enableCanvasGlass = liquidGlassActive && followWorkbench;
+
+  const staticCanvasChromeOptics = useMemo(
+    () => Object.freeze({ cursorLight: false, mirror: 0 }),
     [],
   );
 
-  return (
-    <section
-      ref={containerRef}
-      aria-label="画布工作区"
-      data-testid="kenfut-canvas-host"
-      data-kfc-theme={canvasTheme}
-      data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
-      style={hostCanvasLayoutStyle}
-      className="relative h-full w-full overflow-hidden bg-background text-foreground"
-      onDragOver={(event) => {
-        if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
-      }}
-      onDrop={(event) => {
-        void handleDrop(event);
-      }}
-    >
-      <Surface
-        variant="glass"
-        padding="none"
-        className="absolute top-2.5 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
+  const renderGlassChrome = useMemo<CanvasGlassChromeRenderer | undefined>(
+    () =>
+      enableCanvasGlass
+        ? (opts) => {
+            const swell = opts?.swell ?? false;
+            return (
+              <LiquidGlassSurfaceOverlay
+                surface={opts?.surface ?? "hybrid"}
+                floating={opts?.floating ?? true}
+                swell={swell}
+                pull={opts?.pull ?? false}
+                {...(!swell ? { optics: staticCanvasChromeOptics } : {})}
+                {...(opts?.flash !== undefined ? { flash: opts.flash } : {})}
+                {...(opts?.restHeight !== undefined
+                  ? { restHeight: opts.restHeight }
+                  : {})}
+              />
+            );
+          }
+        : undefined,
+    [enableCanvasGlass, staticCanvasChromeOptics],
+  );
+
+  // 跟随工作台主题时由 @kenfutwork/ui Select 接管画布节点内选择器（液态玻璃下弹层使用原版 GlassCard，
+  // 触发器保持 ghost 轻量化避免在 React Flow 缩放视口内嵌套 WebGL2 画布）；独立画布预设时回落至画布自带主题浮层。
+  const renderCanvasSelect = useMemo<CanvasSelectRenderer | undefined>(
+    () =>
+      followWorkbench
+        ? (selectProps) => <CanvasHostSelect store={store} {...selectProps} />
+        : undefined,
+    [followWorkbench, store],
+  );
+
+  const floatingBarTopPx = Math.max(56, (topClearancePx ?? 36) + 20);
+  const hostCanvasLayoutStyle = useMemo(
+    () =>
+      ({
+        ...(followWorkbench
+          ? canvasThemeTokensToCssVars(hostTheme.tokens)
+          : {}),
+        "--kfc-floating-bar-top": `${floatingBarTopPx}px`,
+        "--kfc-notice-top": `${floatingBarTopPx + 48}px`,
+        "--kfc-inspector-dock-bottom": "64px",
+      }) as CSSProperties,
+    [floatingBarTopPx, followWorkbench, hostTheme.tokens],
+  );
+
+  const toolbarItems = (
+    <>
+      <SegmentedControl<CanvasViewMode>
+        ariaLabel="工作区视图切换"
+        size="sm"
+        value={viewMode}
+        onValueChange={(mode) => {
+          setViewMode(mode);
+          if (
+            mode === "timeline" &&
+            (mediaProcessStatus === "failed" ||
+              mediaProcessStatus === "missing")
+          ) {
+            void checkMediaProcess();
+          }
+        }}
+        options={VIEW_MODE_OPTIONS}
+        {...(liquidGlassActive
+          ? {}
+          : {
+              className:
+                "h-8 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)] [&_[data-slot=segmented-control-item]]:h-7 [&_[data-slot=segmented-control-item]]:rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]",
+            })}
+      />
+      <ButtonGroup
+        size="sm"
+        aria-label="画布工具面板"
+        className={
+          liquidGlassActive
+            ? "h-9 shrink-0"
+            : "h-8 shrink-0 gap-0.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
+        }
       >
-        <SegmentedControl<CanvasViewMode>
-          ariaLabel="工作区视图切换"
-          value={viewMode}
-          onValueChange={setViewMode}
-          options={VIEW_MODE_OPTIONS}
-          className="border-0 bg-transparent p-0 shadow-none backdrop-blur-none [&_[data-slot=segmented-control-item]]:rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
-        />
-        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border/70" />
-        <Button
-          type="button"
-          size="sm"
-          variant={assetLibraryOpen ? "default" : "ghost"}
+        <ButtonGroupItem
           aria-pressed={assetLibraryOpen}
           data-testid="toggle-asset-library"
           onClick={() =>
@@ -618,8 +820,12 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           }
           className={
             assetLibraryOpen
-              ? "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
-              : "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+              ? liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 rounded-full bg-[var(--kf-primary)] px-2.5 text-xs font-medium text-[var(--kf-primary-fg)]"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              : liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
           }
         >
           <Library className="h-3.5 w-3.5" />
@@ -627,15 +833,17 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           <Badge
             variant={assetLibraryOpen ? "outline" : "secondary"}
             size="sm"
-            className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
+            className={
+              liquidGlassActive
+                ? "rounded-full"
+                : "rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
+            }
           >
             {mediaAssetCount}
           </Badge>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={storyboardOpen ? "default" : "ghost"}
+        </ButtonGroupItem>
+        <ButtonGroupSeparator />
+        <ButtonGroupItem
           aria-pressed={storyboardOpen}
           data-testid="toggle-storyboard-studio"
           onClick={() =>
@@ -650,17 +858,19 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           }
           className={
             storyboardOpen
-              ? "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
-              : "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+              ? liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 rounded-full bg-[var(--kf-primary)] px-2.5 text-xs font-medium text-[var(--kf-primary-fg)]"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              : liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                : "h-7 shrink-0 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
           }
         >
           <Clapperboard className="h-3.5 w-3.5" />
           <span>分镜工坊</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={styleLockOpen ? "default" : "ghost"}
+        </ButtonGroupItem>
+        <ButtonGroupSeparator />
+        <ButtonGroupItem
           aria-pressed={styleLockOpen}
           data-testid="toggle-style-lock"
           onClick={() =>
@@ -675,8 +885,12 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           }
           className={
             styleLockOpen
-              ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
-              : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+              ? liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-full bg-[var(--kf-primary)] px-2.5 text-xs font-medium text-[var(--kf-primary-fg)]"
+                : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              : liquidGlassActive
+                ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
           }
         >
           <Palette className="h-3.5 w-3.5" />
@@ -691,8 +905,41 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
               <span className="sr-only">已锁定</span>
             </>
           )}
-        </Button>
-      </Surface>
+        </ButtonGroupItem>
+      </ButtonGroup>
+    </>
+  );
+
+  return (
+    <section
+      ref={containerRef}
+      aria-label="画布工作区"
+      data-testid="kenfut-canvas-host"
+      data-kf-zone="canvas"
+      data-workspace-canvas-surface="true"
+      data-kfc-theme={resolvedCanvasTheme}
+      data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
+      data-kfc-host-linked={followWorkbench ? "true" : undefined}
+      data-kfc-surface={followWorkbench ? hostTheme.surface : undefined}
+      style={hostCanvasLayoutStyle}
+      className="relative h-full w-full overflow-hidden bg-background text-foreground"
+      onDragOver={(event) => {
+        if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        void handleDrop(event);
+      }}
+    >
+      {toolbarContainer ? (
+        createPortal(toolbarItems, toolbarContainer)
+      ) : (
+        <div
+          data-testid="canvas-view-toolbar"
+          className="absolute top-2.5 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2"
+        >
+          {toolbarItems}
+        </div>
+      )}
 
       <CanvasAssetLibrary
         store={store}
@@ -736,8 +983,15 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           registry={registry}
           adapter={adapter}
           theme={canvasTheme}
+          hostTheme={hostTheme}
+          followHostTheme={followWorkbench}
+          onFollowHostThemeChange={(follow) => {
+            if (follow) setFollowWorkbench(true);
+          }}
           onThemeChange={setCanvasTheme}
           onAddNode={(type, position) => void addCanvasNode(type, position)}
+          {...(renderGlassChrome ? { renderGlassChrome } : {})}
+          {...(renderCanvasSelect ? { renderSelect: renderCanvasSelect } : {})}
           {...(onSendToChat ? { onSendToChat } : {})}
           {...(previsNodeCard ? { nodeTypes: previsNodeCard } : {})}
           onSelectionChange={handleCanvasSelectionChange}
@@ -752,7 +1006,10 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       </div>
 
       {viewMode === "list" && (
-        <div className="absolute inset-0 z-10 overflow-hidden bg-background">
+        <div
+          data-workspace-canvas-surface="true"
+          className="absolute inset-0 z-10 overflow-hidden bg-background"
+        >
           <CanvasListView
             store={store}
             registry={registry}
@@ -768,6 +1025,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         <div
           hidden={viewMode !== "timeline"}
           aria-hidden={viewMode !== "timeline"}
+          data-workspace-canvas-surface="true"
           className={
             viewMode === "timeline"
               ? "absolute inset-0 z-10 overflow-hidden bg-background"
@@ -777,7 +1035,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           <CanvasTimelineEditor
             store={store}
             adapter={adapter}
-            mediaProcessAvailable={mediaProcessAvailable}
+            mediaProcessStatus={mediaProcessStatus}
             onLocateNode={handleLocateNode}
             isActive={viewMode === "timeline"}
           />
@@ -791,7 +1049,18 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           padding="none"
           className="absolute bottom-16 left-1/2 z-30 -translate-x-1/2 rounded-md px-3 py-1.5 text-xs text-destructive"
         >
-          <p role="alert">{guardError}</p>
+          <p role="alert">
+            {guardError}
+            {retrySave && (
+              <button
+                type="button"
+                className="ml-3 font-medium underline underline-offset-2"
+                onClick={retrySave}
+              >
+                重新保存
+              </button>
+            )}
+          </p>
         </Surface>
       )}
     </section>

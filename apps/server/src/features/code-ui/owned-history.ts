@@ -109,6 +109,7 @@ function replayInput(input: CodeAdmittedInput): CodeReplayInput {
     workContext,
   } = input.intent;
   return structuredClone({
+    harnessId: input.harnessId,
     intent: {
       sourceCommandId,
       clientId,

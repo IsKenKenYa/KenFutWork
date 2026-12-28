@@ -8,6 +8,7 @@ export const BUILTIN_STYLE_PACK_IDS = [
   "warm-paper",
   "swiss-grid",
   "frosted-glass",
+  "liquid-glass",
   "zcode-classic",
 ] as const;
 
@@ -50,10 +51,52 @@ export const APPEARANCE_PANEL_CHROME_VARIANTS = [
   "tonal",
   "floating",
 ] as const;
+export const APPEARANCE_THEME_SURFACES = [
+  "solid",
+  "gradient",
+  "frosted",
+  "liquid",
+] as const;
+/** 已知画布专业主题预设 ID，与 @kenfut/canvas 的 KFC_THEMES 一一对应。 */
+export const APPEARANCE_CANVAS_PRESET_IDS = [
+  "graphite",
+  "paper",
+  "blender",
+  "riso",
+  "darkroom",
+  "swiss",
+] as const;
+/** 内置壁纸预设 ID（均为纯 CSS 多层光学构图，零外链且支持 WebGL2 液态玻璃折射）。 */
+export const APPEARANCE_WALLPAPER_PRESET_IDS = [
+  "none",
+  "prism-silk",
+  "aurora-mist",
+  "warm-dunes",
+  "studio-glass",
+  "deep-ocean",
+] as const;
+export const APPEARANCE_WALLPAPER_KINDS = ["none", "preset", "custom"] as const;
+export const APPEARANCE_WALLPAPER_LIMITS = {
+  minOpacity: 15,
+  maxOpacity: 100,
+  defaultOpacity: 72,
+  minBlurPx: 0,
+  maxBlurPx: 32,
+  defaultBlurPx: 0,
+  maxUrlLength: 2048,
+} as const;
+/** 主题包大区规范：缺省继承 global，后续扩展局部混搭模式直接复用此结构。 */
+export const APPEARANCE_THEME_ZONES = [
+  "global",
+  "sidebar",
+  "conversation",
+  "canvas",
+  "icons",
+] as const;
 
 export const APPEARANCE_FONT_SIZE_LIMITS = {
   min: 12,
-  max: 18,
+  max: 20,
   default: 14,
 } as const;
 
@@ -64,6 +107,27 @@ const THEME_ID_REGEX = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const HEX_COLOR_REGEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const CSS_VAR_NAME_REGEX = /^--[a-zA-Z0-9-]+$/;
 const UNSAFE_CSS_VALUE_REGEX = /[;{}]|url\s*\(|expression\s*\(|@import/i;
+const UNSAFE_WALLPAPER_URL_CHARS = /["'()\\;\r\n{}<>]/;
+
+const HTTP_WALLPAPER_URL_REGEX =
+  /^https?:\/\/[^/\s?#]+(?::\d{1,5})?(?:[/?#][^\s]*)?$/i;
+
+/** 校验外部壁纸地址安全性：仅允许 http(s) 链接或站内单斜杠相对路径，拒绝 data:/javascript: 与 CSS 注入字符。 */
+export function isSafeAppearanceWallpaperUrl(raw: string): boolean {
+  const value = raw.trim();
+  if (
+    value.length === 0 ||
+    value.length > APPEARANCE_WALLPAPER_LIMITS.maxUrlLength ||
+    UNSAFE_WALLPAPER_URL_CHARS.test(value) ||
+    /\s/.test(value)
+  ) {
+    return false;
+  }
+  if (value.startsWith("/") && !value.startsWith("//")) {
+    return true;
+  }
+  return HTTP_WALLPAPER_URL_REGEX.test(value);
+}
 
 const BUILTIN_STYLE_PACK_SET = new Set<string>(BUILTIN_STYLE_PACK_IDS);
 
@@ -114,6 +178,21 @@ export const appearancePanelChromeVariantSchema = z.enum(
 export type AppearancePanelChromeVariant = z.infer<
   typeof appearancePanelChromeVariantSchema
 >;
+
+export const appearanceThemeSurfaceSchema = z.enum(APPEARANCE_THEME_SURFACES);
+export type AppearanceThemeSurface = z.infer<
+  typeof appearanceThemeSurfaceSchema
+>;
+
+export const appearanceCanvasPresetIdSchema = z.enum(
+  APPEARANCE_CANVAS_PRESET_IDS,
+);
+export type AppearanceCanvasPresetId = z.infer<
+  typeof appearanceCanvasPresetIdSchema
+>;
+
+export const appearanceThemeZoneSchema = z.enum(APPEARANCE_THEME_ZONES);
+export type AppearanceThemeZone = z.infer<typeof appearanceThemeZoneSchema>;
 
 export const appearanceThemeIdSchema = z.string().trim().regex(THEME_ID_REGEX, {
   message: "主题 ID 仅允许小写字母、数字和连字符，长度 1–48。",
@@ -166,6 +245,31 @@ export const appearanceTokenMapSchema = z
     `单套主题最多覆盖 ${APPEARANCE_CUSTOM_TOKENS_MAX} 个变量。`,
   );
 
+export const appearanceThemeZoneOverrideSchema = z.object({
+  light: appearanceTokenMapSchema.optional(),
+  dark: appearanceTokenMapSchema.optional(),
+});
+
+export type AppearanceThemeZoneOverride = z.infer<
+  typeof appearanceThemeZoneOverrideSchema
+>;
+
+/** 主题包分区覆写规范：按大视觉区域划分，未声明区域默认继承全局令牌。 */
+export const appearanceThemeZonesSchema = z.object({
+  global: appearanceThemeZoneOverrideSchema.optional(),
+  sidebar: appearanceThemeZoneOverrideSchema.optional(),
+  conversation: appearanceThemeZoneOverrideSchema.optional(),
+  canvas: z
+    .object({
+      lightThemeId: appearanceCanvasPresetIdSchema.optional(),
+      darkThemeId: appearanceCanvasPresetIdSchema.optional(),
+    })
+    .optional(),
+  icons: z.string().trim().min(1).max(48).optional(),
+});
+
+export type AppearanceThemeZones = z.infer<typeof appearanceThemeZonesSchema>;
+
 export const appearanceCustomThemeSchema = z.object({
   schemaVersion: z
     .literal(APPEARANCE_SCHEMA_VERSION)
@@ -177,6 +281,9 @@ export const appearanceCustomThemeSchema = z.object({
   name: z.string().trim().min(1).max(32),
   tagline: z.string().trim().max(48).default("自定义主题"),
   basePack: stylePackIdSchema.default(DEFAULT_STYLE_PACK_ID),
+  surface: appearanceThemeSurfaceSchema.optional(),
+  author: z.string().trim().max(48).optional(),
+  version: z.string().trim().max(24).optional(),
   swatches: z.object({
     light: appearanceSwatchTupleSchema,
     dark: appearanceSwatchTupleSchema,
@@ -187,6 +294,7 @@ export const appearanceCustomThemeSchema = z.object({
       dark: appearanceTokenMapSchema.optional(),
     })
     .optional(),
+  zones: appearanceThemeZonesSchema.optional(),
 });
 
 export type AppearanceCustomTheme = z.infer<typeof appearanceCustomThemeSchema>;
@@ -230,6 +338,57 @@ export const appearanceCanvasSyncSchema = z.object({
 
 export type AppearanceCanvasSync = z.infer<typeof appearanceCanvasSyncSchema>;
 
+/** 分区混搭绑定：每个视觉大区可独立选用任意内置/自定义/插件主题 ID，null 表示跟随全局主题。 */
+export const appearanceZonePacksSchema = z.object({
+  sidebar: appearanceThemeIdSchema.nullable().default(null),
+  conversation: appearanceThemeIdSchema.nullable().default(null),
+  canvas: appearanceThemeIdSchema.nullable().default(null),
+});
+
+export type AppearanceZonePacks = z.infer<typeof appearanceZonePacksSchema>;
+
+export const appearanceWallpaperPresetIdSchema = z.enum(
+  APPEARANCE_WALLPAPER_PRESET_IDS,
+);
+export type AppearanceWallpaperPresetId = z.infer<
+  typeof appearanceWallpaperPresetIdSchema
+>;
+
+export const appearanceWallpaperKindSchema = z.enum(APPEARANCE_WALLPAPER_KINDS);
+export type AppearanceWallpaperKind = z.infer<
+  typeof appearanceWallpaperKindSchema
+>;
+
+export const appearanceWallpaperSchema = z.object({
+  kind: appearanceWallpaperKindSchema.default("none"),
+  presetId: appearanceWallpaperPresetIdSchema.default("none"),
+  customUrl: z
+    .string()
+    .trim()
+    .max(APPEARANCE_WALLPAPER_LIMITS.maxUrlLength)
+    .refine(isSafeAppearanceWallpaperUrl, {
+      message: "壁纸链接仅支持 http(s) 地址或站内相对路径。",
+    })
+    .nullable()
+    .default(null),
+  /** 是否使用本机上传并存储在浏览器本地数据库的壁纸图片（不写入服务端 JSON）。 */
+  hasLocalImage: z.boolean().default(false),
+  opacity: z
+    .number()
+    .int()
+    .min(APPEARANCE_WALLPAPER_LIMITS.minOpacity)
+    .max(APPEARANCE_WALLPAPER_LIMITS.maxOpacity)
+    .default(APPEARANCE_WALLPAPER_LIMITS.defaultOpacity),
+  blurPx: z
+    .number()
+    .int()
+    .min(APPEARANCE_WALLPAPER_LIMITS.minBlurPx)
+    .max(APPEARANCE_WALLPAPER_LIMITS.maxBlurPx)
+    .default(APPEARANCE_WALLPAPER_LIMITS.defaultBlurPx),
+});
+
+export type AppearanceWallpaper = z.infer<typeof appearanceWallpaperSchema>;
+
 export const DEFAULT_APPEARANCE_SETTINGS = {
   schemaVersion: APPEARANCE_SCHEMA_VERSION,
   colorMode: "system" as AppearanceColorMode,
@@ -257,6 +416,19 @@ export const DEFAULT_APPEARANCE_SETTINGS = {
     followWorkbench: true,
     overrideThemeId: null as string | null,
   },
+  zonePacks: {
+    sidebar: null as string | null,
+    conversation: null as string | null,
+    canvas: null as string | null,
+  },
+  wallpaper: {
+    kind: "none" as AppearanceWallpaperKind,
+    presetId: "none" as AppearanceWallpaperPresetId,
+    customUrl: null as string | null,
+    hasLocalImage: false,
+    opacity: APPEARANCE_WALLPAPER_LIMITS.defaultOpacity,
+    blurPx: APPEARANCE_WALLPAPER_LIMITS.defaultBlurPx,
+  },
   customThemes: [] as AppearanceCustomTheme[],
 };
 
@@ -278,6 +450,12 @@ export const appearanceSettingsSchema = z.object({
   layout: appearanceLayoutSchema.default(DEFAULT_APPEARANCE_SETTINGS.layout),
   canvasSync: appearanceCanvasSyncSchema.default(
     DEFAULT_APPEARANCE_SETTINGS.canvasSync,
+  ),
+  zonePacks: appearanceZonePacksSchema.default(
+    DEFAULT_APPEARANCE_SETTINGS.zonePacks,
+  ),
+  wallpaper: appearanceWallpaperSchema.default(
+    DEFAULT_APPEARANCE_SETTINGS.wallpaper,
   ),
   customThemes: z
     .array(appearanceCustomThemeSchema)
@@ -327,6 +505,41 @@ export const appearanceSettingsPatchSchema = z
       .object({
         followWorkbench: z.boolean().optional(),
         overrideThemeId: z.string().trim().min(1).max(48).nullable().optional(),
+      })
+      .optional(),
+    zonePacks: z
+      .object({
+        sidebar: appearanceThemeIdSchema.nullable().optional(),
+        conversation: appearanceThemeIdSchema.nullable().optional(),
+        canvas: appearanceThemeIdSchema.nullable().optional(),
+      })
+      .optional(),
+    wallpaper: z
+      .object({
+        kind: appearanceWallpaperKindSchema.optional(),
+        presetId: appearanceWallpaperPresetIdSchema.optional(),
+        customUrl: z
+          .string()
+          .trim()
+          .max(APPEARANCE_WALLPAPER_LIMITS.maxUrlLength)
+          .refine(isSafeAppearanceWallpaperUrl, {
+            message: "壁纸链接仅支持 http(s) 地址或站内相对路径。",
+          })
+          .nullable()
+          .optional(),
+        hasLocalImage: z.boolean().optional(),
+        opacity: z
+          .number()
+          .int()
+          .min(APPEARANCE_WALLPAPER_LIMITS.minOpacity)
+          .max(APPEARANCE_WALLPAPER_LIMITS.maxOpacity)
+          .optional(),
+        blurPx: z
+          .number()
+          .int()
+          .min(APPEARANCE_WALLPAPER_LIMITS.minBlurPx)
+          .max(APPEARANCE_WALLPAPER_LIMITS.maxBlurPx)
+          .optional(),
       })
       .optional(),
     customThemes: z
@@ -466,6 +679,47 @@ export function mergeAppearanceSettings(
                 : {}),
               ...(patch.canvasSync.overrideThemeId !== undefined
                 ? { overrideThemeId: patch.canvasSync.overrideThemeId }
+                : {}),
+            },
+          }
+        : {}),
+      ...(patch.zonePacks !== undefined
+        ? {
+            zonePacks: {
+              ...current.zonePacks,
+              ...(patch.zonePacks.sidebar !== undefined
+                ? { sidebar: patch.zonePacks.sidebar }
+                : {}),
+              ...(patch.zonePacks.conversation !== undefined
+                ? { conversation: patch.zonePacks.conversation }
+                : {}),
+              ...(patch.zonePacks.canvas !== undefined
+                ? { canvas: patch.zonePacks.canvas }
+                : {}),
+            },
+          }
+        : {}),
+      ...(patch.wallpaper !== undefined
+        ? {
+            wallpaper: {
+              ...current.wallpaper,
+              ...(patch.wallpaper.kind !== undefined
+                ? { kind: patch.wallpaper.kind }
+                : {}),
+              ...(patch.wallpaper.presetId !== undefined
+                ? { presetId: patch.wallpaper.presetId }
+                : {}),
+              ...(patch.wallpaper.customUrl !== undefined
+                ? { customUrl: patch.wallpaper.customUrl }
+                : {}),
+              ...(patch.wallpaper.hasLocalImage !== undefined
+                ? { hasLocalImage: patch.wallpaper.hasLocalImage }
+                : {}),
+              ...(patch.wallpaper.opacity !== undefined
+                ? { opacity: patch.wallpaper.opacity }
+                : {}),
+              ...(patch.wallpaper.blurPx !== undefined
+                ? { blurPx: patch.wallpaper.blurPx }
                 : {}),
             },
           }

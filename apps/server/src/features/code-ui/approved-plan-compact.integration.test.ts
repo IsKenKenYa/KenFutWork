@@ -585,7 +585,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
                 canStop: false,
               });
               expect(value.control.lastError?.message).toMatch(
-                /批准计划.*哈希.*改变/u,
+                /计划文件已改变.*恢复/u,
               );
               expect(value.pendingInteractions).toEqual([]);
               return value;

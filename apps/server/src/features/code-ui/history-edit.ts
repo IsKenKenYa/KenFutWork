@@ -20,7 +20,11 @@ import {
   CodeUiRepositoryError,
   type CodeUiSessionRecord,
 } from "./repository.js";
-import type { CodeUiService, CodeUiServiceDeps } from "./service.js";
+import type {
+  CodeTaskModel,
+  CodeUiService,
+  CodeUiServiceDeps,
+} from "./service.js";
 import { freezeWorkContext, workContextForRun } from "./work-context.js";
 
 type Loaded = Awaited<ReturnType<CodeUiService["loadConversation"]>>;
@@ -30,10 +34,6 @@ type WorkspaceTarget = {
   workspaceIdentity?: string;
 };
 type Guard = { baseRevision: number; baseLogEpoch: string };
-type ModelPlan = {
-  selection: NonNullable<protocol.SessionConfigState["modelSelection"]>;
-  modelInvocation: CodeAdmittedInput["modelInvocation"];
-};
 type Deps = Pick<
   CodeUiServiceDeps,
   | "repository"
@@ -48,8 +48,9 @@ type Deps = Pick<
   load(actor: LocalActor, sessionId: string): Promise<Loaded>;
   model(
     actor: LocalActor,
+    agentRef: CodeUiSessionRecord["agent_ref"],
     selection: protocol.SessionConfigState["modelSelection"],
-  ): Promise<ModelPlan>;
+  ): Promise<CodeTaskModel>;
   inputs(
     actor: LocalActor,
     sessionId: string,
@@ -237,7 +238,7 @@ type EditSource = {
   snapshot: protocol.ConversationSnapshot;
   threadId: string;
   reference: ContextReference;
-  model: ModelPlan;
+  model: CodeTaskModel;
   inputs: TrustedCodeInput[];
   previousThreadId: string;
   canonical?: CodeReplayInput;
@@ -406,11 +407,7 @@ async function prepareEditSource(
     return;
   }
   const canonical = operation.kind === "retryTurn" ? turn.canonical : undefined;
-  const originalSelection = canonical?.intent.modelSelection;
-  if (
-    operation.kind === "retryTurn" &&
-    (!originalSelection || canonical?.intent.kind !== "sendText")
-  ) {
+  if (operation.kind === "retryTurn" && canonical?.intent.kind !== "sendText") {
     rejectOperation(
       operation,
       "guard.contextUnavailable",
@@ -431,12 +428,17 @@ async function prepareEditSource(
     return;
   }
   const [model, inputs, binding] = await Promise.all([
-    canonical && originalSelection
-      ? Promise.resolve({
-          selection: originalSelection,
+    canonical
+      ? {
+          harnessId: canonical.harnessId,
+          selection: canonical.intent.modelSelection,
           modelInvocation: structuredClone(canonical.modelInvocation),
-        })
-      : deps.model(operation.actor, snapshot.config.modelSelection),
+        }
+      : deps.model(
+          operation.actor,
+          root.agent_ref,
+          snapshot.config.modelSelection,
+        ),
     deps.inputs(operation.actor, root.id, attachments),
     deps.threads.resolveOwnedSessionThread(operation.actor, root.id),
   ]);
@@ -517,6 +519,7 @@ function createEditedInput(
     ...(frozenContributions
       ? { frozenContributions: structuredClone(frozenContributions) }
       : {}),
+    harnessId: source.model.harnessId,
     modelInvocation: source.model.modelInvocation,
     scopeGeneration: scope.describe().generation,
     branchGeneration: Number(root.branch_generation) + 1,
@@ -539,11 +542,9 @@ function createEditedInput(
       attachments: source.inputs.map((input) => input.attachment),
       modelSelection: source.model.selection,
       mode: protocol.commandPayloadSchemas.switchCollaborationMode.parse({
-        mode: source.canonical?.intent.mode ?? source.snapshot.config.mode,
+        mode: source.snapshot.config.mode,
       }).mode,
-      planEnabled: source.canonical
-        ? source.canonical.intent.planEnabled
-        : source.snapshot.config.planEnabled,
+      planEnabled: source.snapshot.config.planEnabled,
       workContext: structuredClone(source.workContext),
       delivery: { requested: "startNow", admitted: "startNow" },
       order: {
@@ -803,7 +804,6 @@ export function createCodeUiHistoryEdit(deps: Deps) {
         const canonical = turn?.canonical;
         if (
           canonical?.intent.kind === "sendText" &&
-          canonical.intent.modelSelection &&
           validBoundary(retry.row, turn)
         )
           retry.assistant.actions = {

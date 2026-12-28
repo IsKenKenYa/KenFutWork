@@ -5,6 +5,7 @@ import type {
   GoogleGenAI,
   Part,
 } from "@google/genai";
+import { modelToolName } from "../../utils/tool-name.js";
 import type { InstanceCredentials } from "../types.js";
 import {
   bodyFor,
@@ -41,7 +42,11 @@ function part(value: LlmContentPart): Part | undefined {
       return { inlineData: { data: value.data, mimeType: value.mimeType } };
     case "toolCall":
       return {
-        functionCall: { id: value.id, name: value.name, args: value.arguments },
+        functionCall: {
+          id: value.id,
+          name: modelToolName(value.name),
+          args: value.arguments,
+        },
         ...(value.signature && value.protocol === "gemini"
           ? { thoughtSignature: value.signature }
           : {}),
@@ -56,7 +61,7 @@ function message(value: LlmMessage): Content {
         {
           functionResponse: {
             id: value.toolCallId,
-            name: value.name,
+            name: modelToolName(value.name),
             response: value.isError
               ? { error: textContent(value.content) }
               : { output: textContent(value.content) },
@@ -113,6 +118,7 @@ export function createGeminiClient(
       if (last?.role === "user") last.parts?.push(dynamic);
       else contents.push({ role: "user", parts: [dynamic] });
     }
+    const output = new Output("gemini");
     const parameters = {
       model,
       contents,
@@ -122,14 +128,13 @@ export function createGeminiClient(
           ? {
               tools: [
                 {
-                  functionDeclarations: [
-                    ...(request.tools ?? []),
-                    ...(request.dynamicTools ?? []),
-                  ].map((tool) => ({
-                    name: tool.name,
-                    description: tool.description,
-                    parametersJsonSchema: tool.parameters,
-                  })),
+                  functionDeclarations: output
+                    .toolDefinitions(request)
+                    .map((tool) => ({
+                      name: tool.name,
+                      description: tool.description,
+                      parametersJsonSchema: tool.parameters,
+                    })),
                 },
               ],
             }
@@ -138,7 +143,6 @@ export function createGeminiClient(
         httpOptions: { extraBody: options },
       },
     };
-    const output = new Output("gemini");
     const rawEvents: unknown[] | undefined = request.captureFullState
       ? []
       : undefined;

@@ -52,7 +52,7 @@ type FlowProject = SqlRow & {
   additional_directories: unknown;
 };
 const flowPending = (error: FlowRelinkDeps["error"]) =>
-  error("Flow维护尚未确认，实例目录接入保持关闭；请观察同一操作后继续。");
+  error("Flow 项目目录尚未恢复，请稍后点击「继续恢复」。");
 async function flowProject(
   sql: InstanceSqlClient,
   projectId: string,
@@ -210,40 +210,28 @@ async function publishFlowRoot(
   );
 }
 export function createFlowDirectoryRelink(deps: FlowRelinkDeps) {
-  let maintenanceOwned = false;
   let initialization: Promise<void> | undefined;
   const control = () => {
     if (!deps.flowProjectControl)
       throw deps.error("Flow控制未接通，不能重新关联目录。", 503);
     return deps.flowProjectControl;
   };
-  const maintenance = async () => {
-    if (deps.localInstance.isDraining() && !maintenanceOwned)
-      throw deps.error("实例正在其它维护，请稍后重试。");
-    if (maintenanceOwned && deps.localInstance.isDraining()) return;
-    maintenanceOwned = true;
-    try {
-      await deps.localInstance.beginMaintenance(async () => {
-        if (deps.localInstance.activeAdmissionCount())
-          throw deps.error("文件调用仍在途，目录尚未排空；请稍后重试。");
-      });
-    } catch (error) {
-      maintenanceOwned = false;
-      throw error;
-    }
-  };
+  const maintenance = (projectId: string) =>
+    deps.localInstance.beginMaintenance(async () => {
+      if (deps.localInstance.activeAdmissionCount(projectId))
+        throw deps.error("项目文件正在读写，请稍后重新关联目录。");
+    }, projectId);
   const initialize = () => {
     initialization ??= (async () => {
       const context = await deps.localInstance.getContext();
       const pending = await deps.persistence
         .forInstance(context.instanceId)
-        .queryOne<{ count: string | number }>(
-          "select count(*) as count from public.project_directory_relink_operations where instance_id=:instance and phase<>'complete'",
+        .query<{ project_id: string }>(
+          `select o.project_id from public.project_directory_relink_operations o
+           join public.projects p on p.instance_id=o.instance_id and p.id=o.project_id
+           where o.instance_id=:instance and o.phase<>'complete' and p.archived_at is null`,
         );
-      if (Number(pending?.count ?? 0)) {
-        control();
-        await maintenance();
-      }
+      for (const row of pending) await maintenance(row.project_id);
     })();
     return initialization;
   };
@@ -309,25 +297,12 @@ export function createFlowDirectoryRelink(deps: FlowRelinkDeps) {
     if (!expectedFlow || input.expectedTasks.length)
       throw deps.error("项目或Flow操作已改变，请重新加载后关联。");
     const sql = deps.persistence.forInstance(actor.instanceId);
-    const pending = await sql.query<{
-      project_id: string;
-      operation_id: string;
-    }>(
-      "select project_id,operation_id from public.project_directory_relink_operations where instance_id=:instance and phase<>'complete'",
-    );
-    if (
-      pending.some(
-        (row) =>
-          row.project_id !== projectId ||
-          row.operation_id !== expectedFlow.operationId,
-      )
-    )
+    const pending = await flowOperation(sql, projectId);
+    if (pending && pending.operation_id !== expectedFlow.operationId)
       throw flowPending(deps.error);
-    const existing = await flowOperation(
-      sql,
-      projectId,
-      expectedFlow.operationId,
-    );
+    const existing =
+      pending ??
+      (await flowOperation(sql, projectId, expectedFlow.operationId));
     if (existing) {
       if (
         existing.previous_root !== input.expectedWorkDir ||
@@ -340,8 +315,6 @@ export function createFlowDirectoryRelink(deps: FlowRelinkDeps) {
         throw deps.error("项目或Flow操作已改变，请重新加载后关联。");
       return existing;
     }
-    if (await flowOperation(sql, projectId))
-      throw deps.error("项目或Flow操作已改变，请重新加载后关联。");
     // 恢复动作必须真实经过网关（quiesce 屏障不能跳过）：网关不在时给出可读原因，
     // 不让底层 fetch 错误以 500 顶出来。
     const receipt = await control()
@@ -363,26 +336,10 @@ export function createFlowDirectoryRelink(deps: FlowRelinkDeps) {
       throw deps.error("新目录需使用当前真实路径，请重新加载后确认。");
     return deps.persistence.transaction(async (tx) => {
       const bound = tx.forInstance(actor.instanceId);
-      await bound.queryOne(
-        "select id from public.local_instances where id=:instance for update",
-      );
-      const pending = await bound.query<{
-        project_id: string;
-        operation_id: string;
-      }>(
-        "select project_id,operation_id from public.project_directory_relink_operations where instance_id=:instance and phase<>'complete' for update",
-      );
-      if (
-        pending.some(
-          (row) =>
-            row.project_id !== projectId ||
-            row.operation_id !== expectedFlow.operationId,
-        )
-      )
-        throw flowPending(deps.error);
       const project = await flowProject(bound, projectId, true);
       if (assertFlowRoot(project, deps.error) !== input.expectedWorkDir)
         throw deps.error("项目或Flow操作已改变，请重新加载后关联。");
+      if (await flowOperation(bound, projectId)) throw flowPending(deps.error);
       await deps.missingRoot(input.expectedWorkDir);
       if ((await deps.taskRows(bound, projectId)).length)
         throw deps.error("项目或Flow操作已改变，请重新加载后关联。");
@@ -464,6 +421,8 @@ export function createFlowDirectoryRelink(deps: FlowRelinkDeps) {
         !matchesQuiesce(operation, currentReceipt)
       )
         throw flowPending(deps.error);
+      if (currentReceipt?.remoteOutstanding)
+        throw deps.error("远端任务尚未结束，请在结束后点击「继续恢复」。");
       await recordFlowPhase(
         sql,
         projectId,
@@ -496,18 +455,17 @@ export function createFlowDirectoryRelink(deps: FlowRelinkDeps) {
       throw flowPending(deps.error);
     return authoritative;
   };
-  const relink = async (
+  const relinkProject = async (
     actor: LocalActor,
     projectId: string,
     input: ProjectDirectoryRelinkRequest,
   ): Promise<ProjectDirectoryRelinkResponse> => {
-    await initialize();
     const lock = await deps.persistence.acquireSessionLock(
-      `project-directory-relink-flow:${actor.instanceId}`,
+      `project-directory-relink:${actor.instanceId}:${projectId}`,
     );
     if (!lock) throw deps.error("项目或Flow操作已改变，请重新加载后关联。");
     try {
-      await maintenance();
+      await maintenance(projectId);
       const operation = await stage(actor, projectId, input);
       if (lock.signal.aborted)
         throw deps.error("项目或Flow操作已改变，请重新加载后关联。");
@@ -525,7 +483,7 @@ export function createFlowDirectoryRelink(deps: FlowRelinkDeps) {
           throw flowPending(deps.error);
         }
         operation.gateway_receipt = currentReceipt;
-        if (lock.signal.aborted || deps.localInstance.activeAdmissionCount())
+        if (lock.signal.aborted)
           throw deps.error("项目或Flow操作已改变，请重新加载后关联。");
         await deps.persistence.transaction((tx) =>
           publishFlowRoot(
@@ -559,16 +517,26 @@ export function createFlowDirectoryRelink(deps: FlowRelinkDeps) {
         ),
       };
     } finally {
-      await lock.release();
-      const pending = await deps.persistence
-        .forInstance(actor.instanceId)
-        .queryOne<{ count: string | number }>(
-          "select count(*) as count from public.project_directory_relink_operations where instance_id=:instance and phase<>'complete'",
-        );
-      if (maintenanceOwned && !Number(pending?.count ?? 0)) {
-        deps.localInstance.cancelMaintenance();
-        maintenanceOwned = false;
+      try {
+        const sql = deps.persistence.forInstance(actor.instanceId);
+        if (!(await flowOperation(sql, projectId)))
+          deps.localInstance.cancelMaintenance(projectId);
+      } finally {
+        await lock.release();
       }
+    }
+  };
+  const relink = async (
+    actor: LocalActor,
+    projectId: string,
+    input: ProjectDirectoryRelinkRequest,
+  ) => {
+    await initialize();
+    const release = deps.localInstance.beginAdmission();
+    try {
+      return await relinkProject(actor, projectId, input);
+    } finally {
+      release();
     }
   };
   return { initialize, projectKind, snapshot, relink };

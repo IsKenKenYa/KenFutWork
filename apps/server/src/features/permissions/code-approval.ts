@@ -166,6 +166,34 @@ function createRequest(input: PermissionInvocation): BoundApprovalRequest {
   };
 }
 
+/** 只更新待答交互的核验代际，保留原问题、参数签名和权限上限。 */
+export function createPendingInteractionRetainer(
+  calls: ReadonlyMap<
+    string,
+    { state: string; request: BoundApprovalRequest; stopReview?(): void }
+  >,
+): CodeApprovalService["retainPending"] {
+  return (owner, nextGeneration) => {
+    for (const call of calls.values()) {
+      const id = call.request.identity;
+      if (
+        call.state !== "pending" ||
+        id.instanceId !== owner.instanceId ||
+        id.taskId !== owner.taskId ||
+        id.branchGeneration !== owner.branchGeneration ||
+        id.scopeGeneration !== owner.scopeGeneration ||
+        owner.activeRuns.get(id.agentId) !== id.runId
+      )
+        continue;
+      call.stopReview?.();
+      call.request.identity = Object.freeze({
+        ...id,
+        scopeGeneration: nextGeneration,
+      });
+    }
+  };
+}
+
 /** Broker for bound, in-process Code calls. No model-visible approval entry. */
 export function createCodeApprovalService(
   options: { review?: ApprovalReviewer } = {},
@@ -213,10 +241,15 @@ export function createCodeApprovalService(
   }
 
   const service: CodeApprovalService = {
-    async revalidate(input) {
+    async revalidate(input, scopeGeneration = input.scopeGeneration) {
+      const call = find(input);
+      if (
+        (call?.request.identity.scopeGeneration ?? input.scopeGeneration) !==
+        scopeGeneration
+      )
+        return deny("等待审批期间任务权限已改变。");
       const result = service.peek(input);
       if (result.decision !== "allow") return result;
-      const call = find(input);
       const grant = call?.reviewGrant;
       if (grant) {
         let current = false;
@@ -417,6 +450,7 @@ export function createCodeApprovalService(
         )
         .map((call) => structuredClone(call.request));
     },
+    retainPending: createPendingInteractionRetainer(calls),
     async cancel(selector, reason) {
       const affected = [...calls.values()].filter((call) =>
         Object.entries(selector).every(

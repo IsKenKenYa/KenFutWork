@@ -1,6 +1,10 @@
+import {
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
+} from "@kenfutwork/ui";
 import { createOpenInEditorRemoteTarget, type EditorInfo, type RemoteTarget } from "@zcode/shared";
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "@zui/components/ui/button.js";
 import { ChevronDown } from "lucide-react";
 import {
   DropdownMenu,
@@ -129,70 +133,67 @@ export function WorkspaceEditorButtonGroup({
   }
 
   return (
-    <div className="flex items-center h-7 rounded-lg border border-border bg-input overflow-hidden p-0 hover:border-border-hover">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-md"
-        className="size-7 rounded-none border-0"
-        disabled={Boolean(disabledReason)}
-        onClick={() => handleOpenEditor(selectedEditor)}
-        aria-label={intl.formatMessage(
-          { id: "appHeader.openInEditor" },
-          { editor: selectedEditor.name },
-        )}
-        title={
-          disabledReason ??
-          intl.formatMessage({ id: "appHeader.openInEditor" }, { editor: selectedEditor.name })
-        }
+    <DropdownMenu glassBehavior="stretch">
+      <ButtonGroup
+        size="sm"
+        aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
       >
-        <img
-          src={selectedEditor.iconDataUrl}
-          alt={selectedEditor.name}
-          className={editorIconClassName}
-        />
-      </Button>
-
-      <DropdownMenu>
+        <ButtonGroupItem
+          className="px-0!"
+          disabled={Boolean(disabledReason)}
+          onClick={() => handleOpenEditor(selectedEditor)}
+          aria-label={intl.formatMessage(
+            { id: "appHeader.openInEditor" },
+            { editor: selectedEditor.name },
+          )}
+          title={
+            disabledReason ??
+            intl.formatMessage({ id: "appHeader.openInEditor" }, { editor: selectedEditor.name })
+          }
+        >
+          <img
+            src={selectedEditor.iconDataUrl}
+            alt={selectedEditor.name}
+            className={editorIconClassName}
+          />
+        </ButtonGroupItem>
+        <ButtonGroupSeparator />
         <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-md"
-            className="rounded-none border-0 text-foreground-subtlest !w-5"
+          <ButtonGroupItem
+            className="min-w-5! px-1! text-foreground-subtlest"
             disabled={Boolean(disabledReason)}
             aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
             title={disabledReason ?? intl.formatMessage({ id: "appHeader.selectOpenApp" })}
           >
             <ChevronDown className="size-3.5" />
-          </Button>
+          </ButtonGroupItem>
         </DropdownMenuTrigger>
+      </ButtonGroup>
 
-        <DropdownMenuContent align="end" className="w-40">
-          <DropdownMenuRadioGroup
-            value={selectedEditor.id}
-            onValueChange={(editorId) => {
-              const editor = availableEditors.find((candidate) => candidate.id === editorId);
-              if (!editor) {
-                return;
-              }
+      <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuRadioGroup
+          value={selectedEditor.id}
+          onValueChange={(editorId) => {
+            const editor = availableEditors.find((candidate) => candidate.id === editorId);
+            if (!editor) {
+              return;
+            }
 
-              handleOpenEditor(editor);
-            }}
-          >
-            {availableEditors.map((editor) => (
-              <DropdownMenuRadioItem key={editor.id} value={editor.id}>
-                <img
-                  src={editor.iconDataUrl}
-                  alt={editor.name}
-                  className={editorMenuIconClassName}
-                />
-                {editor.name}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+            handleOpenEditor(editor);
+          }}
+        >
+          {availableEditors.map((editor) => (
+            <DropdownMenuRadioItem key={editor.id} value={editor.id} closeOnClick>
+              <img
+                src={editor.iconDataUrl}
+                alt={editor.name}
+                className={editorMenuIconClassName}
+              />
+              {editor.name}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

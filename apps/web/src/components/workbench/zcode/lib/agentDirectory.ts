@@ -7,10 +7,12 @@ import type {
   RegisteredHarnessProviderSummary,
 } from "@kenfutwork/shared";
 import {
+  extractMemberMentionsFromText,
   groupChatListResponseSchema,
   groupChatSummarySchema,
   harnessProviderListResponseSchema,
 } from "@kenfutwork/shared";
+import type { ConversationSnapshot } from "@zcode/shared/zcode-protocol-v4";
 import { getSurfaceApiBase } from "@zui/host/surfaceApi.js";
 
 function resolveApiBase(): string {
@@ -226,6 +228,41 @@ export async function sendGroupChatMessage(
     targets: data.targets,
     replayed: data.replayed,
     runIds: Array.isArray(data.runIds) ? data.runIds : [],
+  };
+}
+
+export function resolveComposerTarget(
+  sessionId: string | null | undefined,
+  snapshot: Pick<ConversationSnapshot, "sessionId" | "meta"> | null,
+  modelReady: boolean,
+) {
+  if (sessionId) {
+    if (snapshot?.sessionId !== sessionId) return null;
+    if (snapshot.meta.groupMembers) return "group";
+  }
+  return modelReady ? "single" : null;
+}
+
+/** 仅从输入框正文识别成员，引用的会话片段和网页内容不参与派发。 */
+export function resolveGroupMentions(
+  text: string,
+  members: readonly GroupMember[],
+  selected: readonly string[] = [],
+) {
+  return [
+    ...new Set([...selected, ...extractMemberMentionsFromText(text, members)]),
+  ];
+}
+
+/** 选中的成员只保存在标签里，手写的其他提及继续随正文发送。 */
+export function pickGroupMention(
+  text: string,
+  selected: readonly string[],
+  agentRef: string,
+) {
+  return {
+    text: text.replace(/(?<!\S)@[^\s@]*$/u, ""),
+    mentions: [...new Set([...selected, agentRef])],
   };
 }
 

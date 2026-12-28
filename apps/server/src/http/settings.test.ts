@@ -1,8 +1,12 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   instanceSettingsSchema,
   instanceSettingsUpdateRequestSchema,
 } from "@kenfutwork/shared";
 import Fastify from "fastify";
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
 import { createLocalInstanceService } from "../features/local-instance/service.js";
@@ -13,6 +17,7 @@ import {
 } from "../features/persistence/providers/postgres.js";
 import { createSettingsRepository } from "../features/settings/repository.js";
 import { createSettingsService } from "../features/settings/settings-service.js";
+import { createWallpaperStorageService } from "../features/settings/wallpaper-storage.js";
 import { registerSettingsRoutes } from "./settings.js";
 
 const INSTANCE_ID = "11111111-1111-4111-8111-111111111111";
@@ -36,7 +41,7 @@ const FULL_SETTINGS = instanceSettingsSchema.parse({
 });
 
 /** 真正的服务/仓储由可变 SQL 夹具支撑，验证 PATCH 后 GET 读到的实际设置。 */
-function buildRouteApp() {
+function buildRouteApp(wallpapersDir?: string) {
   const stored: Record<string, unknown> = {
     default_model: FULL_SETTINGS.defaultModel,
     terminal_shell: FULL_SETTINGS.terminalShell,
@@ -96,6 +101,7 @@ function buildRouteApp() {
     localInstance,
     settingsService: service,
     modelCatalog: { validateSpecifier },
+    wallpaperStorage: createWallpaperStorageService({ wallpapersDir }),
   });
   return {
     app,
@@ -107,6 +113,36 @@ function buildRouteApp() {
     },
   };
 }
+
+it("壁纸上传允许超过 1 MiB 的请求，超过 8 MiB 的图片不会替换原图", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "kfw-wallpaper-"));
+  const { app } = buildRouteApp(dir);
+  const url = "/api/instance/settings/wallpaper";
+  const png = (size: number) =>
+    sharp({
+      create: { width: size, height: size, channels: 3, background: "white" },
+    })
+      .png({ compressionLevel: 0 })
+      .toBuffer();
+  const upload = (image: Buffer) =>
+    app.inject({
+      method: "POST",
+      url,
+      payload: { dataUrl: `data:image/png;base64,${image.toString("base64")}` },
+    });
+  try {
+    const original = await png(600);
+    expect(original.length).toBeGreaterThan(1024 * 1024);
+    expect((await upload(original)).statusCode).toBe(200);
+    const rejected = await upload(await png(1700));
+    expect(rejected.statusCode).toBe(413);
+    expect(rejected.json().error.message).toContain("8 MB");
+    expect((await app.inject(url)).rawPayload.equals(original)).toBe(true);
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 describe("GET/PATCH /api/instance/settings", () => {
   it("只送一个键只改该键，随后 GET 保留终端、规则及其他开关", async () => {

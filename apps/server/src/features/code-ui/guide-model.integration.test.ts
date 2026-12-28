@@ -212,8 +212,8 @@ function assertCanonicalSelections(
     ).toMatchObject({
       providerId: selection.providerId,
       modelId: selection.modelId,
+      configRevision: expect.any(Number),
     });
-    expect(input.modelInvocation.configRevision).toEqual(expect.any(Number));
     expect(input.intent).toMatchObject({
       clientId: host.clientId,
       mode: selections.submission.mode,
@@ -416,6 +416,7 @@ async function prepareModelGuide(
   const frozen = assertCanonicalSelections(admitted, commands, choices, host);
   expect(frozen.a.modelInvocation).toEqual(frozenA);
   const frozenB = structuredClone(frozen.b.modelInvocation);
+  if (!frozenB) throw new Error("指导消息未保存模型 B 的执行配置。");
   const repeated = await host.command("sendText", payload, commands.guide);
   expect(protocol.commandAckSchema.parse(repeated.body.result)).toEqual({
     ...ack,
@@ -466,7 +467,10 @@ async function assertModelBoundaryB(
     }),
   );
   expect(requestB?.messages).toContainEqual(
-    expect.objectContaining({ role: "user", content: GUIDE_TEXT }),
+    expect.objectContaining({
+      role: "user",
+      content: [{ type: "text", text: GUIDE_TEXT }],
+    }),
   );
   expect(JSON.stringify(requestB?.messages).split(GUIDE_TEXT)).toHaveLength(2);
   for (const request of model.requests) {

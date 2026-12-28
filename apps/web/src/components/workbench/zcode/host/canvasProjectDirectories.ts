@@ -165,19 +165,6 @@ function useDirectorySnapshot(
   return { state, setState };
 }
 
-async function observeFailedRelink(
-  attemptedSnapshot: ProjectDirectoryRelinkSnapshot,
-) {
-  try {
-    return {
-      snapshot: await readDirectorySnapshot(attemptedSnapshot.projectId),
-      uncertain: false,
-    };
-  } catch {
-    return { snapshot: attemptedSnapshot, uncertain: true };
-  }
-}
-
 function useDirectoryRecovery(
   snapshot: ProjectDirectoryRelinkSnapshot | null,
   projectId: string | null,
@@ -187,35 +174,42 @@ function useDirectoryRecovery(
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const uncertainProjectRef = useRef<string | null>(null);
-  const pickedDirectoryRef = useRef<{ projectId: string; path: string } | null>(
-    null,
-  );
   const selectedProjectRef = useRef(projectId);
   selectedProjectRef.current = projectId;
+  const observe = async (
+    attempted: ProjectDirectoryRelinkSnapshot,
+    submitError?: string,
+  ) => {
+    const current = await observeUncertainRelink(attempted);
+    if (selectedProjectRef.current !== attempted.projectId) return null;
+    uncertainProjectRef.current = current.error ? attempted.projectId : null;
+    if (current.snapshot?.flow?.phase === "available") {
+      confirmed();
+      return current.snapshot;
+    }
+    setState((value) => ({
+      ...value,
+      snapshot: current.snapshot,
+      error: submitError ?? current.error,
+    }));
+    return null;
+  };
   const recover = async () => {
     if (!snapshot || busyRef.current) return null;
     busyRef.current = true;
     setBusy(true);
     let attemptedSnapshot = snapshot;
     try {
-      if (uncertainProjectRef.current === snapshot.projectId) {
-        const observation = await observeUncertainRelink(snapshot);
-        if (selectedProjectRef.current === snapshot.projectId) {
-          if (!observation.error) uncertainProjectRef.current = null;
-          setState((value) => ({ ...value, ...observation }));
-        }
-        return null;
-      }
+      if (uncertainProjectRef.current === snapshot.projectId)
+        return await observe(snapshot);
       const flow = snapshot.flow;
+      // 只有进行中的恢复操作继续使用原目录。
       const path =
         flow && flow.phase !== "idle"
           ? flow.nextWorkDir
-          : pickedDirectoryRef.current?.projectId === snapshot.projectId
-            ? pickedDirectoryRef.current.path
-            : await pickCanvasProjectDirectory();
+          : await pickCanvasProjectDirectory();
       if (!path) return null;
       if (selectedProjectRef.current !== snapshot.projectId) return null;
-      pickedDirectoryRef.current = { projectId: snapshot.projectId, path };
       if (flow)
         attemptedSnapshot = {
           ...snapshot,
@@ -235,26 +229,14 @@ function useDirectoryRecovery(
         }));
         return null;
       }
-      pickedDirectoryRef.current = null;
       confirmed();
       return receipt;
     } catch (failure) {
       if (selectedProjectRef.current !== snapshot.projectId) return null;
-      // A lost response can mean the root was already published: refresh the same
-      // operation before allowing continuation, never ask for a second target.
-      const observation = await observeFailedRelink(attemptedSnapshot);
-      if (observation.uncertain)
-        uncertainProjectRef.current = snapshot.projectId;
-      if (selectedProjectRef.current === snapshot.projectId)
-        setState((value) => ({
-          ...value,
-          snapshot: observation.snapshot,
-          error:
-            failure instanceof Error
-              ? failure.message
-              : "目录关联失败，请重试。",
-        }));
-      return null;
+      return await observe(
+        attemptedSnapshot,
+        failure instanceof Error ? failure.message : "目录关联失败，请重试。",
+      );
     } finally {
       busyRef.current = false;
       setBusy(false);

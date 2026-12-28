@@ -86,32 +86,22 @@ export function SkillSourceImportDialog({
         ...(workspacePath ? { workspacePath } : {}),
         ...(workspaceIdentity ? { workspaceIdentity } : {}),
         categories: ["skills"],
+        sourceId: staged.id,
       });
-      const roots = discovery.agents
+      const skills = discovery.agents
         .filter((entry) => entry.agent === agent)
         .flatMap((entry) => entry.categories)
         .filter((category) => category.category === "skills")
-        .flatMap((category) => category.sourceRoots ?? []);
-      const matching = roots.filter(
-        (root) =>
-          root.path === staged.label ||
-          root.path.startsWith(`${staged.label} (`),
-      );
-      const root =
-        matching.at(-1) ?? (roots.length === 1 ? roots[0] : undefined);
-      if (!root) {
-        throw new Error(
-          intl.formatMessage({ id: "settings.skills.import.empty" }),
-        );
-      }
-      const importable = (root.skills ?? [])
+        .flatMap((category) => category.sourceRoots ?? [])
+        .flatMap((root) => root.skills ?? []);
+      const importable = skills
         .filter((skill) => skill.importable)
         .map((skill) => skill.path);
       if (importable.length === 0) {
         throw new Error(
           intl.formatMessage({
             id:
-              (root.skills?.length ?? 0) > 0
+              skills.length > 0
                 ? "settings.skills.import.existing"
                 : "settings.skills.import.empty",
           }),
@@ -136,7 +126,7 @@ export function SkillSourceImportDialog({
             id:
               result.skippedCount > 0 && result.failedCount === 0
                 ? "settings.skills.import.existing"
-                : "settings.skills.import.failed",
+                : "settings.skills.import.sourceFailed",
           }),
         );
       }
@@ -247,7 +237,7 @@ export function SkillSourceImportDialog({
                 aria-hidden="true"
               />
             ) : null}
-            {intl.formatMessage({ id: "settings.skills.import.action" })}
+            {intl.formatMessage({ id: "settings.resourceActions.import" })}
           </Button>
         </div>
       </DialogContent>

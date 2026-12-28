@@ -18,9 +18,10 @@ export type CodeReplayIntent = Pick<
   | "workContext"
 >;
 export interface CodeReplayInput {
+  harnessId: string;
   frozenContributions?: ToolContributionSnapshot;
   intent: CodeReplayIntent;
-  modelInvocation: ModelInvocationSnapshot;
+  modelInvocation?: ModelInvocationSnapshot | undefined;
 }
 /** 当前Task的历史事实；source只溯源，不借父资源或伪造执行过的Run。 */
 export interface CodeUiFileChangesFact {

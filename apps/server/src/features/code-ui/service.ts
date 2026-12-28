@@ -18,6 +18,7 @@ import {
   type StreamEvent,
 } from "@kenfutwork/shared";
 import { resolveExecutionState } from "@zcode/shared";
+import { resolveHarnessId } from "../../agent/provider-contract.js";
 import type { AgentRunService } from "../../agent/runtime.js";
 import { DEFAULT_SANDBOX_ROOT } from "../../agent/sandbox-dir.js";
 import { removeTaskToolResultOffloads } from "../../agent/tool-result-offload-writer.js";
@@ -55,10 +56,12 @@ import type {
 import type { CodeTerminalService } from "../code-terminal/types.js";
 import { mergeBuiltinSlashCommands } from "../commands/builtin.js";
 import type { createSnapshotReferenceCopy } from "../computer-use/snapshot-references.js";
+import { executionHostId } from "../execution/scope-repository.js";
 import {
   ExecutionScopeError,
   type ExecutionScopeHandle,
   type ExecutionScopes,
+  isStopUnconfirmedError,
   resolveReadOnlyProjectPath,
 } from "../execution/scope-service.js";
 import { forgetTaskFileState } from "../execution/scoped-filesystem.js";
@@ -135,7 +138,11 @@ import {
   type CodeUiHostRpcHandler,
 } from "./host-rpc-handler.js";
 import type { CodeUiHostTargetRequest } from "./host-service-rpc.js";
-import type { CodeAdmittedInput } from "./input-intents.js";
+import {
+  advanceInputScopes,
+  type CodeAdmittedInput,
+  usesAgentModel,
+} from "./input-intents.js";
 import {
   prepareCodeInputExecution,
   prepareCodeInputRecord,
@@ -246,6 +253,13 @@ export type CodePreparedModel = {
   modelInvocation: ModelInvocationSnapshot;
 };
 
+export type CodeTaskModel = Pick<
+  CodeAdmittedInput,
+  "harnessId" | "modelInvocation"
+> & {
+  selection?: protocol.SessionConfigState["modelSelection"];
+};
+
 export type CodeUiLoadedConversation = Awaited<
   ReturnType<CodeUiService["loadConversation"]>
 >;
@@ -268,6 +282,21 @@ export async function resolveCodeExecutionMode(
       "无法读取工作方式，请稍后重试。",
     );
   }
+}
+
+function requireOpenInputTarget(root: CodeUiSessionRecord) {
+  if (root.archived)
+    throw new CodeUiRepositoryError(
+      "command_conflict",
+      "任务已归档，请恢复后再发送。",
+    );
+  if (root.execution_state === "revoking")
+    throw new CodeUiRepositoryError(
+      "command_conflict",
+      root.state?.scopeUpdate
+        ? "正在更新任务权限，请稍后发送。"
+        : "正在更新任务，请稍后发送。",
+    );
 }
 
 function requireLiveUserInput(
@@ -401,7 +430,6 @@ export class CodeUiService {
     this.approvedPlans = createCodeApprovedPlanReader({
       repository: deps.repository,
       localInstance: deps.localInstance,
-      settings: deps.settings,
       files,
     });
     this.planning = createCodePlanningControl({
@@ -419,9 +447,7 @@ export class CodeUiService {
     });
     this.userInputs = deps.userInputs;
     this.inputOwner = {
-      hostId: createHash("sha256")
-        .update(resolve(deps.env.checkpointRoot ?? "data/checkpoints"))
-        .digest("hex"),
+      hostId: executionHostId(deps.env.checkpointRoot),
       runtimeId: randomUUID(),
     };
     this.fileHistory = createCodeUiFileHistory({
@@ -494,7 +520,8 @@ export class CodeUiService {
       threads: deps.threads,
       inputOwner: this.inputOwner,
       load: (actor, sessionId) => this.loadConversation(actor, sessionId),
-      model: (actor, selection) => this.prepareInputModel(actor, selection),
+      model: (actor, agentRef, selection) =>
+        this.prepareTaskModel(actor, agentRef, selection),
       inputs: async (actor, sessionId, attachments) => {
         if (!attachments.length) return [];
         if (!this.attachments)
@@ -520,8 +547,7 @@ export class CodeUiService {
           threadId,
           record.runId,
           record.intent.text,
-          `${record.intent.modelSelection!.providerId}:${record.intent.modelSelection!.modelId}`,
-          record.modelInvocation,
+          record,
           inputs,
         ),
       fingerprint: (envelope) => codeUiCommandFingerprint(envelope),
@@ -799,8 +825,8 @@ export class CodeUiService {
         this.refreshTaskLists(instanceId, workspacePath, projectId),
       notifyTask: (user, project, taskId, type) =>
         this.notifyTask(user, project, taskId, type),
-      createSessionWithFirstInput: (user, envelope) =>
-        this.createSessionWithFirstInput(user, envelope),
+      prepareSessionCreation: (user, envelope) =>
+        this.prepareSessionCreation(user, envelope),
       sendText: (user, workspacePath, envelope, goalControl, requestedMode) =>
         this.sendText(
           user,
@@ -819,8 +845,11 @@ export class CodeUiService {
       prepareModelInvocation: (user, selection) =>
         this.prepareModelInvocation(user, selection),
       prepareGoalModel: (user, state) => this.prepareGoalModel(user, state),
-      prepareInputModel: (user, selection) =>
-        this.prepareInputModel(user, selection),
+      prepareInputModel: async (user, selection) =>
+        this.prepareSelectedModel(
+          user,
+          (await this.modelViews(user, selection)).selection.effectiveSelection,
+        ),
       requireGoalFence: (goal, control) => this.requireGoalFence(goal, control),
       pauseGoalForModel: (user, root, goal, error) =>
         this.pauseGoalForModel(user, root, goal, error),
@@ -829,30 +858,7 @@ export class CodeUiService {
       dispatchQueuedInput: (user, project, taskId, dispatch) =>
         this.dispatchQueuedInput(user, project, taskId, dispatch),
       drainQueuedInput: (user, taskId) => this.drainQueuedInput(user, taskId),
-      runTurn: (
-        user,
-        project,
-        sessionId,
-        threadId,
-        runId,
-        text,
-        model,
-        modelInvocation,
-        codeInputs,
-        backgroundInputIdentity,
-      ) =>
-        this.runTurn(
-          user,
-          project,
-          sessionId,
-          threadId,
-          runId,
-          text,
-          model,
-          modelInvocation,
-          codeInputs,
-          backgroundInputIdentity,
-        ),
+      runTurn: (...args) => this.runTurn(...args),
     });
   }
 
@@ -1596,18 +1602,21 @@ export class CodeUiService {
         loaded.root.state?.inputs?.some((input) => input.status === "queued"))
     )
       return false;
-    let prepared: CodePreparedModel;
+    let prepared: CodeTaskModel;
     try {
-      prepared =
-        goal && goal.status !== "complete"
-          ? await this.prepareGoalModel(actor, loaded.root.state!)
-          : await this.prepareInputModel(actor, snapshot.config.modelSelection);
+      if (goal && goal.status !== "complete")
+        prepared = await this.prepareGoalModel(actor, loaded.root.state!);
+      else
+        prepared = await this.prepareTaskModel(
+          actor,
+          loaded.root.agent_ref,
+          snapshot.config.modelSelection,
+        );
     } catch (error) {
       if (!goal || goal.status === "complete") throw error;
       await this.pauseGoalForModel(actor, loaded.root, goal, error);
       return false;
     }
-    const { selection, modelInvocation } = prepared;
     const thread = await this.deps.threads.resolveOwnedSessionThread(
       actor,
       taskId,
@@ -1667,7 +1676,7 @@ export class CodeUiService {
           commandId,
           text,
           origin: "backgroundResult",
-          modelSelection: selection,
+          ...(prepared.selection ? { modelSelection: prepared.selection } : {}),
           workContext: continuationWorkContext,
           frozenContributions: this.deps.captureContributions?.(
             continuationWorkContext.preset,
@@ -1704,8 +1713,7 @@ export class CodeUiService {
       thread.threadId,
       runId,
       text,
-      `${selection.providerId}:${selection.modelId}`,
-      modelInvocation,
+      prepared,
       undefined,
       { clientId: envelope.clientId, sourceCommandId: envelope.commandId },
     ).catch((error: unknown) =>
@@ -1830,6 +1838,10 @@ export class CodeUiService {
     );
     if (failures.length)
       throw new AggregateError(failures, "Code连接资源尚未全部确认关闭。");
+  }
+
+  retainTaskWatchers(previous: CodeExecutionScope, next: CodeExecutionScope) {
+    return this.watchers.retainTask(previous, next);
   }
 
   closeTaskWatchers(instanceId: string, taskId: string): Promise<void> {
@@ -2039,7 +2051,16 @@ export class CodeUiService {
             "Task 执行资源关闭器不可用，不能报告已关闭。",
             503,
           );
-        await this.deps.beforeCloseTask(actor, target.taskId, "archive");
+        try {
+          await this.deps.beforeCloseTask(actor, target.taskId, "archive");
+        } catch (error) {
+          if (isStopUnconfirmedError(error))
+            throw new CodeUiRepositoryError(
+              "command_conflict",
+              "上个命令尚未停止，请等它结束后再次归档。",
+            );
+          throw error;
+        }
         await this.attachments?.releaseTask(owner.instanceId, target.taskId);
         forgetTaskFileState(owner.instanceId, target.taskId);
       },
@@ -2271,6 +2292,8 @@ export class CodeUiService {
     requestedMode?: ExecutionMode,
     automationId?: string,
   ) {
+    // 更新中的任务暂时无法查询线程，先说明原因，提交时再核对最新状态。
+    requireOpenInputTarget(loaded.root);
     const compact = envelope.type === "compact";
     if (compact) protocol.commandPayloadSchemas.compact.parse(envelope.payload);
     const payload = protocol.commandPayloadSchemas.sendText.parse(
@@ -2296,17 +2319,21 @@ export class CodeUiService {
     const workContext = await this.prepareWorkContext(
       user,
       loaded.project.projectId,
-      compact ? latestWorkContext(loaded.root.state!) : payload.workContext,
+      // 手动压缩只处理会话历史，沿用工作方式，无需重新访问上轮画布或素材。
+      compact
+        ? { preset: latestWorkContext(loaded.root.state!).preset }
+        : payload.workContext,
       loaded.root.id,
     );
     const frozenContributions = this.deps.captureContributions?.(
       workContext.preset,
     );
-    const { selection, modelInvocation } = await this.prepareInputModel(
+    const goal = envelope.type === "sendGoalCommand";
+    const prepared = await this.prepareTaskModel(
       user,
-      payload.modelSelection !== undefined
-        ? payload.modelSelection
-        : snapshot.config.modelSelection,
+      loaded.root.agent_ref ?? payload.harnessId,
+      payload.modelSelection ?? snapshot.config.modelSelection,
+      goal,
     );
     const thread = await this.deps.threads.resolveOwnedSessionThread(
       user,
@@ -2335,9 +2362,8 @@ export class CodeUiService {
           config: snapshot.config,
           state: root.state!,
         });
+        requireOpenInputTarget(root);
         if (
-          root.archived ||
-          root.execution_state !== "ready" ||
           Number(root.scope_generation) !==
             Number(loaded.root.scope_generation) ||
           Number(root.branch_generation) !==
@@ -2345,7 +2371,7 @@ export class CodeUiService {
         )
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task已关闭或工作域改变，请重新提交输入。",
+            "任务权限或工作目录已改变，请确认后发送。",
           );
         const current = host.getSnapshot();
         if (
@@ -2355,7 +2381,7 @@ export class CodeUiService {
         )
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task输入仍由其它执行宿主持有，请在原宿主完成或关闭运行。",
+            "任务正在其他实例中运行，请等待完成或在原处停止。",
           );
         const busy = current.control.phase === "running";
         if (
@@ -2403,12 +2429,16 @@ export class CodeUiService {
               current.config.followupMode === "guide"));
         const guide =
           requestedGuide &&
+          !!prepared.modelInvocation &&
           !!previous &&
           active?.intent.kind === "sendText" &&
+          active.harnessId === prepared.harnessId &&
           (!this.deps.captureContributions || !!active.frozenContributions) &&
           active.executionMode === executionMode &&
-          active.intent.mode === execution.mode &&
-          active.intent.planEnabled === execution.planEnabled &&
+          (root.state?.runApprovalCeilings?.find(
+            ([id]) => id === previous,
+          )?.[1] ?? active.intent.mode) === execution.mode &&
+          (current.config.planEnabled ?? false) === execution.planEnabled &&
           (requestedSandboxMode === undefined ||
             root.sandbox_mode === requestedSandboxMode) &&
           canonical(workContextForRun(root.state!, previous!)) ===
@@ -2426,6 +2456,28 @@ export class CodeUiService {
                 current.queue.items.length > 0)
             ? "queue"
             : "startNow";
+        let scopeSelection: CodeExecutionScope["sandboxMode"] | undefined =
+          requestedSandboxMode;
+        if (root.execution_state === "failed") {
+          if (
+            envelope.type !== "sendText" ||
+            automationId ||
+            root.active_run_id ||
+            delivery !== "startNow"
+          )
+            throw new CodeUiRepositoryError(
+              "command_conflict",
+              "任务权限尚未更新，请在当前会话发送消息。",
+            );
+          // 未明确选档的新消息不能继承上次未完成的完全访问，也不能扩大只读权限。
+          if (!scopeSelection) {
+            if (execution.mode === "yolo") execution.mode = "build";
+            scopeSelection =
+              root.sandbox_mode === "read-only"
+                ? "read-only"
+                : "workspace-write";
+          }
+        }
         let settlements: CodeInputSettlement[] = [];
         if (
           !busy &&
@@ -2453,7 +2505,8 @@ export class CodeUiService {
           payload,
           kind: compact ? "compact" : "sendText",
           attachments: codeInputs.map((input) => input.attachment),
-          selection,
+          harnessId: prepared.harnessId,
+          selection: prepared.selection,
           execution,
           executionMode,
           ...(automationId ? { automationId } : {}),
@@ -2463,7 +2516,7 @@ export class CodeUiService {
             (root.state?.inputs?.at(-1)?.intent.order.admissionSeq ?? 0) + 1,
           queuePosition: current.queue.items.length,
           runId: guide ? previous! : runId,
-          modelInvocation,
+          modelInvocation: prepared.modelInvocation,
           ...(frozenContributions
             ? {
                 frozenContributions: guide
@@ -2474,7 +2527,7 @@ export class CodeUiService {
             : {}),
           scopeGeneration: Number(root.scope_generation),
           branchGeneration: Number(root.branch_generation),
-          ...(requestedSandboxMode ? { requestedSandboxMode } : {}),
+          ...(scopeSelection ? { requestedSandboxMode: scopeSelection } : {}),
           ...(preempt
             ? {
                 preempt: {
@@ -2484,7 +2537,7 @@ export class CodeUiService {
               }
             : {}),
         });
-        if (envelope.type === "sendGoalCommand") {
+        if (goal && prepared.selection && prepared.modelInvocation) {
           this.requireGoalFence(host.getGoal(), goalControl);
           if (busy || delivery !== "startNow")
             throw new CodeUiRepositoryError(
@@ -2499,8 +2552,9 @@ export class CodeUiService {
           });
           host.setGoal(goal, {
             goalId: goal.goalId,
-            selection,
-            invocation: modelInvocation,
+            harnessId: prepared.harnessId,
+            selection: prepared.selection,
+            invocation: prepared.modelInvocation,
             workContext,
           });
         }
@@ -2570,8 +2624,7 @@ export class CodeUiService {
           thread.threadId,
           runId,
           payload.text,
-          `${selection.providerId}:${selection.modelId}`,
-          modelInvocation,
+          record,
           codeInputs,
         );
       }),
@@ -2924,7 +2977,7 @@ export class CodeUiService {
     if (
       !before ||
       before.archived ||
-      before.execution_state !== "ready" ||
+      before.execution_state === "revoking" ||
       before.active_run_id !== runId ||
       input.scopeGeneration !== Number(before.scope_generation) ||
       input.branchGeneration !== Number(before.branch_generation) ||
@@ -2932,7 +2985,7 @@ export class CodeUiService {
     )
       throw new CodeUiRepositoryError(
         "command_conflict",
-        "这条输入的Task授权或运行已改变，请重新提交。",
+        "任务或权限已改变，请确认后重新发送。",
       );
     const requestedSandboxMode = clampPendingSandboxMode({
       requested: input.pendingScopeSelection,
@@ -2940,6 +2993,7 @@ export class CodeUiService {
         this.deps.permissions?.getSettings().policy.sandbox.enabled !== false,
     });
     const updated =
+      before.execution_state === "ready" &&
       before.sandbox_mode === requestedSandboxMode
         ? { generation: Number(before.scope_generation) }
         : await this.deps.executionScopes.updateTask(
@@ -2981,16 +3035,14 @@ export class CodeUiService {
         )
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "权限更新期间Task已停止或授权改变，输入未执行。",
+            "任务已停止或权限已改变，请确认后重新发送。",
           );
-        // 只承接本次内部授权变化；外部撤权的代际不在此迁移。
-        for (const record of state.inputs ?? [])
-          if (
-            ["active", "queued"].includes(record.status) &&
-            record.scopeGeneration === input.scopeGeneration &&
-            record.branchGeneration === input.branchGeneration
-          )
-            record.scopeGeneration = updated.generation;
+        advanceInputScopes(
+          state.inputs ?? [],
+          input,
+          updated.generation,
+          before.sandbox_mode,
+        );
         delete active.pendingScopeSelection;
         return { state, activeRunId: root.active_run_id };
       },
@@ -3004,11 +3056,13 @@ export class CodeUiService {
     threadId: string,
     runId: string,
     text: string,
-    model: string,
-    modelInvocation?: ModelInvocationSnapshot,
+    { harnessId, modelInvocation }: CodeTaskModel,
     codeInputs?: TrustedCodeInput[],
     backgroundInputIdentity?: { clientId: string; sourceCommandId: string },
   ) {
+    const model = modelInvocation
+      ? `${modelInvocation.providerId}:${modelInvocation.modelId}`
+      : undefined;
     let ordinal = 0;
     let dispatched = false;
     let flusher: StreamingEventFlusher | null = null;
@@ -3054,7 +3108,7 @@ export class CodeUiService {
         runId,
         sessionId,
         threadId,
-        model,
+        ...(model ? { model } : {}),
       });
       const workContext = workContextForRun(current.state!, runId);
       const frozenContributions = contributionsForRun(current.state!, runId);
@@ -3111,10 +3165,6 @@ export class CodeUiService {
           const currentInput = root.state!.inputs?.find(
             (entry) => entry.runId === runId,
           );
-          const boundAgentRef =
-            typeof root.agent_ref === "string" && root.agent_ref.trim()
-              ? root.agent_ref.trim()
-              : undefined;
           this.deps.agentRuns.createRun(
             {
               sessionId,
@@ -3122,7 +3172,7 @@ export class CodeUiService {
               projectId: project.projectId,
               taskId: sessionId,
               preset: workContext.preset,
-              ...(boundAgentRef ? { agentRef: boundAgentRef } : {}),
+              agentRef: harnessId,
               ...(workContext.canvasId
                 ? { canvasId: workContext.canvasId }
                 : {}),
@@ -3139,14 +3189,14 @@ export class CodeUiService {
                   }
                 : {}),
               prompt: text,
-              model,
+              ...(model ? { model } : {}),
             },
             {
               runId,
               threadId,
               scopeHandle,
               executionMode,
-              ...(boundAgentRef ? { harnessId: boundAgentRef } : {}),
+              harnessId,
               ...(root.state?.goalRecord?.runs?.some(
                 (member) => member.runId === runId,
               )
@@ -3157,8 +3207,7 @@ export class CodeUiService {
               workContext,
               ...(frozenContributions ? { frozenContributions } : {}),
               actor: user,
-              model,
-              ...(modelInvocation ? { modelInvocation } : {}),
+              ...(model && modelInvocation ? { model, modelInvocation } : {}),
               ...(codeInputs?.length ? { codeInputs } : {}),
               ...(currentInput
                 ? {
@@ -3183,11 +3232,12 @@ export class CodeUiService {
               approvalCeiling,
               eventSink: async (event) => {
                 let normalized =
+                  model &&
                   event.type === "run.usage" &&
                   modelInvocation?.contextWindow === undefined
                     ? await this.enrichRunUsageWindow(event, user, model)
                     : event;
-                if (normalized.type === "run.usage") {
+                if (model && normalized.type === "run.usage") {
                   normalized = await this.enrichRunUsageSpeed(
                     normalized,
                     user.instanceId,
@@ -3195,9 +3245,10 @@ export class CodeUiService {
                   );
                 }
                 if (
-                  normalized.type === "run.completed" ||
-                  normalized.type === "run.failed" ||
-                  normalized.type === "run.canceled"
+                  model &&
+                  (normalized.type === "run.completed" ||
+                    normalized.type === "run.failed" ||
+                    normalized.type === "run.canceled")
                 ) {
                   const colon = model.indexOf(":");
                   const providerInstanceId =
@@ -3376,7 +3427,6 @@ export class CodeUiService {
       );
       return null;
     }
-    const selection = selected.intent.modelSelection!;
     return {
       completion: this.runTurn(
         user,
@@ -3385,8 +3435,7 @@ export class CodeUiService {
         threadId,
         selected.runId,
         selected.intent.text,
-        `${selection.providerId}:${selection.modelId}`,
-        selected.modelInvocation,
+        selected,
         codeInputs,
       ),
     };
@@ -3714,10 +3763,11 @@ export class CodeUiService {
     path: string,
   ) {
     if (viewerScope.kind === "task") {
-      const scope = await this.deps.executionScopes.openTask(
+      const scope = await this.deps.executionScopes.openTaskPreview(
         actor,
         viewerScope.taskId,
       );
+      const target = await scope.resolvePath(path, "read");
       const identity = scope.describe();
       return {
         instanceId: identity.instanceId,
@@ -3725,7 +3775,7 @@ export class CodeUiService {
         rootDirectory: identity.rootDirectory,
         generation: identity.generation,
         viewerScope,
-        path: await scope.resolvePath(path, "read"),
+        path: target,
       };
     }
     const project = await this.requireWorkspace(actor, viewerScope.projectId);
@@ -3774,7 +3824,7 @@ export class CodeUiService {
   private async prepareGoalModel(
     user: LocalActor,
     state: CodeUiConversationState,
-  ): Promise<CodePreparedModel> {
+  ): Promise<CodePreparedModel & { harnessId: string }> {
     const model = state.goalModel;
     if (!model || model.goalId !== state.goalRecord?.goalId)
       throw new CodeUiRepositoryError(
@@ -3800,6 +3850,7 @@ export class CodeUiService {
         "目标模型配置已改变，当前目标无法直接恢复",
       );
     return {
+      harnessId: model.harnessId,
       selection: structuredClone(model.selection),
       modelInvocation: structuredClone(model.invocation),
     };
@@ -3863,12 +3914,42 @@ export class CodeUiService {
     );
   }
 
-  private async prepareInputModel(
+  private async prepareTaskModel(
     user: LocalActor,
+    agentRef: CodeUiSessionRecord["agent_ref"],
     selection: protocol.SessionConfigState["modelSelection"],
-  ): Promise<CodePreparedModel> {
+    goal = false,
+  ): Promise<CodeTaskModel> {
+    if (!goal && agentRef && usesAgentModel(agentRef))
+      return { harnessId: agentRef };
     const views = await this.modelViews(user, selection);
-    const effective = views.selection.effectiveSelection;
+    const harness = resolveHarnessId(
+      agentRef,
+      this.deps.agentRuns.defaultHarnessId,
+      views.defaultHarnessId,
+    );
+    // 外部驱动自行选择模型。目标的独立验收仍需宿主对话模型。
+    if (usesAgentModel(harness)) {
+      if (!goal) return { harnessId: harness };
+      if (!views.selection.effectiveSelection)
+        throw new CodeUiRepositoryError(
+          "command_conflict",
+          "目标验收需要对话模型，请在供应商设置中添加。",
+        );
+    }
+    return {
+      harnessId: harness,
+      ...(await this.prepareSelectedModel(
+        user,
+        views.selection.effectiveSelection,
+      )),
+    };
+  }
+
+  private async prepareSelectedModel(
+    user: LocalActor,
+    effective: protocol.SessionConfigState["modelSelection"] | null,
+  ): Promise<CodePreparedModel> {
     if (!effective)
       throw new CodeUiRepositoryError(
         "command_conflict",
@@ -3915,61 +3996,6 @@ export class CodeUiService {
     } finally {
       release();
     }
-  }
-
-  /**
-   * v4 createSession：建会话与首条输入一次送达时，建完立刻按普通输入落地。
-   *
-   * 协议约定携带 `firstInput` 应直接形成 turnHeader + userInput 行（见
-   * `zcode-protocol-v4/command.ts` 的 createSession 注释）。派生命令 id 固定，
-   * 重试、进程崩溃后的重复会话命令都收敛到同一条输入，不会重复发送。
-   */
-  private async createSessionWithFirstInput(
-    user: LocalActor,
-    envelope: protocol.CommandEnvelope,
-  ): Promise<{
-    result: protocol.CommandAck;
-    publish?: () => Promise<void>;
-  }> {
-    const ack = await this.createSession(user, envelope);
-    const payload = protocol.commandPayloadSchemas.createSession.parse(
-      envelope.payload,
-    );
-    const first = payload.firstInput;
-    if (!first || (!first.text.trim() && !first.attachments?.length))
-      return { result: ack };
-    if (ack.status !== "accepted" || ack.result?.type !== "createSession")
-      return { result: ack };
-    const loaded = await this.loadConversation(user, ack.result.sessionId);
-    const admitted = await this.sendText(user, loaded.project.path, {
-      clientId: envelope.clientId,
-      commandId: `${envelope.commandId}:first-input`,
-      sessionId: ack.result.sessionId,
-      // 宿主统一要求 sendText 携带 Task 代际（执行租约），派生的首条输入同样遵守。
-      taskControl: {
-        projectId: loaded.root.project_id,
-        branchGeneration: Number(loaded.root.branch_generation),
-      },
-      type: "sendText",
-      issuedAt: envelope.issuedAt,
-      payload: {
-        text: first.text,
-        ...(first.attachments?.length
-          ? { attachments: first.attachments }
-          : {}),
-        ...(first.modelSelection
-          ? { modelSelection: first.modelSelection }
-          : {}),
-        ...(first.mode ? { mode: first.mode } : {}),
-        ...(first.planEnabled !== undefined
-          ? { planEnabled: first.planEnabled }
-          : {}),
-        ...((first.workContext ?? payload.workContext)
-          ? { workContext: first.workContext ?? payload.workContext }
-          : {}),
-      },
-    });
-    return { result: ack, publish: admitted.publish };
   }
 
   private async createAdmittedSession(
@@ -4055,9 +4081,18 @@ export class CodeUiService {
       firstInput?.modelSelection ?? payload.config?.modelSelection;
     const views = await this.modelViews(user, requestedSelection);
     const selection = requestedSelection ?? views.selection.preferredSelection;
-    const prepared = firstInput
-      ? await this.prepareInputModel(user, selection)
-      : undefined;
+    const harness = resolveHarnessId(
+      firstInput?.harnessId,
+      this.deps.agentRuns.defaultHarnessId,
+      views.defaultHarnessId,
+    );
+    const prepared =
+      firstInput && !usesAgentModel(harness)
+        ? await this.prepareSelectedModel(
+            user,
+            views.selection.effectiveSelection,
+          )
+        : undefined;
     const frozenContributions = firstInput
       ? this.deps.captureContributions?.(workContext.preset)
       : undefined;
@@ -4072,14 +4107,14 @@ export class CodeUiService {
     return {
       ...creation,
       command,
-      ...(firstInput && prepared
+      ...(firstInput
         ? {
             initializeInput: (root: CodeUiSessionRecord) =>
               this.initializeCreatedInput(
                 root,
                 command,
                 firstInput,
-                prepared,
+                { harnessId: harness, ...prepared },
                 workContext,
                 frozenContributions,
               ),
@@ -4157,7 +4192,7 @@ export class CodeUiService {
       protocol.CommandPayloadMap["sendText"],
       "text" | "requestedDelivery" | "mode" | "planEnabled"
     >,
-    prepared: CodePreparedModel,
+    prepared: CodeTaskModel,
     workContext: protocol.ConversationWorkContext,
     frozenContributions?: ToolContributionSnapshot,
   ) {
@@ -4188,6 +4223,7 @@ export class CodeUiService {
       payload,
       kind: "sendText",
       attachments: [],
+      harnessId: prepared.harnessId,
       selection: prepared.selection,
       execution,
       workContext,
@@ -4287,12 +4323,6 @@ export class CodeUiService {
       record.execution_state !== "ready"
     )
       return;
-    const selection = input.intent.modelSelection;
-    if (!selection)
-      throw new CodeUiRepositoryError(
-        "command_conflict",
-        "首条输入缺少模型选择。",
-      );
     const thread = await this.deps.threads.resolveOwnedSessionThread(
       user,
       taskId,
@@ -4310,8 +4340,7 @@ export class CodeUiService {
       thread.threadId,
       input.runId,
       input.intent.text,
-      `${selection.providerId}:${selection.modelId}`,
-      input.modelInvocation,
+      input,
     );
   }
 
@@ -4343,52 +4372,9 @@ export class CodeUiService {
       path: root.root_directory,
       additionalDirectories: root.additional_directories ?? [],
     };
-    let snapshot = (root.state.snapshots ?? []).find(
+    const snapshot = root.state.snapshots?.find(
       (item) => item.sessionId === root.id,
     );
-    if (!snapshot && root.conversation_kind === "group") {
-      // 兼容旧版建群写入的空 snapshots 状态，首次打开时就地补齐合法根快照并持久化。
-      const legacyTitle =
-        typeof (root.state as { title?: unknown }).title === "string"
-          ? ((root.state as { title?: string }).title?.trim() ?? "")
-          : "";
-      const repairedHost = createCodeUiConversation({
-        goals: this.goals,
-        sessionId: root.id,
-        workspacePath: project.path,
-        config: {
-          provider: "zcode",
-          model: "",
-          thought: "",
-          followupMode: "queue",
-          mode: "build",
-          planEnabled: false,
-        },
-        taskControl: {
-          projectId: root.project_id,
-          branchGeneration: Number(root.branch_generation),
-        },
-      });
-      const repairedState = repairedHost.exportState();
-      const repairedRoot = repairedState.snapshots.find(
-        (item) => item.sessionId === root.id,
-      );
-      if (repairedRoot && legacyTitle) {
-        repairedRoot.meta.title = legacyTitle;
-        repairedRoot.meta.titleSource = "custom";
-      }
-      await this.deps.repository
-        .save(
-          workspace.instanceId,
-          root.id,
-          Number(root.revision),
-          repairedState,
-          root.active_run_id,
-        )
-        .catch(() => {});
-      root.state = repairedState;
-      snapshot = repairedRoot;
-    }
     if (!snapshot) throw new Error("Code 根快照缺失，无法恢复");
     // 旧恢复投影先按取消收尾；Run账本的启动对账在listen之后才写入失败。
     // 仅同一Run的持久失败可恢复原因，无原因取消保留原终态。
@@ -4462,6 +4448,9 @@ export class CodeUiService {
       workspacePath: project.path,
       config: snapshot.config,
       state: root.state,
+      agentRef: root.conversation_kind === "group" ? null : root.agent_ref,
+      groupMembers:
+        root.conversation_kind === "group" ? root.group_members : undefined,
       taskControl: {
         projectId: root.project_id,
         branchGeneration: Number(root.branch_generation),

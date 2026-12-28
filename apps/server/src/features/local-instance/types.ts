@@ -16,11 +16,15 @@ export interface LocalInstanceService {
   getContext(): Promise<InstanceContext>;
   resolve(actor: LocalActor): Promise<InstanceContext>;
   serviceActor(): Promise<LocalActor>;
-  isDraining(): boolean;
-  assertReady(): void;
+  isDraining(projectId?: string): boolean;
+  assertReady(projectId?: string): void;
   /** 同步认领新工作准入；必须在它持久化或交给运行表后释放。 */
-  beginAdmission(): () => void;
-  activeAdmissionCount(): number;
-  beginMaintenance(waitUntilIdle: () => Promise<void>): Promise<void>;
-  cancelMaintenance(): void;
+  beginAdmission(projectId?: string): () => void;
+  activeAdmissionCount(projectId?: string): number;
+  /** 目录恢复只影响指定项目。数据目录迁移覆盖整个实例。 */
+  beginMaintenance(
+    waitUntilIdle: () => Promise<void>,
+    projectId?: string,
+  ): Promise<void>;
+  cancelMaintenance(projectId?: string): void;
 }

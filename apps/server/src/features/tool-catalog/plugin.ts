@@ -44,13 +44,14 @@ export function createToolCatalogPlugin(): PluginDefinition {
         }
         const extension: AgentRunExtension = {
           preset,
-          createEngineExtension(_identity, context, options) {
+          createEngineExtension(identity, context, options) {
             if (options.purpose && options.purpose !== "agent") return;
             const { activation, resolveLimit } = binding(context);
             return createToolCatalogueEngineExtension(
               context,
               activation,
               resolveLimit,
+              identity,
             );
           },
         };

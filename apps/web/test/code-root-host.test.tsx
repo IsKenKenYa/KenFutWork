@@ -41,6 +41,21 @@ afterEach(() => {
   restoreCodeRootBrowser();
 });
 
+it("宿主未接入会话目录时保留 HTTP 错误，未知请求和损坏的 RPC 仍然报错", async () => {
+  const calls: Array<{ service: string; method: string; args: unknown[] }> = [];
+  const request = createCodeRootHostFetch(calls, { rejectOpen: false });
+  const response = await request("/api/conversations/agents");
+  expect(response.status).toBe(501);
+  await expect(request("/api/unknown")).rejects.toThrow("测试宿主未登记请求");
+  await expect(
+    request("/api/conversations/agents", { method: "POST" }),
+  ).rejects.toThrow("测试宿主未登记请求");
+  await expect(
+    request("/api/code-ui/rpc", { method: "POST", body: "{" }),
+  ).rejects.toThrow(SyntaxError);
+  expect(calls).toEqual([]);
+});
+
 it("侧栏自动化入口已移除（用户拍板）：未接入宿主下侧栏无自动化入口且零运行请求", async () => {
   const calls: Array<{ service: string; method: string; args: unknown[] }> = [];
   installBrowserLayout();
@@ -644,8 +659,7 @@ it("无选项目的原Root通过公开服务创建停止默认Task，重新挂�
     liveStatus: stopped ? "idle" : "running",
   });
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
-    if (url.endsWith("/events") || url.endsWith("/workspaces"))
-      return fallback(url, options);
+    if (!url.endsWith("/rpc")) return fallback(url, options);
     const call: { service: string; method: string; args: unknown[] } =
       JSON.parse(String(options?.body));
     if (call.service === "setting") {
@@ -845,7 +859,7 @@ it("原Root冷恢复同目录两个本机Project的qualified tab，各自Task可
   const calls: Array<{ service: string; method: string; args: unknown[] }> = [];
   const fallback = createCodeRootHostFetch(calls, { rejectOpen: false });
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
-    if (url.endsWith("/events")) return fallback(url, options);
+    if (!url.endsWith("/rpc")) return fallback(url, options);
     const call: { service: string; method: string; args: unknown[] } =
       JSON.parse(String(options?.body));
     if (call.service === "setting") {

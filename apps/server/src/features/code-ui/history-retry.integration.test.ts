@@ -545,7 +545,7 @@ async function assertRetriedState(
     text: B_INPUT,
     attachments: [prepared.attachment],
     modelSelection: prepared.modelB,
-    mode: prepared.admitted.intent.mode,
+    mode: "yolo",
     planEnabled: false,
   });
   expect(replay.modelInvocation).toEqual(prepared.admitted.modelInvocation);
@@ -578,6 +578,12 @@ async function runHistoryRetryTracer(
       client: fixture.client,
     });
     const prepared = await prepareCompletedAB(fixture, host, model, bMode);
+    const changed = await host.client.request(
+      "/api/instance/settings",
+      { defaultHarnessId: "codex:default" },
+      "PATCH",
+    );
+    expect(changed.body.settings.defaultHarnessId).toBe("codex:default");
     let beforeRetry = await changeCurrentMode(host, prepared);
     if (sandboxMode === "read-only")
       beforeRetry = await narrowCurrentScope(host, prepared);
@@ -747,7 +753,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       }
     }, 180_000); // 真实HTTP/PG的验收期限，非运行时治理值。
     it(
-      "A真实Read与B自然complete后，原retry保留B冻结配置/附件lineage与当前文件，重放只执行一次",
+      "更换默认智能体后重试沿用原模型、附件和当前权限，重复提交只执行一次",
       () => runHistoryRetryTracer("build", "danger-full-access"),
       120_000,
     );

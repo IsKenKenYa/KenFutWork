@@ -5,6 +5,13 @@ import { Bot, ExternalLink } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui";
+import {
   type AgentSubagentListResponse,
   fetchInstanceSettings,
   fetchModels,
@@ -178,43 +185,60 @@ export function SubagentsSection({
                   {entry.configurable ? (
                     <div className="flex shrink-0 items-center gap-2">
                       {modelOptions.length > 0 ? (
-                        <select
-                          aria-label={`${entry.label}模型`}
+                        <Select
                           value={currentModel}
                           disabled={disabled}
-                          onChange={(event) =>
+                          onValueChange={(value) =>
                             void saveRolePatch(entry.name, {
-                              model: event.target.value,
+                              model: value,
                             })
                           }
-                          className={`${SETTINGS_CONTROL_WIDTH} rounded-md border bg-background px-2 py-1 text-xs outline-none`}
                         >
-                          <option value="">继承当前模型</option>
-                          {modelOptions.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger
+                            size="sm"
+                            aria-label={`${entry.label}模型`}
+                            className={`${SETTINGS_CONTROL_WIDTH} h-8 text-xs`}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="">继承当前模型</SelectItem>
+                            {modelOptions.map((option) => (
+                              <SelectItem
+                                key={option.value}
+                                value={option.value}
+                              >
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       ) : null}
-                      <select
-                        aria-label={`${entry.label}思考档位`}
+                      <Select
                         value={currentReasoning}
                         disabled={disabled}
-                        onChange={(event) =>
+                        onValueChange={(value) =>
                           void saveRolePatch(entry.name, {
-                            reasoningLevel: event.target.value,
+                            reasoningLevel: value,
                           })
                         }
-                        className="w-28 rounded-md border bg-background px-2 py-1 text-xs outline-none"
                       >
-                        <option value="">继承默认档位</option>
-                        {reasoningOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger
+                          size="sm"
+                          aria-label={`${entry.label}思考档位`}
+                          className="h-8 w-28 text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="">继承默认档位</SelectItem>
+                          {reasoningOptions.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   ) : null}
                 </li>

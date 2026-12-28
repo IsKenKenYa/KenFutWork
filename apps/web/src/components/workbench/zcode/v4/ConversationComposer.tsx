@@ -1,5 +1,8 @@
 // 已修改（KenFutWork）：透传 onSwitchMode / onSyncDefaultMode 给权限与执行方式菜单。
 /* oxlint-disable eslint(max-lines) -- composer 集中收口输入区 wiring（附件/草稿/历史/mention），拆分会打散收口粒度。 */
+
+import type { GroupMember } from "@kenfutwork/shared";
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import type { ModelSelectionView } from "@zcode/services";
 import {
   type PlanIdentitySnapshot,
@@ -61,8 +64,19 @@ import {
   isCanvasSendToChatEvent,
 } from "@zui/host/canvasChatBridge.js";
 import { useExecutionModeController } from "@zui/host/ExecutionModeChip.js";
+import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
+import {
+  setPendingDraftAgentRef,
+  useLocalAgentsPluginStatus,
+} from "@zui/host/localAgentsPluginState.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { LexicalChatInputHandle } from "@zui/LexicalChatInput.js";
+import {
+  pickGroupMention,
+  resolveComposerTarget,
+  resolveGroupMentions,
+  sendGroupChatMessage,
+} from "@zui/lib/agentDirectory.js";
 import {
   type ChatComposerAttachment,
   isImageChatComposerAttachment,
@@ -77,6 +91,7 @@ import {
   FileDisplayIcon,
   resolveFileDisplayDescriptor,
 } from "@zui/lib/fileDisplay.js";
+import { groupChatRuns } from "@zui/lib/groupChatRuns.js";
 import { isAppleKeyboardPlatform } from "@zui/lib/keyboardShortcuts.js";
 import { resolveChatEnterShortcut } from "@zui/lib/mobileTextInput.js";
 import { appendPromptHistoryEntry } from "@zui/lib/promptHistory.js";
@@ -104,17 +119,6 @@ import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import type { ComposerMentionPrefill } from "@zui/store/zcodeSessionStoreTypes.js";
 import type { AttachmentPutFn } from "@zui/v4/composer/attachmentUpload.js";
 import { CodeCommentAttachmentChip } from "@zui/v4/composer/CodeCommentAttachmentChip.js";
-import type { GroupChatSummary, GroupMember } from "@kenfutwork/shared";
-import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
-import {
-  consumePendingDraftAgentRef,
-  setPendingDraftAgentRef,
-  useLocalAgentsPluginStatus,
-} from "@zui/host/localAgentsPluginState.js";
-import {
-  fetchAgentConversations,
-  sendGroupChatMessage,
-} from "@zui/lib/agentDirectory.js";
 import { ConversationBackgroundWorkTrigger } from "@zui/v4/composer/ConversationBackgroundWorkTrigger.js";
 import { ConversationSelectionReferenceChip } from "@zui/v4/composer/ConversationSelectionReferenceChip.js";
 import { removeCodeCommentPreview } from "@zui/v4/composer/codeCommentPreviewSync.js";
@@ -124,6 +128,8 @@ import {
 } from "@zui/v4/composer/composerAutoFocus.js";
 import { advanceComposerDraftRevision } from "@zui/v4/composer/composerDraftRevision.js";
 import {
+  type ComposerContent,
+  sameComposerContent,
   V4_DRAFT_SCOPE_ROOT,
   type V4ComposerDraft,
 } from "@zui/v4/composer/composerDraftStore.js";
@@ -148,6 +154,7 @@ import { PptxElementReferenceChip } from "@zui/v4/composer/PptxElementReferenceC
 import { useCodeCommentContexts } from "@zui/v4/composer/useCodeCommentContexts.js";
 import { useComposerAttachments } from "@zui/v4/composer/useComposerAttachments.js";
 import { useConversationSelectionReferences } from "@zui/v4/composer/useConversationSelectionReferences.js";
+import type { UpdateComposerContent } from "@zui/v4/composer/useDraftConfigControl.js";
 import { useOpenPptxElementReference } from "@zui/v4/composer/useOpenPptxElementReference.js";
 import { usePptxElementReferences } from "@zui/v4/composer/usePptxElementReferences.js";
 import { usePrimaryFollowupModifier } from "@zui/v4/composer/usePrimaryFollowupModifier.js";
@@ -159,6 +166,7 @@ import {
   V4ComposerModeSwitch,
 } from "@zui/v4/composer/V4ComposerToolbar.js";
 import { WebElementContextAttachmentChip } from "@zui/v4/composer/WebElementContextAttachmentChip.js";
+import { parseV4VisibleSlashCommand } from "@zui/v4/slashCommands.js";
 import { useScopedConversationTelemetrySupervisor } from "@zui/v4/telemetry/ConversationTelemetryAttachment.js";
 import { buildV4ConversationPromptTelemetryExtraDetail } from "@zui/v4/telemetry/conversationPromptTelemetry.js";
 import type { ConversationPromptTelemetrySeed } from "@zui/v4/telemetry/conversationTelemetrySupervisor.js";
@@ -205,14 +213,19 @@ const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = {
   status: "loading",
 };
 
+type CapturedSubmission =
+  | ComposerSubmissionConfig
+  | Promise<ComposerSubmissionConfig | null>
+  | null;
+
+type ComposerSendState = "pending" | { error: string };
+
 export interface ConversationComposerSendOptions {
   /** 点击发送时的 Task 控制事实，等待附件和配置期间保持原值。 */
   taskControl?: ConversationTaskControl | null;
   executionMode?: import("@kenfutwork/shared").ExecutionMode;
-  /** 草稿首发时绑定的本机智能体标识（`first-party` 可省略）。 */
-  agentRef?: string;
-  /** 点击发送时复制的配置；null 表示未完成选择，Host 不得从 Session 补齐。 */
-  submission?: ComposerSubmissionConfig | null;
+  /** 点击时保存配置。正在切换权限时等本次回执，未确认则取消发送。 */
+  submission?: CapturedSubmission;
   heldQueueDisposition?: "clearQueueAndSend" | "keepQueueAndSend";
   /** 发送确认框打开时看到的暂停队列 ID；CLI 用它拦截跨端增删竞态。 */
   expectedHeldQueueItemIds?: readonly string[];
@@ -354,7 +367,7 @@ export interface ComposerRestoreRequest {
   attachments: readonly AttachmentRef[];
   config?: Pick<
     V4ComposerDraft,
-    "mode" | "planEnabled" | "modelSelection" | "workContext"
+    "planEnabled" | "modelSelection" | "workContext"
   >;
 }
 
@@ -431,13 +444,14 @@ interface ConversationComposerProps {
   draftConfig?: Partial<SessionConfigState>;
   /** SessionPane 注入的完整 Draft owner；生产路径不再由编辑器直接覆盖持久记录。 */
   composerDraft: V4ComposerDraft;
-  updateComposerContent: (
-    content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">,
-  ) => void;
+  updateComposerContent: UpdateComposerContent;
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
-  /** 当前 Composer 是否能构造完整 Submission；空模型或空 Reasoning 时为 false。 */
+  /** 当前智能体是否具备本次发送所需的配置。 */
   submissionReady?: boolean;
-  createSubmissionFromComposer?: () => ComposerSubmissionConfig | null;
+  groupCanStop?: boolean;
+  selectedAgentRef: string;
+  onSelectAgentRef: (agentRef: string) => void;
+  createSubmissionFromComposer?: () => CapturedSubmission;
   /** 仅供发送埋点冻结模型维度；包含草稿初始化 config 与显式 intent 的合并值。 */
   telemetryDraftConfig?: Partial<SessionConfigState>;
   /**
@@ -452,6 +466,7 @@ interface ConversationComposerProps {
    * v4 bottom dock 阻塞交互 id。存在时 composer 只隐藏不卸载，保留草稿、附件与编辑器实例。
    */
   blockingRequestId?: string | null;
+  permissionMenuTarget?: HTMLDivElement | null;
   disabled?: boolean;
   /**
    * 是否在新建任务 / 切换会话 / 挂载后自动把光标聚焦到输入框（默认开）。
@@ -502,6 +517,9 @@ interface ConversationComposerProps {
     modelContext: { provider: string; model: string },
   ) => void;
   onSwitchMode: (mode: string) => void;
+  onApplyPermission?:
+    | ((mode: string, draftSave?: Promise<boolean>) => Promise<boolean>)
+    | undefined;
   onSyncDefaultMode?: (mode: string) => void;
   /** 打开当前 session 的 Status panel，并直达 Running 明细。 */
   onOpenRunningBackgroundWorks?: () => void;
@@ -572,11 +590,15 @@ function ConversationComposerImpl({
   updateComposerContent,
   replaceComposerDraft,
   submissionReady = true,
+  groupCanStop = false,
+  selectedAgentRef,
+  onSelectAgentRef: handleSelectAgentRef,
   createSubmissionFromComposer,
   telemetryDraftConfig,
   contextHeader,
   centered = false,
   blockingRequestId = null,
+  permissionMenuTarget = null,
   disabled = false,
   autoFocusEnabled = true,
   workspacePath,
@@ -600,6 +622,7 @@ function ConversationComposerImpl({
   onSelectModel,
   onSelectThought,
   onSwitchMode,
+  onApplyPermission,
   onSyncDefaultMode,
   onOpenRunningBackgroundWorks,
   backgroundWorkOpenTarget = "panel",
@@ -631,39 +654,50 @@ function ConversationComposerImpl({
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   const configPickerScopeKey = `${workspaceKey}\0${draftScopeId}`;
   const [text, setText] = useState("");
-  const [pending, setPending] = useState(false);
-  const [activeGroupChat, setActiveGroupChat] =
-    useState<GroupChatSummary | null>(null);
-  const [selectedMentionRefs, setSelectedMentionRefs] = useState<string[]>([]);
-  const [groupSendError, setGroupSendError] = useState<string | null>(null);
-  const { enabled: localAgentsPluginEnabled, loaded: localAgentsPluginLoaded } =
-    useLocalAgentsPluginStatus();
-  const [agentSelection, setAgentSelection] = useState<{
-    scopeKey: string;
-    agentRef: string;
-  }>(() => ({
-    scopeKey: configPickerScopeKey,
-    agentRef: consumePendingDraftAgentRef(sessionId) ?? "first-party",
-  }));
-  if (agentSelection.scopeKey !== configPickerScopeKey) {
-    setAgentSelection({
-      scopeKey: configPickerScopeKey,
-      agentRef: consumePendingDraftAgentRef(sessionId) ?? "first-party",
-    });
-  }
-  const selectedAgentRef =
-    agentSelection.scopeKey === configPickerScopeKey
-      ? agentSelection.agentRef
-      : "first-party";
-  const handleSelectAgentRef = useCallback(
-    (nextRef: string) => {
-      setAgentSelection({
-        scopeKey: configPickerScopeKey,
-        agentRef: nextRef,
-      });
+  // 输入框在会话之间复用。回执只更新提交时的草稿，切回时仍能识别未完成的发送。
+  const [sends, setSends] = useState(
+    () => new Map<string, ComposerSendState>(),
+  );
+  const sendsRef = useRef(sends);
+  const sendState = sends.get(configPickerScopeKey);
+  const pending = sendState === "pending";
+  const groupSendError = pending ? null : sendState?.error;
+  const setSendState = useCallback(
+    (state: ComposerSendState | null) => {
+      const next = new Map(sendsRef.current);
+      if (state) next.set(configPickerScopeKey, state);
+      else next.delete(configPickerScopeKey);
+      sendsRef.current = next;
+      setSends(next);
     },
     [configPickerScopeKey],
   );
+  const executionModeController = useExecutionModeController({
+    sessionId,
+    planEnabled: draftConfig?.planEnabled ?? snapshot?.config.planEnabled,
+    onSwitchMode,
+    initialMode: sessionId ? undefined : composerDraft.executionMode,
+  });
+  const executionMode = executionModeController.mode;
+  const loadingGoalModel =
+    modelSelectionState.status === "loading" &&
+    parseV4VisibleSlashCommand(text, [], {
+      executionMode,
+      goalStatus: snapshot?.goal?.status,
+    })?.kind === "sendGoalCommand";
+  const target = resolveComposerTarget(
+    sessionId,
+    snapshot,
+    submissionReady && !loadingGoalModel,
+  );
+  const activeGroupId = target === "group" ? sessionId : null;
+  const groupMembers = snapshot?.meta.groupMembers;
+  useEffect(() => {
+    if (activeGroupId) return groupChatRuns.watch(activeGroupId);
+  }, [activeGroupId]);
+  const selectedMentionRefs = composerDraft.groupMentions;
+  const { enabled: localAgentsPluginEnabled, loaded: localAgentsPluginLoaded } =
+    useLocalAgentsPluginStatus();
   const handleRequestNewChatWithAgent = useCallback(
     (targetAgentRef: string) => {
       setPendingDraftAgentRef(targetAgentRef);
@@ -673,50 +707,15 @@ function ConversationComposerImpl({
     },
     [provider, workspaceIdentity, workspacePath],
   );
-  useEffect(() => {
-    let cancelled = false;
-    setSelectedMentionRefs([]);
-    setGroupSendError(null);
-    if (!sessionId) {
-      setActiveGroupChat(null);
-      return;
-    }
-    // 插件停用或卸载时仍读取会话归属真相：避免旧群聊或外部 Agent 对话
-    // 退化为普通内置单聊并意外续聊，改为保留历史记录且明确禁止发送。
-    void fetchAgentConversations().then((list) => {
-      if (cancelled) return;
-      const found = list.find((entry) => entry.id === sessionId);
-      setActiveGroupChat(found?.conversationKind === "group" ? found : null);
-      if (found?.conversationKind === "single") {
-        setAgentSelection({
-          scopeKey: configPickerScopeKey,
-          agentRef: found.agentRef || "first-party",
-        });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [configPickerScopeKey, sessionId]);
+  // 团队插件注册的是 provider:agent 成员，独立执行引擎使用自己的 ID。
   const localAgentsDisabledForConversation =
-    localAgentsPluginLoaded &&
     !localAgentsPluginEnabled &&
-    (Boolean(activeGroupChat) ||
-      (Boolean(sessionId) &&
-        Boolean(selectedAgentRef) &&
-        selectedAgentRef !== "first-party"));
+    (Boolean(activeGroupId) || selectedAgentRef.includes(":"));
   const groupMentionQuery = useMemo(() => {
-    if (!activeGroupChat) return null;
+    if (!activeGroupId) return null;
     const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
     return match ? (match[1] ?? "") : null;
-  }, [activeGroupChat, text]);
-  const executionModeController = useExecutionModeController({
-    sessionId,
-    planEnabled: draftConfig?.planEnabled ?? snapshot?.config.planEnabled,
-    onSwitchMode,
-    initialMode: sessionId ? undefined : composerDraft.executionMode,
-  });
-  const executionMode = executionModeController.mode;
+  }, [activeGroupId, text]);
   const [configPickerState, setConfigPickerState] = useState<{
     scopeKey: string;
     activePicker: V4ComposerConfigPicker | null;
@@ -767,7 +766,6 @@ function ConversationComposerImpl({
   // submit 经 ref 读取最新文本/pending，避免回调随每次输入变更引用。
   const textRef = useRef("");
   const contentRevisionRef = useRef(0);
-  const pendingRef = useRef(false);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   // 这条线断过一次：composer 原本读一个平行的 sharedContextImport prop，而 SessionPane 从没
@@ -796,25 +794,21 @@ function ConversationComposerImpl({
   );
   const handlePickGroupMention = useCallback(
     (member: GroupMember) => {
-      setSelectedMentionRefs((prev) =>
-        prev.includes(member.agentRef) ? prev : [...prev, member.agentRef],
+      const next = pickGroupMention(
+        text,
+        selectedMentionRefs ?? [],
+        member.agentRef,
       );
-      const nextText = text.replace(
-        /@([^\s@]*)$/u,
-        `@${member.displayName} `,
-      );
-      inputApiRef.current?.setText(nextText);
-      updateText(nextText);
-      updateComposerContent({ text: nextText });
+      inputApiRef.current?.setText(next.text);
+      updateText(next.text);
+      updateComposerContent({ text: next.text, groupMentions: next.mentions });
       inputApiRef.current?.focus();
     },
-    [text, updateComposerContent, updateText],
+    [selectedMentionRefs, text, updateComposerContent, updateText],
   );
-  const handleRemoveGroupMention = useCallback((agentRef: string) => {
-    setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
-  }, []);
 
   // ── 附件全链路（选择/粘贴/拖拽/画板/预传/门禁）──
+  const allowAttachments = !activeGroupId;
   const attachmentsApi = useComposerAttachments({
     workspacePath,
     workspaceIdentity,
@@ -826,20 +820,26 @@ function ConversationComposerImpl({
     onRuntimeRestart,
     onRuntimeLifecycle,
     disabled,
-    listenAddToChatEvents: listenAddToChatEvents && !disabled,
+    listenAddToChatEvents:
+      allowAttachments && listenAddToChatEvents && !disabled,
   });
   // 对齐旧版 useChatComposer：窗口级 dragover 会在指针进入 ChatView 前预先点亮
   // 整个聊天区与桌面草稿标题栏；workspace payload 的文案优先于系统附件。
   const { externalFileDragging, workspaceFileDragging } =
     usePromptEditorDragState({
-      enableExternalFileDrop: true,
+      enableExternalFileDrop: allowAttachments,
       enableWorkspaceFileDrop: true,
     });
   const handleConversationDragOver = useCallback(
     (event: DragEvent<HTMLElement>) => {
+      if (!allowAttachments && event.dataTransfer.types.includes("Files")) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "none";
+        return;
+      }
       attachmentsApi.handleDragOverComposer(event);
     },
-    [attachmentsApi.handleDragOverComposer],
+    [allowAttachments, attachmentsApi.handleDragOverComposer],
   );
   const handleConversationDragLeave = useCallback(
     (event: DragEvent<HTMLElement>) => {
@@ -867,9 +867,11 @@ function ConversationComposerImpl({
         });
         return;
       }
-      attachmentsApi.handleDropComposer(event);
+      if (allowAttachments) attachmentsApi.handleDropComposer(event);
+      else if (event.dataTransfer.files.length) event.preventDefault();
     },
     [
+      allowAttachments,
       attachmentsApi.handleDropComposer,
       updateText,
       workspaceIdentity,
@@ -970,11 +972,9 @@ function ConversationComposerImpl({
   const draftPersistTimerRef = useRef<number | null>(null);
   const suppressDraftPersistRef = useRef(false);
 
-  const snapshotDraftOfEditor = useCallback((): {
-    text: string;
-    editorStateJson?: string;
-  } => {
+  const snapshotDraftOfEditor = useCallback((): ComposerContent => {
     const currentText = textRef.current;
+    const hasText = currentText.trim().length > 0;
     let editorStateJson: string | undefined;
     try {
       const editorState = inputApiRef.current?.getEditorState();
@@ -986,10 +986,33 @@ function ConversationComposerImpl({
         `[v4-composer] 草稿 editorState 序列化失败: ${String(error)}`,
       );
     }
-    return currentText.trim()
-      ? { text: currentText, ...(editorStateJson ? { editorStateJson } : {}) }
-      : { text: "" };
+    return {
+      text: hasText ? currentText : "",
+      ...(hasText && editorStateJson ? { editorStateJson } : {}),
+      groupMentions: ownerDraftRef.current.draft.groupMentions,
+    };
   }, []);
+
+  const handleRemoveGroupMention = useCallback(
+    (agentRef: string) => {
+      const current = snapshotDraftOfEditor();
+      const remaining = current.groupMentions?.filter(
+        (ref) => ref !== agentRef,
+      );
+      contentRevisionRef.current += 1;
+      advanceComposerDraftRevision(workspacePath, workspaceIdentity);
+      updateComposerContent({
+        ...current,
+        groupMentions: remaining?.length ? remaining : undefined,
+      });
+    },
+    [
+      snapshotDraftOfEditor,
+      updateComposerContent,
+      workspaceIdentity,
+      workspacePath,
+    ],
+  );
 
   const persistDraftNow = useCallback(
     (scopeId: string) => {
@@ -1110,12 +1133,11 @@ function ConversationComposerImpl({
         requestFocus: requestComposerFocus,
         restoreSessionOwnedAttachments:
           attachmentsApi.restoreSessionOwnedAttachments,
-        // 撤回项携带独立 Submission 配置；沿用草稿 owner，一次恢复且保留已处理授权标记。
+        // 恢复消息使用的模型、计划和工作范围，权限沿用当前草稿。
         restoreDraftConfig: (config) =>
           replaceComposerDraft({
             ...ownerDraftRef.current.draft,
             ...config,
-            ...(config.mode ? { modeSource: "explicit" as const } : {}),
             text: composerRestoreRequest.text,
             editorStateJson: undefined,
             mention: undefined,
@@ -1331,7 +1353,7 @@ function ConversationComposerImpl({
   const modifiedEnterSubmits = shouldEnableModifiedEnterSubmit({
     inputRoutingMode: mode,
   });
-  const canStop = Boolean(snapshot?.control.canStop);
+  const canStop = groupCanStop || Boolean(snapshot?.control.canStop);
   const modifiedEnterReversesDelivery = modifiedEnterSubmits && canStop;
   const hasText = text.trim().length > 0;
   const hasDraftToSubmit =
@@ -1368,7 +1390,8 @@ function ConversationComposerImpl({
     hasDraftToSubmit &&
     routingAllowsSend &&
     attachmentsReady &&
-    submissionReady;
+    target !== null &&
+    !localAgentsDisabledForConversation;
   // 旧 UI 状态机：streaming + 空草稿 → Stop；有草稿 → 发送键（入队）。
   const showStopControl = canStop && !hasDraftToSubmit;
 
@@ -1403,8 +1426,9 @@ function ConversationComposerImpl({
       // session scope；若成功清理时再读可变 ref，会误清新 scope，并把首条输入残留在
       // __draft__，下次新建任务又恢复。发送开始时冻结真正提交的 scope。
       const submittedDraft = snapshotDraftOfEditor();
-      let cleanupRevision = contentRevisionRef.current;
-      const submission = createSubmissionFromComposer?.() ?? null;
+      const cleanupRevision = contentRevisionRef.current;
+      const submission =
+        target === "single" ? (createSubmissionFromComposer?.() ?? null) : null;
       const taskControl = snapshotRef.current?.taskControl
         ? { ...snapshotRef.current.taskControl }
         : null;
@@ -1420,9 +1444,11 @@ function ConversationComposerImpl({
           !hasPendingPptxElementReferences &&
           !hasPendingConversationSelections &&
           !submittedShareContext) ||
-        pendingRef.current ||
-        !submissionReady ||
-        (createSubmissionFromComposer !== undefined && submission === null) ||
+        sendsRef.current.get(configPickerScopeKey) === "pending" ||
+        target === null ||
+        (target === "single" &&
+          createSubmissionFromComposer !== undefined &&
+          submission === null) ||
         attachmentsApi.hasUnreadyAttachments
       ) {
         return;
@@ -1433,8 +1459,8 @@ function ConversationComposerImpl({
         trigger: sendTriggerRef.current === "button" ? "button" : "shortcut",
         workspaceKind: workspaceIdentity?.trim() ? "remote" : "local",
       });
-      pendingRef.current = true;
-      setPending(true);
+      setSendState("pending");
+      let failure: ComposerSendState | null = null;
       // Bug 根因：草稿 intent 只保存用户显式改动，正常继承模型位于冻结初始化 config。
       // prewarm snapshot 尚未到达时若只读 draftConfig，send_btn 会错误落成空模型/glm。
       const telemetryConfig =
@@ -1485,8 +1511,13 @@ function ConversationComposerImpl({
       let promptHistoryAfterAppend: readonly string[] | null = null;
       let promptHistoryWasPersisted = false;
       let draftSubmissionClaimed = false;
-      let editorClearedOptimistically = false;
       const claimSubmittedDraft = () => {
+        if (
+          sessionId ||
+          draftScopeRef.current !== draftScopeId ||
+          contentRevisionRef.current !== cleanupRevision
+        )
+          return;
         if (draftPersistTimerRef.current !== null) {
           window.clearTimeout(draftPersistTimerRef.current);
           draftPersistTimerRef.current = null;
@@ -1506,25 +1537,29 @@ function ConversationComposerImpl({
         }
         suppressDraftPersistRef.current = false;
         draftSubmissionClaimed = false;
-        if (
-          editorClearedOptimistically &&
-          contentRevisionRef.current === cleanupRevision
-        ) {
-          if (submittedDraft.editorStateJson) {
-            inputApiRef.current?.setEditorStateJson(
-              submittedDraft.editorStateJson,
-            );
-          } else {
-            inputApiRef.current?.setText(submittedDraft.text);
-          }
-          updateText(submittedDraft.text);
-          editorClearedOptimistically = false;
-        }
       };
       const finalizeSubmittedDraft = () => {
-        if (!draftSubmissionClaimed) return;
-        suppressDraftPersistRef.current = false;
-        draftSubmissionClaimed = false;
+        if (sessionId) {
+          if (draftScopeRef.current !== draftScopeId) {
+            updateComposerContent(
+              { text: "", groupMentions: undefined },
+              submittedDraft,
+            );
+            return;
+          }
+          if (contentRevisionRef.current !== cleanupRevision) {
+            const current = snapshotDraftOfEditor();
+            if (!sameComposerContent(current, submittedDraft)) return;
+          }
+          updateComposerContent({ text: "", groupMentions: undefined });
+        } else {
+          if (!draftSubmissionClaimed) return;
+          suppressDraftPersistRef.current = false;
+          draftSubmissionClaimed = false;
+          if (contentRevisionRef.current !== cleanupRevision) return;
+        }
+        inputApiRef.current?.clear();
+        updateText("");
       };
       const rollbackPromptHistory = () => {
         if (
@@ -1547,7 +1582,26 @@ function ConversationComposerImpl({
         }
         setPromptHistory(currentPromptHistory);
       };
+      const rejectBlocked = () => {
+        if (telemetrySeed.localTtft)
+          getLocalTtftObserver()?.exclude(telemetrySeed.localTtft, "rejected");
+        rollbackPromptHistory();
+        restoreSubmittedDraft();
+        conversationTelemetry?.settleSendResult({
+          seed: telemetrySeed,
+          sessionId: sessionId ?? null,
+          status: "fail",
+          reasonCode: "blocked",
+        });
+        sendAction.reject({
+          resultSource: "authority_ack",
+          admissionResult: "rejected",
+        });
+      };
       try {
+        // 已有会话收到发送成功回执后再清理点击时的正文。
+        if (sessionId || submission instanceof Promise)
+          updateComposerContent(submittedDraft);
         // 二次门禁：只消费预传完成的 ref，不在点击发送时回落上传。
         const readyAttachmentRefs = await attachmentsApi.prepareForSend();
         if (readyAttachmentRefs === null) {
@@ -1566,6 +1620,8 @@ function ConversationComposerImpl({
           sendAction.fail({ failureStage: "attachment_not_ready" });
           return;
         }
+        if (submission instanceof Promise && !(await submission))
+          return rejectBlocked();
         // 外部上下文不走协议附件；按 selection -> code comment -> web -> PPTX 的固定尾块顺序
         // 序列化，历史 user row 才能按相反顺序无损解析并隐藏内部 prompt block。
         //
@@ -1611,39 +1667,31 @@ function ConversationComposerImpl({
           }
         }
         claimSubmittedDraft();
-        if (requestedDelivery === "startNow") {
-          // 原子抢占需要等旧 turn 退出并提交新 TurnStarted ACK；
-          // 若编辑器也等整条链路才清空，用户会误以为快捷键未生效。
-          // 先清空可见正文；命令拒绝时用冻结 editor state 原样恢复。
-          inputApiRef.current?.clear();
-          updateText("");
-          cleanupRevision = contentRevisionRef.current;
-          editorClearedOptimistically = true;
-        }
         if (localAgentsDisabledForConversation) {
           rollbackPromptHistory();
           restoreSubmittedDraft();
-          setGroupSendError(
-            "智能体团队插件未安装或已停用，仅保留历史记录，无法继续对话。",
-          );
           sendAction.reject({
             resultSource: "authority_ack",
             admissionResult: "rejected",
           });
           return;
         }
-        if (activeGroupChat && sessionId === activeGroupChat.id) {
-          setGroupSendError(null);
-          const groupResult = await sendGroupChatMessage(activeGroupChat.id, {
-            content: promptText,
-            ...(selectedMentionRefs.length > 0
-              ? { mentions: selectedMentionRefs }
-              : {}),
-          });
+        if (activeGroupId && groupMembers) {
+          const groupResult = await groupChatRuns.track(
+            activeGroupId,
+            sendGroupChatMessage(activeGroupId, {
+              content: promptText,
+              mentions: resolveGroupMentions(
+                trimmed,
+                groupMembers,
+                submittedDraft.groupMentions,
+              ),
+            }),
+          );
           if (!groupResult.ok) {
             rollbackPromptHistory();
             restoreSubmittedDraft();
-            setGroupSendError(groupResult.message);
+            failure = { error: groupResult.message };
             conversationTelemetry?.settleSendResult({
               seed: telemetrySeed,
               sessionId: sessionId ?? null,
@@ -1656,12 +1704,6 @@ function ConversationComposerImpl({
             });
             return;
           }
-          setHeldQueueConfirmation(null);
-          if (contentRevisionRef.current === cleanupRevision) {
-            inputApiRef.current?.clear();
-            updateText("");
-          }
-          setSelectedMentionRefs([]);
           finalizeSubmittedDraft();
           sendAction.complete({
             resultSource: "authority_ack",
@@ -1672,9 +1714,6 @@ function ConversationComposerImpl({
         const sendResult = await onSendText(promptText, {
           ...(submittedExecutionMode
             ? { executionMode: submittedExecutionMode }
-            : {}),
-          ...(selectedAgentRef && selectedAgentRef !== "first-party"
-            ? { agentRef: selectedAgentRef }
             : {}),
           submission,
           taskControl,
@@ -1697,28 +1736,7 @@ function ConversationComposerImpl({
               }
             : {}),
         });
-        if (sendResult === "blocked") {
-          if (telemetrySeed.localTtft)
-            getLocalTtftObserver()?.exclude(
-              telemetrySeed.localTtft,
-              "rejected",
-            );
-          // 产品 guard 是一次正常拒绝，不应借异常路径表达；回滚发送前暂记的 history，
-          // 同时不 clear editor/draft/附件，让用户切换模式后可以直接重试。
-          rollbackPromptHistory();
-          restoreSubmittedDraft();
-          conversationTelemetry?.settleSendResult({
-            seed: telemetrySeed,
-            sessionId: sessionId ?? null,
-            status: "fail",
-            reasonCode: "blocked",
-          });
-          sendAction.reject({
-            resultSource: "authority_ack",
-            admissionResult: "rejected",
-          });
-          return;
-        }
+        if (sendResult === "blocked") return rejectBlocked();
         if (sendResult === "confirmationRequired") {
           if (telemetrySeed.localTtft)
             getLocalTtftObserver()?.confirmation(telemetrySeed.localTtft, true);
@@ -1743,11 +1761,6 @@ function ConversationComposerImpl({
         setHeldQueueConfirmation(null);
         // 暂存内容只有在发送成功后才移交给 task；失败仍保留为可重试草稿。
         await attachmentsApi.adoptSentAttachments(submittedAttachmentIds);
-        // Bug 原因：发送等待期间产生的新正文属于下一次 Submission，旧 ACK 不能清除。
-        if (contentRevisionRef.current === cleanupRevision) {
-          inputApiRef.current?.clear();
-          updateText("");
-        }
         attachmentsApi.clearAttachments(submittedAttachmentIds);
         // 与附件相同，只移除本次冻结的引用；等待期间新加入的引用属于下一条消息。
         currentCodeCommentContexts.forEach(removeCodeCommentContext);
@@ -1783,22 +1796,23 @@ function ConversationComposerImpl({
         });
         sendAction.fail({ failureStage: "composer_send" });
       } finally {
-        pendingRef.current = false;
-        setPending(false);
+        setSendState(failure);
       }
     },
     [
-      activeGroupChat,
+      activeGroupId,
+      groupMembers,
+      configPickerScopeKey,
+      setSendState,
       localAgentsDisabledForConversation,
-      selectedAgentRef,
-      selectedMentionRefs,
       attachmentsApi,
       conversationSelectionReferences,
       conversationTelemetry,
       draftConfig,
+      draftScopeId,
       createSubmissionFromComposer,
       executionMode,
-      submissionReady,
+      target,
       getCodeCommentContexts,
       telemetryDraftConfig,
       modelSelectionView,
@@ -2007,7 +2021,7 @@ function ConversationComposerImpl({
 
   // ── 「加入对话」全局事件（workspace file tree 右键/按钮 / 画布节点）→ mention 或引用插入 ──
   useEffect(() => {
-    if (!listenAddToChatEvents || typeof window === "undefined") {
+    if (disabled || !listenAddToChatEvents || typeof window === "undefined") {
       return;
     }
     const handleWorkspaceFileAddToChat = (event: Event) => {
@@ -2051,7 +2065,13 @@ function ConversationComposerImpl({
         handleCanvasSendToChat,
       );
     };
-  }, [listenAddToChatEvents, updateText, workspaceIdentity, workspacePath]);
+  }, [
+    disabled,
+    listenAddToChatEvents,
+    updateText,
+    workspaceIdentity,
+    workspacePath,
+  ]);
 
   // 动态 placeholder（旧 chatViewPlaceholder 语义）：无历史 → newTask；
   // 有历史空闲 → followUpAsk；有历史处理中 → followUpQueue。
@@ -2678,15 +2698,24 @@ function ConversationComposerImpl({
           onConfigPickerOpenChange={handleConfigPickerOpenChange}
           executionModeController={executionModeController}
           onSwitchMode={onSwitchMode}
+          onApplyPermission={onApplyPermission}
+          permissionMenuTarget={permissionMenuTarget}
+          sessionMode={
+            snapshot?.sessionId === sessionId && composerPhase === "running"
+              ? snapshot?.config.mode
+              : draftConfig?.mode
+          }
           onSyncDefaultMode={onSyncDefaultMode}
           sessionId={sessionId}
           draftMode={draftConfig?.mode}
           draftModeSource={composerDraft.modeSource}
           planEnabled={
-            draftConfig?.planEnabled ?? snapshot?.config.planEnabled
+            composerPhase === "running" && snapshot?.config.planEnabled
+              ? true
+              : (draftConfig?.planEnabled ?? snapshot?.config.planEnabled)
           }
           hasMessages={(snapshot?.rows.totalCount ?? 0) > 0}
-          isGroupChat={Boolean(activeGroupChat)}
+          isGroupChat={Boolean(activeGroupId)}
           selectedAgentRef={selectedAgentRef}
           onSelectAgentRef={handleSelectAgentRef}
           onRequestNewChatWithAgent={handleRequestNewChatWithAgent}
@@ -2709,8 +2738,9 @@ function ConversationComposerImpl({
     ),
     [
       activeConfigPicker,
-      activeGroupChat,
+      activeGroupId,
       canStop,
+      composerPhase,
       disabled,
       handleConfigPickerOpenChange,
       handleRequestNewChatWithAgent,
@@ -2721,6 +2751,8 @@ function ConversationComposerImpl({
       runningSubagentCount,
       executionModeController,
       onSwitchMode,
+      onApplyPermission,
+      permissionMenuTarget,
       onSyncDefaultMode,
       draftConfig?.mode,
       draftConfig?.planEnabled,
@@ -2728,6 +2760,8 @@ function ConversationComposerImpl({
       selectedAgentRef,
       sessionId,
       snapshot?.backgroundWorks,
+      snapshot?.sessionId,
+      snapshot?.config.mode,
       snapshot?.config.planEnabled,
       snapshot?.rows.totalCount,
       workspaceIdentity,
@@ -2735,6 +2769,7 @@ function ConversationComposerImpl({
     ],
   );
   const isBlockedByInteraction = blockingRequestId !== null;
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
 
   // v4 pendingInteractions 是 bottom dock 阻塞态；composer 必须保留挂载，
   // 只在视觉和可访问树中隐藏，避免权限/问答卡片出现时丢失草稿和编辑器内部状态。
@@ -2758,13 +2793,15 @@ function ConversationComposerImpl({
       )}
     >
       {/* 旧 ChatViewComposer 同款隐藏 file input（web/无 native picker 平台回退）。 */}
-      <input
-        ref={attachmentsApi.attachmentInputRef}
-        type="file"
-        multiple={true}
-        className="hidden"
-        onChange={attachmentsApi.handleAttachmentInputChange}
-      />
+      {allowAttachments ? (
+        <input
+          ref={attachmentsApi.attachmentInputRef}
+          type="file"
+          multiple={true}
+          className="hidden"
+          onChange={attachmentsApi.handleAttachmentInputChange}
+        />
+      ) : null}
       {visibleError ? (
         // 仅展示附件错误会漏掉会话级 lastError，任务失败后也应在输入框上方显示原因。
         // 这里复用旧 ChatErrorBanner 壳，只接收 SessionPane 已归一化后的当前错误。
@@ -2781,7 +2818,10 @@ function ConversationComposerImpl({
       <div
         className={cn(
           "chat-composer-input-surface w-full transition-[min-height]",
-          contextHeader && "rounded-2xl bg-surface shadow-xl/5",
+          contextHeader &&
+            (liquidGlassActive
+              ? "rounded-[26px] border border-black/[0.08] bg-white/45 p-0.5 dark:border-white/[0.12] dark:bg-[#141923]/55"
+              : "rounded-2xl bg-surface shadow-xl/5"),
           // 录音时输入区顶上去（参考视频：占位变「开始说话」、输入区加高）
           voice?.recording && "min-h-32",
         )}
@@ -2804,21 +2844,25 @@ function ConversationComposerImpl({
             })}
           </div>
         ) : null}
-        {localAgentsDisabledForConversation ? (
+        {localAgentsPluginLoaded && localAgentsDisabledForConversation ? (
           <div
             role="alert"
             data-testid="local-agents-disabled-notice"
             className="mb-2 w-full rounded-lg border border-border bg-muted/60 px-3 py-2 text-ui-base text-muted-foreground"
           >
-            智能体团队插件未安装或已停用，仅保留历史记录，无法继续对话。
+            {sessionId
+              ? "智能体团队插件未安装或已停用，仅保留历史记录，无法继续对话。"
+              : "请启用智能体团队插件或更换默认引擎"}
           </div>
         ) : null}
-        {activeGroupChat && !localAgentsDisabledForConversation ? (
+        {activeGroupId &&
+        groupMembers &&
+        !localAgentsDisabledForConversation ? (
           <div className="mb-1.5 px-1">
             <GroupMentionPicker
-              members={activeGroupChat.groupMembers}
+              members={groupMembers}
               query={groupMentionQuery}
-              selectedRefs={selectedMentionRefs}
+              selectedRefs={selectedMentionRefs ?? []}
               onPick={handlePickGroupMention}
               onRemove={handleRemoveGroupMention}
             />
@@ -2836,7 +2880,11 @@ function ConversationComposerImpl({
           skillCatalogSessionId={skillCatalogSessionId}
           placeholder={placeholder}
           disabled={
-            disabled || mode === "reject" || localAgentsDisabledForConversation
+            disabled ||
+            mode === "reject" ||
+            (Boolean(sessionId) &&
+              localAgentsPluginLoaded &&
+              localAgentsDisabledForConversation)
           }
           submitting={pending}
           submitDisabled={
@@ -2844,7 +2892,7 @@ function ConversationComposerImpl({
             localAgentsDisabledForConversation ||
             !routingAllowsSend ||
             !attachmentsReady ||
-            !submissionReady
+            target === null
           }
           allowSubmitWhenEmpty={
             // 发送按钮已把代码评论视为可发送上下文，但这里曾漏掉同一状态，
@@ -2865,7 +2913,7 @@ function ConversationComposerImpl({
           // 仍由 MentionPlugin 保留兼容触发，但不在 + 菜单重复展示。
           showMentionButton={true}
           topContent={topContentNode}
-          attachmentAction={attachmentAction}
+          attachmentAction={allowAttachments ? attachmentAction : undefined}
           inputTestId={TID_V4_COMPOSER_INPUT}
           inputApiRef={inputApiRef}
           promptHistory={promptHistory}
@@ -2883,9 +2931,11 @@ function ConversationComposerImpl({
           onFocus={handleEditorFocus}
           onSubmit={handleEditorSubmit}
           onWhiteboardMentionSelected={
-            attachmentsApi.handleWhiteboardMentionSelected
+            allowAttachments
+              ? attachmentsApi.handleWhiteboardMentionSelected
+              : undefined
           }
-          onPaste={attachmentsApi.handlePaste}
+          onPaste={allowAttachments ? attachmentsApi.handlePaste : undefined}
         />
         {attachmentsApi.attachmentError ? (
           <p className="flex items-start gap-2 p-3 text-ui-base text-warning">
@@ -2913,7 +2963,10 @@ function ConversationComposerImpl({
       <Dialog
         open={heldQueueConfirmation !== null}
         onOpenChange={(open) => {
-          if (!open && !pendingRef.current) {
+          if (
+            !open &&
+            sendsRef.current.get(configPickerScopeKey) !== "pending"
+          ) {
             if (heldQueueConfirmation?.telemetrySeed.localTtft)
               getLocalTtftObserver()?.exclude(
                 heldQueueConfirmation.telemetrySeed.localTtft,

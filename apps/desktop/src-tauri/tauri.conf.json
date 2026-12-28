@@ -12,6 +12,7 @@
     "windows": [
       {
         "title": "KenFutWork 工作台",
+        "transparent": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 22, "y": 32 },

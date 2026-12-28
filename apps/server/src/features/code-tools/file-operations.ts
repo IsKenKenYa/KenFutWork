@@ -181,7 +181,7 @@ export function revokeTaskFileOperations(
   const entries = [...(active.get(key) ?? [])];
   for (const entry of entries)
     entry.controller.abort(
-      new DOMException("Task 文件操作授权已撤销", "AbortError"),
+      new DOMException("文件操作已取消，请检查当前任务的权限。", "AbortError"),
     );
   const finished = Promise.allSettled([
     Promise.allSettled(entries.map((entry) => entry.finished)),
@@ -217,7 +217,7 @@ export function runFileOperation<T>(
   const identity = scope.describe();
   const key = taskKey(identity.instanceId, identity.taskId);
   if (revoking.has(key))
-    return Promise.reject(new Error("Task 文件作用域正在撤销，禁止新操作"));
+    return Promise.reject(new Error("正在结束上一次文件操作，请稍后重试。"));
   if (parentSignal?.aborted) return Promise.reject(parentSignal.reason);
   const writeRoots = operation === "write" ? writableRoots(scope) : [];
   const unrestricted =

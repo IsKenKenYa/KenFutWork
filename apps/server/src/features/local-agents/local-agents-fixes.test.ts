@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import http from "node:http";
 import { LOCAL_AGENTS_PLUGIN_BUNDLE_NAME } from "@kenfutwork/shared";
 import Fastify from "fastify";
+import { load as loadYaml } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import {
   createAcpHarnessProvider,
@@ -32,7 +33,7 @@ import {
   type PluginStateLifecycle,
 } from "../plugins/state-lifecycle.js";
 import type { GroupChatService } from "./group-chat-service.js";
-import { createLocalAgentsPlugin } from "./plugin.js";
+import { createLocalAgentsPlugin, localAgentHostProvider } from "./plugin.js";
 
 function startLocalProbeServer() {
   const hits: Array<{
@@ -40,6 +41,7 @@ function startLocalProbeServer() {
     url: string | undefined;
     authorization: string | null;
     apiKeyHeader: string | null;
+    session: string | undefined;
     body: string;
   }> = [];
   const server = http.createServer((req, res) => {
@@ -58,6 +60,7 @@ function startLocalProbeServer() {
           ? String(req.headers["x-api-key"])
           : null,
         body,
+        session: req.headers["x-kfw-session"]?.toString(),
       });
       res.writeHead(400, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { message: "probe-stop" } }));
@@ -157,6 +160,22 @@ function createFakeContext(deps: {
   return { ctx, state, cleanups };
 }
 
+it("指定的 CLI 不存在时不会改用默认程序，取消指定后仍可自动查找", async () => {
+  const options = { names: [process.execPath], cacheTtlMs: 0 };
+  for (const explicitPath of [
+    `${process.execPath}.missing`,
+    "kenfutwork-missing-cli",
+  ]) {
+    expect(await findLocalCli({ ...options, explicitPath })).toBeNull();
+  }
+  expect(
+    await findLocalCli({ ...options, explicitPath: process.execPath }),
+  ).toMatchObject({ binaryPath: process.execPath });
+  expect(await findLocalCli(options)).toMatchObject({
+    binaryPath: process.execPath,
+  });
+});
+
 describe("Pi 与 Copilot shim 探测修复", () => {
   it("Pi 未安装时 listAgents 诚实返回 available: false", async () => {
     clearCliProbeCache();
@@ -254,20 +273,71 @@ describe("Pi 与 Copilot shim 探测修复", () => {
 });
 
 describe("host-provider 注入配置与真实 CLI 联调验证", () => {
-  it("deepseek 拒绝 anthropic 协议与缺失模型，并生成隔离临时 DSH_HOME", async () => {
+  it("默认对话模型使用自己的协议和地址，已停用或移除的选择不会发给其他模型", () => {
+    const settings = {
+      protocol: "openai-compatible" as const,
+      apiKey: "kfw-key",
+      baseUrl: "https://example.org/v1",
+      compat: { endpoints: { responses: "https://example.org/custom/v1" } },
+      models: [
+        { id: "paint", name: "绘画", capability: "image" as const },
+        {
+          id: "disabled",
+          name: "停用",
+          capability: "chat" as const,
+          enabled: false,
+        },
+        {
+          id: "org/model",
+          name: "聊天",
+          capability: "chat" as const,
+          chatApi: "responses" as const,
+        },
+      ],
+    };
+    expect(localAgentHostProvider("deepseek", settings)).toMatchObject({
+      model: "org/model",
+      baseUrl: "https://example.org/custom/v1",
+      useResponsesApi: true,
+    });
+    expect(localAgentHostProvider("opencode", settings)).toBeUndefined();
+    expect(localAgentHostProvider("codex", settings)?.model).toBe("org/model");
+    expect(
+      localAgentHostProvider("codex", {
+        ...settings,
+        headers: { "X-Gateway": "local" },
+      }),
+    ).toBeUndefined();
+    for (const driver of [
+      "command-code",
+      "qoder",
+      "cline",
+      "droid",
+      "gemini",
+      "mistral-vibe",
+    ]) {
+      const spec = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === driver);
+      expect(spec?.authModes).toEqual(["native"]);
+      expect(localAgentHostProvider(driver, settings)).toBeUndefined();
+    }
+    for (const name of ["missing", "disabled", "paint"]) {
+      expect(
+        localAgentHostProvider("deepseek", settings, name),
+      ).toBeUndefined();
+    }
+  });
+
+  it("DeepSeek Harness 保留带斜杠的模型名，按宿主协议写入隔离配置", async () => {
     const deepseek = OPENMAUSBOT_ACP_SPECS.find(
       (item) => item.id === "deepseek",
     );
     expect(deepseek?.prepareHostProviderLaunch).toBeTypeOf("function");
-    await expect(
-      deepseek?.prepareHostProviderLaunch?.({
-        protocol: "anthropic",
-        baseUrl: "http://127.0.0.1:1/v1",
-        apiKey: "kfw-key",
-        model: "claude-x",
-        env: {},
-      }),
-    ).rejects.toThrow("OpenAI 兼容");
+    expect(deepseek?.formatModelWireValue?.("org/model", "host-provider")).toBe(
+      JSON.stringify(["kenfutwork", "org/model"]),
+    );
+    expect(deepseek?.formatModelWireValue?.("org/model", "native")).toBe(
+      JSON.stringify(["org", "model"]),
+    );
     await expect(
       deepseek?.prepareHostProviderLaunch?.({
         protocol: "openai-compatible",
@@ -275,23 +345,46 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
         apiKey: "kfw-key",
         env: {},
       }),
-    ).rejects.toThrow("模型 ID");
+    ).rejects.toThrow("选择对话模型");
 
-    const prepared = await deepseek?.prepareHostProviderLaunch?.({
-      protocol: "openai-compatible",
-      baseUrl: "http://127.0.0.1:9999/v1",
-      apiKey: "kfw-secret",
-      model: "kfw-model",
-      env: {},
-    });
-    const dshHome = prepared?.env?.DSH_HOME;
-    expect(dshHome).toBeTruthy();
-    expect(prepared?.env?.DEEPSEEK_API_KEY).toBe("kfw-secret");
-    const settingsText = readFileSync(`${dshHome}/settings.yaml`, "utf8");
-    expect(settingsText).toContain('"http://127.0.0.1:9999/v1"');
-    expect(settingsText).toContain('"kfw-model"');
-    await prepared?.cleanup?.();
-    expect(existsSync(dshHome ?? "")).toBe(false);
+    for (const [protocol, useResponsesApi, api] of [
+      ["openai-compatible", false, "openai-completions"],
+      ["openai-compatible", true, "openai-responses"],
+      ["anthropic", false, "anthropic-messages"],
+    ] as const) {
+      const prepared = await deepseek?.prepareHostProviderLaunch?.({
+        protocol,
+        useResponsesApi,
+        baseUrl: "http://127.0.0.1:9999/v1",
+        apiKey: "kfw-secret",
+        model: "org/model",
+        env: {},
+      });
+      const dshHome = prepared?.env?.DSH_HOME;
+      if (!dshHome) throw new Error("未生成独立配置目录");
+      try {
+        const text = readFileSync(`${dshHome}/cordis.patch.yml`, "utf8");
+        expect(deepseek?.isSignedIn?.(prepared.env ?? {})).toBe(true);
+        expect(text).not.toContain("kfw-secret");
+        expect(prepared.env?.KENFUTWORK_DSH_API_KEY).toBe("kfw-secret");
+        expect(loadYaml(text)).toContainEqual({
+          id: "llm-pi-ai",
+          config: {
+            providers: {
+              kenfutwork: {
+                api,
+                apiKeyEnv: "KENFUTWORK_DSH_API_KEY",
+                baseURL: "http://127.0.0.1:9999/v1",
+                models: [{ id: "org/model" }],
+              },
+            },
+          },
+        });
+      } finally {
+        await prepared.cleanup?.();
+      }
+      expect(existsSync(dshHome)).toBe(false);
+    }
   });
 
   it("opencode 通过 OPENCODE_CONFIG_CONTENT 注入 OpenAI/Anthropic 并清理继承环境变量", async () => {
@@ -328,12 +421,60 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
       preparedAnthropic?.env?.OPENCODE_CONFIG_CONTENT ?? "{}",
     );
     expect(anthCfg.provider.kenfutwork.npm).toBe("@ai-sdk/anthropic");
+    expect(anthCfg.provider.kenfutwork.options.baseURL).toBe(
+      "http://127.0.0.1:7777/v1",
+    );
     expect(
       opencode?.formatModelWireValue?.("claude-probe", "host-provider"),
     ).toBe("kenfutwork/claude-probe");
     expect(
+      opencode?.formatModelWireValue?.("kenfutwork/review", "host-provider"),
+    ).toBe("kenfutwork/kenfutwork/review");
+    expect(
       opencode?.formatModelWireValue?.("opencode/big-pickle", "native"),
     ).toBe("opencode/big-pickle");
+  });
+
+  it("DeepSeek Harness 拒绝指定模型时不会把正文发给默认模型", {
+    timeout: 60_000,
+  }, async ({ skip, onTestFinished }) => {
+    const cli = await findLocalCli({ names: ["dsh"], cacheTtlMs: 0 });
+    if (!cli) return skip("本机未安装 DeepSeek Harness");
+    const spec = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === "deepseek");
+    if (!spec?.prepareHostProviderLaunch) throw new Error("缺少 DeepSeek 驱动");
+    const probe = await startLocalProbeServer();
+    onTestFinished(() => probe.close());
+    const prepared = await spec.prepareHostProviderLaunch({
+      protocol: "openai-compatible",
+      model: "default-model",
+      baseUrl: probe.url,
+      apiKey: "kfw-probe",
+      env: {},
+    });
+    onTestFinished(() => prepared.cleanup?.());
+    const provider = createAcpHarnessProvider(spec, () => ({
+      authMode: "native",
+      model: "kenfutwork/missing-model",
+      env: { ...process.env, ...prepared.env },
+    }));
+    const session = await provider.open({
+      systemPrompt: "Test",
+      runId: "run-acp-model",
+      sessionId: "sess-acp-model",
+      conversationId: "conv-acp-model",
+      tools: { catalog: [], execute: async () => ({}) },
+    });
+    onTestFinished(() => session.release?.());
+    const failures: string[] = [];
+    for await (const event of session.stream({
+      messages: [{ content: "只交给指定模型" }],
+    })) {
+      if (event.type === "run.failed") failures.push(event.error.message);
+    }
+    expect(probe.hits.map((hit) => JSON.parse(hit.body).model)).toEqual([]);
+    expect(failures).toEqual([
+      "DeepSeek Harness 未能切换模型，请检查智能体的模型设置。",
+    ]);
   });
 
   it("真实 DeepSeek Harness 与 OpenCode 走 host-provider 时确实请求宿主注入端点与模型", {
@@ -351,22 +492,36 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
         tools: { catalog: [], execute: async () => ({}) },
       });
 
-      if (dshCli) {
+      for (const [cli, driver, path] of [
+        [dshCli, "deepseek", "/v1/chat/completions"],
+        [dshCli, "deepseek", "/v1/responses"],
+        [dshCli, "deepseek", "/v1/messages"],
+        [ocCli, "opencode", "/v1/chat/completions"],
+        [ocCli, "opencode", "/v1/messages"],
+      ] as const) {
+        if (!cli) continue;
         probe.hits.length = 0;
-        const spec = OPENMAUSBOT_ACP_SPECS.find(
-          (item) => item.id === "deepseek",
-        );
-        if (!spec) throw new Error("缺少 deepseek spec");
+        const spec = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === driver);
+        if (!spec) throw new Error(`缺少 ${driver} 驱动`);
+        const anthropic = path === "/v1/messages";
+        const apiKey = `kfw-${driver}-token`;
+        const model =
+          driver === "opencode" && anthropic
+            ? "kenfutwork/review"
+            : `org/kfw-${driver}-model`;
+        const context = makeCtx(`${driver}-${path.split("/").at(-1)}`);
         const provider = createAcpHarnessProvider(spec, () => ({
           authMode: "host-provider",
           hostProvider: {
-            baseUrl: probe.url,
-            apiKey: "kfw-dsh-token",
-            model: "kfw-dsh-model",
-            protocol: "openai-compatible",
+            baseUrl: anthropic ? new URL(probe.url).origin : probe.url,
+            apiKey,
+            headers: { "X-Kfw-Session": "{{sessionId}}" },
+            model,
+            protocol: anthropic ? "anthropic" : "openai-compatible",
+            useResponsesApi: path === "/v1/responses",
           },
         }));
-        const session = await provider.open(makeCtx("dsh"));
+        const session = await provider.open(context);
         try {
           for await (const ev of session.stream({
             messages: [{ content: "Reply OK" }],
@@ -376,45 +531,12 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
         } finally {
           await session.release?.();
         }
-        expect(probe.hits.length).toBeGreaterThan(0);
-        expect(probe.hits[0]?.url).toBe("/v1/chat/completions");
-        expect(probe.hits[0]?.authorization).toBe("Bearer kfw-dsh-token");
-        expect(JSON.parse(probe.hits[0]?.body ?? "{}").model).toBe(
-          "kfw-dsh-model",
-        );
-      }
-
-      if (ocCli) {
-        probe.hits.length = 0;
-        const spec = OPENMAUSBOT_ACP_SPECS.find(
-          (item) => item.id === "opencode",
-        );
-        if (!spec) throw new Error("缺少 opencode spec");
-        const provider = createAcpHarnessProvider(spec, () => ({
-          authMode: "host-provider",
-          hostProvider: {
-            baseUrl: probe.url,
-            apiKey: "kfw-oc-token",
-            model: "kfw-oc-model",
-            protocol: "openai-compatible",
-          },
-        }));
-        const session = await provider.open(makeCtx("oc"));
-        try {
-          for await (const ev of session.stream({
-            messages: [{ content: "Reply OK" }],
-          })) {
-            if (ev.type === "run.failed" || ev.type === "run.completed") break;
-          }
-        } finally {
-          await session.release?.();
-        }
-        expect(probe.hits.length).toBeGreaterThan(0);
-        expect(probe.hits[0]?.url).toBe("/v1/chat/completions");
-        expect(probe.hits[0]?.authorization).toBe("Bearer kfw-oc-token");
-        expect(JSON.parse(probe.hits[0]?.body ?? "{}").model).toBe(
-          "kfw-oc-model",
-        );
+        const hit = probe.hits[0];
+        expect(hit?.url?.split("?")[0], driver).toBe(path);
+        expect(hit?.session).toBe(context.sessionId);
+        if (anthropic) expect(hit?.apiKeyHeader).toBe(apiKey);
+        else expect(hit?.authorization).toBe(`Bearer ${apiKey}`);
+        expect(JSON.parse(hit?.body ?? "{}").model).toBe(model);
       }
     } finally {
       await probe.close();
@@ -648,6 +770,250 @@ describe("kenfutwork-local-agents 插件卸载/停用门控", () => {
     });
     expect(enabledMsgRes.statusCode).toBe(200);
     expect(dispatched).toBe(1);
+
+    await app.close();
+  });
+
+  it("dispatch_group_member 真实消费成员 streamRun 并回传结果汇总，且支持取消联动", async () => {
+    const app = Fastify();
+    const capabilities = new CapabilityRegistryImpl();
+    const tools = new ToolRegistryImpl(new AgentRunEventBus());
+    const streamedRunIds: string[] = [];
+    const canceledRunIds: string[] = [];
+    const createdOptions: Array<Record<string, unknown>> = [];
+    const groupId = "11111111-1111-4111-8111-111111111111";
+    const members = [
+      {
+        agentRef: "claude-code:default",
+        displayName: "Claude Code",
+        iconKind: "claude-code" as const,
+        role: "admin" as const,
+      },
+      {
+        agentRef: "codex:default",
+        displayName: "Codex",
+        iconKind: "codex" as const,
+        role: "member" as const,
+      },
+    ];
+    const services: Record<string, unknown> = {
+      capabilities,
+      tools,
+      localAccess: {
+        authenticate: async () => ({
+          instanceId: "inst-1",
+          accessClientId: "client-1",
+        }),
+      },
+      localInstance: {
+        getContext: async () => ({
+          instanceId: "inst-1",
+          accessClientId: null,
+        }),
+      },
+      persistence: {
+        forInstance: () => ({
+          query: async () => [],
+          queryOne: async (sql: string) => {
+            if (sql.includes("from public.code_ui_sessions")) {
+              return {
+                id: groupId,
+                project_id: "22222222-2222-4222-8222-222222222222",
+                state: { title: "测试群聊" },
+                conversation_kind: "group",
+                agent_ref: "claude-code:default",
+                group_admin_agent_ref: "claude-code:default",
+                group_members: members,
+                updated_at: "2026-12-24T08:00:00.000Z",
+              };
+            }
+            if (
+              sql.includes("insert into public.group_chat_dispatch_receipts")
+            ) {
+              return {
+                message_id: "msg-member-1",
+                send_id: "grp_test_1",
+                fingerprint: "fp",
+                targets: ["codex:default"],
+              };
+            }
+            return null;
+          },
+          execute: async () => {},
+        }),
+      },
+      settings: {
+        getInstanceSettings: async () => ({
+          cliDriverPreferences: {},
+          cliDriverProbeCacheTtlMs: 0,
+          groupChatMaxActiveMembers: 4,
+        }),
+      },
+      modelProviders: { resolveCredentials: async () => null },
+      agentRuns: {
+        createRun: (
+          input: Record<string, unknown>,
+          opts: Record<string, unknown>,
+        ) => {
+          createdOptions.push({ input, opts });
+          return {
+            runId: "member-run-1",
+            sessionId: groupId,
+            conversationId: groupId,
+            status: "accepted",
+          };
+        },
+        async *streamRun(runId: string) {
+          streamedRunIds.push(runId);
+          const ts = new Date().toISOString();
+          yield {
+            type: "run.started",
+            runId,
+            sessionId: groupId,
+            conversationId: groupId,
+            timestamp: ts,
+          };
+          yield {
+            type: "tool.started",
+            runId,
+            toolCallId: "tc-1",
+            toolName: "commandExecution",
+            source: "external-native",
+            timestamp: ts,
+          };
+          yield {
+            type: "message.delta",
+            runId,
+            messageId: "m-1",
+            delta: "Codex 已完成后端重构并通过测试。",
+            timestamp: ts,
+          };
+          yield {
+            type: "run.completed",
+            runId,
+            stopReason: "completed",
+            timestamp: ts,
+          };
+        },
+        cancelRun: (runId: string) => {
+          canceledRunIds.push(runId);
+        },
+      },
+    };
+    const ctx = {
+      app,
+      env: {},
+      get: (key: string) => services[key],
+      tryGet: (key: string) => services[key],
+      effect: () => {},
+    };
+    const plugin = createLocalAgentsPlugin();
+    plugin.apply(ctx as never);
+
+    const derivedRoles: Array<{ role: string; agentId?: string }> = [];
+    const fakeScopeHandle = {
+      role: "main",
+      agentId: "main",
+      derive: (role: string, agentId?: string) => {
+        derivedRoles.push({ role, ...(agentId ? { agentId } : {}) });
+        return {
+          role,
+          agentId: agentId ?? "worker",
+          describe: fakeScopeHandle.describe,
+        };
+      },
+      describe: () => ({
+        instanceId: "inst-1",
+        taskId: groupId,
+        projectId: "22222222-2222-4222-8222-222222222222",
+        rootDirectory: "/tmp/repo",
+        additionalDirectories: [],
+        sandboxMode: "workspace-write",
+        generation: 1,
+      }),
+    };
+
+    const resolved = tools.resolveRunTools({
+      preset: "code",
+      scopeHandle: fakeScopeHandle as never,
+      backendFactory: () => ({}) as never,
+    });
+    const dispatchTool = resolved.find(
+      (entry) => entry.name === "dispatch_group_member",
+    );
+    expect(dispatchTool).toBeDefined();
+    if (!dispatchTool) throw new Error("缺少 dispatch_group_member 工具");
+
+    // 子成员会话（delegationDepth > 0）不应暴露 dispatch_group_member，阻止无限递归派发
+    const childResolved = tools.resolveRunTools({
+      preset: "code",
+      delegationDepth: 1,
+      scopeHandle: fakeScopeHandle.derive("worker", "codex:default") as never,
+      backendFactory: () => ({}) as never,
+    });
+    expect(
+      childResolved.find((entry) => entry.name === "dispatch_group_member"),
+    ).toBeUndefined();
+
+    const result = (await dispatchTool.execute(
+      {
+        agentRef: "codex:default",
+        prompt: "重构 auth 模块并跑测试",
+      },
+      {
+        actor: { instanceId: "inst-1", accessClientId: "client-1" },
+        scopeHandle: fakeScopeHandle as never,
+      },
+    )) as Record<string, unknown>;
+
+    expect(streamedRunIds).toEqual(["member-run-1"]);
+    expect(derivedRoles).toContainEqual({
+      role: "worker",
+      agentId: "codex:default",
+    });
+    expect(result).toMatchObject({
+      dispatched: true,
+      background: false,
+      runId: "member-run-1",
+      status: "completed",
+      reply: "Codex 已完成后端重构并通过测试。",
+      toolsUsed: ["commandExecution"],
+    });
+    expect(createdOptions[0]?.opts).toMatchObject({
+      harnessId: "codex:default",
+      threadId: `${groupId}:member:codex:default`,
+      delegationDepth: 1,
+    });
+    const createdScope = (
+      createdOptions[0]?.opts as {
+        scopeHandle?: { role?: string; agentId?: string };
+      }
+    )?.scopeHandle;
+    expect(createdScope?.role).toBe("worker");
+    expect(createdScope?.agentId).toBe("codex:default");
+    const roleInstructions = (
+      createdOptions[0]?.opts as { roleInstructions?: string } | undefined
+    )?.roleInstructions;
+    expect(String(roleInstructions)).toContain("Codex");
+    expect(canceledRunIds).toEqual([]);
+
+    // 已取消的父信号必须立即阻断派发，不得启动新的成员 Run
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      dispatchTool.execute(
+        {
+          agentRef: "codex:default",
+          prompt: "取消后不应执行",
+        },
+        {
+          actor: { instanceId: "inst-1", accessClientId: "client-1" },
+          scopeHandle: fakeScopeHandle as never,
+          signal: aborted.signal,
+        },
+      ),
+    ).rejects.toThrow();
+    expect(streamedRunIds).toEqual(["member-run-1"]);
 
     await app.close();
   });

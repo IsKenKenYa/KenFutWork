@@ -1643,7 +1643,9 @@ it("可插拔 Harness 驱动经 resolveHarnessProvider 接入时接收宿主 lim
     const failedEvents = await collect(missingRuntime.streamRun(missing.runId));
     expect(failedEvents.at(-1)).toMatchObject({
       type: "run.failed",
-      error: { message: expect.stringContaining("unknown-harness") },
+      error: {
+        message: "当前智能体不可用，请检查本机智能体插件或改选其他智能体。",
+      },
     });
   } finally {
     await f.cleanup();

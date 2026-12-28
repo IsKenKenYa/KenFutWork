@@ -4,6 +4,7 @@ import {
   type WorkOfficeToolsResponse,
   workOfficeToolsResponseSchema,
 } from "@kenfutwork/shared";
+import { Switch } from "@kenfutwork/ui";
 import { useCallback, useEffect, useState } from "react";
 import { surfaceFetch, surfaceJson } from "./surfaceApi";
 
@@ -216,26 +217,15 @@ function OfficeToolRow({
       <span className="flex shrink-0 items-center justify-center gap-2">
         {tool.installed ? (
           <>
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-foreground-subtle">
+            <div className="flex items-center gap-1.5 text-xs text-foreground-subtle">
               <span>Agent 使用内置版本</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={tool.preferBundled}
+              <Switch
+                checked={tool.preferBundled}
                 aria-label={`Agent 使用内置版本 ${tool.title}`}
                 disabled={busy}
-                onClick={() => onPreferBundled(!tool.preferBundled)}
-                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-                  tool.preferBundled ? "bg-primary" : "bg-muted-foreground/30"
-                } ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-background transition-transform ${
-                    tool.preferBundled ? "translate-x-4" : ""
-                  }`}
-                />
-              </button>
-            </label>
+                onCheckedChange={onPreferBundled}
+              />
+            </div>
             <button
               type="button"
               disabled={busy}

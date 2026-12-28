@@ -126,8 +126,29 @@ const total: number = values.reduce((sum: number, value: number) => sum + value,
 console.log("total", total);
 `,
     });
-    expect(result.exitCode).toBe(0);
+    expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stdout).toContain("total 6");
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "CommonJS 项目里的 TypeScript 脚本仍能使用顶层 await 和 ESM 导入",
+  async () => {
+    const manifest = join(root, "package.json");
+    await writeFile(manifest, JSON.stringify({ type: "commonjs" }));
+    try {
+      const result = await service.run(scope, {
+        language: "typescript",
+        script: `import { basename } from "node:path";
+const name: string = await Promise.resolve(basename("notes/a.txt"));
+console.log(name);`,
+      });
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout.trim()).toBe("a.txt");
+      expect(await scriptDirectory()).toEqual([]);
+    } finally {
+      await rm(manifest);
+    }
   },
 );
 

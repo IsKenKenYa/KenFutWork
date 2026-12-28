@@ -9,7 +9,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import { describe, expect, it } from "vitest";
 import type { ApprovalIdentity } from "../permissions/approval-types.js";
 import { createCodeApprovedPlanStore } from "./approved-plan-store.js";
@@ -46,10 +45,7 @@ describe("批准计划管理文件公开存储", () => {
         PLAN,
       );
       expect(await store.save(root, identity, PLAN)).toEqual(ref);
-      const options = {
-        maxBytes: AGENT_GOVERNANCE_DEFAULTS.codeReadMaxBytes,
-        signal: new AbortController().signal,
-      };
+      const options = { signal: new AbortController().signal };
       expect(await store.read(alias, identity, ref, options)).toBe(PLAN);
       await expect(
         store.read(
@@ -68,11 +64,8 @@ describe("批准计划管理文件公开存储", () => {
         ),
       ).rejects.toThrow("批准计划引用不可读");
       await expect(
-        store.read(root, identity, ref, {
-          ...options,
-          maxBytes: Buffer.byteLength(PLAN) - 1,
-        }),
-      ).rejects.toThrow("读取预算");
+        store.read(root, identity, ref, { signal: AbortSignal.abort() }),
+      ).rejects.toMatchObject({ name: "AbortError" });
       expect(
         await Promise.all([
           store.save(alias, identity, PLAN),
@@ -92,8 +85,15 @@ describe("批准计划管理文件公开存储", () => {
       ).toEqual([`${ref.planId}.md`]);
       await writeFile(resolve(root, ref.relativePath), "# 篡改\n");
       await expect(store.read(root, identity, ref, options)).rejects.toThrow(
-        "哈希已改变",
+        "计划文件已改变",
       );
+      await rm(resolve(root, ref.relativePath));
+      await expect(
+        store.read(root, identity, ref, options),
+      ).rejects.toMatchObject({
+        exposeToClient: true,
+        message: "无法读取已批准的计划，请恢复原计划文件。",
+      });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

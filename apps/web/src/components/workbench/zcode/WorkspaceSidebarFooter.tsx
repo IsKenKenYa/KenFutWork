@@ -1,4 +1,5 @@
 /* oxlint-disable eslint(max-lines) -- footer 聚合账户、主题、模式和快捷键菜单。 */
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import type { Locale, UserInfo } from "@zcode/shared";
 import { memo, useCallback, useEffect, useState } from "react";
 import {
@@ -124,6 +125,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   isDesktop?: boolean;
   className?: string;
 }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const { intl } = useZCodeIntl();
   const platform = usePlatform();
   const supportsCloudAccounts = platform.supportsCloudAccounts !== false;
@@ -217,7 +219,11 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
     // footer 被 Settings 复用，页面专属边距由调用方传入，避免修改共享默认样式。
     <footer className={cn("flex shrink-0 flex-col gap-2.5 px-4 pt-2 pb-4", className)}>
       <div className="flex min-w-0 gap-2">
-        <DropdownMenu open={profileMenuOpen} onOpenChange={setProfileMenuOpen}>
+        <DropdownMenu
+          glassBehavior="grow"
+          open={profileMenuOpen}
+          onOpenChange={setProfileMenuOpen}
+        >
           <DropdownMenuTrigger asChild>
             {/* 头像和 Login 之前直接绑定到登录动作，导致用户无法从这里打开偏好设置。
               现在把这一块改成统一的设置菜单入口，登录/退出留在菜单项里，交互职责更清晰。 */}
@@ -225,7 +231,10 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
               type="button"
               variant="ghost"
               size={"lg"}
-              className="min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-tl-2xl rounded-bl-2xl border-0 pl-0"
+              className={cn(
+                "min-w-0 flex-1 justify-start gap-2 rounded-tl-2xl rounded-bl-2xl border-0 pl-0",
+                !liquidGlassActive && "overflow-hidden",
+              )}
               data-testid={TID_LOGIN_TRIGGER}
               aria-label={profileBadge}
             >
@@ -234,8 +243,12 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
               {profileContent}
             </Button>
           </DropdownMenuTrigger>
-          {/* 菜单内容保持挂载，避免每次点击头像菜单都重建 footer 内部状态。*/}
-          <DropdownMenuContent align="start" className="w-max min-w-50" forceMount>
+          {/* 非玻璃主题下菜单内容保持挂载；液态玻璃下交由 GlassMenu 控制挂载与回弹关闭动效。 */}
+          <DropdownMenuContent
+            align="start"
+            className="w-max min-w-50"
+            {...(!liquidGlassActive ? { forceMount: true as const } : {})}
+          >
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Globe className="size-4" />

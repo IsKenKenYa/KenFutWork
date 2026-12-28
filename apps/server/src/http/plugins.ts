@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import {
   type ApplicationErrorCode,
@@ -11,6 +12,7 @@ import {
   pluginInstallRequestSchema,
   pluginInstallResponseSchema,
   pluginMarketSourcesResponseSchema,
+  pluginThemesResponseSchema,
   pluginToggleResponseSchema,
   sandboxPluginBundleListResponseSchema,
   sandboxPluginInstallRequestSchema,
@@ -227,6 +229,13 @@ export async function registerPluginRoutes(
         maxValueCharacters: settings.pluginCardFieldValueMaxChars,
       }),
     });
+  });
+
+  app.get("/api/plugins/themes", async (request, reply) => {
+    const user = await options.localAccess.authenticate(request);
+    if (!user) return sendUnauthenticated(reply);
+    const themes = await options.registry.listThemes();
+    return reply.code(200).send(pluginThemesResponseSchema.parse({ themes }));
   });
 
   // GET /api/plugins/market-sources — 外部市场源快照（Claude Code / Pi / DSH）
@@ -611,8 +620,17 @@ export async function registerPluginRoutes(
       if (!asset) {
         return sendError(reply, "plugin_asset_not_found", "资源不存在。", 404);
       }
+      const etag = `W/"${asset.content.byteLength}-${createHash("sha1").update(asset.content).digest("hex").slice(0, 16)}"`;
+      if (request.headers["if-none-match"] === etag) {
+        return reply
+          .code(304)
+          .header("etag", etag)
+          .header("cache-control", "no-cache")
+          .send();
+      }
       return reply
         .code(200)
+        .header("etag", etag)
         .header("cache-control", "no-cache")
         .type(asset.contentType)
         .send(asset.content);

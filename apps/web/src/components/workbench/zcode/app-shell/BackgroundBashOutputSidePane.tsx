@@ -31,6 +31,7 @@ export const BackgroundBashOutputSidePane = memo(function BackgroundBashOutputSi
   return (
     <section
       data-testid="background-bash-details"
+      data-workspace-pane-surface="true"
       data-work-id={tab.workId}
       data-status={latest?.status ?? "loading"}
       data-following={following}

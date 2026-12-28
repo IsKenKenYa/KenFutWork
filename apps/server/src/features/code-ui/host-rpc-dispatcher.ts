@@ -25,7 +25,6 @@ import type { GoalService } from "../goals/service.js";
 import type { LocalActor } from "../local-instance/types.js";
 import type { CodeUiProviderSettingsRpc } from "../model-providers/provider-settings-rpc.js";
 import type { PermissionService } from "../permissions/permission-service.js";
-import type { TaskWorkContext } from "../task-work/types.js";
 import type { TrustedCodeInput } from "./attachments/input-types.js";
 import { codeAttachmentsRpc, isCodeAttachmentRpc } from "./attachments/rpc.js";
 import {
@@ -51,7 +50,8 @@ import type { createCodeUiHistoryEdit } from "./history-edit.js";
 import type { createCodeUiHistoryFork } from "./history-fork.js";
 import type { createCodeUiFileWatchers } from "./host-file-watcher.js";
 import type { CodeUiHostGitRpc } from "./host-git-rpc.js";
-import type { CodeAdmittedInput } from "./input-intents.js";
+import { advanceInputScopes, type CodeAdmittedInput } from "./input-intents.js";
+import { taskWorkContextForRoot } from "./output-history.js";
 import {
   createCodeUiOwnedHistory,
   requireHistoryFileChanges,
@@ -66,6 +66,7 @@ import {
   applyCodeQueueCommand,
   CODE_QUEUE_COMMANDS,
   codeInputRouting,
+  pauseInterruptedQueue,
 } from "./queue-control.js";
 import {
   CodeUiRepositoryError,
@@ -73,11 +74,12 @@ import {
 } from "./repository.js";
 import type {
   CodePreparedModel,
+  CodeTaskModel,
   CodeUiLoadedConversation,
   CodeUiServiceDeps,
 } from "./service.js";
 import { listCodeSessionSubagents } from "./subagent-directory.js";
-import { codeUiTaskMeta } from "./task-index.js";
+import { codeUiTaskMeta, isTaskClosing } from "./task-index.js";
 import type {
   CodeUserInputService,
   UserInputResolutionResult,
@@ -148,6 +150,21 @@ export function publishOnce(
 ): () => Promise<void> {
   let publication: Promise<void> | undefined;
   return () => (publication ??= operation());
+}
+
+/** 子会话可在父运行结束后继续提问。运行身份只取自同一 Task 的持久状态。 */
+function activeInteractionRuns(root: CodeUiSessionRecord) {
+  const runs = new Map<string, string>();
+  if (root.active_run_id) runs.set("main", root.active_run_id);
+  for (const snapshot of root.state?.snapshots ?? []) {
+    if (snapshot.sessionId === root.id || snapshot.control.phase !== "running")
+      continue;
+    const runId = snapshot.control.activeWorks.find(
+      (work) => work.kind === "primaryTurn",
+    )?.foregroundExecutionId;
+    if (runId) runs.set(snapshot.sessionId, runId);
+  }
+  return runs;
 }
 
 type RpcDispatchResult = {
@@ -236,7 +253,7 @@ export interface CodeUiHostRpcContext {
     taskId: string,
     type: "task_created" | "task_status_changed",
   ) => Promise<void>;
-  createSessionWithFirstInput: (
+  prepareSessionCreation: (
     user: LocalActor,
     envelope: protocol.CommandEnvelope,
   ) => Promise<{ result: protocol.CommandAck; publish?: () => Promise<void> }>;
@@ -260,7 +277,7 @@ export interface CodeUiHostRpcContext {
   prepareGoalModel: (
     user: LocalActor,
     state: CodeUiConversationState,
-  ) => Promise<CodePreparedModel>;
+  ) => Promise<CodePreparedModel & { harnessId: string }>;
   prepareInputModel: (
     user: LocalActor,
     selection: protocol.SessionConfigState["modelSelection"],
@@ -294,8 +311,7 @@ export interface CodeUiHostRpcContext {
     threadId: string,
     runId: string,
     text: string,
-    model: string,
-    modelInvocation?: ModelInvocationSnapshot,
+    prepared: CodeTaskModel,
     codeInputs?: TrustedCodeInput[],
     backgroundInputIdentity?: { clientId: string; sourceCommandId: string },
   ) => Promise<void>;
@@ -715,20 +731,35 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           fileIndex = new CodeUiFileIndex();
           ctx.fileIndexes.set(connection, fileIndex);
         }
-        const opened = new Map<string, ExecutionScopeHandle>();
-        return codeUiViewerRpc({
+        const opened = new Map<
+          string,
+          Pick<ExecutionScopeHandle, "resolvePath">
+        >();
+        const scopes = ctx.deps.executionScopes;
+        let search:
+          | Awaited<ReturnType<typeof scopes.openTaskFileSearch>>
+          | undefined;
+        const result = await codeUiViewerRpc({
           method,
           value: args[0],
           limits: settings,
           fileIndex,
           resolvePath: async (viewer, path, operation = "read") => {
             if (viewer.kind === "task") {
-              let scope = opened.get(viewer.taskId);
-              if (!scope) {
-                scope = await ctx.deps.executionScopes.openTask(
+              if (method === "searchWorkspaceFiles" && operation === "read") {
+                search ??= await scopes.openTaskFileSearch(
                   user,
                   viewer.taskId,
+                  path,
                 );
+                return search.resolvePath(path);
+              }
+              let scope = opened.get(viewer.taskId);
+              if (!scope) {
+                scope =
+                  operation === "read"
+                    ? await scopes.openTaskPreview(user, viewer.taskId)
+                    : await scopes.openTask(user, viewer.taskId);
                 opened.set(viewer.taskId, scope);
               }
               return scope.resolvePath(path, operation);
@@ -756,6 +787,8 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
             );
           },
         });
+        await search?.verify();
+        return result;
       }
     }
     if (service === "zcode-task") return taskIndexRpc(user, method, args);
@@ -799,14 +832,14 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       )
     )
       return;
-    let prepared: CodePreparedModel;
+    let prepared: CodePreparedModel & { harnessId: string };
     try {
       prepared = await ctx.prepareGoalModel(user, loaded.root.state!);
     } catch (error) {
       await ctx.pauseGoalForModel(user, loaded.root, goal, error);
       return;
     }
-    const { selection, modelInvocation } = prepared;
+    const { selection } = prepared;
     const thread = await ctx.deps.threads.resolveOwnedSessionThread(
       user,
       taskId,
@@ -869,8 +902,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         thread.threadId,
         runId,
         text,
-        `${selection.providerId}:${selection.modelId}`,
-        modelInvocation,
+        prepared,
         undefined,
         { clientId: envelope.clientId, sourceCommandId: commandId },
       )
@@ -907,8 +939,16 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         const state = structuredClone(root.state!);
         const goal = state.goalRecord;
         if (goalControl) ctx.requireGoalFence(goal, goalControl);
-        if (!goal || root.archived || root.execution_state !== "ready")
-          throw new Error("当前Task没有可控制目标");
+        if (!goal || root.archived || isTaskClosing(root))
+          throw new CodeUiRepositoryError(
+            "command_conflict",
+            "目标已不可用，请刷新会话。",
+          );
+        if (envelope.type === "resumeGoal" && root.execution_state !== "ready")
+          throw new CodeUiRepositoryError(
+            "command_conflict",
+            "请确认任务权限后再继续目标。",
+          );
         state.goalRecord =
           envelope.type === "pauseGoal"
             ? goals.pause(goal, {
@@ -925,6 +965,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         if (resumedModel) {
           state.goalModel = {
             goalId: goal.goalId,
+            harnessId: state.goalModel!.harnessId,
             selection: resumedModel.selection,
             invocation: resumedModel.modelInvocation,
             workContext: freezeWorkContext(state.goalModel?.workContext),
@@ -1023,10 +1064,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       envelope,
       codeUiCommandFingerprint(envelope),
       (root) => {
-        if (root.execution_state === "revoking")
+        if (isTaskClosing(root))
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task 正在关闭，请稍后重试。",
+            "任务正在变更，请稍后再改名。",
           );
         const state = structuredClone(root.state!);
         const snapshot = state.snapshots.find(
@@ -1087,10 +1128,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       envelope,
       codeUiCommandFingerprint(envelope),
       (root) => {
-        if (root.archived || root.execution_state !== "ready")
+        if (root.archived)
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task已关闭，不能修改追问偏好",
+            "任务已归档，请恢复后再修改追问设置。",
           );
         const state = structuredClone(root.state!);
         const snapshot = state.snapshots.find(
@@ -1113,7 +1154,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
                 envelope.baseRevision !== snapshot.revision
                   ? "proto.staleRevision"
                   : "proto.staleLogEpoch",
-              message: "Task配置已经改变，请刷新后再修改追问偏好",
+              message: "会话设置已改变，请刷新后再修改追问设置。",
               revisionAtDecision: snapshot.revision,
             },
           };
@@ -1166,16 +1207,40 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       protocol.commandPayloadSchemas.switchCollaborationMode.parse(
         envelope.payload,
       );
-    const ack = await ctx.deps.repository.applyScopeCommand(
+    let switched:
+      | {
+          runId: string | null;
+          scopeGeneration: number;
+          branchGeneration: number;
+          previousMode: CodeExecutionScope["sandboxMode"];
+          generation: number;
+        }
+      | undefined;
+    let change = ctx.deps.repository.applyScopeCommand(
       loaded.instanceId,
       envelope,
       codeUiCommandFingerprint(envelope),
-      async () => {
+      async (root) => {
         // 规划别名只收窄应用策略，不撤销或扩大用户已经授权的物理工作域。
         if (mode === "plan") return;
-        await ctx.deps.executionScopes.updateTask(user, loaded.root.id, {
-          sandboxMode: ctx.sandboxModeFor(mode, "workspace-write"),
-        });
+        const scope = await ctx.deps.executionScopes.updateTask(
+          user,
+          loaded.root.id,
+          {
+            sandboxMode: ctx.sandboxModeFor(mode, "workspace-write"),
+            interactionOwners: {
+              branchGeneration: Number(root.branch_generation),
+              activeRuns: activeInteractionRuns(root),
+            },
+          },
+        );
+        switched = {
+          runId: root.active_run_id,
+          scopeGeneration: Number(root.scope_generation),
+          branchGeneration: Number(root.branch_generation),
+          previousMode: root.sandbox_mode,
+          generation: scope.generation,
+        };
       },
       (root) => {
         const state = structuredClone(root.state!);
@@ -1184,8 +1249,35 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         );
         if (!snapshot)
           throw new CodeUiRepositoryError("not_found", "Task 根快照不存在");
+        if (switched) {
+          if (
+            root.execution_state !== "ready" ||
+            Number(root.scope_generation) !== switched.generation ||
+            Number(root.branch_generation) !== switched.branchGeneration ||
+            root.archived
+          )
+            throw new CodeUiRepositoryError(
+              "command_conflict",
+              "会话已改变，请重新选择权限。",
+            );
+          if (root.active_run_id && root.active_run_id === switched.runId) {
+            const ceiling = state.runApprovalCeilings?.find(
+              ([id]) => id === root.active_run_id,
+            );
+            if (ceiling) ceiling[1] = mode;
+          }
+          advanceInputScopes(
+            state.inputs ?? [],
+            switched,
+            switched.generation,
+            switched.previousMode,
+            { mode, queue: snapshot.queue },
+          );
+        }
         const execution = resolveExecutionState(
-          { mode },
+          mode !== "plan" && snapshot.config.planEnabled
+            ? { mode, planEnabled: true }
+            : { mode },
           resolveExecutionState({
             mode: snapshot.config.mode,
             ...(snapshot.config.planEnabled !== undefined
@@ -1212,6 +1304,9 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         };
       },
     );
+    for (const runId of activeInteractionRuns(loaded.root).values())
+      change = ctx.deps.agentRuns.applyPermissionChange(runId, change);
+    const ack = await change;
     return {
       result: ack,
       publish: async () => {
@@ -1246,6 +1341,10 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
     const payload = protocol.commandPayloadSchemas.resolveInteraction.parse(
       envelope.payload,
     );
+    const runId = loaded.entry.parent_session_id
+      ? activeInteractionRuns(loaded.root).get(loaded.entry.id)
+      : loaded.root.active_run_id;
+    if (runId) await ctx.deps.agentRuns.waitForPermissionChange(runId);
     let resolution:
       | Awaited<ReturnType<PermissionService["resolve"]>>
       | UserInputResolutionResult
@@ -1426,8 +1525,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
                 Date.now(),
                 ctx.goals,
               );
-              currentSnapshot.queue.autoDrain = false;
-              currentSnapshot.queue.pauseReason = "stopped";
+              pauseInterruptedQueue(currentSnapshot.queue, "stopped");
               currentSnapshot.seq += 1;
               currentSnapshot.revision += 1;
               return { state, activeRunId: current.active_run_id, settlements };
@@ -1539,21 +1637,20 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
     const payload = protocol.commandPayloadSchemas.cancelBackgroundWork.parse(
       envelope.payload,
     );
-    const scope = await ctx.deps.executionScopes.openTask(user, loaded.root.id);
-    const context: TaskWorkContext = {
-      actor: user,
-      scope: scope.describe(),
-      agentId: "main",
-      runId: "human-stop",
-      branchGeneration: Number(loaded.root.branch_generation),
-    };
     const ack = await ctx.deps.repository.applyScopeCommand(
       loaded.instanceId,
       { ...envelope, sessionId: loaded.root.id },
       codeUiCommandFingerprint(envelope),
-      async () => {
+      async (root) => {
+        const context = taskWorkContextForRoot(user, root);
         const work = await ctx.deps.taskWork.find(context, payload.workId);
-        if (!work)
+        if (
+          !work ||
+          work.scope.instanceId !== root.instance_id ||
+          work.scope.projectId !== root.project_id ||
+          work.scope.taskId !== root.id ||
+          work.branchGeneration !== context.branchGeneration
+        )
           throw new CodeUiRepositoryError(
             "not_found",
             "后台工作不属于当前 Task",
@@ -1649,15 +1746,24 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       envelope,
       codeUiCommandFingerprint(envelope),
       (root) => {
-        if (root.archived || root.execution_state !== "ready")
+        if (root.archived)
           throw new CodeUiRepositoryError(
             "command_conflict",
-            "Task已关闭，不能调整队列。",
+            "任务已归档，请恢复后再调整队列。",
+          );
+        if (
+          root.execution_state !== "ready" &&
+          (envelope.type === "sendQueuedNow" ||
+            envelope.type === "setAutoDrain")
+        )
+          throw new CodeUiRepositoryError(
+            "command_conflict",
+            "任务权限尚未更新，请确认权限后再发送。",
           );
         const state = structuredClone(root.state!);
         const result = applyCodeQueueCommand(
           state,
-          root.id,
+          root,
           envelope,
           preparedEdit,
           ctx.deps.permissions?.getSettings().policy.sandbox.enabled !== false,
@@ -1693,7 +1799,13 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           await started?.completion;
           return;
         }
-        if (ack.status === "accepted")
+        // 撤回和排序只改变消息列表。只有恢复队列和结束编辑能解除队首等待。
+        if (
+          ack.status === "accepted" &&
+          (envelope.type === "setAutoDrain" ||
+            envelope.type === "editQueueItem" ||
+            envelope.type === "releaseQueueItemEdit")
+        )
           await ctx.drainQueuedInput(user, loaded.root.id);
       },
     };
@@ -2111,7 +2223,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           );
       }
       if (parsed.envelope.type === "createSession")
-        return ctx.createSessionWithFirstInput(user, parsed.envelope);
+        return ctx.prepareSessionCreation(user, parsed.envelope);
       if (parsed.envelope.sessionId) {
         const historical = await ctx.loadConversation(
           user,

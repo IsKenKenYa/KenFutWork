@@ -15,7 +15,7 @@ afterEach(async () => {
   }
 });
 
-async function fixture() {
+async function fixture(options?: { maxBytes?: number; timeoutMs?: number }) {
   const requests: string[] = [];
   const upstream = Fastify();
   upstream.get("/*", async (request, reply) => {
@@ -27,6 +27,13 @@ async function fixture() {
     if (request.url === "/loop") return reply.redirect("/loop");
     if (request.url === "/missing-location") return reply.status(302).send();
     if (request.url === "/missing") return reply.status(404).send();
+    if (request.url === "/oversized") {
+      return reply.type("image/png").send(Buffer.alloc(2048, 0x61));
+    }
+    if (request.url === "/slow") {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return reply.type("image/png").send(Buffer.from("late"));
+    }
     return reply.type("image/png").send(Buffer.from("png-bytes"));
   });
   apps.push(upstream);
@@ -35,7 +42,7 @@ async function fixture() {
   process.env.KENFUTWORK_IMAGE_PROXY_ALLOWED_HOSTS = "127.0.0.1";
   const proxy = Fastify();
   apps.push(proxy);
-  registerImageProxyRoute(proxy);
+  registerImageProxyRoute(proxy, options);
   await proxy.ready();
   const fetchImage = (url: string) =>
     proxy.inject({ method: "GET", url: "/api/proxy-image", query: { url } });
@@ -101,4 +108,13 @@ it("真实重定向循环、缺少 location 和上游失败按预期终止", asy
   expect((await fetchImage(`${origin}/missing`)).statusCode).toBe(404);
   expect((await fetchImage("invalid-url")).statusCode).toBe(400);
   expect((await proxy.inject("/api/proxy-image")).statusCode).toBe(400);
+});
+
+it("超大上游图片返回 413 且超时上游返回 504", async () => {
+  const { origin, fetchImage } = await fixture({
+    maxBytes: 512,
+    timeoutMs: 120,
+  });
+  expect((await fetchImage(`${origin}/oversized`)).statusCode).toBe(413);
+  expect((await fetchImage(`${origin}/slow`)).statusCode).toBe(504);
 });

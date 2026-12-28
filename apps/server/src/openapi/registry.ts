@@ -17,6 +17,8 @@ import {
   agentSessionBranchRenameResponseSchema,
   agentSessionBranchTreeResponseSchema,
   agentSubagentListResponseSchema,
+  appearanceWallpaperUploadRequestSchema,
+  appearanceWallpaperUploadResponseSchema,
   assetSignedUrlResponseSchema,
   brandKitAssetCreateRequestSchema,
   brandKitAssetResponseSchema,
@@ -327,6 +329,7 @@ import {
   pluginInstallResponseSchema,
   pluginMarketListResponseSchema,
   pluginMarketSourcesResponseSchema,
+  pluginThemesResponseSchema,
   pluginToggleRequestSchema,
   pluginToggleResponseSchema,
   projectCreateRequestSchema,
@@ -1078,7 +1081,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: codeUiSnapshotResponseSchema,
     summary: "读取 Code 主或子会话原协议快照",
     description:
-      "校验会话归属后返回固定 ZCode V4 ConversationSnapshot，子会话从同一权威聚合读取独立转录。taskControl 来自持久根 Task 的当前项目和分支代际，与消息 revision、目录授权版本分别持有；HTTP 和 SSE 使用同一投影提供方。",
+      "校验会话归属后返回 ZCode V4 ConversationSnapshot。单人根会话的 meta.agentRef 表示明确选定的智能体，未指定时使用实例默认引擎。群聊根会话返回 meta.groupMembers 成员列表，子会话只返回自己的会话信息。taskControl 包含根任务的当前项目和分支版本，与消息 revision、目录授权版本分别记录。HTTP 和 SSE 使用同一份快照。",
   },
   {
     method: "get",
@@ -1108,6 +1111,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: codeUiRpcResponseSchema,
     summary: "调用 Code 原界面宿主接口",
     description:
+      "sendConversationCommandV4 的 sendText、sendGoalCommand 和 createSession.firstInput 可携带 harnessId 指定发送时所选的智能体。会话已明确绑定智能体时，以会话绑定为准。" +
       "原文件面板的只读git方法支持viewerScope为project的真实项目目标；workspacePath和workspaceIdentity仍须与该项目主目录匹配。已初始化的可信连接在一次读取事务中持有项目行锁、editor_revision与只读无网进程租约，不创建Task或运行、不发布Task快照。目录编辑及归档等待读取和进程关闭，锁冲突409，连接关闭、项目归档、旧目录或目录外路径404。普通非Git目录的忽略列表为空，已授权但不属于当前仓库的附加文件不套用该仓库忽略规则；路径始终先经授权校验。租约复用现有ProcessSandbox并在finally确认关闭，Task的目录、代际和权限保持。" +
       "原Task改名在浏览器renameTask服务边界适配为既有sendConversationCommandV4的renameSession命令，不新增HTTP改名写入方法。原命令工厂在等待连接前固定clientId、commandId、sessionId、title与taskControl，上行前登记原pending摘要；回执不明只query原命令键，不自动重发或创建替代命令。服务端要求根Task及固定工作目录、当前Project/branch观察，缺观察返回rejected/proto.missingTaskControl，旧观察新请求返回stale/proto.staleTaskControl；改名不要求正文baseRevision，可在输出期间执行。命令与回执复用原根锁和code_ui_commands，同键连续/并发重放返回原ACK且不覆盖较新标题，异参409。仅snapshot.meta.title/titleSource及原协议seq/revision变化，活动时间、正文、Run/Goal与目录权限保持；同值custom为noop，空串仍是custom且新Run不自动覆盖。读取与通知复用原Task元信息、项目树及Controller，确定ACK后读取当前事实；关闭或已知Task代际改变时拒绝迟到结果，原内容标签不变。" +
       "task-groups.read 通过已初始化的可信本机连接读取分组，不接收位置参数。分组、成员、根节点顺序及独立组织修订来自同一 PostgreSQL 只读快照；成员关联稳定 Task Owner，workspaceKey 根据当前项目与 Task 固定目录投影，不能据此增加目录授权。读取不登记 Task、不推进修订或启动 Agent；多余参数返回400。归档保留成员，Task软删除及物理删除清除成员和顺序，后续读取不恢复已删除Task。" +
@@ -2847,7 +2851,8 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     successStatus: 200,
     responseSchema: healthResponseSchema,
     summary: "检查服务健康状态",
-    description: "健康探针，返回服务名 kenfutwork-server 与版本号。",
+    description:
+      "健康探针，返回服务名 kenfutwork-server、版本号及是否直接托管静态界面（servesUi）。",
   },
   // ---- image-models.ts / video-models.ts / model-catalog.ts / models.ts（模型）----
   {
@@ -3177,7 +3182,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: pluginMarketListResponseSchema,
     summary: "列出本机插件目录与安装状态",
     description:
-      "返回真实系统能力、随发行包及本机安装清单；installed与enabled独立，scope表示Code/Design/共享作用域，ui合并清单及运行时贡献且同键运行时优先。停用仍为已安装，未安装或未启用不提供运行面板入口。cards是插件声明的纯数据工具卡片，只对已启用条目返回，键值行按实例设置里的治理上限裁剪。",
+      "返回真实系统能力、随发行包及本机安装清单；installed与enabled独立，scope表示Code/Design/共享作用域，ui合并清单及运行时贡献且同键运行时优先。停用仍为已安装，未安装或未启用不提供运行面板入口。cards是插件声明的纯数据工具卡片，只对已启用条目返回，键值行按实例设置里的治理上限裁剪；themes为已启用插件声明的主题包清单。",
+  },
+  {
+    method: "get",
+    path: "/api/plugins/themes",
+    tag: "plugins",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: pluginThemesResponseSchema,
+    summary: "列出已启用插件贡献的主题包",
+    description:
+      "汇总所有已安装且处于启用状态的插件通过 kenfutwork.themes 声明并校验通过的主题包（附带 pluginId 与 pluginName），供客户端启动时自动注册进全局主题引擎。已停用或未安装插件的主题包不会出现在响应中。",
   },
   {
     method: "get",
@@ -3853,7 +3869,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     }),
     summary: "向群聊发送消息并触发管理员或被 @ 成员",
     description:
-      "支持结构化 mentions 或正文 @成员名 直接唤起目标成员；未指定时默认交给群聊管理员 Agent 处理。sendId 提供幂等去重，同键参数冲突返回 409。",
+      "提供 mentions 时只派发给列表中的成员，空列表交给群聊管理员。省略 mentions 时从正文识别 @成员名，未提及成员时交给管理员。sendId 用于去重，同键参数冲突返回 409。",
   },
   {
     method: "post",
@@ -3935,6 +3951,39 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "更新实例设置",
     description:
       "仅更新送来的实例设置字段，未配置默认模型也可保存其他设置。appearance 支持按子维度局部合并更新五维外观、布局变体、画布联动与自定义主题列表，校验色值与 CSS 变量名安全边界。modelDefaults 使用规范化的 providerId 与 modelId 精确引用；approval 独立选择当前启用的聊天模型，null 表示人工审批，旧记录缺省为 null，不硬编码供应商或默认模型；仅当权限档为 auto-review（自动审查）时 approval 为 null 才回退当前聊天模型。手动候选非空且不重复，必须属于当前实例可用的对应能力目录，Flow 连接不能作为候选。结构错误返回 400 invalid_request，候选不可用返回 400 invalid_model；数据库写入失败整个 patch 回滚。压缩保留目标按窗口已知/未知分别设置，自动与手动维护共用。模型流无输出阈值由实例设置优先于env解析，仅计真实模型请求，0表示关闭。MCP 页面容量与数量由实例设置优先于 env 解析；新结果与新打开页面使用最新值，达到打开数量上限时保留已有页面。Harness 孤儿等待时间、单批回收数量、周期回收间隔、完整请求状态捕获开关、模型主循环轮次上限及震荡告警和停止阈值均由实例设置优先于 env 解析。subagentModelOverrides 按子代理名称设置模型及推理级别。",
+  },
+  {
+    method: "get",
+    path: "/api/instance/settings/wallpaper",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    binaryResponse: "image/*",
+    summary: "读取当前实例自定义壁纸图片",
+    description:
+      "返回当前本地实例已上传并持久化落盘的自定义壁纸图片二进制流（PNG/JPEG/WebP/GIF），支持 ETag 与 If-None-Match 304 缓存命中；尚未上传自定义壁纸时返回 404。",
+  },
+  {
+    method: "post",
+    path: "/api/instance/settings/wallpaper",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: appearanceWallpaperUploadRequestSchema,
+    responseSchema: appearanceWallpaperUploadResponseSchema,
+    summary: "上传当前实例自定义壁纸图片",
+    description:
+      "校验 Base64 图片格式、文件魔数与 8 MB 体积上限后原子写入实例数据目录，返回带内容哈希版本的站内相对访问路径（/api/instance/settings/wallpaper?v=...），供外观配置跨浏览器与多端复用。",
+  },
+  {
+    method: "delete",
+    path: "/api/instance/settings/wallpaper",
+    tag: "settings",
+    auth: "local",
+    successStatus: 204,
+    summary: "删除当前实例自定义壁纸图片",
+    description:
+      "移除当前本地实例在服务端落盘保存的自定义壁纸图片文件；文件不存在时幂等返回 204。",
   },
   // ---- skills.ts（技能；含实例安装态）----
   {

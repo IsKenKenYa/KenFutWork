@@ -15,16 +15,25 @@ import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { HarnessAuthMode, StreamEvent } from "@kenfutwork/shared";
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
-import type {
-  AgentProviderContext,
-  AgentProviderInput,
-  AgentProviderSession,
-  AgentRuntimeProvider,
+import {
+  type AgentProviderContext,
+  type AgentProviderInput,
+  type AgentProviderMessage,
+  type AgentProviderSession,
+  type AgentRuntimeProvider,
+  type HarnessContextMessage,
+  isHostBridgeToolName,
 } from "../../provider-contract.js";
 import { resolveCliRequestedModel } from "../acp-client.js";
 import { findLocalCli } from "../cli-detection.js";
 import {
+  buildExternalSessionFingerprint,
+  clearExternalSessionBinding,
+  extractBlocksFromArray,
   HOST_MCP_SECRET_HEADER,
+  type McpContentBlock,
+  readExternalSessionBinding,
+  saveExternalSessionBinding,
   startHostMcpBridge,
   withLoopbackNoProxy,
 } from "../host-mcp-bridge.js";
@@ -53,18 +62,40 @@ export function isCodexSignedIn(
   return existsSync(join(home, "auth.json"));
 }
 
-function textOfContent(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .flatMap((block) => {
-      if (!block || typeof block !== "object") return [];
-      const rec = block as Record<string, unknown>;
-      return rec.type === "text" && typeof rec.text === "string"
-        ? [rec.text]
-        : [];
-    })
-    .join("\n");
+function contentBlocks(message: AgentProviderMessage): McpContentBlock[] {
+  return typeof message.content === "string"
+    ? [{ type: "text", text: message.content }]
+    : extractBlocksFromArray(message.content);
+}
+
+function codexTurnInput(
+  history: HarnessContextMessage[],
+  resumed: boolean,
+  current: McpContentBlock[],
+) {
+  const blocks: McpContentBlock[] = [];
+  if (history.length) {
+    blocks.push({
+      type: "text",
+      text: resumed
+        ? "[Recent Conversation Updates]\n"
+        : "[Earlier Conversation]\n",
+    });
+    for (const message of history) {
+      blocks.push(
+        { type: "text", text: `${message.role}: ` },
+        ...contentBlocks(message),
+        { type: "text", text: "\n" },
+      );
+    }
+    blocks.push({ type: "text", text: "\n" });
+  }
+  blocks.push(...current);
+  return blocks.map((block) =>
+    block.type === "image"
+      ? { type: "image", url: `data:${block.mimeType};base64,${block.data}` }
+      : block,
+  );
 }
 
 function killTree(child: ChildProcessWithoutNullStreams): void {
@@ -118,47 +149,109 @@ export function createCodexHarnessProvider(
         );
       }
 
+      const cwd = context.workingDirectory || process.cwd();
+      const readOnly =
+        context.planEnabled === true || context.sandboxMode === "read-only";
+      const allowElevatedApproval =
+        !readOnly && context.sandboxMode === "danger-full-access";
+      const codexSandbox = readOnly
+        ? "read-only"
+        : context.sandboxMode === "danger-full-access"
+          ? "danger-full-access"
+          : "workspace-write";
+      const codexApprovalPolicy = readOnly
+        ? "untrusted"
+        : context.sandboxMode === "danger-full-access"
+          ? "never"
+          : "on-request";
       const bridge = await startHostMcpBridge({
         context,
         serverName: "kenfutwork-host",
       });
-      const env: Record<string, string | undefined> = {
+      const bridgeToolNames = new Set(bridge.tools.map((tool) => tool.name));
+      const childEnv = withLoopbackNoProxy({
         ...(options.env ?? process.env),
         ...(cli.extraEnv ?? {}),
-      };
-      if (authMode === "host-provider" && options.hostProvider) {
-        if (options.hostProvider.apiKey) {
-          env.OPENAI_API_KEY = options.hostProvider.apiKey;
-        }
-        if (options.hostProvider.baseUrl) {
-          env.OPENAI_BASE_URL = options.hostProvider.baseUrl;
-        }
-      }
-      const childEnv = withLoopbackNoProxy({
-        ...env,
         KENFUTWORK_HOST_MCP_SECRET: bridge.secret,
       });
 
+      const hostProvider =
+        authMode === "host-provider" ? options.hostProvider : undefined;
       const model = resolveCliRequestedModel({
         authMode,
         preferenceModel: options.model,
-        hostProviderModel: options.hostProvider?.model,
+        hostProviderModel: hostProvider?.model,
         routeModel: context.modelRoute?.model,
       });
+      const contextFingerprint = buildExternalSessionFingerprint({
+        systemPrompt: context.systemPrompt,
+        model,
+        sandboxMode: context.sandboxMode,
+        planEnabled: context.planEnabled,
+      });
+      // Codex 会合并同名配置。进程和会话共用独立的供应商名称，密钥只通过 stdio 传递。
+      const providerId = `kenfutwork-${contextFingerprint}`;
+      const threadOptions = {
+        cwd,
+        sandbox: codexSandbox,
+        approvalPolicy: codexApprovalPolicy,
+        ...(hostProvider
+          ? {
+              model,
+              modelProvider: providerId,
+              config: {
+                [`model_providers.${providerId}.experimental_bearer_token`]:
+                  hostProvider.apiKey,
+              },
+            }
+          : {}),
+      };
+      const writableAdditionalDirs = (context.additionalDirectories ?? [])
+        .filter((entry) => entry.access === "read-write" && entry.path.trim())
+        .map((entry) => entry.path.trim());
       const args = [
         ...cli.prefixArgs,
         "app-server",
-        "-c",
-        `mcp_servers.kenfutwork_host.url=${JSON.stringify(bridge.mcpUrl)}`,
-        "-c",
-        `mcp_servers.kenfutwork_host.http_headers.${HOST_MCP_SECRET_HEADER}=${JSON.stringify(bridge.secret)}`,
-        ...(model ? ["-c", `model=${JSON.stringify(model)}`] : []),
+        ...(hostProvider
+          ? [
+              "-c",
+              `model_provider=${JSON.stringify(providerId)}`,
+              "-c",
+              `model_providers.${providerId}.name="KenFutWork"`,
+              "-c",
+              `model_providers.${providerId}.base_url=${JSON.stringify(hostProvider.baseUrl)}`,
+              "-c",
+              `model_providers.${providerId}.wire_api="responses"`,
+            ]
+          : []),
+        ...(writableAdditionalDirs.length > 0 &&
+        codexSandbox === "workspace-write"
+          ? [
+              "-c",
+              `sandbox_workspace_write.writable_roots=${JSON.stringify(writableAdditionalDirs)}`,
+            ]
+          : []),
+        ...(bridge.tools.length > 0
+          ? [
+              "-c",
+              `mcp_servers.kenfutwork_host.url=${JSON.stringify(bridge.mcpUrl)}`,
+              "-c",
+              `mcp_servers.kenfutwork_host.http_headers.${HOST_MCP_SECRET_HEADER}=${JSON.stringify(bridge.secret)}`,
+            ]
+          : []),
+        ...(model && !hostProvider
+          ? ["-c", `model=${JSON.stringify(model)}`]
+          : []),
       ];
 
       const child = spawn(cli.command, args, {
+        cwd,
         stdio: ["pipe", "pipe", "pipe"],
         env: childEnv as NodeJS.ProcessEnv,
         windowsHide: true,
+      });
+      child.stdin.on("error", () => {
+        /* 避免子进程瞬间退出导致的未捕获 EPIPE */
       });
 
       let stderr = "";
@@ -208,11 +301,23 @@ export function createCodexHarnessProvider(
           sendRaw({ jsonrpc: "2.0", id, method, params });
         });
 
+      let turnResolve:
+        | ((result: { status: string; message?: string }) => void)
+        | null = null;
+      let turnReject: ((error: Error) => void) | null = null;
+      let usageStep = 0;
+
       const failAll = (error: Error) => {
         for (const [id, entry] of pending) {
           clearTimeout(entry.timer);
           pending.delete(id);
           entry.reject(error);
+        }
+        if (turnReject) {
+          const reject = turnReject;
+          turnReject = null;
+          turnResolve = null;
+          reject(error);
         }
       };
 
@@ -228,10 +333,6 @@ export function createCodexHarnessProvider(
         killTree(child);
         await bridge.close();
       };
-
-      let turnResolve:
-        | ((result: { status: string; message?: string }) => void)
-        | null = null;
 
       const decoder = new StringDecoder("utf8");
       let buffer = "";
@@ -277,6 +378,137 @@ export function createCodexHarnessProvider(
                 delta: params.delta,
               });
             }
+          } else if (msg.method === "item/started") {
+            const params = msg.params as { item?: Record<string, unknown> };
+            const item = params?.item;
+            if (item && typeof item === "object") {
+              const itemId = typeof item.id === "string" ? item.id : "";
+              const itemType = typeof item.type === "string" ? item.type : "";
+              const isHostMcp =
+                itemType === "mcpToolCall" &&
+                (item.server === "kenfutwork_host" ||
+                  item.server === "kenfutwork-host" ||
+                  isHostBridgeToolName(
+                    String(item.tool ?? ""),
+                    bridgeToolNames,
+                  ));
+              if (
+                itemId &&
+                !isHostMcp &&
+                (itemType === "commandExecution" ||
+                  itemType === "fileChange" ||
+                  itemType === "webSearch" ||
+                  itemType === "mcpToolCall")
+              ) {
+                const toolName =
+                  itemType === "mcpToolCall" && typeof item.tool === "string"
+                    ? item.tool
+                    : itemType;
+                pushEvent?.({
+                  type: "tool.started",
+                  ...base(),
+                  source: "external-native",
+                  toolCallId: itemId,
+                  toolName,
+                  ...(typeof item.command === "string"
+                    ? { input: { command: item.command } }
+                    : item.arguments &&
+                        typeof item.arguments === "object" &&
+                        !Array.isArray(item.arguments)
+                      ? { input: item.arguments as Record<string, unknown> }
+                      : {}),
+                });
+              }
+            }
+          } else if (msg.method === "item/completed") {
+            const params = msg.params as { item?: Record<string, unknown> };
+            const item = params?.item;
+            if (item && typeof item === "object") {
+              const itemId = typeof item.id === "string" ? item.id : "";
+              const itemType = typeof item.type === "string" ? item.type : "";
+              const isHostMcp =
+                itemType === "mcpToolCall" &&
+                (item.server === "kenfutwork_host" ||
+                  item.server === "kenfutwork-host" ||
+                  isHostBridgeToolName(
+                    String(item.tool ?? ""),
+                    bridgeToolNames,
+                  ));
+              if (
+                itemId &&
+                !isHostMcp &&
+                (itemType === "commandExecution" ||
+                  itemType === "fileChange" ||
+                  itemType === "webSearch" ||
+                  itemType === "mcpToolCall")
+              ) {
+                const toolName =
+                  itemType === "mcpToolCall" && typeof item.tool === "string"
+                    ? item.tool
+                    : itemType;
+                const failed =
+                  item.status === "failed" ||
+                  item.status === "declined" ||
+                  (typeof item.exitCode === "number" && item.exitCode !== 0);
+                const outputText =
+                  typeof item.aggregatedOutput === "string"
+                    ? item.aggregatedOutput
+                    : typeof item.error === "string"
+                      ? item.error
+                      : undefined;
+                pushEvent?.({
+                  type: "tool.completed",
+                  ...base(),
+                  source: "external-native",
+                  toolCallId: itemId,
+                  toolName,
+                  status: failed ? "error" : "success",
+                  ...(outputText ? { outputText } : {}),
+                });
+              }
+            }
+          } else if (msg.method === "thread/tokenUsage/updated") {
+            const params = msg.params as {
+              tokenUsage?: {
+                last?: {
+                  inputTokens?: number;
+                  outputTokens?: number;
+                  cachedInputTokens?: number;
+                };
+              };
+            };
+            const last = params?.tokenUsage?.last;
+            const validNonNegInt = (value: unknown): value is number =>
+              typeof value === "number" &&
+              Number.isSafeInteger(value) &&
+              value >= 0;
+            if (
+              last &&
+              (validNonNegInt(last.inputTokens) ||
+                validNonNegInt(last.outputTokens)) &&
+              context.onUsage
+            ) {
+              try {
+                context.onUsage({
+                  modelCallId: `${context.runId}-codex-${++usageStep}`,
+                  inputTokens: validNonNegInt(last.inputTokens)
+                    ? last.inputTokens
+                    : 0,
+                  outputTokens: validNonNegInt(last.outputTokens)
+                    ? last.outputTokens
+                    : 0,
+                  ...(validNonNegInt(last.cachedInputTokens)
+                    ? { cachedInputTokens: last.cachedInputTokens }
+                    : {}),
+                  owner: {
+                    provider: "codex",
+                    model: model ?? "native-default",
+                  },
+                });
+              } catch {
+                /* 隔离上游非标准用量值，避免中断流 */
+              }
+            }
           } else if (msg.method === "turn/completed") {
             const params = msg.params as {
               turn?: { status?: string; error?: { message?: string } };
@@ -288,12 +520,26 @@ export function createCodexHarnessProvider(
                 : {}),
             });
           } else if (msg.id !== undefined && typeof msg.method === "string") {
-            // 权限询问按 fail-closed 回应拒绝，避免静默批准未确认动作。
-            sendRaw({
-              jsonrpc: "2.0",
-              id: msg.id,
-              result: { decision: "decline" },
-            });
+            // Codex 在 workspace-write 沙箱内仅在尝试越权时发起审批请求：
+            // 仅 danger-full-access 自动放行，workspace-write 与只读模式按 fail-closed 拒绝越权操作。
+            if (/(?:approval|permission)/iu.test(msg.method)) {
+              sendRaw({
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: {
+                  decision: allowElevatedApproval ? "accept" : "decline",
+                },
+              });
+            } else {
+              sendRaw({
+                jsonrpc: "2.0",
+                id: msg.id,
+                error: {
+                  code: -32601,
+                  message: `暂不支持 Codex 反向请求：${msg.method}`,
+                },
+              });
+            }
           }
         }
       });
@@ -335,19 +581,17 @@ export function createCodexHarnessProvider(
       }
 
       return {
+        attachmentCapabilities: { image: true, pdf: false },
         async *stream(input: AgentProviderInput): AsyncIterable<StreamEvent> {
           const history = (await context.context?.readMessages?.()) ?? [];
-          const historyText = history
-            .map((msg) => {
-              const t = textOfContent(msg.content);
-              return t.trim() ? `${msg.role}: ${t}` : "";
-            })
-            .filter(Boolean)
-            .join("\n");
-          const current = input.messages
-            .map((msg) => textOfContent(msg.content))
-            .join("\n");
-          await context.context?.append({ role: "user", content: current });
+          const current = input.messages.flatMap(contentBlocks);
+          await context.context?.append({
+            role: "user",
+            content:
+              current.length === 1 && current[0]?.type === "text"
+                ? current[0].text
+                : current,
+          });
 
           yield {
             type: "run.started",
@@ -366,23 +610,52 @@ export function createCodexHarnessProvider(
           };
 
           const work = (async () => {
-            const thread = (await request(
-              "thread/start",
-              {
-                cwd: process.cwd(),
-                ...(context.systemPrompt.trim()
-                  ? { developerInstructions: context.systemPrompt.trim() }
-                  : {}),
-              },
-              startupTimeoutMs,
-            )) as { thread?: { id?: string } };
-            const threadId = thread?.thread?.id;
+            const resumeBinding = readExternalSessionBinding(context, "codex", {
+              cwd,
+              authMode,
+              contextFingerprint,
+              currentHostMessages: history.length,
+            });
+            let threadId: string | undefined;
+            let resumed = false;
+            if (resumeBinding) {
+              try {
+                const resumedThread = (await request(
+                  "thread/resume",
+                  {
+                    threadId: resumeBinding.externalSessionId,
+                    ...threadOptions,
+                  },
+                  startupTimeoutMs,
+                )) as { thread?: { id?: string } };
+                if (resumedThread?.thread?.id) {
+                  threadId = resumedThread.thread.id;
+                  resumed = true;
+                }
+              } catch {
+                clearExternalSessionBinding(context, "codex");
+              }
+            }
+            if (!threadId) {
+              const thread = (await request(
+                "thread/start",
+                {
+                  ...threadOptions,
+                  ...(context.systemPrompt.trim()
+                    ? { developerInstructions: context.systemPrompt.trim() }
+                    : {}),
+                },
+                startupTimeoutMs,
+              )) as { thread?: { id?: string } };
+              threadId = thread?.thread?.id;
+            }
             if (!threadId)
               throw new Error("Codex thread/start 未返回线程 ID。");
 
-            const promptText = historyText
-              ? `[Earlier Conversation]\n${historyText}\n\n${current}`
-              : current;
+            const pendingHistory =
+              resumed && resumeBinding
+                ? history.slice(resumeBinding.syncedHostMessages)
+                : history;
             const settledPromise = new Promise<{
               status: string;
               message?: string;
@@ -397,7 +670,12 @@ export function createCodexHarnessProvider(
               timer.unref?.();
               turnResolve = (result) => {
                 clearTimeout(timer);
+                turnReject = null;
                 resolve(result);
+              };
+              turnReject = (err) => {
+                clearTimeout(timer);
+                reject(err);
               };
             });
 
@@ -405,7 +683,7 @@ export function createCodexHarnessProvider(
               "turn/start",
               {
                 threadId,
-                input: [{ type: "text", text: promptText }],
+                input: codexTurnInput(pendingHistory, resumed, current),
               },
               startupTimeoutMs,
             );
@@ -418,12 +696,14 @@ export function createCodexHarnessProvider(
               });
             }
             if (context.signal?.aborted || result.status === "interrupted") {
+              clearExternalSessionBinding(context, "codex");
               pushEvent?.({
                 type: "run.canceled",
                 ...base(),
                 stopReason: "user_cancelled",
               });
             } else if (result.status === "failed") {
+              clearExternalSessionBinding(context, "codex");
               pushEvent?.({
                 type: "run.failed",
                 ...base(),
@@ -433,6 +713,13 @@ export function createCodexHarnessProvider(
                 },
               });
             } else {
+              saveExternalSessionBinding(context, "codex", {
+                externalSessionId: threadId,
+                cwd,
+                authMode,
+                contextFingerprint,
+                syncedHostMessages: history.length + (combined.trim() ? 2 : 1),
+              });
               pushEvent?.({
                 type: "run.completed",
                 ...base(),
@@ -441,6 +728,7 @@ export function createCodexHarnessProvider(
             }
           })()
             .catch((error: unknown) => {
+              clearExternalSessionBinding(context, "codex");
               if (context.signal?.aborted) {
                 pushEvent?.({
                   type: "run.canceled",
@@ -463,6 +751,7 @@ export function createCodexHarnessProvider(
               done = true;
               pushEvent = null;
               turnResolve = null;
+              turnReject = null;
               notify?.();
             });
 

@@ -1,7 +1,25 @@
 /* oxlint-disable eslint(max-lines) -- 侧栏 Tab trigger 集中维护拖拽、上下文菜单与各类图标；本次只增加 Browser 驻留态测试属性，不为行数拆散既有交互。 */
-import { useRef, type CSSProperties } from "react";
+
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
+import { BrowserTabFavicon } from "@zui/app-shell/BrowserTabFavicon.js";
+import { BrowserUseTabIcon } from "@zui/app-shell/BrowserUseTabIcon.js";
+import { SidePaneTabTitleTooltip } from "@zui/app-shell/SidePaneTabTitleTooltip.js";
+import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@zui/components/ui/context-menu.js";
+import { TabsTrigger } from "@zui/components/ui/tabs.js";
+import {
+  FileDisplayIcon,
+  resolveFileDisplayDescriptor,
+} from "@zui/lib/fileDisplay.js";
+import type { WorkspaceSidePaneTab } from "@zui/lib/workspaceSidePane.js";
 import {
   BotIcon,
   BotMessageSquareIcon,
@@ -9,9 +27,9 @@ import {
   DatabaseIcon,
   FileCode2Icon,
   FileDiffIcon,
+  ListTreeIcon,
   MapIcon,
   MessageSquareTextIcon,
-  ListTreeIcon,
   NotepadTextIcon,
   PackageIcon,
   PaletteIcon,
@@ -22,20 +40,7 @@ import {
   Workflow as WorkflowIcon,
   XIcon,
 } from "lucide-react";
-import { cn } from "@zui/components/lib/utils.js";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-} from "@zui/components/ui/context-menu.js";
-import { TabsTrigger } from "@zui/components/ui/tabs.js";
-import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@zui/lib/fileDisplay.js";
-import type { WorkspaceSidePaneTab } from "@zui/lib/workspaceSidePane.js";
-import { Button } from "@zui/components/ui/button.js";
-import { BrowserUseTabIcon } from "@zui/app-shell/BrowserUseTabIcon.js";
-import { BrowserTabFavicon } from "@zui/app-shell/BrowserTabFavicon.js";
-import { SidePaneTabTitleTooltip } from "@zui/app-shell/SidePaneTabTitleTooltip.js";
+import { type CSSProperties, useRef } from "react";
 
 // tab 默认按 156px 等宽排列；空间不足时以相同 grow/shrink 参数平均收缩到 60px，
 // 之后由外层滚动容器承接溢出，避免标题长度改变每个 tab 的宽度。
@@ -69,8 +74,16 @@ export function SortableSidePaneTabTrigger({
   onCloseAllTabs: () => void;
   canCloseOtherTabs: boolean;
 }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const wasDraggingRef = useRef(false);
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
     id: tab.id,
   });
   const normalizedTransform = transform
@@ -98,7 +111,9 @@ export function SortableSidePaneTabTrigger({
       <div
         ref={setNodeRef}
         data-side-pane-tab-id={tab.id}
-        data-browser-tab-residency={"residency" in tab ? tab.residency : undefined}
+        data-browser-tab-residency={
+          "residency" in tab ? tab.residency : undefined
+        }
         data-active={isActive ? "" : undefined}
         data-state={isActive ? "active" : "inactive"}
         style={style}
@@ -141,12 +156,15 @@ export function SortableSidePaneTabTrigger({
         className={cn(
           "group relative inline-flex items-center gap-1",
           "flex-[1_1_9.75rem] !h-7 min-w-15 max-w-39 justify-start overflow-hidden rounded-md border px-1.5 pr-2 text-ui-base font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring",
-          "!border-transparent !bg-transparent text-foreground-subtle !rounded-lg",
+          "!border-transparent !bg-transparent text-foreground-subtle",
+          liquidGlassActive ? "!rounded-full px-2.5" : "!rounded-lg",
           "hover:text-foreground",
           !isActive && "hover:!bg-hover",
           // TabsTrigger asChild 经过 ContextMenuTrigger 再包一层后，Radix 的 active 标记不会稳定落到真实 tab div。
           // 这里用受控的 isActive 同步补齐 data-active / data-state，保证 Tailwind 的 active variant 能命中。
-          "data-active:!bg-selected data-active:text-foreground",
+          liquidGlassActive
+            ? "data-active:!bg-white/80 data-active:text-foreground data-active:shadow-[inset_0_1px_0_rgba(255,255,255,0.72),0_1px_3px_rgba(15,23,42,0.08)] data-active:backdrop-blur-md dark:data-active:!bg-white/14 dark:data-active:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_1px_4px_rgba(0,0,0,0.32)]"
+            : "data-active:!bg-selected data-active:text-foreground",
           "cursor-default",
           isDragging && "cursor-grabbing shadow-md",
         )}
@@ -189,11 +207,18 @@ export function SortableSidePaneTabTrigger({
         <ContextMenuTrigger asChild>{tabTrigger}</ContextMenuTrigger>
       </SidePaneTabTitleTooltip>
       <ContextMenuContent className="w-44">
-        <ContextMenuItem onSelect={() => onCloseTab(tab.id)}>{closeTabMenuLabel}</ContextMenuItem>
-        <ContextMenuItem disabled={!canCloseOtherTabs} onSelect={() => onCloseOtherTabs(tab.id)}>
+        <ContextMenuItem onSelect={() => onCloseTab(tab.id)}>
+          {closeTabMenuLabel}
+        </ContextMenuItem>
+        <ContextMenuItem
+          disabled={!canCloseOtherTabs}
+          onSelect={() => onCloseOtherTabs(tab.id)}
+        >
           {closeOtherTabsLabel}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={onCloseAllTabs}>{closeAllTabsLabel}</ContextMenuItem>
+        <ContextMenuItem onSelect={onCloseAllTabs}>
+          {closeAllTabsLabel}
+        </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -208,14 +233,20 @@ export function SidePaneTabDragOverlay({
   title: string;
   diffBadgeLabel: string;
 }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <div
       className={cn(
-        "inline-flex !h-7 w-39 min-w-15 max-w-39 items-center justify-start gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-selected px-1.5 pr-1 text-ui-base font-medium text-foreground shadow-md",
+        "inline-flex !h-7 w-39 min-w-15 max-w-39 items-center justify-start gap-1.5 whitespace-nowrap border border-transparent bg-selected px-1.5 pr-1 text-ui-base font-medium text-foreground shadow-md",
+        liquidGlassActive ? "rounded-full px-2.5" : "rounded-lg",
         "cursor-grabbing",
       )}
     >
-      <SidePaneTabItemContent tab={tab} title={title} diffBadgeLabel={diffBadgeLabel} />
+      <SidePaneTabItemContent
+        tab={tab}
+        title={title}
+        diffBadgeLabel={diffBadgeLabel}
+      />
     </div>
   );
 }
@@ -238,7 +269,9 @@ function SidePaneTabItemContent({
       data-side-pane-tab-content=""
       className={cn(
         "flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_right,black_calc(100%-var(--tab-fade-offset)-0.5rem),transparent_calc(100%-var(--tab-fade-offset)))]",
-        closeVisible ? "[--tab-fade-offset:1.25rem]" : "[--tab-fade-offset:0px]",
+        closeVisible
+          ? "[--tab-fade-offset:1.25rem]"
+          : "[--tab-fade-offset:0px]",
         revealCloseOnHover &&
           "group-hover:[--tab-fade-offset:1.25rem] group-focus-within:[--tab-fade-offset:1.25rem]",
       )}
@@ -357,7 +390,13 @@ export function SidePaneTabIcon({ tab }: { tab: WorkspaceSidePaneTab }) {
     const fileDisplayTarget = getPatchFileDisplayTarget(tab.source);
     if (fileDisplayTarget) {
       const descriptor = resolveFileDisplayDescriptor(fileDisplayTarget);
-      return <FileDisplayIcon src={descriptor.fileIconSrc} size={14} className="shrink-0" />;
+      return (
+        <FileDisplayIcon
+          src={descriptor.fileIconSrc}
+          size={14}
+          className="shrink-0"
+        />
+      );
     }
 
     return <FileDiffIcon className="size-3.5" />;
@@ -366,7 +405,13 @@ export function SidePaneTabIcon({ tab }: { tab: WorkspaceSidePaneTab }) {
   if (tab.source.type === "multi-file-diff") {
     if (tab.source.path) {
       const descriptor = resolveFileDisplayDescriptor(tab.source.path);
-      return <FileDisplayIcon src={descriptor.fileIconSrc} size={14} className="shrink-0" />;
+      return (
+        <FileDisplayIcon
+          src={descriptor.fileIconSrc}
+          size={14}
+          className="shrink-0"
+        />
+      );
     }
 
     return <FileDiffIcon className="size-3.5" />;
@@ -374,20 +419,32 @@ export function SidePaneTabIcon({ tab }: { tab: WorkspaceSidePaneTab }) {
 
   if (tab.source.path) {
     const descriptor = resolveFileDisplayDescriptor(tab.source.path);
-    return <FileDisplayIcon src={descriptor.fileIconSrc} size={14} className="shrink-0" />;
+    return (
+      <FileDisplayIcon
+        src={descriptor.fileIconSrc}
+        size={14}
+        className="shrink-0"
+      />
+    );
   }
 
   return <FileCode2Icon className="size-3.5" />;
 }
 
-function isUsablePatchFileTarget(target: string | null | undefined): target is string {
+function isUsablePatchFileTarget(
+  target: string | null | undefined,
+): target is string {
   const trimmedTarget = target?.trim();
   return Boolean(trimmedTarget && trimmedTarget !== "/dev/null");
 }
 
 function unquoteDiffPath(path: string): string {
   const trimmedPath = path.trim();
-  if (trimmedPath.length >= 2 && trimmedPath.startsWith('"') && trimmedPath.endsWith('"')) {
+  if (
+    trimmedPath.length >= 2 &&
+    trimmedPath.startsWith('"') &&
+    trimmedPath.endsWith('"')
+  ) {
     return trimmedPath.slice(1, -1);
   }
 
@@ -411,11 +468,15 @@ function parseDiffHeaderPath(headerValue: string): string | null {
 
   if (trimmedValue.startsWith('"')) {
     const quotedPathMatch = trimmedValue.match(/^"((?:\\.|[^"\\])+)"/);
-    return quotedPathMatch?.[1] ? stripDiffPathPrefix(quotedPathMatch[1]) : null;
+    return quotedPathMatch?.[1]
+      ? stripDiffPathPrefix(quotedPathMatch[1])
+      : null;
   }
 
   const pathWithoutTimestamp = trimmedValue.split("\t", 1)[0]?.trim();
-  return pathWithoutTimestamp ? stripDiffPathPrefix(pathWithoutTimestamp) : null;
+  return pathWithoutTimestamp
+    ? stripDiffPathPrefix(pathWithoutTimestamp)
+    : null;
 }
 
 function parseDiffGitLinePath(line: string): string | null {
@@ -429,8 +490,12 @@ function parseDiffGitLinePath(line: string): string | null {
     return normalizedNextPath;
   }
 
-  const normalizedPreviousPath = previousPath ? stripDiffPathPrefix(previousPath) : null;
-  return isUsablePatchFileTarget(normalizedPreviousPath) ? normalizedPreviousPath : null;
+  const normalizedPreviousPath = previousPath
+    ? stripDiffPathPrefix(previousPath)
+    : null;
+  return isUsablePatchFileTarget(normalizedPreviousPath)
+    ? normalizedPreviousPath
+    : null;
 }
 
 function getPatchHeaderFileDisplayTarget(patch: string): string | null {
@@ -485,14 +550,19 @@ function getPatchFileDisplayTarget(source: {
 
 export function getSidePaneTabTitle(
   tab: WorkspaceSidePaneTab,
-  formatMessage: (descriptor: { id: string }, values?: Record<string, string>) => string,
+  formatMessage: (
+    descriptor: { id: string },
+    values?: Record<string, string>,
+  ) => string,
 ): string {
   if (tab.type === "plan-detail") {
     return formatMessage({ id: "planTool.panel.planTab" });
   }
   // 展示名是卡片打开时冻结的兜底；run 身份始终是 runId（tab id 里那一段）。
   if (tab.type === "workflow-run") {
-    return tab.workflowName?.trim() || formatMessage({ id: "sidePane.workflowRun" });
+    return (
+      tab.workflowName?.trim() || formatMessage({ id: "sidePane.workflowRun" })
+    );
   }
   if (tab.type === "workflow-directory") {
     return formatMessage({ id: "sidePane.workflowDirectory" });
@@ -500,17 +570,23 @@ export function getSidePaneTabTitle(
   // 实例序号必须留在标题里：同一车道族的实例共用脚本里那一个名字，少了序号 tab 条上就是
   // 两个无法区分的「reviewer」。拼接而不是本地化模板——照 selection-side-chat 的先例。
   if (tab.type === "workflow-actor-session") {
-    const name = tab.actorName?.trim() || formatMessage({ id: "sidePane.workflowActor" });
+    const name =
+      tab.actorName?.trim() || formatMessage({ id: "sidePane.workflowActor" });
     return `${name} #${tab.ordinal}`;
   }
   // 标题是 run 名（一个 run 一份脚本 transcript）；类型标签「Script steps / 脚本步骤」在 tooltip 里。
   if (tab.type === "workflow-workspace") {
-    return tab.workflowName?.trim() || formatMessage({ id: "sidePane.workflowScript" });
+    return (
+      tab.workflowName?.trim() ||
+      formatMessage({ id: "sidePane.workflowScript" })
+    );
   }
   // 展示名是打开时冻结的兜底；产物身份始终是 (runId, artifactId)（tab id 里那两段）。
   if (tab.type === "workflow-artifact") {
     return (
-      tab.title?.trim() || tab.artifactId || formatMessage({ id: "sidePane.workflowArtifact" })
+      tab.title?.trim() ||
+      tab.artifactId ||
+      formatMessage({ id: "sidePane.workflowArtifact" })
     );
   }
   if (tab.type === "selection-side-chat") {

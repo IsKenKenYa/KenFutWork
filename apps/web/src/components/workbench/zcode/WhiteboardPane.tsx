@@ -8,6 +8,7 @@ import {
   Trash2Icon,
   Undo2Icon,
 } from "lucide-react";
+import { Slider } from "@kenfutwork/ui";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { Button } from "@zui/components/ui/button.js";
 import { Input } from "@zui/components/ui/input.js";
@@ -293,15 +294,17 @@ export function WhiteboardPane({
             ))}
           </div>
           <ControlHintTooltip title={intl.formatMessage({ id: "whiteboard.strokeWidth" })}>
-            <input
-              type="range"
-              min="2"
-              max="18"
-              value={strokeWidth}
-              aria-label={intl.formatMessage({ id: "whiteboard.strokeWidth" })}
-              onChange={(event) => setStrokeWidth(Number(event.target.value))}
-              className="hidden h-7 w-20 accent-primary md:block"
-            />
+            <div className="hidden w-24 items-center md:flex">
+              <Slider
+                min={2}
+                max={18}
+                step={1}
+                size="sm"
+                value={strokeWidth}
+                aria-label={intl.formatMessage({ id: "whiteboard.strokeWidth" })}
+                onValueChange={setStrokeWidth}
+              />
+            </div>
           </ControlHintTooltip>
           <ControlHintTooltip title={intl.formatMessage({ id: "whiteboard.undo" })}>
             <Button

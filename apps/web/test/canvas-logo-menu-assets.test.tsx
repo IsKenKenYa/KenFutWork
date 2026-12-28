@@ -22,6 +22,7 @@ vi.mock("@/components/toast", () => ({
   useToast: () => ({ error: mocks.toastError }),
 }));
 
+import { registerLiquidGlassLoader } from "@kenfutwork/ui";
 import { CanvasLogoMenu } from "../src/components/canvas-logo-menu";
 
 const props = {
@@ -138,5 +139,65 @@ describe("CanvasLogoMenu asset actions", () => {
       ),
     );
     await waitFor(() => expect(props.onCanvasSync).toHaveBeenCalledOnce());
+  });
+
+  it("renders verbatim upstream GlassMenu in liquid-glass mode and preserves 2-step delete & export", async () => {
+    if (
+      typeof Element !== "undefined" &&
+      typeof Element.prototype.getAnimations !== "function"
+    ) {
+      Element.prototype.getAnimations = () => [];
+    }
+    registerLiquidGlassLoader(() => import("@kenfutwork/ui/liquid-glass"));
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    document.documentElement.setAttribute("data-kf-surface", "liquid");
+
+    try {
+      const prepareCanvas = vi.fn(async () => "revision-glass");
+      renderMenu(prepareCanvas);
+
+      await waitFor(() => {
+        const liveTrigger = screen.getByRole("button", { name: "菜单" });
+        expect(liveTrigger.hasAttribute("data-glass-host")).toBe(true);
+        expect(liveTrigger.querySelector("canvas")).toBeTruthy();
+      });
+      const trigger = screen.getByRole("button", { name: "菜单" });
+      expect(trigger.className).toContain("size-9");
+      expect(trigger.className).toContain("rounded-full");
+
+      fireEvent.click(trigger);
+      const menu = await screen.findByRole("menu", { hidden: true });
+      expect(menu.hasAttribute("data-open")).toBe(true);
+      expect(menu.hasAttribute("data-glass-popup")).toBe(true);
+      expect(menu.querySelector("[data-glass-list]")).toBeTruthy();
+
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "删除画布", hidden: true }),
+      );
+      expect(props.onDeleteCanvas).not.toHaveBeenCalled();
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "确认删除?", hidden: true }),
+      );
+      expect(props.onDeleteCanvas).toHaveBeenCalledOnce();
+
+      await waitFor(() => {
+        expect(screen.queryByRole("menu", { hidden: true })).toBeNull();
+      });
+      fireEvent.click(screen.getByRole("button", { name: "菜单" }));
+      await screen.findByRole("menu", { hidden: true });
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: /导出素材包/, hidden: true }),
+      );
+      await waitFor(() =>
+        expect(mocks.exportAssets).toHaveBeenCalledWith(
+          "token",
+          "canvas-1",
+          "revision-glass",
+        ),
+      );
+    } finally {
+      document.documentElement.removeAttribute("data-kf-pack");
+      document.documentElement.removeAttribute("data-kf-surface");
+    }
   });
 });

@@ -425,6 +425,41 @@ mod ensure_server_running {
         let _ = std::fs::remove_file(&pid_file);
     }
 
+    #[test]
+    fn 子进程提前退出时立即终止探活不再盲等超时() {
+        use kenfutwork_desktop_lib::server_handle::ServerLifecycle;
+        let port = {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            listener.local_addr().expect("local_addr").port()
+        };
+        #[cfg(unix)]
+        let (cmd, args) = ("sh", vec!["-c".to_string(), "exit 1".to_string()]);
+        #[cfg(windows)]
+        let (cmd, args) = ("cmd", vec!["/C".to_string(), "exit 1".to_string()]);
+
+        let mut config = ServerSpawnConfig::new(
+            cmd,
+            args.clone(),
+            std::env::temp_dir().join("kfw-fast-crash-test"),
+            port,
+        );
+        config.health_timeout = Duration::from_secs(30);
+
+        let started = std::time::Instant::now();
+        let owner = ServerLifecycle::default();
+        let err = owner.ensure_running(config).unwrap_err();
+        let elapsed = started.elapsed();
+        assert!(
+            matches!(err, kenfutwork_desktop_lib::LifecycleError::ProbeChildExited { .. }),
+            "应报告子进程提前退出，实际：{err}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "崩溃检测应在毫秒级返回，不应盲等 30s，实际耗时 {elapsed:?}"
+        );
+        assert_eq!(owner.pid(), None);
+    }
+
     /// 等替身把后代 pid 写进文件（替身先写文件再监听，正常是即时的）。
     fn wait_for_pid(path: &std::path::Path) -> u32 {
         let deadline = std::time::Instant::now() + Duration::from_secs(15);

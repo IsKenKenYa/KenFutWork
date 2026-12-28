@@ -541,8 +541,8 @@ describe("GET /api/skills/marketplace/search（含自定义市场）", () => {
     });
     let customReads = 0;
     vi.stubGlobal("fetch", async (url: string) => {
-      customReads += 1;
       if (url === "https://market.example.com/skills.json") {
+        customReads += 1;
         return Response.json({
           name: "团队技能",
           skills: [

@@ -4,6 +4,65 @@ import { createFirstPartyLlmClient } from "./resolve.js";
 import { collect, request, sse, stub } from "./test-http.js";
 
 const credentials = { apiKey: "key" };
+it.each([
+  [
+    "openai-compatible",
+    false,
+    "tools.0.function.name",
+    "messages.2.tool_calls.0.function.name",
+  ],
+  ["openai-compatible", true, "tools.0.name", "input.1.name"],
+  ["anthropic", false, "tools.0.name", "messages.1.content.0.name"],
+  [
+    "gemini",
+    false,
+    "tools.0.functionDeclarations.0.name",
+    "contents.1.parts.0.functionCall.name",
+  ],
+] as const)(
+  "%s（Responses %s）发送的 MCP 工具和历史调用均使用合规名称",
+  async (protocol, useResponsesApi, toolPath, historyPath) => {
+    const receiver = await stub((_, res) => res.writeHead(400).end());
+    const client = createFirstPartyLlmClient({
+      protocol,
+      model: "test",
+      credentials: {
+        ...credentials,
+        baseUrl: receiver.baseUrl,
+        useResponsesApi,
+      },
+    });
+    const name = `mcp__workspace__files.search_${"long_".repeat(10)}`;
+    await expect(
+      client.complete({
+        systemPrompt: "test",
+        dynamicTools: [
+          { name, description: "查找文件", parameters: { type: "object" } },
+        ],
+        messages: [
+          { role: "user", content: "查找文件" },
+          {
+            role: "assistant",
+            content: [{ type: "toolCall", name, id: "call_a", arguments: {} }],
+          },
+          { role: "toolResult", name, toolCallId: "call_a", content: "文档" },
+          { role: "user", content: "继续" },
+        ],
+      }),
+    ).rejects.toThrow();
+    expect(receiver.hits).toHaveLength(1);
+    const body = receiver.hits[0]?.body;
+    const valid = expect.stringMatching(/^[a-zA-Z0-9_-]{1,64}$/);
+    expect(body).toHaveProperty(toolPath, valid);
+    expect(body).toHaveProperty(historyPath, valid);
+    if (protocol === "gemini")
+      expect(body).toHaveProperty(
+        "contents.2.parts.0.functionResponse.name",
+        valid,
+      );
+  },
+);
+
 it.each(["openai-compatible", "anthropic", "gemini"] as const)(
   "dispatches %s",
   (protocol) => {

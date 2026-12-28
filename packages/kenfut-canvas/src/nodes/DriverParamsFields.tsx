@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type {
   CanvasModality,
   CanvasModelDescriptor,
   KenFutCanvasHostAdapter,
 } from "../adapter/types.js";
+import {
+  CanvasSelect,
+  type CanvasSelectOption,
+} from "../components/CanvasSelect.js";
 
 export interface DriverSchemaField {
   key: string;
@@ -256,6 +260,7 @@ export interface DriverParamsFieldsProps {
 
 export function DriverParamsFields(props: DriverParamsFieldsProps) {
   const { model, values, onChange } = props;
+  const idPrefix = useId();
   if (!shouldRenderDriverParams(model)) return null;
 
   const fields = readDriverSchemaFields(model?.paramsSchema);
@@ -298,24 +303,30 @@ export function DriverParamsFields(props: DriverParamsFieldsProps) {
 
         if (field.type === "select" && field.options) {
           const strVal = typeof raw === "string" ? raw : "";
+          const selectId = `${idPrefix}-${field.key}`;
+          const seen = new Set<string>();
+          const selectOptions: CanvasSelectOption[] = [];
+          if (!field.required || !strVal) {
+            seen.add("");
+            selectOptions.push({ value: "", label: "请选择" });
+          }
+          for (const opt of field.options) {
+            if (seen.has(opt)) continue;
+            seen.add(opt);
+            selectOptions.push({ value: opt, label: opt });
+          }
           return (
-            <label key={field.key} className="kfc-field">
-              <span>{fieldLabel}</span>
-              <select
-                className="kfc-select"
+            <div key={field.key} className="kfc-field">
+              <label htmlFor={selectId}>{fieldLabel}</label>
+              <CanvasSelect
+                id={selectId}
+                ariaLabel={fieldLabel}
                 value={strVal}
-                onChange={(e) => updateKey(field.key, e.target.value)}
-              >
-                {!field.required || !strVal ? (
-                  <option value="">请选择</option>
-                ) : null}
-                {field.options.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onValueChange={(next) => updateKey(field.key, next)}
+                options={selectOptions}
+                placeholder="请选择"
+              />
+            </div>
           );
         }
 

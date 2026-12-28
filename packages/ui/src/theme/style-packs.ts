@@ -1,5 +1,6 @@
 import {
   type AppearanceBorderStyle,
+  type AppearanceCanvasPresetId,
   type AppearanceNeutralPalette,
   type AppearanceRadiusScale,
   normalizeAppearanceHexColor,
@@ -40,18 +41,18 @@ export interface StylePackDefinition {
   };
   /** 跟随工作台时映射到画布（--kfc-*）的默认主题 ID。 */
   canvasThemeMap: {
-    light: string;
-    dark: string;
+    light: AppearanceCanvasPresetId;
+    dark: AppearanceCanvasPresetId;
   };
 }
 
-/** 五套结构差异明确的内置风格包（反 AI 感、全量通过 WCAG 对比度测试）。 */
+/** 六套结构差异明确的内置风格包（反 AI 感、全量通过 WCAG 对比度测试）。 */
 export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
   Object.freeze([
     {
       id: "kenfut-studio",
       name: "KenFut 工坊",
-      tagline: "精密中性材质与钴蓝强调（默认）",
+      tagline: "微弱冷雾渐变与钴蓝强调（默认）",
       defaultRadius: "default",
       defaultBorderStyle: "hairline",
       swatches: {
@@ -165,37 +166,75 @@ export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
     {
       id: "frosted-glass",
       name: "通透毛玻璃",
-      tagline: "半透明材质层次与桌面通透景深",
+      tagline: "浅白珠光磨砂与真实毛玻璃层次",
       defaultRadius: "soft",
       defaultBorderStyle: "hairline",
       swatches: {
-        light: ["#eef3f8", "#e6eef6", "#fafcff", "#0a5ec2"],
-        dark: ["#0d131b", "#111924", "#192535", "#6cb6ff"],
+        light: ["#eef1f6", "#ebeff5", "#ffffff", "#252f3f"],
+        dark: ["#0f1218", "#131720", "#1d2330", "#f1f5f9"],
       },
       palettes: {
         light: {
-          background: "#eef3f8",
-          sidebar: "#e6eef6",
-          card: "#fafcff",
-          foreground: "#0f1b2d",
-          mutedForeground: "#4b5d75",
-          primary: "#0a5ec2",
+          background: "#eef1f6",
+          sidebar: "#ebeff5",
+          card: "#ffffff",
+          foreground: "#141923",
+          mutedForeground: "#525c6e",
+          primary: "#252f3f",
           primaryForeground: "#ffffff",
           destructive: "#c92a20",
           destructiveForeground: "#ffffff",
-          inputBorder: "#7b8da6",
+          inputBorder: "#7a8496",
         },
         dark: {
-          background: "#0d131b",
-          sidebar: "#111924",
-          card: "#192535",
-          foreground: "#eaf2fb",
-          mutedForeground: "#9eb3ca",
-          primary: "#6cb6ff",
-          primaryForeground: "#0b121b",
+          background: "#0f1218",
+          sidebar: "#131720",
+          card: "#1d2330",
+          foreground: "#f0f3f8",
+          mutedForeground: "#a2adbf",
+          primary: "#f1f5f9",
+          primaryForeground: "#0f1218",
           destructive: "#ff6b63",
           destructiveForeground: "#1b0a09",
-          inputBorder: "#647c99",
+          inputBorder: "#6b768a",
+        },
+      },
+      canvasThemeMap: { light: "paper", dark: "graphite" },
+    },
+    {
+      id: "liquid-glass",
+      name: "液态玻璃",
+      tagline: "浅白珠光 WebGL2 真实光学折射与透镜动效",
+      defaultRadius: "soft",
+      defaultBorderStyle: "hairline",
+      swatches: {
+        light: ["#eef1f5", "#eaeef4", "#ffffff", "#1c2432"],
+        dark: ["#0c0f15", "#11151e", "#1a212e", "#f4f7fb"],
+      },
+      palettes: {
+        light: {
+          background: "#eef1f5",
+          sidebar: "#eaeef4",
+          card: "#ffffff",
+          foreground: "#121721",
+          mutedForeground: "#4b5566",
+          primary: "#1c2432",
+          primaryForeground: "#ffffff",
+          destructive: "#c92a20",
+          destructiveForeground: "#ffffff",
+          inputBorder: "#758093",
+        },
+        dark: {
+          background: "#0c0f15",
+          sidebar: "#11151e",
+          card: "#1a212e",
+          foreground: "#f2f5fa",
+          mutedForeground: "#a2aec2",
+          primary: "#f4f7fb",
+          primaryForeground: "#0c0f15",
+          destructive: "#ff6b63",
+          destructiveForeground: "#1b0a09",
+          inputBorder: "#68748a",
         },
       },
       canvasThemeMap: { light: "paper", dark: "graphite" },

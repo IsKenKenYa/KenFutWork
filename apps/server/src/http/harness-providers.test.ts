@@ -178,3 +178,75 @@ it("listAgents 展开本机 Agent 并隔离单个驱动探测失败", async () =
   });
   await app.close();
 });
+
+it("多驱动 listAgents 并行探测且保持注册顺序", async () => {
+  const app = Fastify();
+  const makeDelayedProvider = (id: string, delayMs: number) => ({
+    id,
+    displayName: id,
+    capabilities: {
+      context: "host" as const,
+      compaction: false,
+      branch: true,
+      subagents: false,
+      nativeTools: true,
+    },
+    listAgents: async () => {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      return [
+        {
+          id: `${id}:default`,
+          agentRef: `${id}:default`,
+          providerId: id,
+          displayName: id,
+          capabilities: {
+            context: "host" as const,
+            compaction: false,
+            branch: true,
+            subagents: false,
+            nativeTools: true,
+          },
+          iconKind: "generic" as const,
+          available: true,
+        },
+      ];
+    },
+    provider: {
+      id,
+      open: async () => {
+        throw new Error("unused");
+      },
+    },
+  });
+
+  registerHarnessProviderRoutes(app, {
+    localAccess: {
+      authenticate: async () => ({
+        instanceId: "inst-1",
+        accessClientId: "desktop",
+      }),
+    },
+    list: () => [
+      makeDelayedProvider("driver-a", 70),
+      makeDelayedProvider("driver-b", 70),
+      makeDelayedProvider("driver-c", 70),
+    ],
+  });
+
+  const startedAt = Date.now();
+  const response = await app.inject({
+    method: "GET",
+    url: "/api/instance/harness-providers",
+  });
+  const elapsedMs = Date.now() - startedAt;
+
+  expect(response.statusCode).toBe(200);
+  expect(
+    harnessProviderListResponseSchema
+      .parse(response.json())
+      .providers.map((item) => item.id),
+  ).toEqual(["driver-a:default", "driver-b:default", "driver-c:default"]);
+  // 3 个 70ms 探测并行执行应明显快于 210ms 串行耗时
+  expect(elapsedMs).toBeLessThan(180);
+  await app.close();
+});

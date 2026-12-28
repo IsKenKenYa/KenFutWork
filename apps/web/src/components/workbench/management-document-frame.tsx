@@ -25,6 +25,7 @@ export function ManagementDocumentFrame({
   onClose,
   onCreateTask,
   sharedClient,
+  prefetchModuleOnIdle = false,
   idlePrewarm = false,
 }: {
   target: ManagementTarget;
@@ -35,7 +36,9 @@ export function ManagementDocumentFrame({
   onCreateTask?: (prompt: string, executionMode: ExecutionMode) => void;
   /** 复用主工作台单一宿主通道，避免多建第二条 SSE 长连接。 */
   sharedClient?: CodeHttpChannelClient | null;
-  /** 主工作台完成首帧渲染后允许空闲预热设置页，实现首次点开零等待。 */
+  /** 主工作台完成首帧渲染后仅空闲预取管理页模块（不提前挂载第二套 React/Store 树）。 */
+  prefetchModuleOnIdle?: boolean;
+  /** 主工作台完成首帧渲染后允许空闲预热挂载设置页（显式 opt-in）。 */
   idlePrewarm?: boolean;
 }) {
   // 本地实例主人（DEC-20 免账户）：与 Code 壳同一份用户，管理页底部显示「本地用户」。
@@ -72,6 +75,7 @@ export function ManagementDocumentFrame({
       onClose={onClose}
       {...(onCreateTask ? { onCreateTask } : {})}
       {...(sharedClient !== undefined ? { sharedClient } : {})}
+      prefetchModuleOnIdle={prefetchModuleOnIdle}
       idlePrewarm={idlePrewarm}
     />
   );

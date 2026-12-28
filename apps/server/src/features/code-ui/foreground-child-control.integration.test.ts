@@ -11,7 +11,7 @@ import { heldModel } from "./model-stream.fixture.js";
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原前台子独立Stop控制 integration",
   () => {
-    it("原UI所需唯一work/child联接存在，异Task拒绝且独立Stop只关子流、父继续", async () => {
+    it("切换权限期间仍可独立停止子任务，拒绝其他任务和旧分支，父任务继续", async () => {
       const fixture = await createCodeUiHttpFixture();
       const model = await heldModel({
         initialTool: {
@@ -65,7 +65,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         });
         expect(opened.status).toBe(200);
         const currentHost = host;
-        const neighborCommand = (
+        const neighborCommand = async (
           sessionId: string | null,
           type: string,
           payload: unknown,
@@ -78,6 +78,9 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
                 sessionId,
                 type,
                 payload,
+                taskControl: sessionId
+                  ? (await snapshot(fixture, sessionId)).taskControl
+                  : undefined,
                 clientId: currentHost.clientId,
                 commandId: randomUUID(),
                 issuedAt: Date.now(),
@@ -97,7 +100,10 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           command: (type: string, payload: unknown) =>
             neighborCommand(neighborId, type, payload),
         };
-        await neighbor.command("sendText", { text: "NEIGHBOR_MUST_CONTINUE" });
+        const sent = await neighbor.command("sendText", {
+          text: "NEIGHBOR_MUST_CONTINUE",
+        });
+        expect(sent.body.result).toMatchObject({ status: "accepted" });
         await vi.waitFor(() => expect(model.requests).toHaveLength(3), {
           timeout: 30_000,
         });
@@ -107,18 +113,65 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         expect(wrong.body.result).toMatchObject({ status: "failed" });
         expect(model.requests[1]?.closed).toBe(false);
         const commandId = randomUUID();
-        const stopped = await host.command(
-          "cancelBackgroundWork",
-          {
-            workId: control.workId,
-          },
-          commandId,
-        );
-        expect(stopped.status, JSON.stringify(stopped.body)).toBe(200);
-        expect(stopped.body.result).toMatchObject({ status: "accepted" });
-        await vi.waitFor(() => expect(model.requests[1]?.closed).toBe(true), {
-          timeout: 30_000,
+        if (!parent.taskControl) throw new Error("缺少父任务身份");
+        const taskControl = parent.taskControl;
+        let entered = false;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
         });
+        const detach = fixture.app.kernel
+          .get("executionScopes")
+          .onRevoke(async ({ next }) => {
+            if (next.taskId !== currentHost.sessionId) return;
+            entered = true;
+            await gate;
+          });
+        const switching = host.command(
+          "switchCollaborationMode",
+          { mode: "yolo" },
+          undefined,
+          { baseRevision: parent.revision, baseLogEpoch: parent.logEpoch },
+        );
+        let stopped: Awaited<ReturnType<Host["command"]>>;
+        try {
+          await vi.waitFor(() => expect(entered).toBe(true), {
+            timeout: 30_000,
+          });
+          const stale = await host.command(
+            "cancelBackgroundWork",
+            { workId: control.workId },
+            undefined,
+            {
+              taskControl: {
+                ...taskControl,
+                branchGeneration: taskControl.branchGeneration + 1,
+              },
+            },
+          );
+          expect(stale.status, JSON.stringify(stale.body)).toBe(200);
+          expect(stale.body.result).toMatchObject({
+            status: "stale",
+            reasonCode: "proto.staleTaskControl",
+          });
+          expect(model.requests[1]?.closed).toBe(false);
+          stopped = await host.command(
+            "cancelBackgroundWork",
+            { workId: control.workId },
+            commandId,
+            { taskControl },
+          );
+          expect(stopped.status, JSON.stringify(stopped.body)).toBe(200);
+          expect(stopped.body.result).toMatchObject({ status: "accepted" });
+          await vi.waitFor(() => expect(model.requests[1]?.closed).toBe(true), {
+            timeout: 30_000,
+          });
+        } finally {
+          release();
+          detach();
+          const changed = await switching;
+          expect(changed.body.result).toMatchObject({ status: "accepted" });
+        }
         await vi.waitFor(() => expect(model.requests).toHaveLength(4), {
           timeout: 30_000,
         });

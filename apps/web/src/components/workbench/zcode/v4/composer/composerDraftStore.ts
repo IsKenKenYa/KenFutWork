@@ -10,7 +10,7 @@
 // 附件不入草稿（objectUrl/File 不可序列化，localPath 附件重启后归属难校验——
 // 与「v4 composer 不做附件草稿持久化」的裁决一致）。
 import { logger } from "@zui/logger.js";
-import { executionModeSchema, type ExecutionMode } from "@kenfutwork/shared";
+import { executionModeSchema, type ExecutionMode, groupChatMessageRequestSchema } from "@kenfutwork/shared";
 import { modelSelectionSchema, type ModelSelection } from "@zcode/shared";
 import { conversationWorkContextSchema, type ConversationWorkContext, submissionModeSchema, type SubmissionMode } from "@zcode/shared/zcode-protocol-v4";
 import type { ComposerMentionPrefill } from "@zui/store/zcodeSessionStoreTypes.js";
@@ -19,6 +19,7 @@ export interface V4ComposerDraft {
   text: string;
   editorStateJson?: string;
   mention?: ComposerMentionPrefill;
+  groupMentions?: string[] | undefined;
   /** 有合法 mode 表示已经初始化；没有模型仍是明确空态，不能按旧文本草稿补默认。 */
   mode?: SubmissionMode;
   /** 区分默认同步的模式与用户在当前范围显式选定的模式。 */
@@ -34,6 +35,21 @@ export interface V4ComposerDraft {
   /** 首次分享导入等待公共新任务初始化；不能由空 Session snapshot 抢先填充。 */
   initializeFromNewTask?: true;
   updatedAt: number;
+}
+
+export type ComposerContent = Pick<
+  V4ComposerDraft,
+  "text" | "editorStateJson" | "mention" | "groupMentions"
+>;
+
+export function sameComposerContent(left: ComposerContent, right: ComposerContent) {
+  const members = left.groupMentions ?? [];
+  return (
+    left.text === right.text &&
+    left.editorStateJson === right.editorStateJson &&
+    members.length === (right.groupMentions?.length ?? 0) &&
+    members.every((ref, index) => ref === right.groupMentions?.[index])
+  );
 }
 
 interface V4DraftFile {
@@ -119,6 +135,7 @@ function readDraft(value: unknown): V4ComposerDraft | null {
       ? identity.data
       : undefined;
   const mention = value.mention;
+  const groupMentions = groupChatMessageRequestSchema.shape.mentions.safeParse(value.groupMentions);
   const hasMention =
     isRecord(mention) &&
     ["id", "category", "label", "value", "markdown"].every(
@@ -133,6 +150,9 @@ function readDraft(value: unknown): V4ComposerDraft | null {
       ? { editorStateJson: value.editorStateJson }
       : {}),
     ...(hasMention ? { mention: mention as unknown as ComposerMentionPrefill } : {}),
+    ...(groupMentions.success && groupMentions.data?.length
+      ? { groupMentions: groupMentions.data }
+      : {}),
     ...(mode.success ? { mode: mode.data === "plan" ? ("build" as const) : mode.data } : {}),
     ...(modeSource ? { modeSource } : {}),
     ...(executionMode.success ? { executionMode: executionMode.data } : {}),
@@ -202,6 +222,7 @@ export function persistV4ComposerDraft(
     !draft.text.trim() &&
     !draft.editorStateJson &&
     !draft.mention &&
+    !draft.groupMentions?.length &&
     !draft.mode &&
     !draft.executionMode &&
     !draft.modelSelection &&

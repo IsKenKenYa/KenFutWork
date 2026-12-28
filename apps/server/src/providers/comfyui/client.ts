@@ -679,15 +679,13 @@ export class ComfyUIClient {
     await this.requestJson("/queue", {
       method: "POST",
       body: { delete: [promptId] },
-    }).catch(() => {});
-    const queue = await this.requestJson<ComfyUIQueueResponse>("/queue").catch(
-      () => null,
-    );
-    if (queue && queueContainsPrompt(queue.queue_running, promptId)) {
+    });
+    const queue = await this.requestJson<ComfyUIQueueResponse>("/queue");
+    if (queueContainsPrompt(queue.queue_running, promptId)) {
       await this.requestJson("/interrupt", {
         method: "POST",
         body: { prompt_id: promptId },
-      }).catch(() => {});
+      });
     }
   }
 

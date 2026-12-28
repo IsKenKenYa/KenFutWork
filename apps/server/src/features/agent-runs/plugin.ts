@@ -329,17 +329,18 @@ export function createAgentRunsPlugin(
               limits,
               signal,
             ),
-          resolveCodeApprovalMode: async (handle) => {
+          resolveCodeApprovalMode: async (handle, _actor, runId) => {
             const scope = handle.describe();
             const row = await ctx
               .get("persistence")
               .forInstance(scope.instanceId)
               .queryOne<{
                 state: import("../code-ui/conversation.js").CodeUiConversationState;
+                active_run_id: string | null;
                 scope_generation: number | string;
                 branch_generation: number | string;
               }>(
-                "select state, scope_generation, branch_generation from public.code_ui_sessions where instance_id = :instance and id = $1 and parent_session_id is null and deleted_at is null and archived = false and execution_state = 'ready'",
+                "select state, active_run_id, scope_generation, branch_generation from public.code_ui_sessions where instance_id = :instance and id = $1 and parent_session_id is null and deleted_at is null and archived = false and execution_state = 'ready'",
                 [scope.taskId],
               );
             if (!row) throw new Error("Code Task 已关闭或授权不可用。");
@@ -359,6 +360,12 @@ export function createAgentRunsPlugin(
               // Task保留基础mode；规划仅收窄本次实际权限，不改写配置。
               mode: planEnabled ? "plan" : mode,
               baseMode: mode,
+              activeCeiling:
+                handle.role === "main" && row.active_run_id === runId
+                  ? row.state.runApprovalCeilings?.find(
+                      ([id]) => id === runId,
+                    )?.[1]
+                  : undefined,
               planEnabled,
               planningEpoch: row.state.planningEpoch ?? 0,
               scopeGeneration: Number(row.scope_generation),

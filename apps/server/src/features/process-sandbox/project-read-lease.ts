@@ -27,19 +27,33 @@ export interface ProjectLeaseConnection {
   close(reason: string): Promise<void>;
 }
 
-async function canonicalDirectory(path: string): Promise<string> {
+async function isCurrentDirectory(path: string): Promise<boolean> {
   if (!isAbsolute(path) || path.includes("\0"))
     throw new ProcessSandboxError(
       "invalid_process_request",
       "项目读取目录必须是绝对路径。",
     );
-  const canonical = await realpath(path);
-  if (!(await stat(canonical)).isDirectory())
+  try {
+    return (await realpath(path)) === path && (await stat(path)).isDirectory();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      ["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP"].includes(
+        String(error.code),
+      )
+    )
+      return false;
+    throw error;
+  }
+}
+
+async function requireCurrentDirectory(path: string) {
+  if (!(await isCurrentDirectory(path)))
     throw new ProcessSandboxError(
-      "invalid_process_request",
-      "项目读取目标必须是目录。",
+      "scope_revoked",
+      "项目目录已改变或无法访问，请重新选择目录。",
     );
-  return canonical;
 }
 
 async function collectOutput(
@@ -81,17 +95,16 @@ async function prepareScope(
         "项目读取身份或修订无效。",
       );
   }
-  const rootDirectory = await canonicalDirectory(input.rootDirectory);
-  const additionalDirectories = await Promise.all(
-    input.additionalDirectories.map(async (path) => ({
-      path: await canonicalDirectory(path),
-      access: "read-only" as const,
-    })),
+  await requireCurrentDirectory(input.rootDirectory);
+  // 外部工作树可能依赖已授权的主仓库。只将仍在原位置的附加目录交给 Git。
+  const available = await Promise.all(
+    input.additionalDirectories.map(isCurrentDirectory),
   );
   return {
     ...input,
-    rootDirectory,
-    additionalDirectories,
+    additionalDirectories: input.additionalDirectories
+      .filter((_, index) => available[index])
+      .map((path) => ({ path, access: "read-only" as const })),
     kind: "project-read",
     leaseId: randomUUID(),
     sandboxMode: "read-only",
@@ -106,11 +119,7 @@ async function verifyDirectories(
     scope.rootDirectory,
     ...scope.additionalDirectories.map((entry) => entry.path),
   ]) {
-    if ((await canonicalDirectory(root)) !== root)
-      throw new ProcessSandboxError(
-        "scope_revoked",
-        "项目读取目录的真实路径已改变。",
-      );
+    await requireCurrentDirectory(root);
   }
 }
 

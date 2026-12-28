@@ -57,7 +57,7 @@ export interface PermissionInvocation extends ApprovalIdentity {
   /** 自动化任务（目标/循环）的持久身份；权限插件据此按 `automationTier` 判审查档。 */
   goalId?: string | undefined;
   mode: CodeApprovalMode;
-  /** Immutable Run/child-dispatch ceiling, enforced for every scoped role. */
+  /** 此次调用发起时的权限上限，等待审批期间保持不变。 */
   approvalCeiling: CodeApprovalMode;
   toolName: string;
   /** Parsed by the actual tool schema before either admission gate. */
@@ -140,6 +140,7 @@ export interface CodeApprovalService {
   /** Asynchronous reviewer/configuration proof immediately before the final execution gates. */
   revalidate(
     invocation: PermissionInvocation,
+    scopeGeneration?: number,
   ): Promise<import("./permission-service.js").PermissionDecision>;
   /** Wait for this actual invocation's human answer. Does not consume grant. */
   admit(
@@ -161,6 +162,14 @@ export interface CodeApprovalService {
     interactionId: string,
   ): BoundApprovalRequest | undefined;
   listPending(instanceId: string, taskId: string): BoundApprovalRequest[];
+  /** 用户在本轮开启完全访问时，原请求仍等待同一次人工答复。 */
+  retainPending(
+    owner: Pick<
+      ApprovalIdentity,
+      "instanceId" | "taskId" | "branchGeneration" | "scopeGeneration"
+    > & { activeRuns: ReadonlyMap<string, string> },
+    nextGeneration: number,
+  ): void;
   cancel(identity: ApprovalCancellation, reason: string): Promise<void>;
   onEvent(listener: (event: ApprovalEvent) => void | Promise<void>): () => void;
 }

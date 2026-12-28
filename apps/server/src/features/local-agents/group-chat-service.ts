@@ -5,7 +5,10 @@ import type {
   GroupChatUpdateRequest,
   GroupMember,
 } from "@kenfutwork/shared";
-import { groupMemberSchema } from "@kenfutwork/shared";
+import {
+  extractMemberMentionsFromText,
+  groupMemberSchema,
+} from "@kenfutwork/shared";
 import { DEFAULT_SANDBOX_ROOT } from "../../agent/sandbox-dir.js";
 import {
   type CodeUiConversationState,
@@ -161,27 +164,6 @@ export function resolveMentionedTargets(input: {
     }
   }
   return unique.length > 0 ? unique : [input.adminAgentRef];
-}
-
-/** 从文本中解析 `@<名称或agentRef>`，仅匹配当前群聊已知成员。 */
-export function extractMemberMentionsFromText(
-  text: string,
-  members: readonly GroupMember[],
-): string[] {
-  if (!text.includes("@")) return [];
-  const hits: string[] = [];
-  const seen = new Set<string>();
-  for (const member of members) {
-    const patterns = [`@${member.agentRef}`, `@${member.displayName}`];
-    if (
-      patterns.some((token) => text.includes(token)) &&
-      !seen.has(member.agentRef)
-    ) {
-      seen.add(member.agentRef);
-      hits.push(member.agentRef);
-    }
-  }
-  return hits;
 }
 
 export interface GroupChatDispatchOutcome {
@@ -415,13 +397,13 @@ export function createGroupChatService(deps: {
       if (!adminRef) {
         throw new GroupChatError("invalid_input", "群聊缺少管理员标识。", 400);
       }
-      const explicitMentions = input.mentions?.length
-        ? input.mentions
-        : extractMemberMentionsFromText(input.content, group.groupMembers);
+      const mentions =
+        input.mentions ??
+        extractMemberMentionsFromText(input.content, group.groupMembers);
       const targets = resolveMentionedTargets({
         members: group.groupMembers,
         adminAgentRef: adminRef,
-        ...(explicitMentions.length > 0 ? { mentions: explicitMentions } : {}),
+        mentions,
       });
       const sendId = input.sendId?.trim() || `grp_${randomUUID()}`;
       const fingerprint = JSON.stringify({

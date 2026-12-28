@@ -8,7 +8,7 @@ import type {
 } from "../persistence/types.js";
 import { CodeUiHostRpcError } from "./host-rpc-handler.js";
 import type { CodeUiSessionRecord } from "./repository.js";
-import { codeUiTaskMeta } from "./task-index.js";
+import { codeUiTaskMeta, isTaskClosing } from "./task-index.js";
 
 export type TaskOrganizationMeta = NonNullable<
   ReturnType<typeof codeUiTaskMeta>
@@ -81,7 +81,7 @@ async function lockTask(
     )
     .catch((error: unknown) => rejectLockContention(error, code));
   if (!project) throw taskOrganizationNotFound();
-  if (root.execution_state === "revoking") throw taskOrganizationConflict(code);
+  if (isTaskClosing(root)) throw taskOrganizationConflict(code);
   return root;
 }
 

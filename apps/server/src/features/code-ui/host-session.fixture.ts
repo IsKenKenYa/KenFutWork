@@ -41,7 +41,7 @@ type InitialConfig = Pick<
 async function bindSession(
   stream: Awaited<ReturnType<CodeUiTestClient["openCodeStream"]>>,
   workspacePath: string,
-  modelSelection: ModelSelection,
+  modelSelection: ModelSelection | undefined,
   projectId: string,
   clientId: string,
   client: Pick<CodeUiTestClient, "request">,
@@ -137,7 +137,7 @@ async function bindSession(
 }
 
 export async function createCodeSessionFixture(
-  baseUrl: string,
+  baseUrl: string | undefined,
   options: {
     client: Pick<CodeUiTestClient, "request" | "openCodeStream">;
     initialConfig?: InitialConfig;
@@ -204,29 +204,32 @@ export async function createCodeSessionFixture(
         method,
         args,
       });
-    const added = await provider("createPersonalProvider", [
-      { providerName: "停止公开接口验收" },
-    ]);
-    providerId = added.body.result.providerId;
-    await provider("savePersonalProviderOverlay", [
-      providerId,
-      {
-        api: { type: "openai-chat-completions", baseUrl },
-        access: { type: "api-key", apiKey: "integration-only-not-a-key" },
-      },
-    ]);
-    await provider("addPersonalModel", [providerId, "stop-model", {}]);
-    const view = await client.request("/api/code-ui/rpc", {
-      service: "modelSelectionService",
-      method: "getView",
-      args: [],
-    });
-    expect(view.status, JSON.stringify(view.body)).toBe(200);
-    const selection = modelSelectionSchema.parse(
-      view.body.result.preferredSelection,
-    );
-    expect(selection).toMatchObject({ providerId, modelId: "stop-model" });
-    z.string().min(1).parse(selection.options?.reasoningLevel);
+    let selection: ModelSelection | undefined;
+    if (baseUrl !== undefined) {
+      const added = await provider("createPersonalProvider", [
+        { providerName: "停止公开接口验收" },
+      ]);
+      providerId = added.body.result.providerId;
+      await provider("savePersonalProviderOverlay", [
+        providerId,
+        {
+          api: { type: "openai-chat-completions", baseUrl },
+          access: { type: "api-key", apiKey: "integration-only-not-a-key" },
+        },
+      ]);
+      await provider("addPersonalModel", [providerId, "stop-model", {}]);
+      const view = await client.request("/api/code-ui/rpc", {
+        service: "modelSelectionService",
+        method: "getView",
+        args: [],
+      });
+      expect(view.status, JSON.stringify(view.body)).toBe(200);
+      selection = modelSelectionSchema.parse(
+        view.body.result.preferredSelection,
+      );
+      expect(selection).toMatchObject({ providerId, modelId: "stop-model" });
+      z.string().min(1).parse(selection.options?.reasoningLevel);
+    }
     const bound = await bindSession(
       stream,
       workspacePath,

@@ -15,7 +15,9 @@ import {
   harnessStorageMetricsResponseSchema,
   type InstanceSettings,
   instanceSettingsSchema,
+  localAgentChatApis,
   matchAgentGovernancePreset,
+  type ProviderInstanceListResponse,
   parseAgentGovernanceInputs,
   type RegisteredHarnessProviderSummary,
   selectAgentGovernanceSettings,
@@ -37,17 +39,154 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@zui/components/ui/tooltip.js";
+import { useOptionalServices } from "@zui/hooks/useServices.js";
+import { publishDefaultHarnessId } from "@zui/hooks/useSettingService.js";
 import {
   SettingsGroupCard,
+  SettingsRow,
   SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
 import { Info } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { surfaceFetch } from "./surfaceApi";
+import { protocolToChatApi } from "./ProviderEndpoints";
+import { surfaceFetch, surfaceJson } from "./surfaceApi";
 
 type StorageMetrics = ReturnType<
   typeof harnessStorageMetricsResponseSchema.parse
 >;
+
+async function readDriverModels() {
+  const { instances } = await surfaceJson<ProviderInstanceListResponse>(
+    "/api/provider-instances",
+  );
+  return instances
+    .filter((instance) => instance.enabled && instance.hasCredential)
+    .flatMap((instance) =>
+      instance.models
+        .filter(
+          (model) => model.capability === "chat" && model.enabled !== false,
+        )
+        .map((model) => ({
+          value: JSON.stringify([instance.id, model.id]),
+          label: `${instance.name} / ${model.name}`,
+          providerInstanceId: instance.id,
+          model: model.id,
+          api:
+            model.chatApi ??
+            protocolToChatApi(instance.protocol, instance.compat?.chatApi),
+          hasCustomHeaders: instance.headerKeys.length > 0,
+        })),
+    );
+}
+
+type DriverModels = Awaited<ReturnType<typeof readDriverModels>>;
+type DriverPreference = InstanceSettings["cliDriverPreferences"][string];
+
+function DriverSettings({
+  driverId,
+  name,
+  preference,
+  models: catalog,
+  modelError,
+  saving,
+  onChange,
+}: {
+  driverId: string;
+  name: string;
+  preference: DriverPreference | undefined;
+  models: DriverModels | null;
+  modelError: boolean;
+  saving: boolean;
+  onChange: (preference: DriverPreference) => void;
+}) {
+  const current = preference?.authMode ?? "native";
+  const supportsHost = localAgentChatApis(driverId).length > 0;
+  const models = catalog?.filter(
+    ({ api, hasCustomHeaders }) =>
+      api && localAgentChatApis(driverId, hasCustomHeaders).includes(api),
+  );
+  const selected = models?.find(
+    (choice) =>
+      choice.providerInstanceId === preference?.providerInstanceId &&
+      choice.model === preference?.model,
+  );
+  const select = (
+    authMode: DriverPreference["authMode"],
+    choice?: DriverModels[number],
+  ) =>
+    onChange({
+      ...preference,
+      authMode,
+      providerInstanceId: choice?.providerInstanceId,
+      model: choice?.model,
+    });
+  let placeholder = preference?.model
+    ? "模型不可用 请重新选择"
+    : "选择对话模型";
+  if (modelError) placeholder = "模型读取失败 请重新打开设置";
+  else if (!models) placeholder = "读取中";
+  else if (!models.length) placeholder = "请启用兼容的对话模型";
+  return (
+    <>
+      <SettingsRow
+        label={name}
+        control={
+          <Select
+            value={current}
+            disabled={saving}
+            onValueChange={(next) => {
+              if (next === "native" || next === "host-provider") select(next);
+            }}
+          >
+            <SelectTrigger
+              size="lg"
+              aria-label={`${name} 认证模式`}
+              className="w-44"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="native">自带配置</SelectItem>
+              <SelectItem value="host-provider" disabled={!supportsHost}>
+                KenFutWork 模型
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        }
+      />
+      {current === "host-provider" && supportsHost ? (
+        <SettingsRow
+          label="对话模型"
+          control={
+            <Select
+              value={selected?.value ?? ""}
+              disabled={saving || !models?.length}
+              onValueChange={(value) => {
+                const choice = models?.find((item) => item.value === value);
+                if (choice) select("host-provider", choice);
+              }}
+            >
+              <SelectTrigger
+                size="lg"
+                aria-label={`${name} 对话模型`}
+                className="w-44"
+              >
+                <SelectValue placeholder={placeholder} />
+              </SelectTrigger>
+              <SelectContent>
+                {models?.map((choice) => (
+                  <SelectItem key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+        />
+      ) : null}
+    </>
+  );
+}
 
 const BUILT_IN_HARNESS: RegisteredHarnessProviderSummary = {
   id: "first-party",
@@ -111,8 +250,8 @@ const FIELD_TOOLTIPS: Record<AgentGovernanceNumericKey, string> = {
   executeTimeoutMs: "单条终端命令允许运行的最长时间",
   agentStreamIdleTimeoutMs: "模型流式输出中断判定的静默时长",
   llmRequestMaxRetries: "模型接口临时报错后的自动重试次数",
-  oscillationWarnThreshold: "检测到重复操作后发出提醒的次数",
-  oscillationStopThreshold: "重复操作达到该次数后自动中止",
+  oscillationWarnThreshold: "相同操作连续失败几次后提醒",
+  oscillationStopThreshold: "相同操作连续失败几次后停止",
   compactKeepMessages: "已知上下文窗口压缩后保留的消息数",
   compactFallbackKeepMessages: "未知上下文窗口压缩后保留的消息数",
   canvasExportMaxBytes: "单次画布导出允许的最大文件体积",
@@ -235,6 +374,7 @@ function formatNumericSummary(
  * 与 `GET /api/instance/harness-storage-metrics`。
  */
 export function HostAgentGovernanceSection() {
+  const services = useOptionalServices();
   const [settings, setSettings] = useState<InstanceSettings | null>(null);
   const [inputs, setInputs] = useState<AgentGovernanceInputs>(
     () =>
@@ -251,6 +391,29 @@ export function HostAgentGovernanceSection() {
   const [driverPreferences, setDriverPreferences] = useState<
     InstanceSettings["cliDriverPreferences"]
   >({});
+  const [models, setModels] = useState<DriverModels | null>(null);
+  const [modelError, setModelError] = useState(false);
+  const needsModels = Object.entries(driverPreferences).some(
+    ([id, entry]) =>
+      entry.authMode === "host-provider" && localAgentChatApis(id).length > 0,
+  );
+  useEffect(() => {
+    if (!needsModels) return;
+    let cancelled = false;
+    setModelError(false);
+    setModels(null);
+    readDriverModels().then(
+      (choices) => {
+        if (!cancelled) setModels(choices);
+      },
+      () => {
+        if (!cancelled) setModelError(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [needsModels]);
   const [harnessProviders, setHarnessProviders] = useState<
     RegisteredHarnessProviderSummary[]
   >([BUILT_IN_HARNESS]);
@@ -311,10 +474,21 @@ export function HostAgentGovernanceSection() {
     void loadAll();
   }, [loadAll]);
 
-  const validationError = useMemo(
-    () => (settings ? validateAgentGovernanceInputs(inputs) : null),
-    [inputs, settings],
-  );
+  const validationError = useMemo(() => {
+    if (!settings) return null;
+    for (const provider of harnessProviders) {
+      const key = provider.providerId ?? provider.id;
+      const preference = driverPreferences[key];
+      if (
+        preference?.authMode === "host-provider" &&
+        preference !== settings.cliDriverPreferences[key] &&
+        (!preference.providerInstanceId || !preference.model)
+      ) {
+        return `请为 ${provider.displayName} 选择对话模型`;
+      }
+    }
+    return validateAgentGovernanceInputs(inputs);
+  }, [driverPreferences, harnessProviders, inputs, settings]);
 
   const activePreset = useMemo<AgentGovernancePresetId | "custom">(() => {
     const parsed = parseAgentGovernanceInputs(
@@ -333,6 +507,14 @@ export function HostAgentGovernanceSection() {
       infiniteRetry !== saved.llmInfiniteRetry ||
       captureFullState !== saved.harnessCaptureFullState ||
       harnessId !== settings.defaultHarnessId ||
+      Object.entries(driverPreferences).some(([key, entry]) => {
+        const saved = settings.cliDriverPreferences[key];
+        return (
+          entry.authMode !== (saved?.authMode ?? "native") ||
+          entry.providerInstanceId !== saved?.providerInstanceId ||
+          entry.model !== saved?.model
+        );
+      }) ||
       tuningPolicy !== settings.agentSettingsTuningPolicy ||
       AGENT_GOVERNANCE_FIELDS.some(
         ({ key }) => inputs[key] !== savedInputs[key],
@@ -340,6 +522,7 @@ export function HostAgentGovernanceSection() {
     );
   }, [
     captureFullState,
+    driverPreferences,
     harnessId,
     infiniteRetry,
     inputs,
@@ -425,6 +608,10 @@ export function HostAgentGovernanceSection() {
       const body = (await response.json()) as { settings?: unknown };
       const parsed = instanceSettingsSchema.safeParse(body.settings);
       if (parsed.success) {
+        publishDefaultHarnessId(
+          services?.settingService,
+          parsed.data.defaultHarnessId,
+        );
         setSettings(parsed.data);
         setHarnessId(parsed.data.defaultHarnessId);
         setTuningPolicy(parsed.data.agentSettingsTuningPolicy);
@@ -496,6 +683,13 @@ export function HostAgentGovernanceSection() {
   const hasRegisteredHarness = harnessProviders.some(
     (provider) => provider.id === harnessId,
   );
+  const configurableDrivers = harnessProviders.filter((provider) => {
+    const id = provider.providerId ?? provider.id;
+    return (
+      localAgentChatApis(id).length > 0 ||
+      settings?.cliDriverPreferences[id]?.authMode === "host-provider"
+    );
+  });
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -630,52 +824,36 @@ export function HostAgentGovernanceSection() {
           </SettingsGroupCard>
         </section>
 
-        {harnessProviders.some((p) => p.authModes && p.authModes.length > 1) ? (
+        {configurableDrivers.length > 0 ? (
           <section className="space-y-3">
             <SettingsSubheading>智能体团队认证</SettingsSubheading>
             <SettingsGroupCard>
-              {harnessProviders
-                .filter((p) => p.authModes && p.authModes.length > 1)
-                .map((provider) => {
-                  const key = provider.providerId ?? provider.id;
-                  const current = driverPreferences[key]?.authMode ?? "native";
-                  return (
-                    <div
-                      key={provider.id}
-                      className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0"
-                    >
-                      <span className="min-w-0 truncate text-ui-base font-medium text-foreground">
-                        {provider.displayName}
-                      </span>
-                      <Select
-                        value={current}
-                        disabled={saving}
-                        onValueChange={(next) => {
-                          if (next !== "native" && next !== "host-provider")
-                            return;
-                          setDriverPreferences((prev) => ({
-                            ...prev,
-                            [key]: { ...prev[key], authMode: next },
-                          }));
-                        }}
-                      >
-                        <SelectTrigger
-                          size="lg"
-                          aria-label={`${provider.displayName} 认证模式`}
-                          className="w-44 shrink-0 justify-between"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="native">自带配置</SelectItem>
-                          <SelectItem value="host-provider">
-                            KenFutWork 模型
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  );
-                })}
+              {configurableDrivers.map((provider) => {
+                const key = provider.providerId ?? provider.id;
+                return (
+                  <DriverSettings
+                    key={provider.id}
+                    driverId={key}
+                    name={provider.displayName}
+                    preference={driverPreferences[key]}
+                    models={models}
+                    modelError={modelError}
+                    saving={saving}
+                    onChange={(preference) => {
+                      const saved = settings?.cliDriverPreferences[key];
+                      setFeedback(null);
+                      setDriverPreferences((prev) => ({
+                        ...prev,
+                        [key]:
+                          !preference.model &&
+                          saved?.authMode === preference.authMode
+                            ? saved
+                            : preference,
+                      }));
+                    }}
+                  />
+                );
+              })}
             </SettingsGroupCard>
           </section>
         ) : null}

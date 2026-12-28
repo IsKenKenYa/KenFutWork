@@ -620,7 +620,7 @@ it("同一 Run 多次续问同一子代理时，卡片用量各自累计且 Run 
   expect(events.at(-1)).toMatchObject({ type: "run.completed" });
 });
 
-it("协议在取消时保持单一终态，并将工具重复操作映射为失败", async () => {
+it("协议在取消时保持单一终态，工具连续失败时按设置提醒和停止", async () => {
   const blocked = await modelFixture((_, res) => hang(res));
   const stop = new AbortController();
   const canceledContext = { ...baseContext(), signal: stop.signal };
@@ -697,7 +697,7 @@ it("协议在取消时保持单一终态，并将工具重复操作映射为失�
   });
   expect(execute).toHaveBeenCalledTimes(3);
   expect(JSON.stringify(repeats.hits[2]?.body.messages)).toContain(
-    "改用不同方案",
+    "连续 2 次执行失败",
   );
 });
 

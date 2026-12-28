@@ -24,6 +24,7 @@ export interface ISettingsSyncService {
     workspacePath?: string;
     workspaceIdentity?: string;
     categories?: SettingsSyncSelection["category"][];
+    sourceId?: string;
     intent?: "firstRun" | "manualImport";
   }): Promise<SettingsSyncDiscoveryResult>;
   importSelected(request: {

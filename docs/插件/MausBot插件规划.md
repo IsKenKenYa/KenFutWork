@@ -14,7 +14,11 @@
    - 管理员调用派发工具时显式指定目标成员 `agentRef`，立刻启动对应成员子会话执行并关联任务板。
    - 用户在群聊输入框输入 `@成员名`（支持单人或多人）时，宿主直接唤起对应成员运行；未带 `@` 时默认交给管理员 Agent 处理并统筹分派。
 5. **对话列表与图标区分**：侧栏同一对话列表按更新时间混排普通对话与群聊；不同 Agent 的普通对话显示对应图标；群聊展示独立群聊标识、管理员图标与成员数量角标，在视觉和文案上明确区分既有的「Task 折叠分组」（`packages/shared/src/code-task-groups.ts`）。
-6. **保留 CLI 自带工具并完整注入宿主能力**：保留各 CLI 自带的文件读写、终端命令等原生工具，同时经由宿主回环 MCP 工具桥注入 KenFutWork 全部宿主工具——Skill（数据库只读资源与 `use_skill`）、其他已连接 MCP 服务、已安装插件工具与提示段、画布工具（`inspect_canvas`、`manipulate_canvas`、截图与选区上下文）、项目记忆、Goal（`GetGoal`、`VerifyGoal`）、`ask_user_question`、`agent-teams` 任务板与消息板，以及流式输出、取消与用量统计。
+6. **按能力动态整合工具（L1 原生保留 + L2 宿主桥接）**：
+   - 自带原生编码工具的外部 CLI（`capabilities.nativeTools === true`，如 Claude Code、Codex、OpenCode、DeepSeek Harness 等）：保留其原生文件读写、搜索、编辑与终端命令能力（工作目录绑定真实 Task 主目录，原生权限模式随会话只读/计划/写档位联动），通过回环 MCP 工具桥**仅注入 KenFutWork 宿主领域与协作能力**（画布工具与多模态截图、受控数据库防火墙工具、知识库、CAD/插件工具、Skill、其他已连 MCP、项目记忆、Goal、`ask_user_question`、`agent-teams` 任务板/消息板与群聊派发 `dispatch_group_member`），避免与原厂 L1 编码工具重叠冲突，同时系统提示词切换为精简宿主协作说明。
+   - 极简内核型引擎（`capabilities.nativeTools === false`，如内置第一方引擎、Pi RPC）：由 KenFutWork 统一供给 L1 + L2 全部工具与完整模式提示词。
+   - 外部原生工具调用以 `source: "external-native"` 透传前端展示（不触发内核回执误杀，亦不允许冒充宿主工具）；经工具桥回流执行的宿主工具维持严格内核回执与五档审批。
+   - 支持按会话保存外部原生会话句柄（如 `--resume`、`thread/resume`、`session/load`）以吃满原厂 Prompt Cache；目录、认证模式变更或历史分支回退时自动失效重开。
 7. **认证与模型双模式可选**：每个驱动均支持用户在「原生登录模式（默认）」与「宿主供应商注入模式（可选）」之间按需切换。
 
 ## 2. 核心架构：吸收驱动层 + 宿主回环 MCP 工具桥
@@ -54,8 +58,9 @@ flowchart LR
   - **画布**：Design 模式下的画布状态摘要、`inspect_canvas`、`manipulate_canvas`、截图与选区工具。
   - **协作与治理**：`GetGoal`、`VerifyGoal`、`ask_user_question`、项目记忆、`agent-teams` 任务板/消息板工具，以及群聊主会话的 `task` / `task_background` 成员派发工具。
 - **工具执行路径说明**：
-  - 所有经 `host-mcp-bridge.ts` 注入的宿主工具一律回到 `AgentProviderTools.execute`，绑定真实 `Task`、`LocalActor`、`scopeGeneration`、`branchGeneration`、五档审批判定和工具回执（`tool.started` / `tool.completed`），同时触发插件工具钩子。
-  - 各 CLI 自身自带的本地文件读写、终端命令等原生工具保持开启并按 CLI 原生执行链路运行；若某驱动的输出事件里包含原生审批请求，由驱动层转成可读状态并交给宿主界面响应。
+  - `ToolDefinition.layer` 区分 `primitive`（基础文件/搜索/命令/内置子任务）与 `host`（缺省，宿主领域与协作能力）。对 `nativeTools: true` 的外部驱动默认仅暴露 `host` 层工具（显式配置 `toolAllowlist` 时按白名单放行）；对 `nativeTools: false` 的引擎暴露完整目录。
+  - 所有经 `host-mcp-bridge.ts` 注入的宿主工具一律回到 `AgentProviderTools.execute`，绑定真实 `Task`、`LocalActor`、`scopeGeneration`、`branchGeneration`、五档审批判定和工具回执（`tool.started` / `tool.completed`），同时触发插件工具钩子，并支持文本与多模态图像块（MCP `image`）透传。
+  - 各 CLI 自身自带的本地文件读写、终端命令等原生工具按真实 Task `workingDirectory` 与会话权限档位运行，其原生工具观测事件以 `source: "external-native"` 透传给界面；命中宿主工具桥的调用跳过驱动侧重复发射，由宿主内核单源发出。
   - 若 `host-mcp-bridge.ts` 启动或注入失败，宿主直接返回可读错误并拒绝启动该次运行，不静默降级为缺失宿主工具的会话。
 
 ### 2.3 运行时能力一致对照矩阵

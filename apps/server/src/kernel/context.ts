@@ -1,7 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
+import type { CodeExecutionScope } from "@kenfutwork/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ServerEnv } from "../config/env.js";
+import { withToolScope } from "../features/execution/scope-service.js";
 import type { PermissionInvocation } from "../features/permissions/approval-types.js";
 import {
   allowsPlanControl,
@@ -500,9 +502,12 @@ export class ToolRegistryImpl implements ToolRegistry {
         }
       };
       let approvedExecutionMode: ToolExecutionContext["approvedExecutionMode"];
+      let invocationScope: CodeExecutionScope | undefined;
+      let fullAccess = false;
       let effectiveAccess = tool.access;
       let approvalSummary: string | undefined;
       if (execCtx.scopeHandle) {
+        const policy = await approval?.resolve();
         await execCtx.scopeHandle.resolvePath(".", "read");
         if (
           tool.scope !== "shared" &&
@@ -526,6 +531,7 @@ export class ToolRegistryImpl implements ToolRegistry {
           );
         if (
           !approval ||
+          !policy ||
           !execCtx.runId ||
           !execCtx.toolCallId ||
           !execCtx.actor ||
@@ -533,13 +539,13 @@ export class ToolRegistryImpl implements ToolRegistry {
         )
           throw new ToolDeniedError(tool.name, "缺少可信逐调用审批上下文。");
         const scope = execCtx.scopeHandle.describe();
+        invocationScope = scope;
         if (execCtx.actor.instanceId !== scope.instanceId) {
           throw new ToolDeniedError(
             tool.name,
             "调用者与工作域不属于同一本地实例。",
           );
         }
-        const policy = await approval.resolve();
         if (
           tool.planControl === "exit" &&
           (policy.planEnabled !== true ||
@@ -599,7 +605,7 @@ export class ToolRegistryImpl implements ToolRegistry {
           scopeGeneration: policy.scopeGeneration,
           branchGeneration: policy.branchGeneration,
           mode: policy.mode,
-          approvalCeiling: approval.ceiling,
+          approvalCeiling: policy.activeCeiling ?? approval.ceiling,
           toolName: tool.name,
           args: normalized,
           displayArgs: publicToolArguments(tool, normalized),
@@ -677,8 +683,8 @@ export class ToolRegistryImpl implements ToolRegistry {
       execCtx.signal?.throwIfAborted();
       revalidateRegistration();
       if (invocation && handle && approval && permissions) {
-        await handle.resolvePath(".", "read");
         const current = await approval.resolve();
+        await handle.resolvePath(".", "read");
         if (
           invocation.planControl === "exit" &&
           (current.planEnabled !== true ||
@@ -689,14 +695,17 @@ export class ToolRegistryImpl implements ToolRegistry {
             "等待批准期间规划代际已改变，原批准不能退出新规划。",
           );
         if (
-          current.scopeGeneration !== invocation.scopeGeneration ||
-          current.branchGeneration !== invocation.branchGeneration
+          current.branchGeneration !== invocation.branchGeneration ||
+          current.scopeGeneration !== handle.describe().generation
         )
           throw new ToolDeniedError(
             tool.name,
             "等待审批期间 Task 授权代际或分支已改变。",
           );
-        const reviewed = await permissions.revalidate(invocation);
+        const reviewed = await permissions.revalidate(
+          invocation,
+          current.scopeGeneration,
+        );
         if (reviewed.decision === "deny")
           throw new ToolDeniedError(tool.name, reviewed.reason);
         execCtx.signal?.throwIfAborted();
@@ -707,26 +716,38 @@ export class ToolRegistryImpl implements ToolRegistry {
         });
         if (claim.decision === "deny")
           throw new ToolDeniedError(tool.name, claim.reason);
+        // 原申请通过签名和答复核验后，执行时绑定刚核验的授权版本。
+        if (invocation.scopeGeneration !== current.scopeGeneration)
+          invocation = {
+            ...invocation,
+            scopeGeneration: current.scopeGeneration,
+          };
         approvedExecutionMode = narrowCodeApprovalMode(
           invocation.mode === "plan" || current.mode === "plan"
             ? "plan"
             : current.mode,
           invocation.approvalCeiling,
         );
+        fullAccess =
+          current.activeCeiling === "yolo" && approvedExecutionMode === "yolo";
       }
       revalidateRegistration();
       const { observeToolExecution: _observer, ...implementationContext } =
         execCtx;
-      const output = await tool.execute(
-        normalized,
-        invocation
-          ? {
-              ...implementationContext,
-              permissionInvocation: invocation,
-              approvedExecutionMode,
-            }
-          : implementationContext,
-      );
+      const execute = () =>
+        tool.execute(
+          normalized,
+          invocation
+            ? {
+                ...implementationContext,
+                permissionInvocation: invocation,
+                approvedExecutionMode,
+              }
+            : implementationContext,
+        );
+      const output = await (invocationScope && handle
+        ? withToolScope(handle, invocationScope, fullAccess, execute)
+        : execute());
       executionCompleted = true;
       await observe("completed", output);
       return output;

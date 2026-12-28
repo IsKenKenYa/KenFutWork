@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { NodeRegistry } from "../registry/types.js";
+import { useCanvasGlassChrome } from "./context.js";
 import type { ConnectableNodeType } from "./validation.js";
 
 export interface ConnectMenuProps {
@@ -17,6 +18,7 @@ export interface ConnectMenuProps {
  */
 export function ConnectMenu(props: ConnectMenuProps) {
   const { x, y, items, registry, onPick, onClose } = props;
+  const renderGlassChrome = useCanvasGlassChrome();
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -41,9 +43,16 @@ export function ConnectMenu(props: ConnectMenuProps) {
       ref={menuRef}
       role="menu"
       aria-label="创建并连接节点"
+      data-glass-host={renderGlassChrome ? "" : undefined}
       className="kfc-connect-menu"
       style={{ left: x, top: y }}
     >
+      {renderGlassChrome?.({
+        surface: "frosted",
+        floating: true,
+        swell: false,
+        pull: false,
+      })}
       <div className="kfc-connect-menu__title">创建并连接</div>
       {items.length === 0 ? (
         <div className="kfc-connect-menu__empty">没有可连接的卡片类型</div>

@@ -1,6 +1,8 @@
 import path from "node:path";
 import {
   AGENT_GOVERNANCE_LIMITS,
+  type AppearanceCustomTheme,
+  appearanceCustomThemeSchema,
   type BundleFormat,
   PLUGIN_UI_SLOTS,
   type PluginBundleManifest,
@@ -293,8 +295,8 @@ function scanPiExtensions(sources: readonly string[]): ModuleScan {
   };
 }
 
-/** 清单里 UI 面板/卡片/品牌字段的归一化（四种格式共用一块声明层）。 */
-function readBrandDeclaration(kb: Record<string, unknown>) {
+/** 清单里 UI 面板/卡片/主题包/品牌字段的归一化（四种格式共用一块声明层）。 */
+function readBrandDeclaration(kb: Record<string, unknown>, files: BundleFiles) {
   /** 是否托管 bundle 目录为静态资源（`kenfutwork.assets`）。 */
   const serveAssets = kb.assets === true;
   const declaredUi = Array.isArray(kb.ui)
@@ -338,10 +340,44 @@ function readBrandDeclaration(kb: Record<string, unknown>) {
         return parsed.data;
       })
     : [];
+  const declaredThemes: AppearanceCustomTheme[] = Array.isArray(kb.themes)
+    ? kb.themes.map((item, index) => {
+        let candidate: unknown = item;
+        if (typeof item === "string") {
+          const themePath = normalizeBundleEntry(item);
+          const rawTheme = findFile(files, themePath);
+          if (rawTheme === undefined) {
+            throw new BundleManifestError(
+              `插件主题声明第 ${index + 1} 条引用的文件不存在：${themePath}`,
+              "manifest_invalid",
+            );
+          }
+          try {
+            candidate = JSON.parse(rawTheme);
+          } catch (error) {
+            throw new BundleManifestError(
+              `插件主题文件 ${themePath} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`,
+              "manifest_invalid",
+            );
+          }
+        }
+        const parsed = appearanceCustomThemeSchema.safeParse(candidate);
+        if (!parsed.success) {
+          const issue = parsed.error.issues[0];
+          const issuePath = issue?.path.length ? issue.path.join(".") : "整体";
+          throw new BundleManifestError(
+            `插件主题声明第 ${index + 1} 条不合法（${issuePath}）：${issue?.message ?? "格式不符"}。`,
+            "manifest_invalid",
+          );
+        }
+        return parsed.data;
+      })
+    : [];
   return {
     serveAssets,
     declaredUi,
     declaredCards,
+    declaredThemes,
     title: typeof kb.title === "string" && kb.title ? kb.title : null,
     icon: typeof kb.icon === "string" && kb.icon ? kb.icon : null,
   };
@@ -401,7 +437,7 @@ function buildPiBundle(input: {
   }
   const scan = scanPiExtensions(sources);
   const kb = asRecord(pkg.kenfutwork) ?? {};
-  const brand = readBrandDeclaration(kb);
+  const brand = readBrandDeclaration(kb, files);
   const facts = readPackageFacts(pkg);
 
   const manifest = pluginBundleManifestSchema.parse({
@@ -418,6 +454,7 @@ function buildPiBundle(input: {
     title: brand.title,
     ui: brand.declaredUi,
     cards: brand.declaredCards,
+    themes: brand.declaredThemes,
     assets: brand.serveAssets,
     icon: brand.icon,
     hasClientUi: false,
@@ -488,7 +525,7 @@ function buildClaudeCodeBundle(input: {
   const facts = readPackageFacts(pkg);
   const declared = readClaudePluginManifest(pluginJson, "");
   const kb = asRecord(pkg.kenfutwork) ?? {};
-  const brand = readBrandDeclaration(kb);
+  const brand = readBrandDeclaration(kb, files);
   const agents = readBundleAgents(files).agents;
 
   const manifest = pluginBundleManifestSchema.parse({
@@ -512,6 +549,7 @@ function buildClaudeCodeBundle(input: {
     title: brand.title,
     ui: brand.declaredUi,
     cards: brand.declaredCards,
+    themes: brand.declaredThemes,
     assets: brand.serveAssets,
     icon: brand.icon,
     enginesNode: facts.enginesNode,
@@ -611,7 +649,7 @@ export function buildBundleManifest(files: BundleFiles): {
   // UI 面板入口：`kenfutwork.ui`（本项目扩展；dsh 侧没有对应声明）。
   // 刻意放在厂商键下一级而不是 bundle 里：UI 不属于「配置层 patch」的概念。
   const kenfutworkBlock = asRecord(pkg.kenfutwork) ?? {};
-  const brand = readBrandDeclaration(kenfutworkBlock);
+  const brand = readBrandDeclaration(kenfutworkBlock, files);
 
   const manifest = pluginBundleManifestSchema.parse({
     name: packageName,
@@ -635,6 +673,7 @@ export function buildBundleManifest(files: BundleFiles): {
     enginesNode: facts.enginesNode,
     ui: brand.declaredUi,
     cards: brand.declaredCards,
+    themes: brand.declaredThemes,
     assets: brand.serveAssets,
     // 插件图标：与 `ui[].icon` 同口径（相对包根的静态资源路径），供没有面板的插件也能在市场里显示。
     icon: brand.icon,

@@ -6,6 +6,7 @@ import type {
   ApprovalCancellation,
   ApprovalIdentity,
   ApprovalResolution,
+  CodeApprovalService,
   PermissionInvocation,
 } from "../permissions/approval-types.js";
 import type { AskUserQuestionOutput } from "./user-input-schema.js";
@@ -49,6 +50,7 @@ export interface CodeUserInputService {
   request(invocation: UserInputInvocation): Promise<AskUserQuestionOutput>;
   resolve(input: ApprovalResolution): Promise<UserInputResolutionResult>;
   listPending(instanceId: string, taskId: string): BoundUserInputRequest[];
+  retainPending: CodeApprovalService["retainPending"];
   /** 包含已结算请求的只读绑定；消费者必须先核主/子会话归属。 */
   find(
     instanceId: string,

@@ -4,6 +4,7 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
+import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import {
   executionEnvironment,
   nativeToolchainOverrides,
@@ -187,7 +188,12 @@ class TaskConnection<
     return consumer;
   }
 
-  initialize(initial: SandboxProcessRequest): Promise<unknown> {
+  async initialize(initial: SandboxProcessRequest): Promise<unknown> {
+    const probeTimeoutMs = this.options.resolveProbeTimeoutMs
+      ? await this.options.resolveProbeTimeoutMs(initial.scope.instanceId)
+      : AGENT_GOVERNANCE_DEFAULTS.sandboxProbeTimeoutMs;
+    if (this.closePromise)
+      throw new ProcessSandboxError("process_closed", "命令助手正在关闭。");
     return this.rpc({
       method: "initialize",
       ...("kind" in initial.scope
@@ -195,6 +201,7 @@ class TaskConnection<
         : { taskId: initial.scope.taskId }),
       initial,
       options: {
+        probeTimeoutMs,
         captureRoot: this.options.captureRoot,
         network: this.options.network,
         ...(this.options.runtimeReadRoots
@@ -228,11 +235,16 @@ class TaskConnection<
 
   close(reason: string): Promise<void> {
     this.closePromise ??= (async () => {
-      await this.rpc({ method: "close", reason });
-      this.lifecycle.acknowledgeClose();
+      if (!this.lifecycle.closeAcknowledged) {
+        await this.rpc({ method: "close", reason });
+        this.lifecycle.acknowledgeClose();
+      }
       await this.finishHelperClose();
       await this.lifecycle.finalizeProjectClose();
-    })();
+    })().catch((error: unknown) => {
+      this.closePromise = undefined;
+      throw error;
+    });
     return this.closePromise;
   }
 
@@ -279,7 +291,6 @@ interface TaskEntry {
   phase: "ready" | "revoking" | "failed" | "closed";
   closeConfirmed: boolean;
   barrier: Promise<void>;
-  closePromise?: Promise<void>;
 }
 
 function validateRequest(request: SandboxProcessRequest): void {
@@ -372,7 +383,7 @@ export function createProcessSandbox(
     if (generation < floor)
       throw new ProcessSandboxError(
         "scope_revoked",
-        "旧代际操作不能影响新的 Task 执行范围。",
+        "任务权限已更改，请刷新会话。",
       );
   };
 
@@ -401,7 +412,7 @@ export function createProcessSandbox(
     )
       throw new ProcessSandboxError(
         "scope_revoked",
-        "旧 Task 授权版本不能启动命令。",
+        "任务权限已更改，请重新运行命令。",
       );
     let entry = tasks.get(request.scope.taskId);
     if (!entry) {
@@ -436,10 +447,18 @@ export function createProcessSandbox(
           request,
         );
       })();
-      entry = {
+      const { taskId, generation } = request.scope;
+      const created: TaskEntry = {
         connection,
-        initialized: connection.then((helper) => helper.initialize(request)),
-        generation: request.scope.generation,
+        initialized: connection
+          .then((helper) => helper.initialize(request))
+          .catch(async (error: unknown) => {
+            // 原命令报告失败。确认旧助手退出后，下一条命令才能重新建立连接。
+            await closeHelper(created, "Task 进程沙箱初始化失败");
+            if (tasks.get(taskId) === created) tasks.delete(taskId);
+            throw error;
+          }),
+        generation,
         instanceId: request.scope.instanceId,
         projectId: request.scope.projectId,
         rootDirectory: request.scope.rootDirectory,
@@ -447,8 +466,9 @@ export function createProcessSandbox(
         closeConfirmed: false,
         barrier: Promise.resolve(),
       };
-      tasks.set(request.scope.taskId, entry);
-      const created = entry;
+      entry = created;
+      minimumGenerations.set(taskId, generation);
+      tasks.set(taskId, created);
       void created.initialized.catch((error: unknown) => {
         created.initializedError =
           error instanceof Error ? error : new Error(String(error));
@@ -464,18 +484,31 @@ export function createProcessSandbox(
         "invalid_process_request",
         "Task 执行身份或主目录不可被调用方替换。",
       );
-    if (entry.phase === "failed")
+    if (entry.phase === "failed") {
+      if (!entry.initializedError)
+        throw new ProcessSandboxError(
+          "stop_unconfirmed",
+          "尚未确认上个命令已停止，请稍后重新选择权限。",
+        );
       throw new ProcessSandboxError(
         "enforcement_unavailable",
-        `Task 进程沙箱初始化失败，命令无法执行：${entry.initializedError?.message ?? "原因未知"}`,
+        `命令沙箱初始化失败：${entry.initializedError.message}`,
         { cause: entry.initializedError },
       );
+    }
     if (entry.phase !== "ready" || request.scope.generation < entry.generation)
       throw new ProcessSandboxError(
         "scope_revoked",
-        "Task 执行授权已失效或正在撤销。",
+        "正在更新任务权限，请稍后重新运行命令。",
       );
     return entry;
+  };
+
+  const closeHelper = async (entry: TaskEntry, reason: string) => {
+    // 创建连接前失败时没有 helper。连接一旦建立，必须取得关闭回执并确认退出。
+    const [connection] = await Promise.allSettled([entry.connection]);
+    if (connection.status === "fulfilled") await connection.value.close(reason);
+    entry.closeConfirmed = true;
   };
 
   const runBarrier = (
@@ -487,10 +520,18 @@ export function createProcessSandbox(
         new ProcessSandboxError("process_closed", "Task 已关闭。"),
       );
     entry.phase = "revoking";
-    const current = entry.barrier.then(async () => {
-      await entry.initialized;
+    const apply = async () => {
+      try {
+        await entry.initialized;
+      } catch (error) {
+        // 授权切换与初始化失败并发时，已确认退出的助手没有待撤销资源。
+        if (entry.closeConfirmed) return;
+        throw error;
+      }
       await operation(await entry.connection);
-    });
+    };
+    // 前一次的错误返回给原请求。后续显式变更按顺序核验当前的进程状态。
+    const current = entry.barrier.then(apply, apply);
     entry.barrier = current;
     return current.then(
       () => {
@@ -498,10 +539,18 @@ export function createProcessSandbox(
           entry.phase = "ready";
       },
       (error: unknown) => {
-        if (entry.phase !== "closed") entry.phase = "failed";
+        if (entry.barrier === current && entry.phase !== "closed")
+          entry.phase = "failed";
         throw error;
       },
     );
+  };
+
+  const closeEntry = async (entry: TaskEntry, reason: string) => {
+    if (entry.closeConfirmed) return;
+    entry.phase = "closed";
+    await entry.barrier.catch(() => {});
+    await closeHelper(entry, reason);
   };
 
   const closeTask = async (
@@ -519,15 +568,7 @@ export function createProcessSandbox(
     );
     closedTasks.set(taskId, floor);
     minimumGenerations.set(taskId, floor);
-    if (!entry) return;
-    entry.phase = "closed";
-    entry.closePromise ??= (async () => {
-      await entry.barrier.catch(() => {});
-      const connection = await entry.connection;
-      await connection.close(reason);
-      entry.closeConfirmed = true;
-    })();
-    await entry.closePromise;
+    if (entry) await closeEntry(entry, reason);
   };
 
   const spawn = async (
@@ -572,7 +613,7 @@ export function createProcessSandbox(
       if (entry.phase !== "ready")
         throw new ProcessSandboxError(
           "scope_revoked",
-          "Task 正在撤销执行资源。",
+          "正在更新任务权限，请稍后重新运行命令。",
         );
       connection = await waitForSpawnAdmission(entry.connection, signal);
       signal?.throwIfAborted();
@@ -651,7 +692,7 @@ export function createProcessSandbox(
         if (entry.phase !== "ready")
           throw new ProcessSandboxError(
             "scope_revoked",
-            "Task 正在撤销执行授权，命令不接受 stdin。",
+            "正在更新任务权限，请稍后再输入。",
           );
         await connection.rpc({ method: "stdin", processId, data });
       },
@@ -659,7 +700,7 @@ export function createProcessSandbox(
         if (entry.phase !== "ready")
           throw new ProcessSandboxError(
             "scope_revoked",
-            "Task 正在撤销执行授权，终端不接受 resize。",
+            "正在更新任务权限，请稍后再调整终端大小。",
           );
         await connection.rpc({ method: "resize", processId, cols, rows });
       },
@@ -759,8 +800,9 @@ export function createProcessSandbox(
         Math.max(minimumGenerations.get(next.taskId) ?? 0, next.generation),
       );
       const entry = tasks.get(next.taskId);
-      // 已确认退出的helper不再接收RPC；保留新代际下限供下次真实spawn重建。
-      if (!entry || (entry.phase === "closed" && entry.closeConfirmed)) return;
+      if (!entry) return;
+      // 归档未完成后继续对话，先确认旧助手已关闭。新命令按本次权限建立连接。
+      if (entry.phase === "closed") return closeEntry(entry, reason);
       entry.generation = Math.max(entry.generation, next.generation);
       await runBarrier(entry, (connection) =>
         connection.rpc({ method: "scopechange", next, reason }),

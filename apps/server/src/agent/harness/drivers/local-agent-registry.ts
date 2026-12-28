@@ -8,11 +8,13 @@ import type {
   HarnessIconKind,
 } from "@kenfutwork/shared";
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
+import { ClientFacingRunError } from "../../../utils/error-sanitizer.js";
 import type {
   HarnessAgentDescriptor,
   RegisteredHarnessProvider,
 } from "../../provider-contract.js";
 import {
+  type AcpHostProvider,
   createAcpHarnessProvider,
   probeAcpDriverStatus,
 } from "../acp-client.js";
@@ -33,10 +35,9 @@ export interface LocalAgentRegistryDeps {
   readHostProvider?: (
     instanceId: string,
     providerInstanceId: string,
-  ) => Promise<
-    | { baseUrl?: string; apiKey?: string; model?: string; protocol?: string }
-    | undefined
-  >;
+    driverId: string,
+    model?: string,
+  ) => Promise<AcpHostProvider | undefined>;
   readCacheTtlMs?: (instanceId: string) => Promise<number>;
 }
 
@@ -47,21 +48,14 @@ async function resolveRuntimeAuth(
 ): Promise<{
   preference?: CliDriverPreference;
   authMode: HarnessAuthMode;
-  hostProvider?: {
-    baseUrl?: string;
-    apiKey?: string;
-    model?: string;
-    protocol?: string;
-  };
+  hostProvider?: AcpHostProvider;
 }> {
   if (!instanceId || !deps.readPreference) {
     return { authMode: "native" };
   }
   const preference = await deps.readPreference(instanceId, driverId);
   const authMode: HarnessAuthMode = preference?.authMode ?? "native";
-  let hostProvider:
-    | { baseUrl?: string; apiKey?: string; model?: string; protocol?: string }
-    | undefined;
+  let hostProvider: AcpHostProvider | undefined;
   if (
     authMode === "host-provider" &&
     preference?.providerInstanceId &&
@@ -70,6 +64,8 @@ async function resolveRuntimeAuth(
     hostProvider = await deps.readHostProvider(
       instanceId,
       preference.providerInstanceId,
+      driverId,
+      preference.model?.trim(),
     );
   }
   return {
@@ -77,6 +73,19 @@ async function resolveRuntimeAuth(
     authMode,
     ...(hostProvider ? { hostProvider } : {}),
   };
+}
+
+async function resolveLaunchAuth(
+  deps: LocalAgentRegistryDeps,
+  instanceId: string | undefined,
+  driverId: string,
+) {
+  const auth = await resolveRuntimeAuth(deps, instanceId, driverId);
+  if (auth.authMode === "host-provider" && !auth.hostProvider)
+    throw new ClientFacingRunError(
+      "请在智能体设置中选择可用的对话模型或自带配置。",
+    );
+  return auth;
 }
 
 function buildDescriptor(input: {
@@ -125,7 +134,7 @@ export function createOpenMausBotLocalDrivers(
   // 1) 19 个通用 ACP CLI 驱动（含 DeepSeek Harness、OpenCode、Command Code、Antigravity、Qoder 等）
   for (const spec of OPENMAUSBOT_ACP_SPECS) {
     const provider = createAcpHarnessProvider(spec, async (context) => {
-      const auth = await resolveRuntimeAuth(deps, context.instanceId, spec.id);
+      const auth = await resolveLaunchAuth(deps, context.instanceId, spec.id);
       return {
         authMode: auth.authMode,
         ...(auth.preference?.cliPath
@@ -188,7 +197,7 @@ export function createOpenMausBotLocalDrivers(
 
   // 2) Claude Code 专用流式协议驱动
   const claudeProvider = createClaudeCodeHarnessProvider(async (context) => {
-    const auth = await resolveRuntimeAuth(
+    const auth = await resolveLaunchAuth(
       deps,
       context.instanceId,
       "claude-code",
@@ -260,7 +269,7 @@ export function createOpenMausBotLocalDrivers(
 
   // 3) Codex 专用 app-server 驱动
   const codexProvider = createCodexHarnessProvider(async (context) => {
-    const auth = await resolveRuntimeAuth(deps, context.instanceId, "codex");
+    const auth = await resolveLaunchAuth(deps, context.instanceId, "codex");
     return {
       authMode: auth.authMode,
       ...(auth.preference?.cliPath

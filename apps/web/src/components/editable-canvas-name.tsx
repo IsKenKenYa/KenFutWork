@@ -2,6 +2,7 @@
 
 import type { CanvasDetail } from "@kenfutwork/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLiquidGlassRuntime } from "@/components/ui";
 import { renameCanvas } from "@/lib/server-api";
 
 interface EditableCanvasNameProps {
@@ -23,6 +24,7 @@ export function EditableCanvasName({
   canvas,
   onRenamed,
 }: EditableCanvasNameProps) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(canvas.name);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +93,11 @@ export function EditableCanvasName({
               setEditing(false);
             }
           }}
-          className="h-8 rounded-[var(--kfc-radius-sm)] bg-card border-[length:var(--kfc-border-width,1px)] border-border px-2.5 text-sm font-medium text-foreground outline-none focus:ring-1 focus:ring-ring/20 max-w-[200px]"
+          className={
+            liquidGlassActive
+              ? "h-7 max-w-[160px] rounded-full border border-border/70 bg-background/80 px-2.5 text-xs font-medium text-foreground outline-none focus:border-[var(--kf-focus-ring)]"
+              : "h-7 max-w-[160px] rounded-[var(--kfc-radius-sm)] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-2 text-xs font-medium text-foreground outline-none focus:ring-1 focus:ring-ring/20"
+          }
         />
         {error ? (
           <p role="alert" className="text-xs text-destructive">
@@ -106,7 +112,11 @@ export function EditableCanvasName({
     <button
       type="button"
       onClick={startEditing}
-      className="h-8 rounded-[var(--kfc-radius-sm)] bg-transparent hover:bg-muted px-2.5 text-sm font-medium text-foreground transition-colors truncate max-w-[200px] cursor-text"
+      className={
+        liquidGlassActive
+          ? "relative z-10 h-7 min-w-0 max-w-[150px] cursor-text truncate rounded-full bg-transparent px-2 text-xs font-medium text-foreground transition-colors hover:bg-[var(--kf-surface-hover)]"
+          : "h-7 min-w-0 max-w-[150px] cursor-text truncate rounded-[var(--kfc-radius-sm)] bg-transparent px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+      }
       title={canvas.name}
     >
       {canvas.name}

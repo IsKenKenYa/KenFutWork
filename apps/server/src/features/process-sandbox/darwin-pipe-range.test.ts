@@ -14,6 +14,7 @@ const limits = {
   previewMaxChars: 8000,
   yieldMs: 10,
   killGraceMs: 2000,
+  probeTimeoutMs: 5000,
 };
 let root: string;
 let inspector: string;
@@ -58,7 +59,7 @@ function fixture(
     join(root, `${id}.bin`),
     limits.maxOutputBytes,
   );
-  const request: ProcessSpawnRequest = {
+  const request = {
     scope: {
       instanceId: "pipe-instance",
       projectId: "pipe-project",
@@ -74,7 +75,7 @@ function fixture(
     timeoutMs: null,
     limits,
     argv: { executable, args: ["-e", program] },
-  };
+  } satisfies ProcessSpawnRequest;
   const initial: ManagedProcessSnapshot = {
     id,
     ownerTaskId: request.scope.taskId,
@@ -137,7 +138,9 @@ test.skipIf(process.platform !== "darwin")(
     );
     try {
       await expect
-        .poll(async () => validating || (await exists(marker)))
+        .poll(async () => validating || (await exists(marker)), {
+          timeout: limits.probeTimeoutMs,
+        })
         .toBe(true);
       expect(await exists(marker), "目标先于范围签发执行").toBe(false);
       held.release();
@@ -217,7 +220,9 @@ test.skipIf(process.platform !== "darwin")(
       controller.signal,
     );
     try {
-      await expect.poll(() => validating).toBe(true);
+      await expect
+        .poll(() => validating, { timeout: limits.probeTimeoutMs })
+        .toBe(true);
       controller.abort(new Error("Task revoked before release"));
       const stopping = owner.stop("task_revoked");
       void stopping.catch(() => {});

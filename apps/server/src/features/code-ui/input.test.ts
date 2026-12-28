@@ -196,7 +196,7 @@ async function fixture(
         revisionAtDecision: 0,
         result: { type: "createSession", sessionId: input.sessionId },
       });
-      roots.set(input.sessionId, {
+      const created: CodeUiSessionRecord = {
         ...structuredClone(root),
         id: input.sessionId,
         project_id: input.projectId,
@@ -213,7 +213,13 @@ async function fixture(
         active_run_id: null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
-      });
+      };
+      const initial = input.initializeInput?.(created);
+      if (initial) {
+        created.state = initial.state;
+        created.active_run_id = initial.activeRunId;
+      }
+      roots.set(input.sessionId, created);
       creationReceipts.set(key, {
         projectId: input.projectId,
         fingerprint: input.command.fingerprint,
@@ -1047,6 +1053,7 @@ it("后台新输入接纳重新捕获能力，前一Run快照保留", async () =
   host.root.state!.goalRecord = completed;
   host.root.state!.goalModel = {
     goalId: completed.goalId,
+    harnessId: "first-party",
     selection: host.selection,
     invocation: {
       providerId: host.selection.providerId,
@@ -1398,7 +1405,7 @@ it("原setFollowupMode按Task CAS持久偏好，不造Run或宣称已提供guide
   ).toBe("guide");
 });
 
-it("队列暂停/重排/删除由服务端CAS裁决；同删除命令重放不能删除其它项", async () => {
+it("队列按消息身份删除，重排不影响撤回且重放不能删除其他项", async () => {
   const host = await fixture({ hang: true });
   const first = await host.send({
     text: "第一轮",
@@ -1425,16 +1432,11 @@ it("队列暂停/重排/删除由服务端CAS裁决；同删除命令重放不�
       snapshot.revision,
     );
     expect(reordered!.result).toMatchObject({ status: "accepted" });
-    const stale = await host.command(
-      "deleteQueueItem",
-      { queueItemId: firstItem },
-      snapshot.revision,
-    );
-    expect(stale!.result).toMatchObject({
-      status: "rejected",
-      reasonCode: "proto.staleRevision",
-    });
-    snapshot = await host.service.getSnapshot(host.actor, host.taskId);
+    expect(
+      (await host.service.getSnapshot(host.actor, host.taskId)).queue.items.map(
+        (item) => item.queueItemId,
+      ),
+    ).toEqual([secondItem, firstItem]);
     const commandId = randomUUID();
     const removed = await host.command(
       "deleteQueueItem",

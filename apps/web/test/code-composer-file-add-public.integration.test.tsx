@@ -1,9 +1,17 @@
 // @vitest-environment node
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
 import { installCodePublicHostDom } from "./setup/code-public-host-dom";
 import { loadCodePublicHostProviders } from "./setup/code-public-host-ui";
 import type { PublicFixture } from "./setup/code-public-session";
@@ -22,10 +30,54 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function checkFileSearchAfterError(
+  client: CodeHttpChannelClient,
+  root: string,
+  projectId: string,
+) {
+  const [{ useFileMentionProvider }, { ServiceProvider }] = await Promise.all([
+    import("@zui/mentions/providers/fileMentionProvider"),
+    import("@zui/hooks/useServices"),
+  ]);
+  let requests = 0;
+  client.setViewerContextResolver(() => {
+    requests += 1;
+    return { kind: "project", projectId };
+  });
+  const directory = join(root, "docs");
+  const identity = JSON.stringify([projectId, root]);
+  const hook = renderHook(
+    (query: string) =>
+      useFileMentionProvider(directory, identity, query, true, "空", "文件"),
+    {
+      initialProps: "guide",
+      wrapper: ({ children }) => (
+        <ServiceProvider services={client.services}>{children}</ServiceProvider>
+      ),
+    },
+  );
+  await waitFor(() => expect(hook.result.current.error).toBeInstanceOf(Error));
+  await mkdir(directory);
+  await writeFile(join(directory, "guide.txt"), "guide");
+  hook.rerender("guide.txt");
+  await waitFor(() =>
+    expect(hook.result.current.items).toMatchObject([{ label: "guide.txt" }]),
+  );
+  expect(hook.result.current.error).toBeNull();
+  expect(hook.result.current.loading).toBe(false);
+  // 原输入框已卸载，每次文件查询由真实 HTTP 客户端获取一次项目身份。
+  const before = requests;
+  hook.rerender("没有匹配的文件");
+  await waitFor(() => expect(hook.result.current.loading).toBe(false));
+  expect(hook.result.current.error).toBeNull();
+  expect(hook.result.current.items).toEqual([]);
+  expect(requests - before).toBe(1);
+}
+
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原 ConversationComposer 文件添加公开接线 integration",
   () => {
-    it("禁用输入框拒绝添加文件且恢复编辑后只追加一次", async () => {
+    it("恢复编辑后文件只追加一次，搜索失败后可以改词继续搜索", async () => {
       const fixtureLoading: Promise<{
         createCodeUiHttpFixture(): Promise<
           PublicFixture & { directory: string }
@@ -106,6 +158,7 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           scope,
         );
         function FileComposer({ disabled }: { disabled: boolean }) {
+          const [agentRef, selectAgent] = useState("first-party");
           const owner = draftControl.useDraftConfigControl({
             ...scope,
             sessionId: null,
@@ -115,6 +168,8 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           return (
             <composer.ConversationComposer
               {...scope}
+              selectedAgentRef={agentRef}
+              onSelectAgentRef={selectAgent}
               snapshot={null}
               draftMode
               disabled={disabled}
@@ -194,6 +249,12 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         expect(accepted).toBe(true);
         await waitFor(() =>
           expect(input.textContent?.match(/app-icon\.png/g)).toHaveLength(2),
+        );
+        view.unmount();
+        await checkFileSearchAfterError(
+          client,
+          project.path,
+          project.projectId,
         );
       } finally {
         cleanup();

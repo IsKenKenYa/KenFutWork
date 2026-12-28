@@ -90,7 +90,16 @@ export function providerToolResult(value: unknown): EngineToolResult {
     : typeof value === "string"
       ? value
       : JSON.stringify(value ?? null);
-  return { content, ...(record?.isError === true ? { isError: true } : {}) };
+  const output = record?.canonicalOutput ?? record;
+  const exitCode =
+    output && typeof output === "object" && "exitCode" in output
+      ? output.exitCode
+      : undefined;
+  return {
+    content,
+    ...(record?.isError === true ? { isError: true } : {}),
+    ...(typeof exitCode === "number" ? { exitCode } : {}),
+  };
 }
 
 export function observeBundledTools(

@@ -1,21 +1,23 @@
 import { TID_SIDE_PANE_TOGGLE } from "@zcode/shared";
-import { PanelRightClose, PanelRightOpen } from "lucide-react";
+import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
-import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { WINDOWS_CAPTION_CONTROL_CLASS } from "@zui/windowCaptionControls.js";
+import { PanelRightClose, PanelRightOpen } from "lucide-react";
 
 export function WorkspaceSidePaneToggleButton({
   isSidePaneOpen,
   onToggleSidePane,
   shortcutLabel,
   useWindowsCaptionSpacing = false,
+  className,
 }: {
   isSidePaneOpen: boolean;
   onToggleSidePane: () => void;
   shortcutLabel?: string;
   useWindowsCaptionSpacing?: boolean;
+  className?: string;
 }) {
   const { intl } = useZCodeIntl();
   const SidePaneToggleIcon = isSidePaneOpen ? PanelRightClose : PanelRightOpen;
@@ -35,6 +37,7 @@ export function WorkspaceSidePaneToggleButton({
           "text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]",
           useWindowsCaptionSpacing && WINDOWS_CAPTION_CONTROL_CLASS,
           isSidePaneOpen && "!bg-selected text-foreground",
+          className,
         )}
         aria-label={intl.formatMessage({
           id: isSidePaneOpen ? "sidePane.collapse" : "sidePane.expand",

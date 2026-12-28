@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 import { png } from "../../providers/llm/test-http.js";
 import { fixtureLlm } from "../llm-test-fixture.js";
@@ -5,6 +6,7 @@ import { MemoryAgentEventStore } from "./event-store.js";
 import { runEngineTurn } from "./loop.js";
 import {
   createPruningAndCompactionPlugin,
+  estimateRequestTokens,
   estimateTextTokens,
   findSafeCompactionSplit,
 } from "./plugins/pruning-and-compaction.js";
@@ -17,6 +19,53 @@ const base = {
   systemPrompt: "stable",
   initialMessages: [{ role: "user" as const, content: "start" }],
 };
+
+it("用户和工具图片按张估算，压缩程度不会改变预算或原图", async () => {
+  const image = sharp({
+    create: { width: 512, height: 384, channels: 3, background: "white" },
+  });
+  const data = (await image.png({ compressionLevel: 0 }).toBuffer()).toString(
+    "base64",
+  );
+  const compressed = (
+    await image.png({ compressionLevel: 9 }).toBuffer()
+  ).toString("base64");
+  const estimate = (messages: EngineMessage[]) =>
+    estimateRequestTokens({ systemPrompt: "", messages });
+  const picture = { type: "image" as const, mimeType: "image/png", data };
+  const user: EngineMessage = { role: "user", content: [picture] };
+  const tool: EngineMessage = {
+    role: "toolResult",
+    name: "Read",
+    toolCallId: "read",
+    content: [picture],
+  };
+  const tokens = estimate([user, tool]);
+  expect(tokens).toBeLessThan(128_000);
+  expect(tokens - estimate([user])).toBeGreaterThan(1_000);
+  expect(estimate([user])).toBeGreaterThan(1_000);
+  expect(tokens).toBe(
+    estimate([
+      { ...user, content: [{ ...picture, data: compressed }] },
+      { ...tool, content: [{ ...picture, data: compressed }] },
+    ]),
+  );
+  expect(estimate([{ role: "user", content: data }])).toBeGreaterThan(128_000);
+  expect(
+    estimate([
+      {
+        role: "assistant",
+        content: [
+          { type: "toolCall", id: "read", name: "Read", arguments: picture },
+        ],
+      },
+    ]),
+  ).toBeGreaterThan(128_000);
+  expect(user.content).toEqual([
+    { type: "image", mimeType: "image/png", data },
+  ]);
+});
+
 it("低压力连续十轮工具请求的前缀逐字节不变", async () => {
   const model = await modelFixture((_, res, index) =>
     index < 10
@@ -145,6 +194,9 @@ it("修剪不足时调用当前 LlmClient.complete 摘要并记录 compaction，
   });
   expect(compacted).toBe(1);
   expect(model.hits.map((hit) => hit.body.stream)).toEqual([false, true]);
+  const compactInput = JSON.stringify(model.hits[0]?.body.messages);
+  expect(compactInput).toContain("image/png");
+  expect(compactInput).not.toContain(png);
   expect(result.messages[0]).toEqual({
     role: "user",
     content: "[此前会话摘要]\n会话摘要",

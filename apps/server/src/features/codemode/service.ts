@@ -31,7 +31,8 @@ export interface CreateCodeScriptServiceOptions {
 }
 
 function scriptExtension(language: CodeScriptInput["language"]): string {
-  return language === "typescript" ? "ts" : "mjs";
+  // 脚本直接声明 ESM，Node 无需向上读取任务目录外的 package.json。
+  return language === "typescript" ? "mts" : "mjs";
 }
 
 /** Node 启动参数：TypeScript 走类型剥除；JavaScript 用 ESM 扩展名直接运行。 */

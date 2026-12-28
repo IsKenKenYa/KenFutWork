@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   APPEARANCE_CUSTOM_THEMES_MAX,
   APPEARANCE_FONT_SIZE_LIMITS,
+  APPEARANCE_WALLPAPER_LIMITS,
   appearanceCustomThemeSchema,
   appearanceSettingsPatchSchema,
   appearanceSettingsSchema,
   DEFAULT_APPEARANCE_SETTINGS,
   DEFAULT_STYLE_PACK_ID,
+  isSafeAppearanceWallpaperUrl,
   mergeAppearanceSettings,
   parseAppearanceSettings,
 } from "./appearance-contracts.js";
@@ -33,7 +35,7 @@ describe("appearance-contracts", () => {
     }
   });
 
-  it("字号越界与小数被拒绝，边界值 12 与 18 被接受", () => {
+  it("字号越界与小数被拒绝，边界值 12 与 20 被接受", () => {
     expect(
       appearanceSettingsSchema.parse({
         typography: { baseFontSizePx: APPEARANCE_FONT_SIZE_LIMITS.min },
@@ -43,9 +45,9 @@ describe("appearance-contracts", () => {
       appearanceSettingsSchema.parse({
         typography: { baseFontSizePx: APPEARANCE_FONT_SIZE_LIMITS.max },
       }).typography.baseFontSizePx,
-    ).toBe(18);
+    ).toBe(20);
 
-    for (const invalid of [11, 19, 14.5, Number.NaN]) {
+    for (const invalid of [11, 21, 14.5, Number.NaN]) {
       expect(
         appearanceSettingsPatchSchema.safeParse({
           typography: { baseFontSizePx: invalid },
@@ -113,6 +115,20 @@ describe("appearance-contracts", () => {
     });
     expect(valid.basePack).toBe("kenfut-studio");
     expect(valid.tokens?.dark?.["--kf-accent"]).toBe("#66b2ff");
+
+    expect(
+      appearanceCustomThemeSchema.safeParse({
+        id: "bad-canvas-zone",
+        name: "错误画布预设",
+        swatches: {
+          light: ["#fff", "#eee", "#fff", "#2e63fa"],
+          dark: ["#111", "#222", "#333", "#7ea2ff"],
+        },
+        zones: {
+          canvas: { lightThemeId: "non-existent-canvas" },
+        },
+      }).success,
+    ).toBe(false);
   });
 
   it("超出自定义主题数量上限时拒绝", () => {
@@ -162,6 +178,7 @@ describe("appearance-contracts", () => {
     const merged = mergeAppearanceSettings(base, {
       layout: { sidebar: "rail", chatFlow: "cards" },
       canvasSync: { followWorkbench: false, overrideThemeId: "darkroom" },
+      zonePacks: { sidebar: "swiss-grid", conversation: "warm-paper" },
     });
 
     expect(merged.lightThemeId).toBe("warm-paper");
@@ -175,7 +192,21 @@ describe("appearance-contracts", () => {
       followWorkbench: false,
       overrideThemeId: "darkroom",
     });
+    expect(merged.zonePacks).toEqual({
+      sidebar: "swiss-grid",
+      conversation: "warm-paper",
+      canvas: null,
+    });
     expect(merged.customThemes).toHaveLength(1);
+
+    const clearedSidebarZone = mergeAppearanceSettings(merged, {
+      zonePacks: { sidebar: null },
+    });
+    expect(clearedSidebarZone.zonePacks).toEqual({
+      sidebar: null,
+      conversation: "warm-paper",
+      canvas: null,
+    });
   });
 
   it("损坏或空数据库记录安全回落为默认外观配置", () => {
@@ -183,5 +214,52 @@ describe("appearance-contracts", () => {
     expect(parseAppearanceSettings({ colorMode: "neon-purple" })).toEqual(
       DEFAULT_APPEARANCE_SETTINGS,
     );
+  });
+
+  it("壁纸配置校验安全 URL、强度与模糊边界，局部合并保留其余字段", () => {
+    expect(isSafeAppearanceWallpaperUrl("https://example.test/bg.jpg")).toBe(
+      true,
+    );
+    expect(isSafeAppearanceWallpaperUrl("/wallpapers/studio.webp")).toBe(true);
+    for (const unsafe of [
+      "javascript:alert(1)",
+      "data:image/png;base64,AAAA",
+      "//evil.example.test/x.png",
+      'https://example.test/a.png")',
+      "https://example.test/a.png;background:red",
+    ]) {
+      expect(isSafeAppearanceWallpaperUrl(unsafe)).toBe(false);
+    }
+
+    const base = appearanceSettingsSchema.parse({
+      wallpaper: {
+        kind: "preset",
+        presetId: "prism-silk",
+        opacity: 80,
+        blurPx: 4,
+      },
+    });
+    const merged = mergeAppearanceSettings(base, {
+      wallpaper: { blurPx: 12 },
+    });
+    expect(merged.wallpaper).toEqual({
+      kind: "preset",
+      presetId: "prism-silk",
+      customUrl: null,
+      hasLocalImage: false,
+      opacity: 80,
+      blurPx: 12,
+    });
+
+    expect(
+      appearanceSettingsPatchSchema.safeParse({
+        wallpaper: { opacity: APPEARANCE_WALLPAPER_LIMITS.minOpacity - 1 },
+      }).success,
+    ).toBe(false);
+    expect(
+      appearanceSettingsPatchSchema.safeParse({
+        wallpaper: { blurPx: APPEARANCE_WALLPAPER_LIMITS.maxBlurPx + 1 },
+      }).success,
+    ).toBe(false);
   });
 });

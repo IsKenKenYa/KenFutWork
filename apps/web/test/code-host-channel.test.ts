@@ -646,11 +646,12 @@ describe("Code human viewer channel", () => {
       payload: { workspaceId: "/shared" },
       issuedAt: 1,
     };
-    await client
+    const result = await client
       .getChannel(ServiceChannels.ZCodeAgent)
       .call("sendConversationCommandV4", [
         { workspacePath: "/shared", envelope },
       ]);
+    expect(result).toEqual([]);
     expect(requests[0]?.args).toEqual([
       {
         workspacePath: "/shared",

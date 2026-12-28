@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -16,6 +17,10 @@ import {
   LocalAccessError,
   loadLocalInstance,
 } from "./local-access";
+import {
+  prefetchWorkbenchBootstrap,
+  resetWorkbenchBootstrapCache,
+} from "./workbench-bootstrap";
 
 export type LocalInstanceState =
   | { status: "loading"; instance: null; message: null }
@@ -27,6 +32,13 @@ const LocalInstanceContext = createContext<LocalInstanceContextValue | null>(
   null,
 );
 
+function isWorkbenchPathname(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.location.pathname.replace(/\/+$/, "") === "/workbench"
+  );
+}
+
 export function LocalInstanceProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<LocalInstanceState>({
     status: "loading",
@@ -37,7 +49,31 @@ export function LocalInstanceProvider({ children }: { children: ReactNode }) {
   const retry = useCallback(() => {
     const attempt = ++generation.current;
     setState({ status: "loading", instance: null, message: null });
-    void loadLocalInstance().then(
+    const onWorkbench = isWorkbenchPathname();
+    if (onWorkbench) {
+      // 与连接鉴权并行预取工作台宿主模块，消除鉴权完成后才串行下载主包的等待跳数。
+      void import("@/components/workbench/zcode/host/CodeWorkbenchHost").catch(
+        () => undefined,
+      );
+    }
+    // 首次冷启动在 /workbench 上用单次 /api/workbench/bootstrap 合并 /api/instance；
+    // 断连或报错后的手动重试（attempt > 1）直连轻量 /api/instance 探测，不重复触发全量首包聚合。
+    const useBootstrapFastPath = onWorkbench && attempt === 1;
+    void loadLocalInstance(
+      useBootstrapFastPath
+        ? {
+            tryBootstrapInstance: async (redeemedTicket) => {
+              if (redeemedTicket) {
+                resetWorkbenchBootstrapCache();
+              }
+              const boot = await prefetchWorkbenchBootstrap({
+                silentAuth: true,
+              });
+              return boot?.instance ?? null;
+            },
+          }
+        : undefined,
+    ).then(
       (instance) => {
         if (attempt === generation.current)
           setState({ status: "ready", instance, message: null });
@@ -59,6 +95,7 @@ export function LocalInstanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const disconnected = () => {
       generation.current += 1;
+      resetWorkbenchBootstrapCache();
       setState({
         status: "disconnected",
         instance: null,
@@ -72,8 +109,12 @@ export function LocalInstanceProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(LOCAL_ACCESS_LOST_EVENT, disconnected);
     };
   }, [retry]);
+  const value = useMemo<LocalInstanceContextValue>(
+    () => ({ ...state, retry }),
+    [state, retry],
+  );
   return (
-    <LocalInstanceContext.Provider value={{ ...state, retry }}>
+    <LocalInstanceContext.Provider value={value}>
       {children}
     </LocalInstanceContext.Provider>
   );

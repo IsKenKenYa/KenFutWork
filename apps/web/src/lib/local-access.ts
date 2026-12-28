@@ -42,8 +42,15 @@ async function assertConnected(response: Response) {
   );
 }
 
-export function loadLocalInstance(): Promise<InstanceContext> {
-  return dedupeRequest("local-instance-bootstrap", connectLocalInstance);
+export function loadLocalInstance(options?: {
+  /** 可选聚合首包加载器：在 /workbench 路由把 /api/instance 与 /api/workbench/bootstrap 合并为单次往返。 */
+  tryBootstrapInstance?: (
+    redeemedTicket: boolean,
+  ) => Promise<InstanceContext | null>;
+}): Promise<InstanceContext> {
+  return dedupeRequest("local-instance-bootstrap", () =>
+    connectLocalInstance(options?.tryBootstrapInstance),
+  );
 }
 
 function stripConnectFragment(): void {
@@ -58,10 +65,15 @@ function stripConnectFragment(): void {
   );
 }
 
-async function connectLocalInstance(): Promise<InstanceContext> {
+async function connectLocalInstance(
+  tryBootstrapInstance?: (
+    redeemedTicket: boolean,
+  ) => Promise<InstanceContext | null>,
+): Promise<InstanceContext> {
   const fragment = new URLSearchParams(window.location.hash.slice(1));
   const ticket = fragment.get("connect");
   let ticketError: LocalAccessError | null = null;
+  let redeemedTicket = false;
   if (ticket) {
     const response = await fetch(
       `${getServerBaseUrl()}/api/local-access/connect`,
@@ -74,6 +86,7 @@ async function connectLocalInstance(): Promise<InstanceContext> {
     );
     if (response.ok) {
       stripConnectFragment();
+      redeemedTicket = true;
     } else {
       const payload = await response.json().catch(() => null);
       const error = new LocalAccessError(
@@ -90,6 +103,12 @@ async function connectLocalInstance(): Promise<InstanceContext> {
         throw error;
       }
     }
+  }
+  if (!ticketError && tryBootstrapInstance) {
+    const bootstrapped = await tryBootstrapInstance(redeemedTicket).catch(
+      () => null,
+    );
+    if (bootstrapped) return bootstrapped;
   }
   const response = await fetch(`${getServerBaseUrl()}/api/instance`, {
     credentials: "include",

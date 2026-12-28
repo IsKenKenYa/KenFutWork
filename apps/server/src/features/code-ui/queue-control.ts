@@ -2,6 +2,7 @@ import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import type { CodeUiConversationState } from "./conversation.js";
 import type { CodeAdmittedInput } from "./input-intents.js";
 import { prepareCodeInputExecution } from "./input-preparation.js";
+import type { CodeUiSessionRecord } from "./repository.js";
 
 export interface PreparedQueueEdit {
   attachments?: protocol.AttachmentRef[];
@@ -25,6 +26,15 @@ export interface CodeInputSettlement {
   clientId: string;
   commandId: string;
   ack: protocol.CommandAck;
+}
+
+export function pauseInterruptedQueue(
+  queue: protocol.ConversationSnapshot["queue"],
+  reason: "stopped" | "error",
+) {
+  if (queue.pauseReason === "manual") return;
+  queue.autoDrain = false;
+  queue.pauseReason = reason;
 }
 
 export function codeInputRouting(
@@ -119,7 +129,10 @@ export function resolveHeldQueue(
 /** Operates on a transaction-owned state copy; queue identity and revision are host facts. */
 export function applyCodeQueueCommand(
   state: CodeUiConversationState,
-  sessionId: string,
+  root: Pick<
+    CodeUiSessionRecord,
+    "id" | "scope_generation" | "branch_generation"
+  >,
   envelope: protocol.CommandEnvelope,
   prepared?: PreparedQueueEdit,
   sandboxEnabled = true,
@@ -129,7 +142,7 @@ export function applyCodeQueueCommand(
   dispatch?: CodeAdmittedInput;
 } {
   const snapshot = state.snapshots.find(
-    (entry) => entry.sessionId === sessionId,
+    (entry) => entry.sessionId === root.id,
   )!;
   const reject = (reasonCode: string, message: string) => ({
     ack: {
@@ -141,13 +154,18 @@ export function applyCodeQueueCommand(
     },
     settlements: [],
   });
-  const lockScoped =
+  const usesItemRevision =
+    envelope.type === "deleteQueueItem" ||
+    envelope.type === "reorderQueueItem" ||
+    envelope.type === "sendQueuedNow";
+  const itemScoped =
+    usesItemRevision ||
     envelope.type === "lockQueueItemEdit" ||
     envelope.type === "releaseQueueItemEdit" ||
     (envelope.type === "editQueueItem" &&
       protocol.commandPayloadSchemas.editQueueItem.parse(envelope.payload)
         .editorId !== undefined);
-  if (!lockScoped && envelope.baseRevision !== snapshot.revision)
+  if (!itemScoped && envelope.baseRevision !== snapshot.revision)
     return reject("proto.staleRevision", "队列已改变，请刷新后再操作。");
   if (
     envelope.baseLogEpoch !== undefined &&
@@ -200,6 +218,14 @@ export function applyCodeQueueCommand(
       envelope.type !== "editQueueItem"
     )
       return reject("guard.queueItemEditLocked", "排队消息正在编辑。");
+    // 模型输出只会推进会话版本，不改变用户已看到的排队消息。
+    const observed = (input: CodeAdmittedInput) =>
+      envelope.baseRevision !== undefined &&
+      input.queueItemRevision !== undefined &&
+      envelope.baseRevision >= input.queueItemRevision &&
+      envelope.baseRevision <= snapshot.revision;
+    if (usesItemRevision && !observed(record))
+      return reject("proto.staleRevision", "排队消息已改变，请刷新后再操作。");
     if (envelope.type === "lockQueueItemEdit") {
       if (item.kind !== "sendText")
         return reject("guard.queueItemUnavailable", "此队列项不可编辑。");
@@ -216,6 +242,14 @@ export function applyCodeQueueCommand(
         return reject("guard.queueEditLockLost", "这次编辑已失效。");
       delete item.editLock;
     } else if (envelope.type === "sendQueuedNow") {
+      if (
+        record.scopeGeneration !== Number(root.scope_generation) ||
+        record.branchGeneration !== Number(root.branch_generation)
+      )
+        return reject(
+          "guard.queueItemUnavailable",
+          "消息所属的任务权限已改变，请撤回后重新发送。",
+        );
       if (state.inputs?.some((entry) => entry.status === "reserved"))
         return reject(
           "guard.preemptionPending",
@@ -224,6 +258,17 @@ export function applyCodeQueueCommand(
       const previousRunId = snapshot.control.activeWorks.find(
         (entry) => entry.kind === "primaryTurn",
       )?.foregroundExecutionId;
+      if (
+        envelope.baseRevision !== snapshot.revision &&
+        (!previousRunId ||
+          state.foregroundStartedRevision === undefined ||
+          envelope.baseRevision === undefined ||
+          envelope.baseRevision < state.foregroundStartedRevision)
+      )
+        return reject(
+          "guard.stopTargetChanged",
+          "当前回复已改变，请确认后再发送。",
+        );
       if (snapshot.control.phase === "running" && !previousRunId)
         return reject(
           "guard.queueItemUnavailable",
@@ -260,13 +305,25 @@ export function applyCodeQueueCommand(
           },
           settlements,
         };
-      if (
-        payload.beforeQueueItemId !== null &&
-        !snapshot.queue.items.some(
+      if (payload.beforeQueueItemId !== null) {
+        const anchor = snapshot.queue.items.find(
           (entry) => entry.queueItemId === payload.beforeQueueItemId,
-        )
-      )
-        return reject("guard.queueItemUnavailable", "目标队列位置已改变。");
+        );
+        const target = state.inputs?.find(
+          (entry) =>
+            entry.status === "queued" &&
+            entry.intent.queueItemId === payload.beforeQueueItemId,
+        );
+        if (!target || anchor?.dispatch.state !== "queued")
+          return reject("guard.queueItemUnavailable", "目标队列位置已改变。");
+        if (anchor.editLock)
+          return reject("guard.queueItemEditLocked", "排队消息正在编辑。");
+        if (!observed(target))
+          return reject(
+            "proto.staleRevision",
+            "排队消息已改变，请刷新后再操作。",
+          );
+      }
       snapshot.queue.items.splice(index, 1);
       const before =
         payload.beforeQueueItemId === null
@@ -344,6 +401,7 @@ export function applyCodeQueueCommand(
       };
       Object.assign(item, changes);
       Object.assign(record.intent, changes);
+      record.queueItemRevision = snapshot.revision + 1;
       if (prepared?.model)
         record.modelInvocation = prepared.model.modelInvocation;
       if (requestedSandboxMode)

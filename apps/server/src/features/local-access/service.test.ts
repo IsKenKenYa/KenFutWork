@@ -369,4 +369,83 @@ describe("本机接入服务", () => {
       await fixture.cleanup();
     }
   });
+
+  it("活跃令牌命中内存缓存零 SQL，撤权与自然过期均零延迟生效", async () => {
+    const fixture = await createLocalAccessFixture();
+    try {
+      const ticket = await fixture.service.issueTicket(fixture.request);
+      const browser = await fixture.service.consumeTicket(
+        { ip: "127.0.0.1", headers: {} },
+        ticket,
+      );
+      const browserReq = {
+        ip: "127.0.0.1",
+        headers: { cookie: browser.cookie.split(";")[0] },
+      };
+      const lookup = vi.spyOn(fixture.store, "findActiveByTokenHash");
+
+      expect(await fixture.service.authenticate(browserReq)).toEqual(
+        browser.actor,
+      );
+      expect(await fixture.service.authenticate(browserReq)).toEqual(
+        browser.actor,
+      );
+      expect(await fixture.service.authenticate(browserReq)).toEqual(
+        browser.actor,
+      );
+      expect(lookup).toHaveBeenCalledTimes(1);
+
+      // 撤销后立刻摘除缓存，不依赖 TTL，返回 null。
+      await fixture.service.revokeClient(fixture.request, browser.client.id);
+      expect(await fixture.service.authenticate(browserReq)).toBeNull();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
+
+  it("查库在途并发撤权不能将旧记录回填进内存缓存（防撤权绕过）", async () => {
+    const fixture = await createLocalAccessFixture();
+    try {
+      const issued = await fixture.service.createApiClient(fixture.request, {
+        label: "race-cache",
+      });
+      const apiReq = {
+        ip: "127.0.0.1",
+        headers: { authorization: `Bearer ${issued.token}` },
+      };
+      const originalLookup = fixture.store.findActiveByTokenHash.bind(
+        fixture.store,
+      );
+      let releaseFirstLookup!: () => void;
+      let enteredFirstLookup!: () => void;
+      const firstEntered = new Promise<void>((resolve) => {
+        enteredFirstLookup = resolve;
+      });
+      const firstBlocked = new Promise<void>((resolve) => {
+        releaseFirstLookup = resolve;
+      });
+      let first = true;
+      vi.spyOn(fixture.store, "findActiveByTokenHash").mockImplementation(
+        async (input) => {
+          const result = await originalLookup(input);
+          if (first && result?.id === issued.client.id) {
+            first = false;
+            enteredFirstLookup();
+            await firstBlocked;
+          }
+          return result;
+        },
+      );
+
+      const pendingAuth = fixture.service.authenticate(apiReq);
+      await firstEntered;
+      await fixture.service.revokeClient(fixture.request, issued.client.id);
+      releaseFirstLookup();
+
+      expect(await pendingAuth).toBeNull();
+      expect(await fixture.service.authenticate(apiReq)).toBeNull();
+    } finally {
+      await fixture.cleanup();
+    }
+  });
 });

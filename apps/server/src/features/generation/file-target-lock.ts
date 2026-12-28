@@ -141,11 +141,21 @@ export async function assertGenerationOriginForInsert(
       throw new GenerationTargetError("生成任务的画布来源已改变");
     await assertTaskOrigin(scoped, target);
   }
-  const project = await scoped.queryOne<SqlRow>(
-    `select id from public.projects where instance_id=:instance and id=$1 and archived_at is null for share`,
+  const project = await scoped.queryOne<{ kind: string }>(
+    `select kind from public.projects where instance_id=:instance and id=$1 and archived_at is null for share`,
     [target.projectId],
   );
   if (!project) throw new GenerationTargetError("生成任务的项目不存在或已关闭");
+  if (project.kind === "flow") {
+    // 重新关联在项目行上加写锁。取得读锁后再读取已提交的恢复状态。
+    const pending = await scoped.queryOne(
+      `select project_id from public.project_directory_relink_operations
+       where instance_id=:instance and project_id=$1 and phase<>'complete'`,
+      [target.projectId],
+    );
+    if (pending)
+      throw new GenerationTargetError("项目目录正在恢复，请完成恢复后再生成。");
+  }
   if (target.sessionId) {
     const session = await scoped.queryOne<SqlRow>(
       `select c.id from public.chat_sessions c join public.projects p on p.id=c.project_id and p.instance_id=c.instance_id where c.instance_id=:instance and c.id=$1 and c.project_id=$2 for share of c`,

@@ -34,30 +34,19 @@ function stripComments(source) {
 }
 
 /**
- * 历史手搓全屏弹窗（fixed inset-0 + dialog）只许减不许增（Phase 6 逐步迁移至 @kenfutwork/ui Dialog）。
+ * 全站手搓全屏弹窗（fixed inset-0 + dialog）已全部清零，禁止新增。
  */
-const LEGACY_ADHOC_MODAL_ALLOWLIST = new Set([
-  "apps/web/src/components/database/ConnectionFormDialog.tsx",
-  "apps/web/src/components/database/DataGridPanel.tsx",
-  "apps/web/src/components/database/DatabaseActionDialog.tsx",
-  "apps/web/src/components/database/DatabaseWorkbenchHosts.tsx",
-  "apps/web/src/components/database/PolicyAndAuditPanel.tsx",
-  "apps/web/src/components/database/RedisBrowserPanel.tsx",
-  "apps/web/src/components/database/TableStructureDesigner.tsx",
-  "apps/web/src/components/model-edit-dialog.tsx",
-  "apps/web/src/components/workbench/zcode/ToolCallBlocks/ToolOutputFullTextLink.tsx",
-  "apps/web/src/components/workbench/zcode/host/GroupChatCreateDialog.tsx",
-]);
+const LEGACY_ADHOC_MODAL_ALLOWLIST = new Set([]);
 
 /**
- * 历史 ZCode 内部 Radix UI 直接导入只许减不许增（Phase 6 吸收归一后清零）。
+ * 历史 ZCode 内部 Radix UI 直接导入只许减不许增（18 组基础原语已归并至 @kenfutwork/ui，余 6 项专有组件 + reasoning）。
  */
 const LEGACY_ZCODE_RADIX_PREFIX =
   "apps/web/src/components/workbench/zcode/components/ui/";
 const LEGACY_ZCODE_RADIX_EXTRA = new Set([
   "apps/web/src/components/workbench/zcode/components/ai-elements/reasoning.tsx",
 ]);
-const LEGACY_ZCODE_RADIX_MAX_COUNT = 21;
+const LEGACY_ZCODE_RADIX_MAX_COUNT = 7;
 
 test("禁止在 apps/web 新增手搓 fixed inset-0 全屏弹窗（必须复用 @kenfutwork/ui Dialog）", () => {
   const files = walkFiles("apps/web/src", /\.tsx$/u);
@@ -160,11 +149,16 @@ test("@kenfutwork/ui 严禁 transition-all 与全局禁用键盘焦点环", () =
     }
   }
 
-  const globalsCss = stripComments(
-    readFileSync(path.join(rootDir, "apps/web/src/app/globals.css"), "utf8"),
-  );
-  if (/outline\s*:\s*none\s*!important/iu.test(globalsCss)) {
-    focusViolations.push("apps/web/src/app/globals.css");
+  for (const appCssPath of [
+    "apps/web/src/app/globals.css",
+    "apps/web/src/app/code-shell.css",
+  ]) {
+    const appCss = stripComments(
+      readFileSync(path.join(rootDir, appCssPath), "utf8"),
+    );
+    if (/outline\s*:\s*none\s*!important/iu.test(appCss)) {
+      focusViolations.push(appCssPath);
+    }
   }
 
   assert.deepEqual(

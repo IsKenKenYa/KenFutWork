@@ -1,5 +1,6 @@
 "use client";
 
+import { Switch } from "@kenfutwork/ui";
 import { useCallback, useEffect, useState } from "react";
 import {
   type CodeIndexStats,
@@ -187,19 +188,11 @@ function IndexToggle({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <label
-      className={`flex cursor-pointer items-center justify-between gap-4 px-3 py-2 ${SETTINGS_ROW_MIN_HEIGHT}`}
+    <div
+      className={`flex items-center justify-between gap-4 px-3 py-2 ${SETTINGS_ROW_MIN_HEIGHT}`}
     >
       <span className="min-w-0 text-sm">{title}</span>
-      <input
-        type="checkbox"
-        role="switch"
-        aria-label={title}
-        aria-checked={checked}
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-4 w-8 shrink-0 appearance-none rounded-full bg-muted transition-colors checked:bg-foreground/80 before:block before:h-3.5 before:w-3.5 before:translate-x-0.5 before:rounded-full before:bg-background before:transition-transform checked:before:translate-x-4"
-      />
-    </label>
+      <Switch aria-label={title} checked={checked} onCheckedChange={onChange} />
+    </div>
   );
 }

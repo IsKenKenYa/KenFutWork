@@ -1,19 +1,26 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import type { SettingsSyncDiscoveryResult } from "@zcode/shared";
+import { strToU8, zipSync } from "fflate";
 import { afterAll, describe, expect, it } from "vitest";
+import { CodeUiConnections } from "../code-ui/connections.js";
 import { createLocalInstanceRepository } from "../local-instance/repository.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
+import { createCodeUiSettingsSyncHost } from "./code-ui-settings-sync-host.js";
 import {
   importExternalSkill,
   scanExternalSkillDirectories,
 } from "./external-directory-import.js";
+import { createSkillImportSourceStager } from "./import-source-staging.js";
 import {
   createSkillCatalogRepository,
   createSkillImportReceiptRepository,
   SkillImportConflictError,
   SkillImportDeletedError,
 } from "./repository.js";
+import { MAX_FILES } from "./sandbox-skill-packages.js";
 
 const REPO_ROOT = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -59,6 +66,65 @@ function writePackage(
   return root;
 }
 
+function openImportHost(
+  database: Awaited<ReturnType<typeof createTaskWorkDatabase>>,
+  homeDir: string,
+) {
+  const { actor, instanceId, localInstance, persistence } = database;
+  const stagedSources = createSkillImportSourceStager({
+    parentDirectory: homeDir,
+    readPolicy: async () => ({ ttlMs: 60_000, maxSources: 8 }),
+  });
+  const catalog = createSkillCatalogRepository(persistence);
+  const receipts = createSkillImportReceiptRepository(persistence);
+  const host = createCodeUiSettingsSyncHost({
+    localInstance,
+    catalog,
+    receipts,
+    homeDir,
+    stagedSources,
+  });
+  const detect = host["settings-sync.detect"];
+  const install = host["settings-sync.importSelected"];
+  if (!detect || !install) throw new Error("技能导入入口未注册");
+  const connections = new CodeUiConnections();
+  const carrier = connections.open(
+    instanceId,
+    instanceId,
+    async () => {},
+    () => {},
+    false,
+    true,
+    actor.accessClientId,
+  );
+  const context = connections.context(
+    instanceId,
+    carrier.hello.connectionId,
+    actor.accessClientId,
+  );
+  return {
+    catalog,
+    receipts,
+    stagedSources,
+    carrier,
+    context,
+    install,
+    scan: (sourceId: string) =>
+      detect.call(
+        actor,
+        [{ sourceId, categories: ["skills"] }],
+        context,
+      ) as Promise<SettingsSyncDiscoveryResult>,
+    upload: (archive: Uint8Array) =>
+      stagedSources.stageZip({
+        instanceId,
+        fileName: "skills.zip",
+        stream: Readable.from([Buffer.from(archive)]),
+        limits: { timeoutMs: 15_000, maxBytes: 1_048_576, maxEntries: 1000 },
+      }),
+  };
+}
+
 afterAll(() => {
   for (const home of homes.splice(0)) {
     rmSync(home, { recursive: true, force: true });
@@ -66,6 +132,107 @@ afterAll(() => {
 });
 
 describe("外部技能目录导入（真实 Postgres）", () => {
+  it.skipIf(process.env.KENFUTWORK_CRUD_TEST_PG !== "1")(
+    "同名压缩包按本次来源扫描并导入根目录里的技能和附件",
+    async () => {
+      const database = await createTaskWorkDatabase();
+      const { actor, instanceId } = database;
+      const homeDir = createHome();
+      const {
+        carrier,
+        context,
+        stagedSources,
+        catalog,
+        receipts,
+        scan,
+        upload,
+        install,
+      } = openImportHost(database, homeDir);
+      try {
+        writePackage(homeDir, "local");
+        const collection = await upload(
+          zipSync({
+            "one/SKILL.md": strToU8(manifest),
+            "two/SKILL.md": strToU8(concurrentManifest),
+          }),
+        );
+        const archive = zipSync({
+          "SKILL.md": strToU8(manifest),
+          "references/guide.md": strToU8("写作说明"),
+          "references/example/SKILL.md": strToU8(concurrentManifest),
+          ...Object.fromEntries(
+            Array.from({ length: MAX_FILES }, (_, index) => [
+              `docs/${index}.md`,
+              strToU8("项目文档"),
+            ]),
+          ),
+        });
+        const single = await upload(archive);
+        const discovered = await scan(single.id);
+        expect(discovered.agents).toHaveLength(1);
+        const skills =
+          discovered.agents[0]?.categories[0]?.sourceRoots?.[0]?.skills;
+        expect(skills).toMatchObject([{ name: "Writer", importable: true }]);
+        const selections = [
+          {
+            agent: "zipArchive",
+            category: "skills",
+            skillPaths: skills?.map((skill) => skill.path),
+          },
+        ];
+        await expect(
+          install.call(actor, [{ selections }], context),
+        ).resolves.toMatchObject({ successCount: 1, failedCount: 0 });
+        const skill = await receipts.findSkillBySlug(instanceId, "writer");
+        if (!skill) throw new Error("未保存写作技能");
+        const attachments = await catalog.listSkillFiles(instanceId, [
+          skill.id,
+        ]);
+        expect(
+          attachments.sort((a, b) => a.path.localeCompare(b.path)),
+        ).toEqual([
+          {
+            skillId: skill.id,
+            path: "references/example/SKILL.md",
+            content: concurrentManifest,
+          },
+          {
+            skillId: skill.id,
+            path: "references/guide.md",
+            content: "写作说明",
+          },
+        ]);
+        const again = await upload(archive);
+        expect((await scan(again.id)).agents[0]?.categories[0]).toMatchObject({
+          discoveredCount: 1,
+          importableCount: 0,
+        });
+        expect(
+          (await scan(collection.id)).agents[0]?.categories[0],
+        ).toMatchObject({
+          discoveredCount: 2,
+        });
+        const mixed = await upload(
+          zipSync({
+            "SKILL.md": strToU8(manifest),
+            "skills/other/SKILL.md": strToU8(concurrentManifest),
+          }),
+        );
+        expect((await scan(mixed.id)).agents[0]?.categories[0]).toMatchObject({
+          discoveredCount: 2,
+        });
+        const empty = await upload(zipSync({ "README.md": strToU8("说明") }));
+        expect((await scan(empty.id)).agents).toEqual([]);
+        await stagedSources.release(instanceId, single.id);
+        expect((await scan(single.id)).agents).toEqual([]);
+      } finally {
+        await carrier.dispose();
+        stagedSources.dispose();
+        await database.close();
+      }
+    },
+  );
+
   it.skipIf(process.env.KENFUTWORK_CRUD_TEST_PG !== "1")(
     "不同父目录下的同名技能包独立导入和重放",
     async () => {
@@ -175,6 +342,17 @@ describe("外部技能目录导入（真实 Postgres）", () => {
         });
         expect(scanAfterImport.candidates[0]).toMatchObject({ imported: true });
 
+        expect(await catalog.uninstall(instanceId, first.skillId)).toBe(1);
+        const afterUninstall = await scanExternalSkillDirectories({
+          instanceId,
+          homeDir: home,
+          receipts,
+        });
+        expect(afterUninstall.candidates[0]).toMatchObject({
+          imported: false,
+          changed: false,
+          deleted: false,
+        });
         const replay = await importExternalSkill({
           instanceId,
           homeDir: home,
@@ -190,6 +368,9 @@ describe("外部技能目录导入（真实 Postgres）", () => {
           name: "Writer",
           replayed: true,
         });
+        expect(await catalog.listInstanceSkills(instanceId)).toMatchObject([
+          { skillId: first.skillId, enabled: true },
+        ]);
 
         writeFileSync(
           join(root, "writer", "SKILL.md"),

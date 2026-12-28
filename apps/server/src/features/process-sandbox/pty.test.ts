@@ -376,10 +376,16 @@ process.stdout.write("JOB_READY\\n");`,
         ? await child.stop("terminal_disposed")
         : await child.waitForExit();
     expect(exit.rangeEmpty).toBe(true);
-    if (action === "revoke")
+    if (action === "revoke") {
+      await expect(child.resize(100, 28)).rejects.toMatchObject({
+        code: "scope_revoked",
+        message: "任务权限已更改，请重新打开终端。",
+      });
       await expect(child.writeStdin("late\r")).rejects.toMatchObject({
         code: "scope_revoked",
+        message: "任务权限已更改，请重新运行命令。",
       });
+    }
     const stopped = await readFile(marker, "utf8");
     await delay(150);
     expect(await readFile(marker, "utf8")).toBe(stopped);

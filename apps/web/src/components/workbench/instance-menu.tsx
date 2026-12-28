@@ -16,7 +16,7 @@ export function InstanceMenu({
   onOpenSettings: () => void;
 }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu glassBehavior="stretch">
       <DropdownMenuTrigger
         className={`flex items-center rounded-lg p-1.5 text-foreground hover:bg-muted ${collapsed ? "justify-center" : "w-full gap-2"}`}
         aria-label="本地实例"

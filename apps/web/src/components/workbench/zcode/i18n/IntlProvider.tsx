@@ -20,14 +20,43 @@ import {
   useRef,
   useState,
 } from "react";
-import enUS from "./locales/en-US";
 import zhCN from "./locales/zh-CN";
 
-/** 语言 → 翻译消息映射 */
-const MESSAGES: Record<Locale, Record<string, string>> = {
+/** 语言 → 已加载翻译消息映射（默认语种静态随包，非默认语种按需动态加载，省 ~430 KB 首屏 JS） */
+const LOADED_MESSAGES: Partial<Record<Locale, Record<string, string>>> = {
   "zh-CN": zhCN,
-  "en-US": enUS,
 };
+const LOCALE_LOADERS: Partial<
+  Record<Locale, () => Promise<{ default: Record<string, string> }>>
+> = {
+  "en-US": () => import("./locales/en-US"),
+};
+const pendingLocaleLoads = new Map<
+  Locale,
+  Promise<Record<string, string> | null>
+>();
+
+function loadLocaleMessages(
+  locale: Locale,
+): Promise<Record<string, string> | null> {
+  const cached = LOADED_MESSAGES[locale];
+  if (cached) return Promise.resolve(cached);
+  const loader = LOCALE_LOADERS[locale];
+  if (!loader) return Promise.resolve(null);
+  const existing = pendingLocaleLoads.get(locale);
+  if (existing) return existing;
+  const promise = loader()
+    .then((mod) => {
+      LOADED_MESSAGES[locale] = mod.default;
+      return mod.default;
+    })
+    .catch(() => null)
+    .finally(() => {
+      pendingLocaleLoads.delete(locale);
+    });
+  pendingLocaleLoads.set(locale, promise);
+  return promise;
+}
 
 /** 简易 intl 工具：根据 id 查找翻译，支持 {key} 占位符替换 */
 export interface IntlInstance {
@@ -124,9 +153,9 @@ function shouldApplyLocaleBroadcastMessage(
   return true;
 }
 
-function createIntl(locale: Locale): IntlInstance {
-  // noUncheckedIndexedAccess：用 ?? 回退到默认语言的翻译
-  const messages = MESSAGES[locale] ?? MESSAGES[DEFAULT_LOCALE]!;
+function createIntlWithMessages(
+  messages: Record<string, string>,
+): IntlInstance {
   return {
     formatMessage({ id }, values) {
       let msg = messages[id] ?? id;
@@ -424,7 +453,47 @@ export function ZCodeIntlProvider({
     [setLocalePreference],
   );
 
-  const intl = useMemo(() => createIntl(locale), [locale]);
+  const [resolvedMessages, setResolvedMessages] = useState<{
+    locale: Locale;
+    messages: Record<string, string>;
+  }>(() => ({
+    locale,
+    messages: LOADED_MESSAGES[locale] ?? LOADED_MESSAGES[DEFAULT_LOCALE]!,
+  }));
+
+  useEffect(() => {
+    // 消除并发 ZCodeIntlProvider 在 render 与 useEffect 之间的竞态撕裂读：
+    // 若其他实例在本次 effect 前已完成加载，仍同步更新本实例状态。
+    const already = LOADED_MESSAGES[locale];
+    if (already) {
+      setResolvedMessages((prev) =>
+        prev.locale === locale && prev.messages === already
+          ? prev
+          : { locale, messages: already },
+      );
+      return;
+    }
+    let cancelled = false;
+    void loadLocaleMessages(locale).then((loaded) => {
+      if (!cancelled && loaded) {
+        setResolvedMessages({ locale, messages: loaded });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
+
+  const activeMessages =
+    LOADED_MESSAGES[locale] ??
+    (resolvedMessages.locale === locale
+      ? resolvedMessages.messages
+      : LOADED_MESSAGES[DEFAULT_LOCALE]!);
+
+  const intl = useMemo(
+    () => createIntlWithMessages(activeMessages),
+    [activeMessages],
+  );
 
   const value = useMemo<IntlContextValue>(
     () => ({ intl, locale, localePreference, setLocale, setLocalePreference }),

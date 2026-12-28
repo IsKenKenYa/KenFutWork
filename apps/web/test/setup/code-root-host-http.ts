@@ -5,7 +5,10 @@ import {
   ZCODE_PROTOCOL_VERSION,
   zcodeSessionStateSnapshotSchema,
 } from "../../../../packages/zcode-shared/dist/index.js";
-import { codeHostNotificationResponse } from "./code-host-http";
+import {
+  codeHostNonRpcResponse,
+  codeHostUnsupportedResponse,
+} from "./code-host-http";
 
 export const rootProjectId = "30000000-0000-4000-8000-000000000003";
 export const rootWorkspace = {
@@ -65,12 +68,11 @@ export function createCodeRootHostFetch(
   selection: { rejectOpen: boolean },
 ) {
   return async (url: string, options?: RequestInit) => {
-    if (url.endsWith("/events"))
-      return codeHostNotificationResponse(options?.signal ?? undefined);
     if (url.endsWith("/workspaces"))
       return Response.json({ workspaces: [rootWorkspace] });
     if (url.includes("/api/projects/directory-candidates?"))
       return Response.json({ projects: [] });
+    if (!url.endsWith("/rpc")) return codeHostNonRpcResponse(url, options);
     const call = JSON.parse(String(options?.body));
     calls.push(call);
     if (call.service === "setting")
@@ -203,9 +205,6 @@ export function createCodeRootHostFetch(
       });
     if (call.method === "initializeConversationV4")
       return Response.json({ result: { accepted: true } });
-    return Response.json(
-      { error: { message: "该能力未接通" } },
-      { status: 501 },
-    );
+    return codeHostUnsupportedResponse();
   };
 }

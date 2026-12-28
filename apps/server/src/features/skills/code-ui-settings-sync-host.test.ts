@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -224,6 +225,7 @@ it("已导入或内容变化的外部技能标记为不可导入并给出跳过�
     home,
     scriptedDb({
       receipt: {
+        installed: true,
         parameter_fingerprint: digest,
         skill_id: SKILL_ID,
         status: "imported",
@@ -429,6 +431,7 @@ function writeStagedPackage(options?: { skillSlug: string }): {
   mkdirSync(packageDir, { recursive: true });
   writeFileSync(join(packageDir, "SKILL.md"), manifest);
   const staged: StagedSkillImportSource = {
+    id: randomUUID(),
     kind: "git",
     label: "https://github.com/anthropics/skills",
     rootPath: contentRoot,
@@ -537,6 +540,7 @@ it("暂存来源里的技能可以导入，导入身份用稳定来源标识", a
     home,
     scriptedDb({
       receipt: {
+        installed: true,
         parameter_fingerprint: digest,
         skill_id: SKILL_ID,
         status: "imported",
@@ -592,6 +596,7 @@ it("扫描层数上限来自实例设置：默认深度外的技能按设置放�
   mkdirSync(deepSkillDir, { recursive: true });
   writeFileSync(join(deepSkillDir, "SKILL.md"), manifest);
   const staged: StagedSkillImportSource = {
+    id: randomUUID(),
     kind: "zip",
     label: "deep-skills.zip",
     rootPath: contentRoot,

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T08:39:30.485Z",
+  "updatedAt": "2026-12-26T19:01:33.856Z",
   "projects": {
     "8892388": {
       "branches": {
@@ -14,7 +14,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": null,
           "isArchived": false,
-          "fetchedAt": "2026-12-23T08:38:45.812Z"
+          "fetchedAt": "2026-12-26T17:42:54.806Z"
         },
         "8691400": {
           "projectId": 8892388,
@@ -27,7 +27,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.814Z",
+          "fetchedAt": "2026-12-26T17:42:54.806Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8695594": {
@@ -41,7 +41,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.816Z",
+          "fetchedAt": "2026-12-26T17:42:54.806Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8696874": {
@@ -55,7 +55,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.817Z",
+          "fetchedAt": "2026-12-26T17:42:54.806Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8696888": {
@@ -69,7 +69,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.818Z",
+          "fetchedAt": "2026-12-26T17:42:54.807Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8697551": {
@@ -83,7 +83,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.819Z",
+          "fetchedAt": "2026-12-26T17:42:54.807Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8697647": {
@@ -97,7 +97,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.821Z",
+          "fetchedAt": "2026-12-26T17:42:54.807Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8699100": {
@@ -111,7 +111,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.822Z",
+          "fetchedAt": "2026-12-26T17:42:54.807Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8699426": {
@@ -125,7 +125,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.823Z",
+          "fetchedAt": "2026-12-26T17:42:54.807Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8703011": {
@@ -139,7 +139,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.824Z",
+          "fetchedAt": "2026-12-26T17:42:54.807Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8708676": {
@@ -153,7 +153,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.826Z",
+          "fetchedAt": "2026-12-26T17:42:54.808Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8714463": {
@@ -167,7 +167,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.827Z",
+          "fetchedAt": "2026-12-26T17:42:54.808Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8720729": {
@@ -181,7 +181,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.828Z",
+          "fetchedAt": "2026-12-26T17:42:54.808Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8729198": {
@@ -194,7 +194,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.830Z",
+          "fetchedAt": "2026-12-26T17:42:54.808Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8730819": {
@@ -208,7 +208,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.831Z",
+          "fetchedAt": "2026-12-26T17:42:54.808Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8732202": {
@@ -222,7 +222,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.832Z",
+          "fetchedAt": "2026-12-26T17:42:54.808Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8735273": {
@@ -236,7 +236,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.833Z",
+          "fetchedAt": "2026-12-26T17:42:54.808Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8737737": {
@@ -250,7 +250,7 @@
           "isAiWritableBranch": true,
           "automationLifecycleStatus": "ACTIVE",
           "isArchived": false,
-          "fetchedAt": "2026-12-23T08:38:45.835Z",
+          "fetchedAt": "2026-12-26T17:42:54.809Z",
           "lastKnownStatus": "ACTIVE"
         },
         "8764255": {
@@ -263,7 +263,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.836Z",
+          "fetchedAt": "2026-12-26T17:42:54.809Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8764283": {
@@ -276,7 +276,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.837Z",
+          "fetchedAt": "2026-12-26T17:42:54.809Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8765515": {
@@ -289,7 +289,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.839Z",
+          "fetchedAt": "2026-12-26T17:42:54.809Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8766843": {
@@ -302,7 +302,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.840Z",
+          "fetchedAt": "2026-12-26T17:42:54.809Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8767356": {
@@ -315,7 +315,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.841Z",
+          "fetchedAt": "2026-12-26T17:42:54.809Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8768607": {
@@ -328,7 +328,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.843Z",
+          "fetchedAt": "2026-12-26T17:42:54.809Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8772719": {
@@ -341,7 +341,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.844Z",
+          "fetchedAt": "2026-12-26T17:42:54.810Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8773077": {
@@ -354,7 +354,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.845Z",
+          "fetchedAt": "2026-12-26T17:42:54.810Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8834102": {
@@ -368,7 +368,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.846Z",
+          "fetchedAt": "2026-12-26T17:42:54.810Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8835534": {
@@ -382,7 +382,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.847Z",
+          "fetchedAt": "2026-12-26T17:42:54.810Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8836042": {
@@ -396,7 +396,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.849Z",
+          "fetchedAt": "2026-12-26T17:42:54.810Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8865451": {
@@ -409,7 +409,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.850Z",
+          "fetchedAt": "2026-12-26T17:42:54.810Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8866043": {
@@ -422,7 +422,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "ARCHIVED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.851Z",
+          "fetchedAt": "2026-12-26T17:42:54.811Z",
           "lastKnownStatus": "ARCHIVED"
         },
         "8878034": {
@@ -436,7 +436,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "MERGED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.852Z",
+          "fetchedAt": "2026-12-26T17:42:54.811Z",
           "lastKnownStatus": "MERGED"
         },
         "8878040": {
@@ -450,7 +450,7 @@
           "isAiWritableBranch": false,
           "automationLifecycleStatus": "MERGED",
           "isArchived": true,
-          "fetchedAt": "2026-12-23T08:38:45.853Z",
+          "fetchedAt": "2026-12-26T17:42:54.811Z",
           "lastKnownStatus": "MERGED"
         },
         "9003517": {
@@ -461,10 +461,38 @@
           "branchType": "SPRINT",
           "sourceBranchId": 8691397,
           "isAiBranch": true,
+          "isAiWritableBranch": false,
+          "automationLifecycleStatus": "ARCHIVED",
+          "isArchived": true,
+          "fetchedAt": "2026-12-26T17:42:54.811Z",
+          "lastKnownStatus": "ARCHIVED"
+        },
+        "9012770": {
+          "projectId": 8892388,
+          "branchId": 9012770,
+          "name": "ai/20261227-from-main-group-session-members",
+          "branchKind": "ai",
+          "branchType": "SPRINT",
+          "sourceBranchId": 8691397,
+          "isAiBranch": true,
           "isAiWritableBranch": true,
           "automationLifecycleStatus": "ACTIVE",
           "isArchived": false,
-          "fetchedAt": "2026-12-23T08:39:30.484Z",
+          "fetchedAt": "2026-12-26T17:43:15.005Z",
+          "lastKnownStatus": "ACTIVE"
+        },
+        "9012784": {
+          "projectId": 8892388,
+          "branchId": 9012784,
+          "name": "ai/20261227-from-main-session-agent",
+          "branchKind": "ai",
+          "branchType": "SPRINT",
+          "sourceBranchId": 8691397,
+          "isAiBranch": true,
+          "isAiWritableBranch": true,
+          "automationLifecycleStatus": "ACTIVE",
+          "isArchived": false,
+          "fetchedAt": "2026-12-26T19:01:33.856Z",
           "lastKnownStatus": "ACTIVE"
         }
       },
@@ -478,284 +506,69 @@
         {
           "type": "branch_recorded",
           "projectId": 8892388,
-          "branchId": 8772719,
-          "createdAt": "2026-12-23T08:38:45.844Z"
-        },
-        {
-          "type": "branch_recorded",
-          "projectId": 8892388,
-          "branchId": 8773077,
-          "createdAt": "2026-12-23T08:38:45.845Z"
-        },
-        {
-          "type": "branch_recorded",
-          "projectId": 8892388,
           "branchId": 8834102,
-          "createdAt": "2026-12-23T08:38:45.846Z"
+          "createdAt": "2026-12-26T17:42:54.810Z"
         },
         {
           "type": "branch_recorded",
           "projectId": 8892388,
           "branchId": 8835534,
-          "createdAt": "2026-12-23T08:38:45.847Z"
+          "createdAt": "2026-12-26T17:42:54.810Z"
         },
         {
           "type": "branch_recorded",
           "projectId": 8892388,
           "branchId": 8836042,
-          "createdAt": "2026-12-23T08:38:45.849Z"
+          "createdAt": "2026-12-26T17:42:54.810Z"
         },
         {
           "type": "branch_recorded",
           "projectId": 8892388,
           "branchId": 8865451,
-          "createdAt": "2026-12-23T08:38:45.850Z"
+          "createdAt": "2026-12-26T17:42:54.810Z"
         },
         {
           "type": "branch_recorded",
           "projectId": 8892388,
           "branchId": 8866043,
-          "createdAt": "2026-12-23T08:38:45.851Z"
+          "createdAt": "2026-12-26T17:42:54.811Z"
         },
         {
           "type": "branch_recorded",
           "projectId": 8892388,
           "branchId": 8878034,
-          "createdAt": "2026-12-23T08:38:45.852Z"
+          "createdAt": "2026-12-26T17:42:54.811Z"
         },
         {
           "type": "branch_recorded",
           "projectId": 8892388,
           "branchId": 8878040,
-          "createdAt": "2026-12-23T08:38:45.853Z"
+          "createdAt": "2026-12-26T17:42:54.811Z"
         },
         {
           "type": "branch_recorded",
           "projectId": 8892388,
           "branchId": 9003517,
+          "createdAt": "2026-12-26T17:42:54.811Z"
+        },
+        {
+          "type": "branch_recorded",
+          "projectId": 8892388,
+          "branchId": 9012770,
           "sourceBranchId": 8691397,
-          "createdAt": "2026-12-23T08:39:30.484Z"
+          "createdAt": "2026-12-26T17:43:15.006Z"
+        },
+        {
+          "type": "branch_recorded",
+          "projectId": 8892388,
+          "branchId": 9012784,
+          "sourceBranchId": 8691397,
+          "createdAt": "2026-12-26T19:01:33.856Z"
         }
       ]
     }
   },
   "recentEvents": [
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8737737,
-      "createdAt": "2026-11-19T04:22:38.964Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8764255,
-      "createdAt": "2026-11-19T04:22:38.967Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8764283,
-      "createdAt": "2026-11-19T04:22:38.969Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8765515,
-      "createdAt": "2026-11-19T04:22:38.971Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8766843,
-      "createdAt": "2026-11-19T04:22:38.973Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8767356,
-      "createdAt": "2026-11-19T04:22:38.975Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8768607,
-      "createdAt": "2026-11-19T04:22:38.976Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8772719,
-      "createdAt": "2026-11-19T04:22:38.978Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8773077,
-      "createdAt": "2026-11-19T04:22:38.980Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8834102,
-      "createdAt": "2026-11-19T04:22:38.981Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8835534,
-      "createdAt": "2026-11-19T04:22:38.983Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8836042,
-      "createdAt": "2026-11-19T04:22:38.985Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8865451,
-      "createdAt": "2026-11-19T04:22:38.987Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8866043,
-      "createdAt": "2026-11-19T04:22:38.988Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8878034,
-      "createdAt": "2026-11-19T04:22:38.989Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8878040,
-      "createdAt": "2026-11-19T04:22:38.990Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8691397,
-      "createdAt": "2026-12-23T08:38:45.812Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8691400,
-      "createdAt": "2026-12-23T08:38:45.814Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8695594,
-      "createdAt": "2026-12-23T08:38:45.816Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8696874,
-      "createdAt": "2026-12-23T08:38:45.817Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8696888,
-      "createdAt": "2026-12-23T08:38:45.818Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8697551,
-      "createdAt": "2026-12-23T08:38:45.819Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8697647,
-      "createdAt": "2026-12-23T08:38:45.821Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8699100,
-      "createdAt": "2026-12-23T08:38:45.822Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8699426,
-      "createdAt": "2026-12-23T08:38:45.823Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8703011,
-      "createdAt": "2026-12-23T08:38:45.824Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8708676,
-      "createdAt": "2026-12-23T08:38:45.826Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8714463,
-      "createdAt": "2026-12-23T08:38:45.827Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8720729,
-      "createdAt": "2026-12-23T08:38:45.828Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8729198,
-      "createdAt": "2026-12-23T08:38:45.830Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8730819,
-      "createdAt": "2026-12-23T08:38:45.831Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8732202,
-      "createdAt": "2026-12-23T08:38:45.832Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8735273,
-      "createdAt": "2026-12-23T08:38:45.833Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8737737,
-      "createdAt": "2026-12-23T08:38:45.835Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8764255,
-      "createdAt": "2026-12-23T08:38:45.836Z"
-    },
-    {
-      "type": "branch_recorded",
-      "projectId": 8892388,
-      "branchId": 8764283,
-      "createdAt": "2026-12-23T08:38:45.837Z"
-    },
     {
       "type": "branch_recorded",
       "projectId": 8892388,
@@ -840,6 +653,224 @@
       "branchId": 9003517,
       "sourceBranchId": 8691397,
       "createdAt": "2026-12-23T08:39:30.484Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8691397,
+      "createdAt": "2026-12-26T17:42:54.806Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8691400,
+      "createdAt": "2026-12-26T17:42:54.806Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8695594,
+      "createdAt": "2026-12-26T17:42:54.806Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8696874,
+      "createdAt": "2026-12-26T17:42:54.806Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8696888,
+      "createdAt": "2026-12-26T17:42:54.807Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8697551,
+      "createdAt": "2026-12-26T17:42:54.807Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8697647,
+      "createdAt": "2026-12-26T17:42:54.807Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8699100,
+      "createdAt": "2026-12-26T17:42:54.807Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8699426,
+      "createdAt": "2026-12-26T17:42:54.807Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8703011,
+      "createdAt": "2026-12-26T17:42:54.807Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8708676,
+      "createdAt": "2026-12-26T17:42:54.808Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8714463,
+      "createdAt": "2026-12-26T17:42:54.808Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8720729,
+      "createdAt": "2026-12-26T17:42:54.808Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8729198,
+      "createdAt": "2026-12-26T17:42:54.808Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8730819,
+      "createdAt": "2026-12-26T17:42:54.808Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8732202,
+      "createdAt": "2026-12-26T17:42:54.808Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8735273,
+      "createdAt": "2026-12-26T17:42:54.808Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8737737,
+      "createdAt": "2026-12-26T17:42:54.809Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8764255,
+      "createdAt": "2026-12-26T17:42:54.809Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8764283,
+      "createdAt": "2026-12-26T17:42:54.809Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8765515,
+      "createdAt": "2026-12-26T17:42:54.809Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8766843,
+      "createdAt": "2026-12-26T17:42:54.809Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8767356,
+      "createdAt": "2026-12-26T17:42:54.809Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8768607,
+      "createdAt": "2026-12-26T17:42:54.809Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8772719,
+      "createdAt": "2026-12-26T17:42:54.810Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8773077,
+      "createdAt": "2026-12-26T17:42:54.810Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8834102,
+      "createdAt": "2026-12-26T17:42:54.810Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8835534,
+      "createdAt": "2026-12-26T17:42:54.810Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8836042,
+      "createdAt": "2026-12-26T17:42:54.810Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8865451,
+      "createdAt": "2026-12-26T17:42:54.810Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8866043,
+      "createdAt": "2026-12-26T17:42:54.811Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8878034,
+      "createdAt": "2026-12-26T17:42:54.811Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 8878040,
+      "createdAt": "2026-12-26T17:42:54.811Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 9003517,
+      "createdAt": "2026-12-26T17:42:54.811Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 9012770,
+      "sourceBranchId": 8691397,
+      "createdAt": "2026-12-26T17:43:15.006Z"
+    },
+    {
+      "type": "branch_recorded",
+      "projectId": 8892388,
+      "branchId": 9012784,
+      "sourceBranchId": 8691397,
+      "createdAt": "2026-12-26T19:01:33.856Z"
     }
   ]
 }

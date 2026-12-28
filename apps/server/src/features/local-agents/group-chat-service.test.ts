@@ -1,3 +1,4 @@
+import { extractMemberMentionsFromText } from "@kenfutwork/shared";
 import { describe, expect, it } from "vitest";
 import { createCodeUiConversation } from "../code-ui/conversation.js";
 import type { CodeUiSessionRecord } from "../code-ui/repository.js";
@@ -5,7 +6,6 @@ import { codeUiTaskMeta } from "../code-ui/task-index.js";
 import {
   buildInitialGroupChatState,
   createGroupChatService,
-  extractMemberMentionsFromText,
   GroupChatError,
   resolveMentionedTargets,
 } from "./group-chat-service.js";
@@ -67,6 +67,27 @@ describe("group-chat-service mention resolution", () => {
     expect(
       extractMemberMentionsFromText(
         "请 @OpenCode 写代码，让 @command-code:default 做检查",
+        MEMBERS,
+      ),
+    ).toEqual(["opencode:default", "command-code:default"]);
+  });
+
+  it("邮箱和名称前缀不指定成员，完整名称可包含空格或紧跟中文标点", () => {
+    expect(
+      extractMemberMentionsFromText(
+        "地址是 team@OpenCode.example，请检查 @OpenCodePlus",
+        MEMBERS,
+      ),
+    ).toEqual([]);
+    expect(
+      extractMemberMentionsFromText(
+        "@DeepSeek Harness，交给 @OpenCode。再请 @OpenCode 复核",
+        MEMBERS,
+      ),
+    ).toEqual(["deepseek:default", "opencode:default"]);
+    expect(
+      extractMemberMentionsFromText(
+        "请@OpenCode、@Command Code（确认后回复）",
         MEMBERS,
       ),
     ).toEqual(["opencode:default", "command-code:default"]);

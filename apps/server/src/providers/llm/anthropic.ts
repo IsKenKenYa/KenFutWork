@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { modelToolName } from "../../utils/tool-name.js";
 import { mergeInvocationParameters } from "../request-options.js";
 import type { InstanceCredentials } from "../types.js";
 import { bodyFor, client, Output, parts } from "./common.js";
@@ -56,7 +57,7 @@ function block(
       return {
         type: "tool_use",
         id: part.id,
-        name: part.name,
+        name: modelToolName(part.name),
         input: part.arguments,
       };
   }
@@ -144,10 +145,8 @@ export function createAnthropicClient(
       : undefined;
     if (cache && lastBlock && "type" in lastBlock)
       Object.assign(lastBlock, { cache_control: cache });
-    const mergedTools = [
-      ...(request.tools ?? []),
-      ...(request.dynamicTools ?? []),
-    ];
+    const output = new Output("anthropic");
+    const mergedTools = output.toolDefinitions(request);
     const cacheIndex = (request.tools?.length || mergedTools.length) - 1;
     const tools = mergedTools.map((tool, i) => ({
       name: tool.name,
@@ -177,7 +176,6 @@ export function createAnthropicClient(
       options,
     ) as Anthropic.Messages.MessageCreateParams;
     const transport = request.signal ? { signal: request.signal } : {};
-    const output = new Output("anthropic");
     const rawEvents: unknown[] | undefined =
       request.captureFullState && streaming ? [] : undefined;
     let rawResponse: unknown;

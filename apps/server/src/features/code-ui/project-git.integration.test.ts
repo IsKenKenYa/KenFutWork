@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -185,7 +185,9 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           { ...target, paths: [join(root, "tracked.txt")] },
         ]);
         expect(write.status).toBe(500);
-        expect(write.body.error.message).toContain("尚不支持stagePaths");
+        expect(write.body.error.message).toBe(
+          "项目文件面板仅支持读取，Git写操作请在任务中进行。",
+        );
         client.stream.controller.abort();
         await client.stream.closed;
         const late = await rpc("git", "refresh", [target]);
@@ -285,6 +287,22 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           totalBytes: 9,
           truncated: false,
         });
+        const moved = join(fixture.directory, "moved-reference");
+        await rename(reference, moved);
+        const refreshed = await rpc("git", "refresh", [target]);
+        expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
+        expect(refreshed.body.result).toMatchObject({
+          summary: { isRepository: true, branchName: "main" },
+          unstagedChanges: [{ path: join(root, "tracked.txt") }],
+        });
+        const mainIgnored = await rpc("git", "getIgnoredPaths", [
+          {
+            ...target,
+            paths: [join(root, "ignored.txt"), join(root, "tracked.txt")],
+          },
+        ]);
+        expect(mainIgnored.body.result).toEqual([join(root, "ignored.txt")]);
+        await rename(moved, reference);
         const updated = codeProjectEditorProjectSchema.parse(
           granted.body.result,
         );

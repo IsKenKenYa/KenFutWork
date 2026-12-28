@@ -473,7 +473,10 @@ export function createCodeUiPlugin(): PluginDefinition {
           ),
         });
         await ctx.get("codeUi").initialize();
-        await autoArchiveTasks();
+        // 自动归档属于后台维护扫描，放后台执行不阻塞端口监听与首屏响应。
+        void autoArchiveTasks().catch((error: unknown) => {
+          console.warn("[code-ui] 启动期自动归档扫描失败：", error);
+        });
       });
       const permissions = ctx.get("permissions");
       const userInputs = ctx.get("codeUi").userInputs;
@@ -489,34 +492,40 @@ export function createCodeUiPlugin(): PluginDefinition {
           ctx.get("codeUi").onApprovalEvent(event),
         ),
       );
+      for (const service of [permissions, userInputs]) {
+        ctx.effect(() =>
+          ctx
+            .get("executionScopes")
+            .onRevoke(({ previous, next, interactionOwners }) => {
+              const owner = {
+                instanceId: previous.instanceId,
+                taskId: previous.taskId,
+              };
+              if (interactionOwners)
+                service.retainPending(
+                  {
+                    ...owner,
+                    ...interactionOwners,
+                    scopeGeneration: previous.generation,
+                  },
+                  next.generation,
+                );
+              return service.cancel(
+                interactionOwners
+                  ? { ...owner, scopeGeneration: previous.generation }
+                  : owner,
+                "Task 授权发生变更",
+              );
+            }),
+        );
+      }
       ctx.effect(() =>
-        ctx
-          .get("executionScopes")
-          .onRevoke(({ previous }) =>
-            permissions.cancel(
-              { instanceId: previous.instanceId, taskId: previous.taskId },
-              "Task 授权发生变更",
-            ),
-          ),
-      );
-      ctx.effect(() =>
-        ctx
-          .get("executionScopes")
-          .onRevoke(({ previous }) =>
-            userInputs.cancel(
-              { instanceId: previous.instanceId, taskId: previous.taskId },
-              "Task 授权发生变更",
-            ),
-          ),
-      );
-      ctx.effect(() =>
-        ctx
-          .get("executionScopes")
-          .onRevoke(({ previous }) =>
-            ctx
-              .get("codeUi")
-              .closeTaskWatchers(previous.instanceId, previous.taskId),
-          ),
+        ctx.get("executionScopes").onRevoke(({ previous, next }) => {
+          const ui = ctx.get("codeUi");
+          return previous.sandboxMode !== next.sandboxMode
+            ? ui.retainTaskWatchers(previous, next)
+            : ui.closeTaskWatchers(previous.instanceId, previous.taskId);
+        }),
       );
       ctx.effect(() => () => ctx.get("codeUi").closeConnections());
       ctx.get("capabilities").register("task-close", {

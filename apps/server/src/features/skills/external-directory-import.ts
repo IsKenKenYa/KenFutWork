@@ -31,6 +31,7 @@ import {
 import {
   buildSkillFromFiles,
   parseSkillManifest,
+  SKILL_ATTACHMENT_PATH,
 } from "./skill-import-service.js";
 import { generateSlug } from "./slug.js";
 
@@ -136,7 +137,17 @@ function resolveWhitelistedRoot(
 }
 
 function toPosixPath(rootPath: string, absolutePath: string): string {
-  return relative(rootPath, absolutePath).split(sep).join("/");
+  return relative(rootPath, absolutePath).split(sep).join("/") || ".";
+}
+
+/** 用户指定的仓库或压缩包可以直接是一个技能，本机技能目录只允许导入子目录。 */
+export function isSkillPackagePath(
+  root: ExternalSkillScanRoot,
+  realPath: string,
+): boolean {
+  return realPath === root.rootPath
+    ? root.agent === "git" || root.agent === "zip"
+    : realPath.startsWith(`${root.rootPath}${sep}`);
 }
 
 function isSkillManifest(fileName: string): boolean {
@@ -171,7 +182,8 @@ interface ScannedRoot {
  * 目录数沿用沙箱技能包的上限；层数上限由调用方给定
  * （沙箱包与外部 Agent 目录用固定 `MAX_DEPTH`，git 仓库 / zip 包按实例设置）。
  */
-function scanRoot(rootPath: string, maxDepth: number): ScannedRoot {
+function scanRoot(root: ExternalSkillScanRoot, maxDepth: number): ScannedRoot {
+  const { rootPath } = root;
   const packagePaths: string[] = [];
   const diagnostics: ExternalSkillScanDiagnostic[] = [];
   const queue: Array<{ dir: string; depth: number }> = [
@@ -199,9 +211,11 @@ function scanRoot(rootPath: string, maxDepth: number): ScannedRoot {
       continue;
     }
 
-    if (current.depth > 0 && entries.some(isSkillManifest)) {
+    const isPackage =
+      entries.some(isSkillManifest) && isSkillPackagePath(root, current.dir);
+    if (isPackage) {
       packagePaths.push(toPosixPath(rootPath, current.dir));
-      continue;
+      if (current.depth > 0) continue;
     }
     if (current.depth >= maxDepth) {
       continue;
@@ -209,6 +223,7 @@ function scanRoot(rootPath: string, maxDepth: number): ScannedRoot {
 
     for (const entry of entries) {
       if (entry.startsWith(".") || SKIP_DIRS.has(entry)) continue;
+      if (isPackage && SKILL_ATTACHMENT_PATH.test(`${entry}/`)) continue;
       const child = join(current.dir, entry);
       let stat: ReturnType<typeof lstatSync>;
       try {
@@ -232,15 +247,6 @@ function scanRoot(rootPath: string, maxDepth: number): ScannedRoot {
   return { packagePaths, diagnostics };
 }
 
-function assertInsideRoot(rootPath: string, absolutePath: string): void {
-  if (
-    absolutePath !== rootPath &&
-    !absolutePath.startsWith(`${rootPath}${sep}`)
-  ) {
-    throw new ExternalSkillPathError("技能包路径越界。");
-  }
-}
-
 function buildImportSlug(
   name: string,
   sourceSlug: string,
@@ -255,7 +261,7 @@ function buildImportSlug(
 
 /**
  * 只读扫描白名单目录，返回可导入的技能包候选与不可读原因。
- * 同来源同摘要标记已导入，内容变化的标记为冲突候选；已删除的来源明确标记。
+ * 同来源同摘要且仍安装的标记已导入，内容变化的标记为冲突候选；已删除的来源明确标记。
  *
  * `stagedRoots` 是已解析好的暂存来源（git 仓库 / zip 包），不经白名单校验，
  * 身份用调用方给的 `sourceKey`。`maxDepth` 是查找技能目录的层数上限
@@ -273,7 +279,7 @@ export async function scanExternalSkillDirectories(input: {
   const diagnostics: ExternalSkillScanDiagnostic[] = [];
   let roots: ExternalSkillScanRoot[];
 
-  if (input.roots && input.roots.length > 0) {
+  if (input.roots) {
     const seen = new Set<string>();
     roots = [];
     for (const rootPath of input.roots) {
@@ -299,7 +305,7 @@ export async function scanExternalSkillDirectories(input: {
 
   const candidates: ExternalSkillCandidate[] = [];
   for (const root of roots) {
-    const scanned = scanRoot(root.rootPath, maxDepth);
+    const scanned = scanRoot(root, maxDepth);
     diagnostics.push(...scanned.diagnostics);
     for (const packagePath of scanned.packagePaths) {
       const packageDir = join(root.rootPath, packagePath);
@@ -313,10 +319,7 @@ export async function scanExternalSkillDirectories(input: {
         });
         continue;
       }
-      if (
-        realPackageDir === root.rootPath ||
-        !realPackageDir.startsWith(`${root.rootPath}${sep}`)
-      ) {
+      if (!isSkillPackagePath(root, realPackageDir)) {
         diagnostics.push({
           rootPath: root.rootPath,
           reason: `技能包越界：${packagePath}`,
@@ -326,7 +329,9 @@ export async function scanExternalSkillDirectories(input: {
 
       let files: SandboxSkillFileEntry[];
       try {
-        files = readSandboxSkillPackage(root.rootPath, packagePath);
+        files = readSandboxSkillPackage(root.rootPath, packagePath, {
+          onlySkillFiles: realPackageDir === root.rootPath,
+        });
       } catch (error) {
         diagnostics.push({
           rootPath: root.rootPath,
@@ -337,9 +342,7 @@ export async function scanExternalSkillDirectories(input: {
         });
         continue;
       }
-      const manifestFile = files.find((file) =>
-        isSkillManifest(basename(file.path)),
-      );
+      const manifestFile = files.find((file) => isSkillManifest(file.path));
       if (!manifestFile) {
         diagnostics.push({
           rootPath: root.rootPath,
@@ -358,8 +361,8 @@ export async function scanExternalSkillDirectories(input: {
         continue;
       }
 
-      const sourceSlug = basename(realPackageDir);
       const sourcePath = toPosixPath(root.rootPath, realPackageDir);
+      const sourceSlug = basename(sourcePath);
       const digest = externalSkillPackageDigest(files);
       const receipt = await input.receipts.findImportReceipt(
         input.instanceId,
@@ -374,6 +377,7 @@ export async function scanExternalSkillDirectories(input: {
         digest,
         imported:
           receipt?.status === "imported" &&
+          receipt.installed &&
           receipt.parameterFingerprint === digest,
         changed:
           receipt?.status === "imported" &&
@@ -451,14 +455,15 @@ async function importSkillFromRoot(input: {
   } catch {
     throw new ExternalSkillPathError("技能包不可读。");
   }
-  assertInsideRoot(root.rootPath, realPackageDir);
-  if (realPackageDir === root.rootPath) {
-    throw new ExternalSkillPathError("技能包不能是白名单根目录本身。");
+  if (!isSkillPackagePath(root, realPackageDir)) {
+    throw new ExternalSkillPathError("请选择来源中的技能目录。");
   }
 
   let files: SandboxSkillFileEntry[];
   try {
-    files = readSandboxSkillPackage(root.rootPath, input.relativePath);
+    files = readSandboxSkillPackage(root.rootPath, input.relativePath, {
+      onlySkillFiles: realPackageDir === root.rootPath,
+    });
   } catch (error) {
     throw new ExternalSkillPathError(
       error instanceof Error ? error.message : "技能包不可读。",
@@ -470,7 +475,7 @@ async function importSkillFromRoot(input: {
     label: "sandbox",
     url: `external:${root.agent}:${sourceIdentity}:${sourcePath}`,
   });
-  const sourceSlug = basename(realPackageDir);
+  const sourceSlug = basename(sourcePath);
   const requestKey = skillImportRequestKey(sourceIdentity, sourcePath);
   const digest = externalSkillPackageDigest(files);
   const slug = buildImportSlug(imported.manifest.name, sourceSlug, digest);

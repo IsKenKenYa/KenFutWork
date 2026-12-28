@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- 模型菜单同时维护触发器、模型项、provider family 连接方式子菜单和焦点恢复，拆开会增加受控 Dropdown 状态同步成本。 */
 
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import {
   TID_CHAT_MODEL_SELECT_GROUP,
   TID_CHAT_MODEL_SELECT_ITEM,
@@ -825,6 +826,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   triggerBadge,
   effort,
 }: ModelConfigSelectProps) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const lastOpenRequestKeyRef = useRef(openRequestKey);
@@ -976,7 +978,11 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
           key={itemKey}
           {...commonProps}
           value={item.value}
-          className="min-h-8 gap-2 pl-2 pr-8 text-ui-base"
+          closeOnClick
+          className={cn(
+            "min-h-8 gap-2 text-ui-base",
+            !liquidGlassActive && "pl-2 pr-8",
+          )}
           onSelect={() => {
             handleModelValueChange(item.value);
             handlePopoverOpenChange(false);
@@ -990,6 +996,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
       handleModelValueChange,
       handlePopoverOpenChange,
       isItemLocked,
+      liquidGlassActive,
       lockReasonMessage,
       normalizedValue,
     ],
@@ -1186,7 +1193,11 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   );
 
   return (
-    <DropdownMenu open={open} onOpenChange={handlePopoverOpenChange}>
+    <DropdownMenu
+      glassBehavior="grow"
+      open={open}
+      onOpenChange={handlePopoverOpenChange}
+    >
       {tooltipTitle ? (
         <ControlHintTooltip
           title={
@@ -1206,36 +1217,36 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
       ) : (
         modelTrigger
       )}
-      {open ? (
-        <DropdownMenuContent
-          className={cn(
-            shouldShowProviderLevel
-              ? "w-max min-w-48 max-w-[calc(100vw-2rem)]"
-              : "w-48 max-h-72 overflow-y-auto",
-          )}
-          align={contentAlign}
-          side={contentSide}
-          onCloseAutoFocus={(event) => {
-            if (!focusSelectorOnClose) {
-              // Automations 没有聊天输入框可恢复；保留 Radix 默认行为，
-              // 让键盘焦点回到触发器，而不是 preventDefault 后掉到 body。
-              return;
-            }
-            event.preventDefault();
-            if (
-              !shouldRestoreChatInputFocusAfterPickerClose({
-                isCoarseTouchDevice: isCoarseTouchDevice(),
-              })
-            ) {
-              return;
-            }
-            // 聊天输入框的 data-testid 挂在 contenteditable 自身上，不是父节点。
-            // 这里与 mode 选择器保持同一个入口，避免关闭模型弹层后找不到输入框而丢失焦点。
-            const input =
-              document.querySelector<HTMLElement>(focusSelectorOnClose);
-            input?.focus();
-          }}
-        >
+      <DropdownMenuContent
+        className={cn(
+          shouldShowProviderLevel
+            ? "w-max min-w-48 max-w-[calc(100vw-2rem)]"
+            : "w-48",
+        )}
+        align={contentAlign}
+        side={contentSide}
+        onCloseAutoFocus={(event) => {
+          if (!focusSelectorOnClose) {
+            // Automations 没有聊天输入框可恢复；保留 Radix 默认行为，
+            // 让键盘焦点回到触发器，而不是 preventDefault 后掉到 body。
+            return;
+          }
+          event.preventDefault();
+          if (
+            !shouldRestoreChatInputFocusAfterPickerClose({
+              isCoarseTouchDevice: isCoarseTouchDevice(),
+            })
+          ) {
+            return;
+          }
+          // 聊天输入框的 data-testid 挂在 contenteditable 自身上，不是父节点。
+          // 这里与 mode 选择器保持同一个入口，避免关闭模型弹层后找不到输入框而丢失焦点。
+          const input =
+            document.querySelector<HTMLElement>(focusSelectorOnClose);
+          input?.focus();
+        }}
+      >
+        <div className="min-h-0 max-h-72 overflow-y-auto">
           {leadingItems !== undefined && leadingItems.length > 0 ? (
             <>
               {renderModelItems(leadingItems)}
@@ -1309,13 +1320,14 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent
                         className={cn(
-                          "max-h-72 overflow-y-auto",
                           // 固定宽度会提前截断模型名；按内容扩展，并让可用空间优先于最小宽度。
                           providerSubmenuClassName ??
                             "w-max min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width)",
                         )}
                       >
-                        {renderModelItems(group.items)}
+                        <div className="max-h-72 overflow-y-auto">
+                          {renderModelItems(group.items)}
+                        </div>
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
                   </Fragment>
@@ -1324,47 +1336,56 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
             : hasSelectableModel
               ? renderModelItems(modelGroups[0]?.items ?? [])
               : null}
-          {renderedFooterActions.length > 0 ? (
-            <div className="sticky bottom-0 z-10 bg-menu after:absolute after:left-0 after:top-full after:h-1 after:w-full after:bg-menu after:content-['']">
-              {hasSelectableModel ? (
-                <div
-                  className={MENU_DIVIDER_CLASS}
-                  aria-hidden="true"
-                  style={{ marginLeft: 12, marginRight: 12 }}
-                />
-              ) : null}
-              {renderedFooterActions.map((action) => (
-                <DropdownMenuItem
-                  key={action.key}
-                  className="min-h-8 gap-2 px-2"
-                  data-model-footer-action={action.key}
-                  data-model-footer-action-selected={
-                    action.selected ? "true" : undefined
-                  }
-                  onSelect={() => {
-                    handlePopoverOpenChange(false);
-                    action.onSelect?.();
-                  }}
-                >
-                  <span className="min-w-0 flex-1 truncate">
-                    {action.label}
-                  </span>
-                  {action.selected ? (
-                    <CheckIcon className="size-4 text-foreground-subtle" />
-                  ) : null}
-                </DropdownMenuItem>
-              ))}
-            </div>
-          ) : null}
-          {effort?.option && (effort.option.options?.length ?? 0) > 1 ? (
-            <EffortSlider
-              option={effort.option}
-              onValueChange={effort.onValueChange}
-              disabled={effort.disabled === true}
-            />
-          ) : null}
-        </DropdownMenuContent>
-      ) : null}
+        </div>
+        {renderedFooterActions.length > 0 ? (
+          <div className="shrink-0">
+            {hasSelectableModel ? (
+              <div
+                className={cn(
+                  liquidGlassActive
+                    ? "mx-3 my-1 h-px bg-current/15"
+                    : MENU_DIVIDER_CLASS,
+                )}
+                aria-hidden="true"
+                style={
+                  liquidGlassActive
+                    ? undefined
+                    : { marginLeft: 12, marginRight: 12 }
+                }
+              />
+            ) : null}
+            {renderedFooterActions.map((action) => (
+              <DropdownMenuItem
+                key={action.key}
+                className={cn(
+                  "min-h-8 gap-2",
+                  !liquidGlassActive && "px-2",
+                )}
+                data-model-footer-action={action.key}
+                data-model-footer-action-selected={
+                  action.selected ? "true" : undefined
+                }
+                onSelect={() => {
+                  handlePopoverOpenChange(false);
+                  action.onSelect?.();
+                }}
+              >
+                <span className="min-w-0 flex-1 truncate">{action.label}</span>
+                {action.selected ? (
+                  <CheckIcon className="size-4 text-foreground-subtle" />
+                ) : null}
+              </DropdownMenuItem>
+            ))}
+          </div>
+        ) : null}
+        {effort?.option && (effort.option.options?.length ?? 0) > 1 ? (
+          <EffortSlider
+            option={effort.option}
+            onValueChange={effort.onValueChange}
+            disabled={effort.disabled === true}
+          />
+        ) : null}
+      </DropdownMenuContent>
     </DropdownMenu>
   );
 });

@@ -8,9 +8,6 @@
 
 import { parseVizSpec, VizBlock } from "@kenfutwork/ui";
 import { cjk } from "@streamdown/cjk";
-import { code } from "@streamdown/code";
-import { createMathPlugin } from "@streamdown/math";
-import { mermaid } from "@streamdown/mermaid";
 import type { EditorInfo, FileStat, OpenInEditorOptions } from "@zcode/shared";
 import { rewriteMarkdownArtifactImageSources } from "@zcode/shared";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
@@ -109,6 +106,7 @@ import {
 } from "react";
 import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import type { BundledTheme } from "shiki";
+import type { MathPlugin } from "streamdown";
 import {
   defaultRehypePlugins,
   defaultRemarkPlugins,
@@ -451,22 +449,40 @@ export interface MessageFileLinkTarget {
   workspaceRemoteSessionId?: string;
 }
 
-// @streamdown/math 默认不解析 `$...$` 行内公式，导致客户消息里块级 `$$...$$`
-// 能渲染而 `$c(\mathbf{r})$` 会原样显示；聊天消息需要兼容常见 Markdown/LaTeX 输出。
-const messageMathPlugin = createMathPlugin({ singleDollarTextMath: true });
+// @streamdown/math 与 KaTeX 仅在消息包含数学公式定界符时按需动态加载，避免进入工作台首屏包。
+let loadedMathPlugin: MathPlugin | null = null;
+let mathPluginPromise: Promise<MathPlugin | null> | null = null;
 let katexCssLoaded = false;
-function ensureKatexCssForMarkdown(markdown: string) {
-  if (katexCssLoaded || !markdown) return;
-  if (
+
+function markdownHasMathSyntax(markdown: string): boolean {
+  if (!markdown) return false;
+  return (
     markdown.includes("$") ||
     markdown.includes("\\(") ||
     markdown.includes("\\[")
-  ) {
+  );
+}
+
+function loadMathPluginForMarkdown(): Promise<MathPlugin | null> {
+  if (!katexCssLoaded) {
     katexCssLoaded = true;
     void import("katex/dist/katex.min.css").catch(() => {
       katexCssLoaded = false;
     });
   }
+  if (loadedMathPlugin) return Promise.resolve(loadedMathPlugin);
+  if (!mathPluginPromise) {
+    mathPluginPromise = import("@streamdown/math")
+      .then((mod) => {
+        loadedMathPlugin = mod.createMathPlugin({ singleDollarTextMath: true });
+        return loadedMathPlugin;
+      })
+      .catch(() => {
+        mathPluginPromise = null;
+        return null;
+      });
+  }
+  return mathPluginPromise;
 }
 
 function disableSingleTilde(plugin: Pluggable): Pluggable {
@@ -499,11 +515,9 @@ const messageCjkPlugin: typeof cjk = {
   remarkPlugins: [...cjk.remarkPluginsBefore, ...messageCjkRemarkPluginsAfter],
   remarkPluginsAfter: messageCjkRemarkPluginsAfter,
 };
-const streamdownPlugins = {
+// components.code 已全量接管代码围栏与 MermaidBlock，不再静态挂载未使用的 @streamdown/code 与 @streamdown/mermaid。
+const baseStreamdownPlugins = {
   cjk: messageCjkPlugin,
-  code,
-  math: messageMathPlugin,
-  mermaid,
 };
 const messageLinkSafety = { enabled: false } as const;
 // `decoration-dashed` 会把原有的细圆点下划线绘制成短线段；这里只改变下划线的
@@ -1820,9 +1834,38 @@ export const MessageResponse = memo(
       ],
     );
 
+    const needsMathPlugin = markdownHasMathSyntax(targetMarkdown);
+    const [mathPlugin, setMathPlugin] = useState<MathPlugin | null>(() =>
+      needsMathPlugin ? loadedMathPlugin : null,
+    );
+
     useEffect(() => {
-      ensureKatexCssForMarkdown(targetMarkdown);
-    }, [targetMarkdown]);
+      if (!needsMathPlugin) return;
+      if (loadedMathPlugin) {
+        setMathPlugin(loadedMathPlugin);
+        return;
+      }
+      let cancelled = false;
+      void loadMathPluginForMarkdown().then((plugin) => {
+        if (!cancelled && plugin) setMathPlugin(plugin);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, [needsMathPlugin]);
+
+    const activeStreamdownPlugins = useMemo(
+      () =>
+        needsMathPlugin && mathPlugin
+          ? { ...baseStreamdownPlugins, math: mathPlugin }
+          : baseStreamdownPlugins,
+      [mathPlugin, needsMathPlugin],
+    );
+
+    const effectiveStreamdownKey =
+      needsMathPlugin && mathPlugin
+        ? `${streamdownRenderKey}:math`
+        : streamdownRenderKey;
 
     return (
       <MessageResponseMarkdownBoundary
@@ -1832,7 +1875,7 @@ export const MessageResponse = memo(
         scope={boundaryScope}
       >
         <Streamdown
-          key={streamdownRenderKey}
+          key={effectiveStreamdownKey}
           className={responseClassName}
           // Streamdown 自身是 memo，比较函数不看 components。app light/dark 切换时
           // codeBlockTheme 只存在于自定义 code renderer 闭包里，若不改 key，当前 task 已挂载的
@@ -1853,7 +1896,7 @@ export const MessageResponse = memo(
           // 说明：这里继续关掉 Streamdown 默认链接行为，统一改由上面的自定义 a 渲染器接管。
           // 这样工作区文件链接和 http/https 外链都能走我们自己的安全分流，其它协议仍保持不可点击。
           linkSafety={messageLinkSafety}
-          plugins={streamdownPlugins}
+          plugins={activeStreamdownPlugins}
           controls={STREAMDOWN_CONTROLS}
           // Streamdown 的 harden 插件会在自定义 a renderer 之前把 file:// 标成 [blocked]。
           // 这里先把 file URI 规整成本地路径 href，让后续 resolveMarkdownFileLink 统一走预览/文件树打开逻辑。

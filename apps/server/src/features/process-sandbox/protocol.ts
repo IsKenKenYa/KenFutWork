@@ -37,7 +37,7 @@ export type HelperRequest =
         | "runtimeReadRoots"
         | "runtimePathAdditions"
         | "windowsBrokerPath"
-      >;
+      > & { probeTimeoutMs: number };
       initial: ProcessSpawnRequest;
     }
   | {

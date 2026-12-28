@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, open, rm } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { access, type FileHandle, lstat, open, rm } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { InstanceSettings } from "@kenfutwork/shared";
 import type {
   GitBranchComparison,
@@ -272,8 +272,8 @@ export class CodeUiHostGitRepository {
       const tail = relative(root, canonical);
       if (isAbsolute(tail) || tail === ".." || tail.startsWith(`..${sep}`))
         throw new Error("Git路径越出仓库根。");
-      // 授权检查解析链接目标；Git 写入应保留用户选择的仓库内链接名。
-      const selected = operation === "write" ? relative(root, requested) : tail;
+      // 授权检查解析链接目标，Git 操作保留用户选择的仓库内链接名。
+      const selected = relative(root, requested);
       if (
         isAbsolute(selected) ||
         selected === ".." ||
@@ -282,13 +282,9 @@ export class CodeUiHostGitRepository {
         throw new Error("Git路径越出仓库根。");
       result.push(slash(selected));
     }
-    if (result.length > this.session.limits.codeSearchMaxResults)
-      throw new Error("Git路径数量超过工作区治理上限。");
     return result;
   }
   async ignoredPaths(paths: string[]): Promise<string[]> {
-    if (paths.length > this.session.limits.codeSearchMaxResults)
-      throw new Error("Git路径数量超过工作区治理上限。");
     const authorized: Array<{ original: string; absolute: string }> = [];
     for (const path of paths) {
       if (!path || path.includes("\0"))
@@ -446,8 +442,6 @@ export class CodeUiHostGitRepository {
         "--untracked-files=all",
       ]),
     );
-    if (status.length > this.session.limits.codeSearchMaxResults)
-      throw new Error("Git变更数量超过工作区治理上限。");
     const changes: GitFileChange[] = [];
     for (const entry of status) {
       const untracked = entry.x === "?" && entry.y === "?";
@@ -463,7 +457,6 @@ export class CodeUiHostGitRepository {
       )
         continue;
       const path = join(summary.repoRoot, entry.path);
-      await this.session.resolvePath(path, "read");
       let count = stats.get(entry.path);
       if (untracked) {
         const text = await this.worktreeText(path);
@@ -476,7 +469,7 @@ export class CodeUiHostGitRepository {
           removed: 0,
           binary: false,
         };
-      }
+      } else await this.session.resolvePath(path, "read");
       changes.push({
         path,
         repoRelativePath: entry.path,
@@ -1165,8 +1158,6 @@ export class CodeUiHostGitRepository {
         isConflicted: false,
       });
     }
-    if (changes.length > this.session.limits.codeSearchMaxResults)
-      throw new Error("Git分支比较数量超过工作区治理上限。");
     return {
       baseRef,
       headRef,
@@ -1175,25 +1166,24 @@ export class CodeUiHostGitRepository {
     };
   }
   private async worktreeText(path: string) {
-    const canonical = await this.session.resolvePath(path, "read");
-    const file = await open(
-      canonical,
-      constants.O_RDONLY | constants.O_NOFOLLOW,
-    ).catch((error: unknown) => {
-      if (
-        error &&
-        typeof error === "object" &&
-        "code" in error &&
-        error.code === "ENOENT"
-      )
-        return null;
+    const empty = { content: null, truncated: false, binary: false };
+    // Git 记录链接本身。只在已授权的父目录中检查条目类型，不读取链接目标。
+    const parent = await this.session.resolvePath(dirname(path), "read");
+    const entry = join(parent, basename(path));
+    let file: FileHandle;
+    try {
+      if (!(await lstat(entry)).isFile()) return empty;
+      if ((await this.session.resolvePath(path, "read")) !== entry)
+        throw new Error("Git文件真实路径已变化。");
+      file = await open(entry, constants.O_RDONLY | constants.O_NOFOLLOW);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return empty;
       throw error;
-    });
-    if (!file) return { content: null, truncated: false, binary: false };
+    }
     try {
       const bytes = Buffer.alloc(this.session.limits.codeReadMaxBytes + 1);
       const read = await file.read(bytes, 0, bytes.length, 0);
-      if ((await this.session.resolvePath(path, "read")) !== canonical)
+      if ((await this.session.resolvePath(path, "read")) !== entry)
         throw new Error("Git文件真实路径已变化。");
       const content = bytes.subarray(0, read.bytesRead);
       return {

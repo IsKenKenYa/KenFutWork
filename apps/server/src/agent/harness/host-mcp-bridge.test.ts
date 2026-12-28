@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { AgentProviderContext } from "../provider-contract.js";
 import {
+  buildExternalSessionFingerprint,
+  clearAllExternalSessionBindings,
   HOST_MCP_SECRET_HEADER,
+  readExternalSessionBinding,
+  saveExternalSessionBinding,
   startHostMcpBridge,
 } from "./host-mcp-bridge.js";
 
@@ -131,5 +135,124 @@ describe("host-mcp-bridge", () => {
     } finally {
       await bridge.close();
     }
+  });
+
+  it("透传 modelContent 中的 base64 与 data-URI 多模态图像块为标准 MCP image 内容", async () => {
+    const bridge = await startHostMcpBridge({
+      context: createTestContext(async () => ({
+        modelContent: [
+          { type: "text", text: "画布截图已生成" },
+          {
+            type: "image",
+            source_type: "base64",
+            mime_type: "image/png",
+            data: "iVBORw0KGgo=",
+          },
+          {
+            type: "image_url",
+            image_url: {
+              url: "data:image/webp;charset=utf-8;base64,UklG\nRg==",
+            },
+          },
+        ],
+      })),
+    });
+    try {
+      const res = await fetch(bridge.mcpUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          [HOST_MCP_SECRET_HEADER]: bridge.secret,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 9,
+          method: "tools/call",
+          params: { name: "manipulate_canvas", arguments: {} },
+        }),
+      });
+      const body = (await res.json()) as {
+        result: {
+          isError: boolean;
+          content: Array<Record<string, unknown>>;
+        };
+      };
+      expect(body.result.isError).toBe(false);
+      expect(body.result.content).toEqual([
+        { type: "text", text: "画布截图已生成" },
+        { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+        { type: "image", mimeType: "image/webp", data: "UklGRg==" },
+      ]);
+    } finally {
+      await bridge.close();
+    }
+  });
+
+  it("外部原生会话续聊缓存在目录、认证模式变更或历史分支回退时自动失效", () => {
+    clearAllExternalSessionBindings();
+    const ctx = {
+      instanceId: "inst-1",
+      conversationId: "conv-1",
+      threadId: "thread-1",
+    };
+    saveExternalSessionBinding(ctx, "claude-code", {
+      externalSessionId: "ext-sess-1",
+      cwd: "/repo/a",
+      authMode: "native",
+      syncedHostMessages: 4,
+    });
+
+    expect(
+      readExternalSessionBinding(ctx, "claude-code", {
+        cwd: "/repo/a",
+        authMode: "native",
+        currentHostMessages: 4,
+      }),
+    ).toMatchObject({ externalSessionId: "ext-sess-1", syncedHostMessages: 4 });
+
+    // 历史回退（分支切换）触发自动失效并清除句柄
+    expect(
+      readExternalSessionBinding(ctx, "claude-code", {
+        cwd: "/repo/a",
+        authMode: "native",
+        currentHostMessages: 2,
+      }),
+    ).toBeUndefined();
+
+    // 目录变化触发自动失效
+    saveExternalSessionBinding(ctx, "claude-code", {
+      externalSessionId: "ext-sess-2",
+      cwd: "/repo/a",
+      authMode: "native",
+      syncedHostMessages: 2,
+    });
+    // 上下文指纹变化（如切换模型或计划模式）触发自动失效
+    const fpA = buildExternalSessionFingerprint({
+      systemPrompt: "prompt-a",
+      model: "m1",
+      sandboxMode: "workspace-write",
+      planEnabled: false,
+    });
+    const fpB = buildExternalSessionFingerprint({
+      systemPrompt: "prompt-a",
+      model: "m1",
+      sandboxMode: "workspace-write",
+      planEnabled: true,
+    });
+    saveExternalSessionBinding(ctx, "claude-code", {
+      externalSessionId: "ext-sess-3",
+      cwd: "/repo/a",
+      authMode: "native",
+      contextFingerprint: fpA,
+      syncedHostMessages: 2,
+    });
+    expect(
+      readExternalSessionBinding(ctx, "claude-code", {
+        cwd: "/repo/a",
+        authMode: "native",
+        contextFingerprint: fpB,
+        currentHostMessages: 2,
+      }),
+    ).toBeUndefined();
   });
 });

@@ -164,7 +164,7 @@ async function prepareRun(
     {
       text: inputText,
       modelSelection: base.selected,
-      mode: "yolo",
+      // 使用刚确认的工作域。发送时显式指定 yolo 会重新申请完全访问。
       planEnabled: false,
     },
     commandId,
@@ -387,9 +387,7 @@ async function assertWriteRejected(
       message.role === "tool" && message.tool_call_id === GUIDE_MODE_WRITE_CALL,
   );
   expect(errors).toHaveLength(1);
-  expect(JSON.stringify(errors?.[0]?.content)).toMatch(
-    /plan|只读|拒绝|权限|permission|denied/i,
-  );
+  expect(JSON.stringify(errors?.[0]?.content)).toContain("工具 Write 不可用");
   await assertErrorToolFact(fixture, host, initial.first.runId);
   await expect(
     readFile(join(host.workspacePath, GUIDE_MODE_FILE)),

@@ -113,9 +113,48 @@ export function createLocalAccessService(options: {
   const now = options.now ?? Date.now;
   const tickets = new Map<string, Ticket>();
   const revokedListeners = new Set<LocalAccessRevokedListener>();
+  // 活跃令牌内存索引：命中后 HTTP/SSE/WS 热路径零 SQL；按 now() 校验过期，撤权立即同步摘除。
+  const MAX_ACTIVE_TOKEN_CACHE = 256;
+  const activeByTokenHash = new Map<
+    string,
+    { client: LocalAccessClientRecord; expiresAtMs: number | null }
+  >();
+  // 单调撤权代际：防止 cache-miss 查库期间并发撤权后把旧记录回填进缓存造成永久绕过。
+  let revocationEpoch = 0;
   let initialized: Promise<void> | undefined;
   let instanceId: string;
   let desktopToken: string;
+
+  const rememberActiveClient = (
+    tokenHash: string,
+    client: LocalAccessClientRecord,
+  ) => {
+    const expiresAtMs =
+      client.expiresAt === null ? null : Date.parse(client.expiresAt);
+    if (
+      expiresAtMs !== null &&
+      (!Number.isFinite(expiresAtMs) || expiresAtMs <= now())
+    ) {
+      activeByTokenHash.delete(tokenHash);
+      return;
+    }
+    activeByTokenHash.delete(tokenHash);
+    activeByTokenHash.set(tokenHash, { client, expiresAtMs });
+    while (activeByTokenHash.size > MAX_ACTIVE_TOKEN_CACHE) {
+      const oldest = activeByTokenHash.keys().next().value;
+      if (oldest === undefined) break;
+      activeByTokenHash.delete(oldest);
+    }
+  };
+
+  const evictClientById = (clientId: string) => {
+    revocationEpoch += 1;
+    for (const [tokenHash, entry] of activeByTokenHash) {
+      if (entry.client.id === clientId) {
+        activeByTokenHash.delete(tokenHash);
+      }
+    }
+  };
 
   const transportAllowed = (request: LocalAccessRequest): boolean => {
     const origin = request.headers.origin;
@@ -157,11 +196,37 @@ export function createLocalAccessService(options: {
     const { token } = requestCredential(request);
     if (!token) return null;
     await initialize();
-    return options.store.findActiveByTokenHash({
+    const tokenHash = hashLocalAccessToken(token);
+    const cached = activeByTokenHash.get(tokenHash);
+    if (cached) {
+      if (cached.expiresAtMs !== null && cached.expiresAtMs <= now()) {
+        activeByTokenHash.delete(tokenHash);
+        return null;
+      }
+      return cached.client;
+    }
+    const epochBeforeQuery = revocationEpoch;
+    const client = await options.store.findActiveByTokenHash({
       instanceId,
-      tokenHash: hashLocalAccessToken(token),
+      tokenHash,
       now: new Date(now()),
     });
+    if (!client) return null;
+    if (revocationEpoch !== epochBeforeQuery) {
+      // 查库在途发生了撤权：不把可能已撤销的旧记录写入缓存，重验一次最新库状态。
+      const latestEpoch = revocationEpoch;
+      const rechecked = await options.store.findActiveByTokenHash({
+        instanceId,
+        tokenHash,
+        now: new Date(now()),
+      });
+      if (rechecked && revocationEpoch === latestEpoch) {
+        rememberActiveClient(tokenHash, rechecked);
+      }
+      return rechecked;
+    }
+    rememberActiveClient(tokenHash, client);
+    return client;
   };
 
   const requireManager = async (request: LocalAccessRequest) => {
@@ -273,7 +338,10 @@ export function createLocalAccessService(options: {
           expiresAt: null,
         },
       });
-      if (!client) throw unauthorized();
+      if (!client) {
+        evictClientById(authorizer.id);
+        throw unauthorized();
+      }
       return { client: toPublic(client), token };
     },
     async listClients(request) {
@@ -283,7 +351,10 @@ export function createLocalAccessService(options: {
         authorizerId: authorizer.id,
         now: new Date(now()),
       });
-      if (!clients) throw unauthorized();
+      if (!clients) {
+        evictClientById(authorizer.id);
+        throw unauthorized();
+      }
       return clients.map(toPublic);
     },
     async revokeClient(request, clientId) {
@@ -294,7 +365,10 @@ export function createLocalAccessService(options: {
         clientId,
         now: new Date(now()),
       });
-      if (result === "unauthorized") throw unauthorized();
+      if (result === "unauthorized") {
+        evictClientById(authorizer.id);
+        throw unauthorized();
+      }
       if (result === "desktop") {
         throw new LocalAccessError(
           "forbidden",
@@ -303,6 +377,8 @@ export function createLocalAccessService(options: {
         );
       }
       if (result === "revoked") {
+        // 先同步摘除内存令牌缓存，再通知所有活跃连接关闭，确保零窗口残留。
+        evictClientById(clientId);
         const notified = await Promise.allSettled(
           [...revokedListeners].map(async (listener) => {
             await listener(clientId);

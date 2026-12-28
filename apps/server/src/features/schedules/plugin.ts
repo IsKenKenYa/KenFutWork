@@ -207,11 +207,10 @@ export function createSchedulesPlugin(): PluginDefinition {
         scheduler,
       });
       ctx.app.addHook("onReady", async () => {
-        try {
-          await scheduler.start();
-        } catch (error) {
+        // 调度器首次扫描在后台启动，不阻塞 HTTP 端口监听；shutdown 时 close() 会等待在途扫描收口。
+        void scheduler.start().catch((error: unknown) => {
           ctx.app.log.error({ err: error }, "定时任务调度器启动失败");
-        }
+        });
       });
     },
   };

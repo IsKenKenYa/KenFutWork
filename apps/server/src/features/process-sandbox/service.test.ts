@@ -11,12 +11,13 @@ import {
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { CodeExecutionScope } from "@kenfutwork/shared";
 import { afterEach, expect, test } from "vitest";
+import { spawnWithHeldOutput } from "./late-pipe-close.fixture.js";
 import { readCapturedOutput } from "./output-capture.js";
 import { createProcessSandbox } from "./service.js";
 import type { ProcessSandbox, ProcessSpawnRequest } from "./types.js";
@@ -471,9 +472,13 @@ test.skipIf(process.platform === "win32")(
           scope: { ...scope, generation: 3 },
           invocationId: "late-during-revoke",
         }),
-      ).rejects.toMatchObject({ code: "scope_revoked" });
+      ).rejects.toMatchObject({
+        code: "scope_revoked",
+        message: "正在更新任务权限，请稍后重新运行命令。",
+      });
       await expect(child.writeStdin("late")).rejects.toMatchObject({
         code: "scope_revoked",
+        message: "正在更新任务权限，请稍后再输入。",
       });
       // 解除 barrier：让真实进程收到 SIGTERM 后自行退出
       await writeFile(release, "exit");
@@ -484,6 +489,64 @@ test.skipIf(process.platform === "win32")(
       });
       await rm(root, { recursive: true, force: true });
     }
+  },
+);
+
+test.skipIf(process.platform !== "darwin")(
+  "上次停止超时后重新选择权限，只有确认命令退出才能继续",
+  async ({ task }) => {
+    const { sandbox, scope, request } = await processFixture("late-pipe-close");
+    const unrestricted = {
+      ...scope,
+      sandboxMode: "danger-full-access" as const,
+    };
+    const { child, release } = await spawnWithHeldOutput(
+      sandbox,
+      unrestricted,
+      task.timeout,
+    );
+    const restricted = { ...scope, generation: 2 };
+    const reopened = { ...unrestricted, generation: 3 };
+    try {
+      await expect
+        .poll(
+          async () =>
+            (await child.readOutput({ offset: 0, maxBytes: 1024 })).data,
+        )
+        .toContain("ready");
+      await expect(
+        sandbox.applyScopeChange(unrestricted, restricted, "restrict"),
+      ).rejects.toMatchObject({
+        code: "stop_unconfirmed",
+        message: "命令启动器尚未确认退出。",
+      });
+      expect(child.snapshot().exit).toBeNull();
+      await expect(
+        sandbox.applyScopeChange(restricted, reopened, "reopen"),
+      ).rejects.toMatchObject({ code: "stop_unconfirmed" });
+      await expect(
+        sandbox.spawn({ ...request("process.exit(1)"), scope: reopened }),
+      ).rejects.toMatchObject({ code: "stop_unconfirmed" });
+    } finally {
+      await release();
+    }
+    expect(await child.waitForExit()).toMatchObject({
+      rangeEmpty: true,
+      stopped: true,
+    });
+    const next = { ...scope, generation: 4 };
+    await sandbox.applyScopeChange(reopened, next, "confirm");
+    await expect(
+      sandbox.spawn(request("process.exit(1)")),
+    ).rejects.toMatchObject({
+      code: "scope_revoked",
+    });
+    const resumed = await sandbox.spawn({
+      ...request("process.exit(0)"),
+      scope: next,
+      invocationId: "after-confirmation",
+    });
+    expect(await resumed.waitForExit()).toMatchObject({ exitCode: 0 });
   },
 );
 
@@ -1000,5 +1063,144 @@ test("初始化失败后的命令报沙箱初始化失败原因，不再伪装�
   ).rejects.toMatchObject({
     code: "enforcement_unavailable",
     message: expect.stringContaining("初始化失败"),
+  });
+  await expect(
+    sandbox.applyScopeChange(scope, { ...scope, generation: 2 }, "change"),
+  ).rejects.toMatchObject({ code: "stop_unconfirmed" });
+});
+
+test("初始化失败并确认退出后同一授权可启动新命令，旧命令不会重放", async () => {
+  const { fixture, root, sandbox, scope, request } =
+    await processFixture("init-change");
+  const capture = join(fixture, "capture");
+  const marker = join(root, "first.txt");
+  const current = { ...scope, generation: 2 };
+  await writeFile(capture, "输出目录被文件占用");
+  const first = request(
+    `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "first")`,
+  );
+  await expect(
+    sandbox.spawn({ ...first, scope: current }),
+  ).rejects.toMatchObject({
+    code: "spawn_failed",
+  });
+  await rm(capture);
+  await expect(sandbox.spawn(first)).rejects.toMatchObject({
+    code: "scope_revoked",
+    message: "任务权限已更改，请重新运行命令。",
+  });
+  const child = await sandbox.spawn({
+    ...request('process.stdout.write("second")'),
+    scope: current,
+    invocationId: "new-command",
+  });
+  expect(await child.waitForExit()).toMatchObject({
+    exitCode: 0,
+    rangeEmpty: true,
+  });
+  expect(await child.readOutput({ offset: 0, maxBytes: 1024 })).toMatchObject({
+    data: "second",
+  });
+  await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("切换权限与初始化失败同时发生时只有新授权能启动新命令", async () => {
+  const { fixture, sandbox, scope, request } =
+    await processFixture("init-switch");
+  const capture = join(fixture, "capture");
+  await writeFile(capture, "输出目录被文件占用");
+  const first = request('process.stdout.write("first")');
+  const failed = expect(sandbox.spawn(first)).rejects.toMatchObject({
+    code: "spawn_failed",
+  });
+  const next = {
+    ...scope,
+    generation: 2,
+    sandboxMode: "danger-full-access" as const,
+  };
+  await Promise.all([
+    failed,
+    sandbox.applyScopeChange(scope, next, "change"),
+    sandbox.applyScopeChange(scope, next, "change"),
+  ]);
+  await rm(capture);
+  await expect(sandbox.spawn(first)).rejects.toMatchObject({
+    code: "scope_revoked",
+  });
+  const child = await sandbox.spawn({
+    ...request("process.exit(0)"),
+    scope: next,
+    invocationId: "new-command",
+  });
+  expect(await child.waitForExit()).toMatchObject({
+    exitCode: 0,
+    rangeEmpty: true,
+  });
+});
+
+test("连接创建前初始化失败时并发切换与关闭保留原错误及关闭代际", async () => {
+  const { fixture, scope, request } = await processFixture("init-close");
+  const settings = join(fixture, "runtime-setting");
+  const sandbox = createProcessSandbox({
+    captureRoot: join(fixture, "capture"),
+    network: { allowedDomains: [], deniedDomains: [] },
+    resolveBundledRuntimes: async () => ({
+      allowed: (await readFile(settings, "utf8")) === "enabled",
+    }),
+  });
+  cleanups.push(() => sandbox.close("cleanup"));
+  const next = { ...scope, generation: 2 };
+  const first = request("process.exit(0)");
+  await Promise.all([
+    expect(sandbox.spawn(first)).rejects.toMatchObject({ code: "ENOENT" }),
+    sandbox.applyScopeChange(scope, next, "change"),
+    sandbox.closeTask(scope.taskId, "closed", next.generation),
+  ]);
+  await expect(sandbox.spawn({ ...first, scope: next })).rejects.toMatchObject({
+    code: "process_closed",
+  });
+});
+
+test.skipIf(process.platform === "win32").each([
+  ["danger-full-access", "workspace-write"],
+  ["workspace-write", "read-only"],
+] as const)("从 %s 切换到 %s 后探针失败只影响本次调用", async (from, to) => {
+  const { sandbox, scope, request } = await processFixture(`probe-${to}`);
+  const previous = { ...scope, sandboxMode: from };
+  const initial = await sandbox.spawn({
+    ...request("process.exit(0)"),
+    scope: previous,
+  });
+  expect(await initial.waitForExit()).toMatchObject({ exitCode: 0 });
+  const next = { ...scope, sandboxMode: to, generation: 2 };
+  await sandbox.applyScopeChange(previous, next, "restrict");
+  // 让真实探针无法准备测试文件，保留同一 Task 的助手和命令记录。
+  const probePath = join(
+    dirname(dirname(initial.snapshot().outputPath)),
+    "probe.txt",
+  );
+  await rm(probePath, { force: true });
+  await mkdir(probePath);
+  const command = {
+    ...request('process.stdout.write("protected")'),
+    scope: next,
+    invocationId: "probe-failure",
+  };
+  await expect(sandbox.spawn(command)).rejects.toThrow("EISDIR");
+  await rm(probePath, { recursive: true });
+  await expect(sandbox.spawn(command)).rejects.toThrow("EISDIR");
+  const barrier = await sandbox.acquireRestoreBarrier(
+    { ...scope, taskId: "other-task" },
+    [scope.rootDirectory],
+  );
+  barrier.release();
+  const child = await sandbox.spawn({ ...command, invocationId: "fresh" });
+  expect(await child.waitForExit()).toMatchObject({
+    exitCode: 0,
+    rangeEmpty: true,
+  });
+  expect(child.snapshot().enforcement?.filesystem).toBe("enforced");
+  expect(await child.readOutput({ offset: 0, maxBytes: 1024 })).toMatchObject({
+    data: "protected",
   });
 });

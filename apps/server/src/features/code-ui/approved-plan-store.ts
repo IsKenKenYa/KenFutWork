@@ -19,8 +19,10 @@ import {
   sep,
   win32,
 } from "node:path";
+import { buffer } from "node:stream/consumers";
 import { z } from "zod";
 import { resolveDesktopPaths } from "../../desktop/paths.js";
+import { ClientFacingRunError } from "../../utils/error-sanitizer.js";
 import { parameterFingerprint } from "../execution/parameter-fingerprint.js";
 import type { ApprovalIdentity } from "../permissions/approval-types.js";
 import type { CodePlanRef } from "./planning-types.js";
@@ -36,7 +38,7 @@ export interface CodeApprovedPlanStore {
     dataDir: string,
     identity: ApprovalIdentity,
     ref: CodePlanRef,
-    options: { maxBytes: number; signal: AbortSignal },
+    options: { signal: AbortSignal },
   ): Promise<string>;
 }
 
@@ -56,7 +58,7 @@ async function managedDirectory(parent: string, name: string) {
 
 /** 不可覆盖的稳定目标；先flush并读回，再允许Task提交批准事实。 */
 export function createCodeApprovedPlanStore(): CodeApprovedPlanStore {
-  return {
+  const store: CodeApprovedPlanStore = {
     async save(dataDir, identity, plan) {
       z.uuid().parse(identity.taskId);
       const planId = parameterFingerprint(codePlanApprovalIdentity(identity));
@@ -134,25 +136,33 @@ export function createCodeApprovedPlanStore(): CodeApprovedPlanStore {
       );
       try {
         const before = await handle.stat();
-        if (!before.isFile() || before.size > options.maxBytes)
-          throw new Error(
-            "批准计划超过Code读取预算或不是常规文件，请检查计划文件与设置。",
+        if (!before.isFile())
+          throw new ClientFacingRunError(
+            "无法读取已批准的计划，请恢复原计划文件。",
           );
-        const chunks: Buffer[] = [];
-        let size = 0;
+        // 先逐段核对签名，外部替换的大文件不会整体进入内存。
+        const digest = createHash("sha256");
         for await (const chunk of handle.createReadStream({
           autoClose: false,
+          start: 0,
+          end: before.size,
           signal: options.signal,
-        })) {
-          const bytes = Buffer.from(chunk);
-          size += bytes.length;
-          if (size > options.maxBytes)
-            throw new Error("批准计划超过Code读取预算，未截断注入。");
-          chunks.push(bytes);
-        }
+        }))
+          digest.update(chunk);
+        if (digest.digest("hex") !== ref.sha256)
+          throw new ClientFacingRunError(
+            "已批准的计划文件已改变，请恢复原计划文件。",
+          );
+        const bytes = await buffer(
+          handle.createReadStream({
+            autoClose: false,
+            start: 0,
+            end: before.size,
+            signal: options.signal,
+          }),
+        );
         const after = await lstat(target);
         options.signal.throwIfAborted();
-        const bytes = Buffer.concat(chunks);
         if (
           before.dev !== after.dev ||
           before.ino !== after.ino ||
@@ -161,7 +171,9 @@ export function createCodeApprovedPlanStore(): CodeApprovedPlanStore {
           before.ctimeMs !== after.ctimeMs ||
           createHash("sha256").update(bytes).digest("hex") !== ref.sha256
         )
-          throw new Error("批准计划文件或哈希已改变，未注入模型上下文。");
+          throw new ClientFacingRunError(
+            "已批准的计划文件已改变，请恢复原计划文件。",
+          );
         const current = await realpath(target);
         const currentManaged = await realpath(
           resolveDesktopPaths(root).agentFilesDir,
@@ -175,6 +187,25 @@ export function createCodeApprovedPlanStore(): CodeApprovedPlanStore {
         return bytes.toString("utf8");
       } finally {
         await handle.close();
+      }
+    },
+  };
+  return {
+    save: store.save,
+    async read(...args) {
+      try {
+        return await store.read(...args);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          ["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(String(error.code))
+        )
+          throw new ClientFacingRunError(
+            "无法读取已批准的计划，请恢复原计划文件。",
+            { cause: error },
+          );
+        throw error;
       }
     },
   };

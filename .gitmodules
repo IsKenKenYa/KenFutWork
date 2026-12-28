@@ -64,3 +64,19 @@
 	path = references/cua
 	url = https://github.com/trycua/cua.git
 	shallow = true
+[submodule "references/jaaz"]
+	path = references/jaaz
+	url = https://github.com/11cafe/jaaz.git
+	shallow = true
+[submodule "references/new-api"]
+	path = references/new-api
+	url = https://github.com/QuantumNous/new-api.git
+	shallow = true
+[submodule "references/seedance-2.0-skill"]
+	path = references/seedance-2.0-skill
+	url = https://github.com/Emily2040/seedance-2.0.git
+	shallow = true
+[submodule "references/toonflow-app"]
+	path = references/toonflow-app
+	url = https://github.com/HBAI-Ltd/Toonflow-app.git
+	shallow = true

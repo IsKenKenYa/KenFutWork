@@ -48,3 +48,10 @@ test("标题图标随字号等比缩放，不是死尺寸", () => {
   expect(source).toContain("GREETING_ICON_MAX_PX * greetingFontSizePx");
   expect(source).not.toContain("size-10 shrink-0");
 });
+
+test("空态装饰性半个 K 水印容器标记 data-glass-skip，避免弹层快照反复序列化大图 SVG", () => {
+  const logoIdx = source.indexOf('data-v4-draft-logo="outline"');
+  expect(logoIdx).toBeGreaterThan(0);
+  const watermarkBlock = source.slice(Math.max(0, logoIdx - 700), logoIdx);
+  expect(watermarkBlock).toContain('data-glass-skip=""');
+});

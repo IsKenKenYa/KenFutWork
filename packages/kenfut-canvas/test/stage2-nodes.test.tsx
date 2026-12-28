@@ -819,10 +819,9 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
     expect(tagsInput.value).toBe("a, b");
 
     // 切换模型后旧字段必须清空隔离，仅提交新模型字段。
-    const modelSelect = screen.getByLabelText("模型") as HTMLSelectElement;
-    fireEvent.change(modelSelect, {
-      target: { value: "driver:drv-2:preset-img" },
-    });
+    const modelSelect = screen.getByRole("combobox", { name: "模型" });
+    fireEvent.click(modelSelect);
+    fireEvent.click(screen.getByRole("option", { name: "预设驱动模型" }));
     const presetInput = await screen.findByLabelText(/预设档位/i);
     fireEvent.change(presetInput, { target: { value: "cinema" } });
     fireEvent.click(generateBtn);
@@ -834,9 +833,8 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
     expect(submittedInputs[0]?.maskFormat).toBe("canvas-strokes");
 
     // 切回自定义模型并验证 enqueueOnly 后台唤醒与过期任务防覆盖。
-    fireEvent.change(modelSelect, {
-      target: { value: "driver:drv-1:custom-img" },
-    });
+    fireEvent.click(modelSelect);
+    fireEvent.click(screen.getByRole("option", { name: "自定义驱动模型" }));
     const styleInputReloaded = await screen.findByLabelText(/画面风格/i);
     fireEvent.change(styleInputReloaded, { target: { value: "水墨" } });
 

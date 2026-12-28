@@ -20,6 +20,7 @@ import {
   defaultCopyTemplate,
   type EmbeddedPostgresDeps,
   isClusterInitialised,
+  PG_REQUIRED_SUBDIRS,
   parsePostmasterPid,
   resolvePgBinDir,
   resolvePgTemplateDir,
@@ -431,6 +432,11 @@ describe("内嵌 Postgres：预烘焙模板快速初始化与口令轮换", () =
         expect((await stat(dataDir)).mode & 0o777).toBe(0o700);
         expect((await stat(join(dataDir, "global"))).mode & 0o777).toBe(0o700);
         expect(await readFile(join(dataDir, "PG_VERSION"), "utf8")).toBe("17");
+        // 即使模板因打包工具剥离缺失全部 13 个空目录，复制后也必须全部补齐。
+        for (const rel of PG_REQUIRED_SUBDIRS) {
+          const info = await stat(join(dataDir, rel));
+          expect(info.isDirectory()).toBe(true);
+        }
         await expect(
           stat(join(dataDir, ".template-password")),
         ).rejects.toMatchObject({ code: "ENOENT" });

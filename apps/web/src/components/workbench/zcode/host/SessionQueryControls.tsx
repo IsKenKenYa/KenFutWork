@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
 import {
@@ -25,6 +26,7 @@ export function SessionQueryControls({
   sessionId,
   useWindowsCaptionSpacing = false,
 }: SessionQueryControlsProps) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -61,6 +63,7 @@ export function SessionQueryControls({
 
   return (
     <Popover
+      glassBehavior="morph"
       open={exportOpen}
       onOpenChange={(nextOpen) => {
         setExportOpen(nextOpen);
@@ -86,8 +89,12 @@ export function SessionQueryControls({
       <PopoverContent
         align="end"
         side="bottom"
-        sideOffset={6}
-        className="w-48 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
+        {...(!liquidGlassActive ? { sideOffset: 6 } : {})}
+        className={
+          liquidGlassActive
+            ? "w-52! p-2!"
+            : "w-48 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
+        }
       >
         <div className="px-2 py-1 text-xs font-medium text-foreground-subtle">
           导出当前会话

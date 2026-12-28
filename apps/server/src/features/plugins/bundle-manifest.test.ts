@@ -250,4 +250,53 @@ describe("bundle-manifest：Claude Code 插件", () => {
       }
     },
   );
+
+  it("支持通过 kenfutwork.themes 声明 JSON 文件路径与内联主题包，并拦截覆盖内置风格包 ID", () => {
+    const files = kenfutworkFiles();
+    files["themes/nord-mist.json"] = JSON.stringify({
+      schemaVersion: 1,
+      id: "nord-mist",
+      name: "北境雾蓝",
+      tagline: "插件主题测试",
+      basePack: "frosted-glass",
+      surface: "frosted",
+      swatches: {
+        light: ["#eff3f7", "#e6edf4", "#ffffff", "#0b6bcb"],
+        dark: ["#0e141c", "#141d28", "#1c2838", "#66b2ff"],
+      },
+    });
+    files["package.json"] = JSON.stringify({
+      name: "kenfutwork-theme-pack",
+      version: "1.0.0",
+      kenfutwork: {
+        bundle: { patch: "./cordis.patch.yml" },
+        themes: ["themes/nord-mist.json"],
+      },
+    });
+
+    const { manifest } = buildBundleManifest(files);
+    expect(manifest.themes).toHaveLength(1);
+    expect(manifest.themes[0]?.id).toBe("nord-mist");
+    expect(manifest.themes[0]?.surface).toBe("frosted");
+
+    // 尝试覆盖内置包 ID 必须被拦截
+    files["themes/bad.json"] = JSON.stringify({
+      schemaVersion: 1,
+      id: "liquid-glass",
+      name: "冒充液态玻璃",
+      swatches: {
+        light: ["#ffffff", "#f5f5f5", "#ffffff", "#2563eb"],
+        dark: ["#111111", "#161616", "#222222", "#60a5fa"],
+      },
+    });
+    files["package.json"] = JSON.stringify({
+      name: "kenfutwork-theme-pack",
+      version: "1.0.0",
+      kenfutwork: {
+        bundle: { patch: "./cordis.patch.yml" },
+        themes: ["themes/bad.json"],
+      },
+    });
+    expect(() => buildBundleManifest(files)).toThrow(BundleManifestError);
+  });
 });

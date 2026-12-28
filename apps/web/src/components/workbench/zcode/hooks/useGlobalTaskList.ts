@@ -1,32 +1,49 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   WindowHostControllerTaskListItem,
   ZCodeTaskListKind,
   ZCodeTaskListWorkspaceScope,
 } from "@zcode/services";
-import { logger } from "@zui/logger.js";
 import { useBaseWorkspaceServices } from "@zui/hooks/useWorkspaceServices.js";
+import { logger } from "@zui/logger.js";
 import type { WorkspaceTabState } from "@zui/store/tabStore.js";
-import { selectWorkspaceZCodeState, useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
-import { attachTaskListRowActivity } from "@zui/v4/taskListRowActivity.js";
+import {
+  selectWorkspaceZCodeState,
+  useZCodeSessionStore,
+} from "@zui/store/zcodeSessionStore.js";
 import { stabilizeTaskListItems } from "@zui/v4/taskListItemStabilization.js";
-import { getWindowControllerTaskListRegistry } from "@zui/v4/windowControllerTaskListRegistry.js";
+import { attachTaskListRowActivity } from "@zui/v4/taskListRowActivity.js";
 import type { WindowControllerTaskListVersion } from "@zui/v4/windowControllerTaskListRegistry.js";
+import { getWindowControllerTaskListRegistry } from "@zui/v4/windowControllerTaskListRegistry.js";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 type GlobalTaskListItem = WindowHostControllerTaskListItem;
 
 const subscribeToNothing = () => () => {};
 const zeroRevision = () => 0;
 
-function buildWorkspaceScopes(workspaceTabs: WorkspaceTabState[]): ZCodeTaskListWorkspaceScope[] {
+function buildWorkspaceScopes(
+  workspaceTabs: WorkspaceTabState[],
+): ZCodeTaskListWorkspaceScope[] {
   const scopes = new Map<string, ZCodeTaskListWorkspaceScope>();
   for (const tab of workspaceTabs) {
     const scope = {
       workspacePath: tab.workspacePath,
-      ...(tab.workspaceIdentity ? { workspaceIdentity: tab.workspaceIdentity } : {}),
+      ...(tab.workspaceIdentity
+        ? { workspaceIdentity: tab.workspaceIdentity }
+        : {}),
     };
     scopes.set(
-      JSON.stringify([tab.workspaceIdentity?.trim() || tab.workspacePath, tab.workspacePath]),
+      JSON.stringify([
+        tab.workspaceIdentity?.trim() || tab.workspacePath,
+        tab.workspacePath,
+      ]),
       scope,
     );
   }
@@ -52,32 +69,41 @@ export function useGlobalTaskList(params: {
     controllerRegistry?.getRevision ?? zeroRevision,
     controllerRegistry?.getRevision ?? zeroRevision,
   );
-  const workspaceSignature = JSON.stringify(
-    params.workspaceTabs
-      .map(
-        (tab) => [tab.workspaceIdentity?.trim() || tab.workspacePath, tab.workspacePath] as const,
-      )
-      .sort(
-        ([leftKey, leftPath], [rightKey, rightPath]) =>
-          leftKey.localeCompare(rightKey) || leftPath.localeCompare(rightPath),
-      ),
+  const sortedWorkspaceEntries = useMemo(
+    () =>
+      params.workspaceTabs
+        .map((tab) => ({
+          key: tab.workspaceIdentity?.trim() || tab.workspacePath,
+          workspacePath: tab.workspacePath,
+          workspaceIdentity: tab.workspaceIdentity,
+          remoteSessionId: tab.remoteSessionId?.trim() || null,
+        }))
+        .sort(
+          (left, right) =>
+            left.key.localeCompare(right.key) ||
+            left.workspacePath.localeCompare(right.workspacePath) ||
+            (left.remoteSessionId ?? "").localeCompare(
+              right.remoteSessionId ?? "",
+            ),
+        ),
+    [params.workspaceTabs],
   );
-  const workspaceSourceGenerationSignature = JSON.stringify(
-    params.workspaceTabs
-      .map(
-        (tab) =>
-          [
-            tab.workspaceIdentity?.trim() || tab.workspacePath,
-            tab.workspacePath,
-            tab.remoteSessionId?.trim() || null,
-          ] as const,
-      )
-      .sort(
-        ([leftKey, leftPath, leftSession], [rightKey, rightPath, rightSession]) =>
-          leftKey.localeCompare(rightKey) ||
-          leftPath.localeCompare(rightPath) ||
-          (leftSession ?? "").localeCompare(rightSession ?? ""),
-      ),
+  const workspaceSignature = useMemo(
+    () =>
+      sortedWorkspaceEntries
+        .map((entry) => `${entry.key}\u0000${entry.workspacePath}`)
+        .join("\u0001"),
+    [sortedWorkspaceEntries],
+  );
+  const workspaceSourceGenerationSignature = useMemo(
+    () =>
+      sortedWorkspaceEntries
+        .map(
+          (entry) =>
+            `${entry.key}\u0000${entry.workspacePath}\u0000${entry.remoteSessionId ?? ""}`,
+        )
+        .join("\u0001"),
+    [sortedWorkspaceEntries],
   );
   const workspaceScopes = useMemo(
     () => buildWorkspaceScopes(params.workspaceTabs),
@@ -85,23 +111,21 @@ export function useGlobalTaskList(params: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [workspaceSignature],
   );
-  const taskListVersionSignature = useZCodeSessionStore((state) =>
-    JSON.stringify(
-      params.workspaceTabs
-        .map((tab) => {
-          const workspace = selectWorkspaceZCodeState(
-            state,
-            tab.workspacePath,
-            tab.workspaceIdentity,
-          );
-          return [
-            tab.workspaceIdentity?.trim() || tab.workspacePath,
-            workspace.taskListVersion,
-          ] as const;
-        })
-        .sort(([left], [right]) => left.localeCompare(right)),
-    ),
-  );
+  // Selector 热路径禁止 sort 与 JSON.stringify：直接遍历已排序的固定工作区键列表拼接版本号。
+  const taskListVersionSignature = useZCodeSessionStore((state) => {
+    let signature = "";
+    for (let i = 0; i < sortedWorkspaceEntries.length; i += 1) {
+      const entry = sortedWorkspaceEntries[i]!;
+      const workspace = selectWorkspaceZCodeState(
+        state,
+        entry.workspacePath,
+        entry.workspaceIdentity,
+      );
+      if (i > 0) signature += "\u0001";
+      signature += `${entry.key}\u0000${workspace.taskListVersion}`;
+    }
+    return signature;
+  });
   const [items, setItems] = useState<GlobalTaskListItem[]>([]);
   const itemsRef = useRef<GlobalTaskListItem[]>(items);
   const [total, setTotal] = useState(0);
@@ -142,7 +166,9 @@ export function useGlobalTaskList(params: {
       }
       if (!controllerRegistry) {
         // 原子切换后 base attachment 必须提供 Controller；缺失代表 Host/Renderer 版本不一致。
-        logger.error("[useGlobalTaskList] window Host Controller channel unavailable");
+        logger.error(
+          "[useGlobalTaskList] window Host Controller channel unavailable",
+        );
         setLoading(false);
         return;
       }
@@ -159,7 +185,9 @@ export function useGlobalTaskList(params: {
         const nextItems = stabilizeTaskListItems(
           itemsRef.current,
           result.items.map((item) =>
-            item.activity ? attachTaskListRowActivity(item, item.activity) : item,
+            item.activity
+              ? attachTaskListRowActivity(item, item.activity)
+              : item,
           ),
         );
         itemsRef.current = nextItems;
@@ -169,7 +197,10 @@ export function useGlobalTaskList(params: {
       } catch (error) {
         if (requestSerialRef.current === requestSerial) {
           // Controller 查询失败时保留最后可信列表，避免单 source 异常清空其他 workspace。
-          logger.error(`[useGlobalTaskList] Controller 加载 ${params.kind} 列表失败`, error);
+          logger.error(
+            `[useGlobalTaskList] Controller 加载 ${params.kind} 列表失败`,
+            error,
+          );
         }
       } finally {
         if (requestSerialRef.current === requestSerial) {
@@ -188,7 +219,12 @@ export function useGlobalTaskList(params: {
       workspaceSourceGenerationSignature,
       manualRefreshSerial: manualRefreshSerialRef.current,
     });
-  }, [controllerRevision, load, taskListVersionSignature, workspaceSourceGenerationSignature]);
+  }, [
+    controllerRevision,
+    load,
+    taskListVersionSignature,
+    workspaceSourceGenerationSignature,
+  ]);
 
   useEffect(() => {
     // 远程 workspace 从断开占位恢复为在线 session 时 identity/path 不变，
@@ -199,9 +235,16 @@ export function useGlobalTaskList(params: {
       taskListVersionSignature,
       workspaceSourceGenerationSignature,
     });
-  }, [controllerRevision, load, taskListVersionSignature, workspaceSourceGenerationSignature]);
+  }, [
+    controllerRevision,
+    load,
+    taskListVersionSignature,
+    workspaceSourceGenerationSignature,
+  ]);
 
-  const hasRemoteScope = params.workspaceTabs.some((tab) => Boolean(tab.workspaceIdentity));
+  const hasRemoteScope = params.workspaceTabs.some((tab) =>
+    Boolean(tab.workspaceIdentity),
+  );
   return {
     items,
     total,
