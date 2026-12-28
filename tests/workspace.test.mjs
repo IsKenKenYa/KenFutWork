@@ -69,6 +69,14 @@ test("workspace includes apps and packages globs", async () => {
   assert.match(workspace, /packages\/\*/);
 });
 
+test("Git 能识别所有已登记的子模块，无需下载参考仓库", {
+  skip: !existsSync(path.join(rootDir, ".git")),
+}, async () => {
+  await execFileAsync("git", ["submodule", "status", "--cached"], {
+    cwd: rootDir,
+  });
+});
+
 test("LightCraft 中文包走上游 xtask web-site 构建链", async () => {
   const builder = await readText("scripts/build-work-editor-zh.mjs");
   assert.match(builder, /XTASK_APPS = new Set\(\[[^\]]*"lightcraft"/);
