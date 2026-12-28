@@ -261,7 +261,7 @@ describe("动态能力分层：外部原生工具与宿主领域工具边界", (
               runId: context.runId,
               source: "external-native",
               toolCallId: "ext-call-1",
-              toolName: "Edit",
+              toolName: "Read",
               input: { file: "a.ts" },
               timestamp: ts,
             };
@@ -270,9 +270,9 @@ describe("动态能力分层：外部原生工具与宿主领域工具边界", (
               runId: context.runId,
               source: "external-native",
               toolCallId: "ext-call-1",
-              toolName: "Edit",
+              toolName: "Read",
               status: "success",
-              outputText: "edited",
+              outputText: "file contents",
               timestamp: ts,
             };
             // 通过宿主工具端口调用 L2 数据库工具
@@ -408,7 +408,7 @@ describe("动态能力分层：外部原生工具与宿主领域工具边界", (
       eventsA.some(
         (ev) =>
           ev.type === "tool.completed" &&
-          ev.toolName === "Edit" &&
+          ev.toolName === "Read" &&
           ev.source === "external-native",
       ),
     ).toBe(true);

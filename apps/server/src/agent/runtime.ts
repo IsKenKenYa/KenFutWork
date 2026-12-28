@@ -90,6 +90,7 @@ import type {
   PromptCompositionContext,
   SystemPromptRegistry,
   ToolContributionSnapshot,
+  ToolDefinition,
   ToolExecutionContext,
   ToolRegistry,
 } from "../kernel/types.js";
@@ -2748,13 +2749,21 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             initialPolicy?.planEnabled === true ||
             initialPolicy?.mode === "plan" ||
             run.executionMode === "plan";
+          // 原生工具由外部驱动执行。显式指定或禁用的工具仍由宿主核对。
+          const usesNativeTool = (tool: ToolDefinition) =>
+            externalNativeTools &&
+            tool.layer === "primitive" &&
+            !run.toolAllowlist &&
+            !run.toolDenylist?.includes(tool.name);
           const hostRegisteredToolNames = kernelToolRegistry
-            ? new Set<string>([
-                ...kernelToolRegistry.list().map((tool) => tool.name),
-                ...kernelToolRegistry
-                  .resolveRunTools(toolResolutionContext)
+            ? new Set(
+                [
+                  ...kernelToolRegistry.list(),
+                  ...kernelToolRegistry.resolveRunTools(toolResolutionContext),
+                ]
+                  .filter((tool) => !usesNativeTool(tool))
                   .map((tool) => tool.name),
-              ])
+              )
             : undefined;
           providerContext = {
             systemPrompt,
@@ -2844,19 +2853,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                   kernelToolRegistry,
                   toolResolutionContext,
                   runToolContext,
-                  (name, definition) => {
-                    if (!toolAllowedForRun(run, name)) return false;
-                    // 自带原生工具的外部 CLI 保留自身文件与命令工具，仅通过工具桥暴露宿主领域能力；
-                    // 若调用方通过 toolAllowlist 显式点名则保留。
-                    if (
-                      externalNativeTools &&
-                      definition?.layer === "primitive" &&
-                      !run.toolAllowlist?.includes(name)
-                    ) {
-                      return false;
-                    }
-                    return true;
-                  },
+                  (name, definition) =>
+                    toolAllowedForRun(run, name) &&
+                    !!definition &&
+                    !usesNativeTool(definition),
                   (name, args, toolCallId) => {
                     const verdict = toolGate?.(name, undefined, args);
                     if (verdict && !verdict.allowed) {
