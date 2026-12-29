@@ -14,6 +14,31 @@ import {
 } from "./appearance-contracts.js";
 
 describe("appearance-contracts", () => {
+  it("主题可单独指定选择框的组件包，保留其余风格且拒绝脚本路径", () => {
+    const theme = {
+      id: "select-only",
+      name: "下拉框",
+      basePack: "zcode-classic",
+      swatches: {
+        light: ["#fff", "#eee", "#fff", "#111"],
+        dark: ["#111", "#222", "#333", "#fff"],
+      },
+      components: { Select: "liquid-glass" },
+    };
+    const saved = appearanceSettingsPatchSchema.parse({
+      customThemes: [theme],
+    });
+    expect(saved.customThemes?.[0].components).toEqual(theme.components);
+    for (const components of [
+      { Select: "../local.js" },
+      { Other: "zcode-classic" },
+    ]) {
+      expect(
+        appearanceCustomThemeSchema.safeParse({ ...theme, components }).success,
+      ).toBe(false);
+    }
+  });
+
   it("空对象解析出 KenFut Studio 默认五维外观配置", () => {
     const parsed = appearanceSettingsSchema.parse({});
     expect(parsed).toEqual(DEFAULT_APPEARANCE_SETTINGS);

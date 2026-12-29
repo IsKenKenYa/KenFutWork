@@ -270,6 +270,31 @@ export const appearanceThemeZonesSchema = z.object({
 
 export type AppearanceThemeZones = z.infer<typeof appearanceThemeZonesSchema>;
 
+/** 用户只保存组件包的名称。复合控件的触发器、面板和键盘操作随同一组选用。 */
+export const THEME_COMPONENT_GROUPS = [
+  "Button",
+  "ButtonGroup",
+  "Select",
+  "Input",
+  "Switch",
+  "Checkbox",
+  "Slider",
+  "Tabs",
+  "Menu",
+  "Popover",
+  "Card",
+  "Badge",
+  "Search",
+  "Dialog",
+  "Accordion",
+  "Toast",
+] as const;
+export type ThemeComponentGroup = (typeof THEME_COMPONENT_GROUPS)[number];
+export const appearanceComponentsSchema = z.partialRecord(
+  z.enum(THEME_COMPONENT_GROUPS),
+  appearanceThemeIdSchema,
+);
+
 export const appearanceCustomThemeSchema = z.object({
   schemaVersion: z
     .literal(APPEARANCE_SCHEMA_VERSION)
@@ -282,6 +307,7 @@ export const appearanceCustomThemeSchema = z.object({
   tagline: z.string().trim().max(48).default("自定义主题"),
   basePack: stylePackIdSchema.default(DEFAULT_STYLE_PACK_ID),
   surface: appearanceThemeSurfaceSchema.optional(),
+  components: appearanceComponentsSchema.optional(),
   author: z.string().trim().max(48).optional(),
   version: z.string().trim().max(24).optional(),
   swatches: z.object({
