@@ -276,11 +276,13 @@ test("工作台模式保留文字轨道，拖动透镜切换模式，项目标�
     const modes = page.getByRole("radiogroup", { name: "模式切换" });
     const code = modes.getByRole("radio", { name: "Code" });
     const design = modes.getByRole("radio", { name: "Design" });
+    // 上次打开的项目可能在 Design，拖动前明确选中起点。
+    await code.click();
+    await expect(code).toBeChecked();
     await expect(modes).toHaveAttribute("data-glass-ready", "");
     await expect(modes).toHaveCSS("height", "40px");
     await expect(modes.locator("svg")).toHaveCount(0);
     await expect(modes.locator(":scope > canvas")).toHaveCount(2);
-    await expect(code).toBeChecked();
     await expect(code).toHaveCSS("font-size", "13px");
     const start = await code.boundingBox();
     const end = await design.boundingBox();
@@ -947,6 +949,132 @@ test("命令中心的玻璃搜索可查操作、会话正文和项目文件，�
     await search();
     await field.press("Escape");
     await expect(dialog).toBeHidden();
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+async function openGlassCanvas(page: Page) {
+  await openWorkbench(page, "/workbench?mode=code");
+  await enableGlass(page);
+  await page.getByRole("radio", { name: "Design", exact: true }).click();
+  await expect(page.getByRole("region", { name: "画布工作区" })).toBeVisible();
+  await createProject(page, `创作-${randomUUID().slice(0, 8)}`);
+  const doc = page.locator(
+    '[data-testid="inline-canvas-document"]:not([inert])',
+  );
+  await expect(doc.getByTestId("kenfut-canvas-host")).toBeVisible();
+  return doc;
+}
+
+test("画布顶栏按原尺寸分组，窄屏换行后工具和列表仍可操作", async ({ page }) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.setViewportSize({ width: 1960, height: 1000 });
+    const doc = await openGlassCanvas(page);
+    const header = doc.getByTestId("canvas-top-bar");
+    const center = header.getByTestId("canvas-top-bar-center");
+    const views = center.getByRole("radiogroup", { name: "工作区视图切换" });
+    const tools = center.getByRole("toolbar", { name: "画布工具面板" });
+    const inspector = header
+      .getByTestId("canvas-top-bar-trailing")
+      .getByRole("toolbar");
+    for (const group of [views, tools, inspector]) {
+      await expect(group).toHaveCSS("height", "36px");
+      await expect(group).toHaveAttribute("data-glass-ready", "");
+    }
+    await expect(views.locator("canvas")).toHaveCount(2);
+    await expect(tools.locator("canvas")).toHaveCount(1);
+    await expect(center).toHaveCSS("column-gap", "8px");
+    const brand = header.getByRole("button", { name: /品牌套件/ });
+    await expect(brand).toHaveCSS("height", "36px");
+    await brand.click();
+    const menu = page.getByRole("menu").filter({ hasText: "管理品牌套件" });
+    await expect(menu).toHaveAttribute("data-glass-popup", "");
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    const layers = inspector.getByRole("button", { name: "图层" });
+    const width = await layers.evaluate(
+      (el) => el.getBoundingClientRect().width,
+    );
+    await layers.hover();
+    await expect
+      .poll(() => layers.evaluate((el) => el.getBoundingClientRect().width))
+      .toBeGreaterThan(width + 6);
+    await layers.click();
+    await expect(layers).toHaveAttribute("aria-pressed", "true");
+    await inspector.getByRole("button", { name: "收起" }).click();
+    await page.setViewportSize({ width: 1210, height: 820 });
+    await expect
+      .poll(() => header.evaluate((el) => el.clientHeight))
+      .toBeGreaterThan(36);
+    const noOverlap = () =>
+      header.evaluate((node) => {
+        const boxes = Array.from(
+          node.querySelectorAll<HTMLElement>("[data-glass-host]"),
+        )
+          .filter(
+            (n) =>
+              n.offsetWidth && !n.parentElement?.closest("[data-glass-host]"),
+          )
+          .map((n) => n.getBoundingClientRect());
+        const bounds = node.parentElement?.getBoundingClientRect();
+        if (!bounds) return false;
+        return (
+          boxes.length >= 6 &&
+          boxes.every(
+            (a, i) =>
+              a.left >= bounds.left - 1 &&
+              a.right <= bounds.right + 1 &&
+              boxes
+                .slice(i + 1)
+                .every(
+                  (b) =>
+                    Math.min(a.right, b.right) - Math.max(a.left, b.left) < 1 ||
+                    Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 1,
+                ),
+          )
+        );
+      });
+    await page.mouse.move(5, 5);
+    await expect.poll(noOverlap).toBe(true);
+    for (const [button, panel] of [
+      ["toggle-asset-library", "canvas-asset-library"],
+      ["toggle-storyboard-studio", "canvas-storyboard-studio"],
+      ["toggle-style-lock", "canvas-style-lock-panel"],
+    ] as const) {
+      const action = tools.getByTestId(button);
+      await action.click();
+      const content = doc.getByTestId(panel);
+      await expect(content).toBeVisible();
+      const bottom = await header.evaluate(
+        (el) => el.getBoundingClientRect().bottom,
+      );
+      await expect
+        .poll(() => content.evaluate((el) => el.getBoundingClientRect().top))
+        .toBeGreaterThanOrEqual(bottom);
+      await action.click();
+      await expect(content).toBeHidden();
+    }
+    for (const [mode, panel] of [
+      ["列表", "canvas-list-view"],
+      ["剪辑", "canvas-timeline-editor"],
+    ] as const) {
+      await views.getByRole("radio", { name: mode }).click();
+      const content = doc.getByTestId(panel);
+      await expect(content).toBeVisible();
+      const height = await header.evaluate((el) => el.clientHeight);
+      expect(
+        await content.evaluate((el) =>
+          Number.parseFloat(getComputedStyle(el).paddingTop),
+        ),
+      ).toBeGreaterThan(height);
+    }
+    await views.getByRole("radio", { name: "画布", exact: true }).click();
+    await expect(doc.getByTestId("canvas-timeline-editor")).toBeHidden();
     expect(errors).toEqual([]);
   } finally {
     await restore(page, saved);

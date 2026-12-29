@@ -12,6 +12,7 @@ import {
   registerBuiltinNodes,
 } from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
+import { useGlass } from "@kenfutwork/ui";
 import {
   Clapperboard,
   Film,
@@ -29,6 +30,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import {
   Badge,
@@ -127,6 +129,7 @@ export interface KenFutCanvasHostProps {
   onSelectionChange?: ((elements: CanvasSelectedElement[]) => void) | undefined;
   sessionId?: string | undefined;
   brandKitId?: string | null | undefined;
+  toolbarContainer?: HTMLElement | null | undefined;
 }
 
 /**
@@ -152,16 +155,21 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     onSelectionChange,
     sessionId,
     brandKitId,
+    toolbarContainer,
   } = props;
+  const glass = useGlass();
 
   const containerRef = useRef<HTMLElement>(null);
   const [canvasTheme, setCanvasTheme, followWorkbench] = useKenFutCanvasTheme();
   const [viewMode, setViewMode] = useState<CanvasViewMode>("canvas");
   const [timelineVisited, setTimelineVisited] = useState(false);
-  const [assetLibraryOpen, setAssetLibraryOpen] = useState(false);
-  const [storyboardOpen, setStoryboardOpen] = useState(false);
+  const [panel, setPanel] = useState<"assets" | "storyboard" | "style" | null>(
+    null,
+  );
+  const assetLibraryOpen = panel === "assets";
+  const storyboardOpen = panel === "storyboard";
+  const styleLockOpen = panel === "style";
   const [storyboardVisited, setStoryboardVisited] = useState(false);
-  const [styleLockOpen, setStyleLockOpen] = useState(false);
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const onRevisionChangedRef = useRef(onRevisionChanged);
@@ -564,11 +572,114 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   const hostCanvasLayoutStyle = useMemo(
     () =>
       ({
-        "--kfc-floating-bar-top": "56px",
-        "--kfc-notice-top": "104px",
+        "--kfc-floating-bar-top": "var(--kfc-host-floating-bar-top,56px)",
+        "--kfc-notice-top": "calc(var(--kfc-floating-bar-top) + 48px)",
         "--kfc-inspector-dock-bottom": "64px",
       }) as CSSProperties,
     [],
+  );
+
+  const views = (
+    <SegmentedControl<CanvasViewMode>
+      ariaLabel="工作区视图切换"
+      value={viewMode}
+      onValueChange={setViewMode}
+      options={VIEW_MODE_OPTIONS}
+      {...(glass
+        ? { size: "sm" as const, className: "shrink-0" }
+        : {
+            className:
+              "border-0 bg-transparent p-0 shadow-none backdrop-blur-none [&_[data-slot=segmented-control-item]]:rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]",
+          })}
+    />
+  );
+  const toolClass = glass
+    ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--kf-primary)] aria-pressed:text-[var(--kf-primary-fg)]"
+    : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium aria-[pressed=false]:text-muted-foreground aria-[pressed=false]:hover:bg-accent aria-[pressed=false]:hover:text-foreground";
+  const tools = (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant={assetLibraryOpen ? "default" : "ghost"}
+        aria-pressed={assetLibraryOpen}
+        data-testid="toggle-asset-library"
+        onClick={() => setPanel(assetLibraryOpen ? null : "assets")}
+        className={toolClass}
+      >
+        <Library className="h-3.5 w-3.5" />
+        <span>资产库</span>
+        <Badge
+          variant={assetLibraryOpen ? "outline" : "secondary"}
+          size="sm"
+          className={
+            glass
+              ? "rounded-full"
+              : "rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
+          }
+        >
+          {mediaAssetCount}
+        </Badge>
+      </Button>
+      {glass && <glass.GlassButtonGroupSeparator />}
+      <Button
+        type="button"
+        size="sm"
+        variant={storyboardOpen ? "default" : "ghost"}
+        aria-pressed={storyboardOpen}
+        data-testid="toggle-storyboard-studio"
+        onClick={() => setPanel(storyboardOpen ? null : "storyboard")}
+        className={toolClass}
+      >
+        <Clapperboard className="h-3.5 w-3.5" />
+        <span>分镜工坊</span>
+      </Button>
+      {glass && <glass.GlassButtonGroupSeparator />}
+      <Button
+        type="button"
+        size="sm"
+        variant={styleLockOpen ? "default" : "ghost"}
+        aria-pressed={styleLockOpen}
+        data-testid="toggle-style-lock"
+        onClick={() => setPanel(styleLockOpen ? null : "style")}
+        className={toolClass}
+      >
+        <Palette className="h-3.5 w-3.5" />
+        <span>画风</span>
+        {styleLock && (
+          <>
+            <span
+              aria-hidden="true"
+              data-testid="style-lock-active-indicator"
+              className="inline-flex h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+            />
+            <span className="sr-only">已锁定</span>
+          </>
+        )}
+      </Button>
+    </>
+  );
+  const toolbar = glass ? (
+    <>
+      {views}
+      <glass.GlassButtonGroup
+        size="sm"
+        aria-label="画布工具面板"
+        className="h-9 shrink-0"
+      >
+        {tools}
+      </glass.GlassButtonGroup>
+    </>
+  ) : (
+    <Surface
+      variant="glass"
+      padding="none"
+      className="absolute top-2.5 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
+    >
+      {views}
+      <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border/70" />
+      {tools}
+    </Surface>
   );
 
   return (
@@ -587,118 +698,21 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         void handleDrop(event);
       }}
     >
-      <Surface
-        variant="glass"
-        padding="none"
-        className="absolute top-2.5 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
-      >
-        <SegmentedControl<CanvasViewMode>
-          ariaLabel="工作区视图切换"
-          value={viewMode}
-          onValueChange={setViewMode}
-          options={VIEW_MODE_OPTIONS}
-          className="border-0 bg-transparent p-0 shadow-none backdrop-blur-none [&_[data-slot=segmented-control-item]]:rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
-        />
-        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border/70" />
-        <Button
-          type="button"
-          size="sm"
-          variant={assetLibraryOpen ? "default" : "ghost"}
-          aria-pressed={assetLibraryOpen}
-          data-testid="toggle-asset-library"
-          onClick={() =>
-            setAssetLibraryOpen((prev) => {
-              const next = !prev;
-              if (next) {
-                setStoryboardOpen(false);
-                setStyleLockOpen(false);
-              }
-              return next;
-            })
-          }
-          className={
-            assetLibraryOpen
-              ? "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
-              : "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-          }
-        >
-          <Library className="h-3.5 w-3.5" />
-          <span>资产库</span>
-          <Badge
-            variant={assetLibraryOpen ? "outline" : "secondary"}
-            size="sm"
-            className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
-          >
-            {mediaAssetCount}
-          </Badge>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={storyboardOpen ? "default" : "ghost"}
-          aria-pressed={storyboardOpen}
-          data-testid="toggle-storyboard-studio"
-          onClick={() =>
-            setStoryboardOpen((prev) => {
-              const next = !prev;
-              if (next) {
-                setAssetLibraryOpen(false);
-                setStyleLockOpen(false);
-              }
-              return next;
-            })
-          }
-          className={
-            storyboardOpen
-              ? "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
-              : "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-          }
-        >
-          <Clapperboard className="h-3.5 w-3.5" />
-          <span>分镜工坊</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={styleLockOpen ? "default" : "ghost"}
-          aria-pressed={styleLockOpen}
-          data-testid="toggle-style-lock"
-          onClick={() =>
-            setStyleLockOpen((prev) => {
-              const next = !prev;
-              if (next) {
-                setAssetLibraryOpen(false);
-                setStoryboardOpen(false);
-              }
-              return next;
-            })
-          }
-          className={
-            styleLockOpen
-              ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
-              : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-          }
-        >
-          <Palette className="h-3.5 w-3.5" />
-          <span>画风</span>
-          {styleLock && (
-            <>
-              <span
-                aria-hidden="true"
-                data-testid="style-lock-active-indicator"
-                className="inline-flex h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
-              />
-              <span className="sr-only">已锁定</span>
-            </>
-          )}
-        </Button>
-      </Surface>
+      {toolbarContainer ? (
+        createPortal(toolbar, toolbarContainer)
+      ) : toolbarContainer === null ? null : glass ? (
+        <div className="absolute top-2.5 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2">
+          {toolbar}
+        </div>
+      ) : (
+        toolbar
+      )}
 
       <CanvasAssetLibrary
         store={store}
         adapter={adapter}
         open={assetLibraryOpen}
-        onClose={() => setAssetLibraryOpen(false)}
+        onClose={() => setPanel(null)}
         onLocateNode={handleLocateNode}
         onSendToChat={onSendToChat}
       />
@@ -706,7 +720,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       <CanvasStyleLockPanel
         store={store}
         open={styleLockOpen}
-        onClose={() => setStyleLockOpen(false)}
+        onClose={() => setPanel(null)}
       />
 
       {(storyboardVisited || storyboardOpen) && (
@@ -714,9 +728,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           store={store}
           adapter={adapter}
           open={storyboardOpen}
-          onClose={() => setStoryboardOpen(false)}
+          onClose={() => setPanel(null)}
           onApplied={(groupId) => {
-            setStoryboardOpen(false);
+            setPanel(null);
             handleLocateNode(groupId);
           }}
         />

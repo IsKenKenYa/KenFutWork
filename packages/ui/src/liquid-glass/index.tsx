@@ -127,6 +127,7 @@ function WorkbenchCard(props: ComponentProps<"div">) {
 
 // 数字、图标和状态保留原字形，只有短提示使用 GlassBadge 的滚动文字。
 function StatusBadge({ children, ...props }: ComponentProps<"span">) {
+  if (useContext(Bar)) return <span {...props}>{children}</span>;
   return (
     <span data-glass-host="" {...props}>
       <GlassLayer material="tinted" swell={false} />
