@@ -1,5 +1,4 @@
 import type { CodeUiToolOutputResponse } from "@kenfutwork/shared";
-import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { Loader2Icon } from "lucide-react";
@@ -109,75 +108,76 @@ export function ToolOutputFullTextLink({
           {intl.formatMessage({ id: "chat.toolCall.output.viewFull" })}
         </Button>
       </div>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          size="lg"
-          showCloseButton={false}
+      {open ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
           aria-label={intl.formatMessage({ id: "chat.toolCall.output.title" })}
-          aria-describedby={undefined}
           data-testid="tool-output-fulltext-dialog"
-          className="flex max-h-[80vh] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
         >
-          <div className="flex items-center justify-between border-border border-b px-4 py-2">
-            <DialogTitle className="text-ui-base font-medium">
-              {intl.formatMessage({ id: "chat.toolCall.output.title" })}
-            </DialogTitle>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-ui-base"
-              onClick={() => setOpen(false)}
-            >
-              {intl.formatMessage({ id: "chat.toolCall.output.close" })}
-            </Button>
-          </div>
-          <div className="min-h-24 flex-1 overflow-auto px-4 py-3">
-            {text ? (
-              <pre className="whitespace-pre-wrap break-words text-ui-base">
-                {text}
-              </pre>
-            ) : null}
-            {failure ? (
-              <p className="text-ui-base text-destructive">{failure}</p>
-            ) : null}
-            {!text && !failure ? (
-              <p className="text-ui-base text-foreground-subtle">…</p>
-            ) : null}
-          </div>
-          <div className="flex items-center justify-between gap-2 border-border border-t px-4 py-2 text-ui-base text-foreground-subtle">
-            <span>
-              {intl.formatMessage(
-                { id: "chat.toolCall.output.progress" },
-                {
-                  loaded: formatBytes(utf8Bytes(text)),
-                  total: formatBytes(truncated.totalBytes),
-                },
-              )}
-            </span>
-            {nextOffset !== null && !failure ? (
+          <div className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-xl border border-border bg-surface shadow-lg">
+            <div className="flex items-center justify-between border-border border-b px-4 py-2">
+              <span className="text-ui-base font-medium">
+                {intl.formatMessage({ id: "chat.toolCall.output.title" })}
+              </span>
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 className="h-7 px-2 text-ui-base"
-                disabled={loading}
-                onClick={() => {
-                  void load(nextOffset);
-                }}
+                onClick={() => setOpen(false)}
               >
-                {loading ? (
-                  <Loader2Icon className="mr-1 size-3 animate-spin" />
-                ) : null}
-                {intl.formatMessage({ id: "chat.toolCall.output.next" })}
+                {intl.formatMessage({ id: "chat.toolCall.output.close" })}
               </Button>
-            ) : null}
-            {loading && nextOffset === null ? (
-              <Loader2Icon className="size-3 animate-spin" />
-            ) : null}
+            </div>
+            <div className="min-h-24 flex-1 overflow-auto px-4 py-3">
+              {text ? (
+                <pre className="whitespace-pre-wrap break-words text-ui-base">
+                  {text}
+                </pre>
+              ) : null}
+              {failure ? (
+                <p className="text-ui-base text-destructive">{failure}</p>
+              ) : null}
+              {!text && !failure ? (
+                <p className="text-ui-base text-foreground-subtle">…</p>
+              ) : null}
+            </div>
+            <div className="flex items-center justify-between gap-2 border-border border-t px-4 py-2 text-ui-base text-foreground-subtle">
+              <span>
+                {intl.formatMessage(
+                  { id: "chat.toolCall.output.progress" },
+                  {
+                    loaded: formatBytes(utf8Bytes(text)),
+                    total: formatBytes(truncated.totalBytes),
+                  },
+                )}
+              </span>
+              {nextOffset !== null && !failure ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 px-2 text-ui-base"
+                  disabled={loading}
+                  onClick={() => {
+                    void load(nextOffset);
+                  }}
+                >
+                  {loading ? (
+                    <Loader2Icon className="mr-1 size-3 animate-spin" />
+                  ) : null}
+                  {intl.formatMessage({ id: "chat.toolCall.output.next" })}
+                </Button>
+              ) : null}
+              {loading && nextOffset === null ? (
+                <Loader2Icon className="size-3 animate-spin" />
+              ) : null}
+            </div>
           </div>
-        </DialogContent>
-      </Dialog>
+        </div>
+      ) : null}
     </>
   );
 }

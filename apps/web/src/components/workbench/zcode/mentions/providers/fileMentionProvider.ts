@@ -26,6 +26,10 @@ function mapWorkspaceFileToMentionItem(entry: WorkspaceFileEntry): MentionItem {
   };
 }
 
+function normalizeRefreshQuery(query: string): string {
+  return query.trim().toLowerCase();
+}
+
 export function useFileMentionProvider(
   workspacePath: string,
   workspaceIdentity: string | undefined,
@@ -39,33 +43,44 @@ export function useFileMentionProvider(
   const limit =
     getMentionGroupLimitForQuery(query, defaultPreviewLimit) ?? WORKSPACE_FILE_SEARCH_DISPLAY_CAP;
   // 连接实例也属于作用域：相同路径的远程重连不能接纳旧 Host 的查询结果。
-  const request = useMemo(() => {
-    if (!enabled) return null;
-    const params = { rootPath: workspacePath, workspaceIdentity, query, limit };
-    return { fileService, params };
-  }, [enabled, fileService, workspacePath, workspaceIdentity, query, limit]);
+  const scope = useMemo(
+    () => ({
+      error: null as Error | null,
+      lastMissQuery: null as string | null,
+    }),
+    [fileService, workspacePath, workspaceIdentity, enabled],
+  );
   const [result, setResult] = useState<{
-    request: NonNullable<typeof request>;
+    scope: typeof scope;
+    query: string;
+    limit: number;
     entries: WorkspaceFileEntry[];
+    loading: boolean;
     error: Error | null;
   } | null>(null);
 
   useEffect(() => {
-    if (!request) return;
+    // 错误态等待面板/工作区/连接生命周期重置，避免 query 变化触发失败重试循环。
+    if (!enabled || scope.error) return;
     let active = true;
+    setResult({ scope, query, limit, entries: [], loading: true, error: null });
+    const params = { rootPath: workspacePath, workspaceIdentity, query, limit };
     const search = async () => {
       try {
-        const entries = await request.fileService.searchWorkspaceFiles(
-          request.params,
-        );
-        if (active) setResult({ request, entries, error: null });
+        let entries = await fileService.searchWorkspaceFiles(params);
+        if (!active) return;
+        const normalizedQuery = normalizeRefreshQuery(query);
+        if (entries.length === 0 && normalizedQuery && scope.lastMissQuery !== normalizedQuery) {
+          scope.lastMissQuery = normalizedQuery;
+          // 无命中补扫必须绕过 Host TTL，否则外部新文件在缓存有效期内永远不可见。
+          entries = await fileService.searchWorkspaceFiles({ ...params, refresh: true });
+          if (!active) return;
+        }
+        setResult({ scope, query, limit, entries, loading: false, error: null });
       } catch (error) {
         if (!active) return;
-        setResult({
-          request,
-          entries: [],
-          error: error instanceof Error ? error : new Error(String(error)),
-        });
+        scope.error = error instanceof Error ? error : new Error(String(error));
+        setResult({ scope, query, limit, entries: [], loading: false, error: scope.error });
       }
     };
     void search();
@@ -73,17 +88,18 @@ export function useFileMentionProvider(
     return () => {
       active = false;
     };
-  }, [request]);
+  }, [enabled, fileService, workspacePath, workspaceIdentity, query, limit, scope]);
 
-  const current = result?.request === request ? result : null;
+  const current =
+    enabled && result?.scope === scope && result.query === query && result.limit === limit;
   const items = useMemo(
-    () => (current ? current.entries.map(mapWorkspaceFileToMentionItem) : []),
-    [current],
+    () => (current ? result.entries.map(mapWorkspaceFileToMentionItem) : []),
+    [current, result],
   );
   return {
     items,
-    loading: enabled && !current,
-    error: current?.error ?? null,
+    loading: enabled && !scope.error && (!current || result.loading),
+    error: enabled ? scope.error : null,
     emptyText,
     title,
   };

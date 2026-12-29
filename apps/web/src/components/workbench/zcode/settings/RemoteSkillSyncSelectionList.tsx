@@ -1,6 +1,5 @@
 import { useState, type MouseEvent } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Checkbox } from "@kenfutwork/ui";
 import type { SkillSyncCandidate } from "@zcode/shared";
 import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
@@ -92,13 +91,14 @@ export function RemoteSkillSyncSelectionList({
             }`}
             onClick={handleCardClick}
           >
-            <Checkbox
+            <input
               id={checkboxId}
+              type="checkbox"
               aria-labelledby={labelId}
-              className="mt-1"
+              className="mt-1 size-4"
               disabled={row.exists}
               checked={selected}
-              onCheckedChange={(v) => onToggle(row.candidate.id, v === true)}
+              onChange={(event) => onToggle(row.candidate.id, event.currentTarget.checked)}
             />
             <span className="min-w-0">
               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">

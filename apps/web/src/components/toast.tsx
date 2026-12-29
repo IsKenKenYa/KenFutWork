@@ -1,6 +1,5 @@
 "use client";
 
-import { dispatchGlassToast, GlassToasterHost } from "@kenfutwork/ui";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import {
@@ -50,16 +49,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const add = useCallback(
     (message: string, variant: ToastVariant = "info") => {
-      // 液态玻璃主题下交由上游原版 GlassToaster（v4.0.1 光学卡片框）承接，避免双栈叠加。
-      if (
-        dispatchGlassToast({
-          title: message,
-          variant,
-          duration: TOAST_DURATION,
-        }) !== null
-      ) {
-        return;
-      }
       // Use crypto.randomUUID() for collision-safe IDs across concurrent renders
       const id = crypto.randomUUID();
       setToasts((prev) => [...prev, { id, message, variant }]);
@@ -80,9 +69,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={ctx}>
       {children}
-
-      {/* 液态玻璃主题原生浮层通知宿主（非玻璃主题零渲染开销） */}
-      <GlassToasterHost side="bottom" align="center" />
 
       {/* Toast container — fixed bottom-center */}
       <div className="fixed bottom-6 left-1/2 z-[9999] flex -translate-x-1/2 flex-col items-center gap-2">
@@ -114,7 +100,7 @@ export function useToast(): ToastContextValue {
 
 const variantStyles: Record<ToastVariant, { bg: string; icon: ReactNode }> = {
   success: {
-    bg: "border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)]",
+    bg: "bg-foreground text-background",
     icon: (
       <svg
         aria-hidden="true"
@@ -127,7 +113,7 @@ const variantStyles: Record<ToastVariant, { bg: string; icon: ReactNode }> = {
     ),
   },
   error: {
-    bg: "border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)]",
+    bg: "bg-foreground text-background",
     icon: (
       <svg
         aria-hidden="true"
@@ -140,7 +126,7 @@ const variantStyles: Record<ToastVariant, { bg: string; icon: ReactNode }> = {
     ),
   },
   info: {
-    bg: "border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)]",
+    bg: "bg-foreground text-background",
     icon: (
       <svg
         aria-hidden="true"
@@ -171,7 +157,7 @@ function ToastItem({
       exit={{ opacity: 0, y: -8, scale: 0.95 }}
       transition={{ duration: 0.25, ease: [0.25, 0.46, 0.45, 0.94] }}
       onClick={onDismiss}
-      className={`flex cursor-pointer items-center gap-2.5 rounded-[var(--kf-radius-lg)] px-4 py-2.5 text-sm font-medium ${bg}`}
+      className={`flex cursor-pointer items-center gap-2.5 rounded-xl px-4 py-3 text-sm font-medium shadow-lg ${bg}`}
     >
       {icon}
       {toast.message}

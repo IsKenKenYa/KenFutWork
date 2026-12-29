@@ -30,20 +30,13 @@ import {
   Input,
   SegmentedControl,
   type SegmentedControlOption,
-  Slider,
   Surface,
 } from "@/components/ui";
-
-export type MediaProcessStatus =
-  | "checking"
-  | "available"
-  | "missing"
-  | "failed";
 
 export interface CanvasTimelineEditorProps {
   store: CanvasStoreApi;
   adapter: KenFutCanvasHostAdapter;
-  mediaProcessStatus: MediaProcessStatus;
+  mediaProcessAvailable: boolean;
   onLocateNode: (nodeId: string) => void;
   /** 隐藏态跳过节点订阅与媒体列表遍历，避免拖慢画布主视图编辑。 */
   isActive?: boolean;
@@ -255,7 +248,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
   const {
     store,
     adapter,
-    mediaProcessStatus,
+    mediaProcessAvailable,
     onLocateNode,
     isActive = true,
   } = props;
@@ -348,7 +341,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     [libraryAssets],
   );
   const canTrimAndConcat =
-    mediaProcessStatus === "available" &&
+    mediaProcessAvailable &&
     typeof adapter.mediaProcess?.trimAndConcat === "function";
   const canExport = canTrimAndConcat && videoClips.length > 0 && !exporting;
   const canExportSrt = subtitles.some((item) => item.text.trim().length > 0);
@@ -786,13 +779,12 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
   return (
     <div
       data-testid="canvas-timeline-editor"
-      data-workspace-canvas-surface="true"
-      className="flex h-full w-full flex-col overflow-hidden bg-background pt-[var(--kfc-floating-bar-top,56px)] text-foreground"
+      className="flex h-full w-full flex-col overflow-hidden bg-background pt-14 text-foreground"
     >
       <Surface
         variant="default"
         padding="none"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-none border-x-0 border-t-0 border-b border-border/60 bg-background/55 px-4 py-2.5 backdrop-blur-sm"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-none border-x-0 border-t-0 border-b border-border/60 bg-background/80 px-4 py-2.5 backdrop-blur-sm"
       >
         <div className="flex items-center gap-2">
           <Film className="h-4 w-4 text-primary" />
@@ -841,11 +833,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
           role="note"
           className="border-b border-border bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground"
         >
-          {mediaProcessStatus === "failed"
-            ? "导出工具检测失败 · 重新打开剪辑再试"
-            : mediaProcessStatus === "checking"
-              ? "正在检测导出工具"
-              : "请检查 FFmpeg 和 FFprobe"}
+          未启用 FFmpeg · 导出已禁用
         </p>
       )}
 
@@ -968,15 +956,15 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
               {formatSeconds(playheadSec)} / {formatSeconds(previewDuration)}
             </span>
-            <Slider
+            <input
+              type="range"
               aria-label="播放进度"
-              size="sm"
               min={0}
               max={previewDuration > 0 ? previewDuration : 1}
               step={0.1}
               value={Math.min(Math.max(0, playheadSec), previewDuration || 1)}
               disabled={previewDuration <= 0}
-              onValueChange={handleSeek}
+              onChange={(event) => handleSeek(Number(event.target.value))}
               className="min-w-0 flex-1"
             />
           </div>
@@ -1089,7 +1077,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center gap-1.5">
+              <label className="inline-flex items-center gap-1.5">
                 <span className="text-muted-foreground">入点（秒）</span>
                 <Input
                   type="number"
@@ -1105,23 +1093,23 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   }
                   className="w-16 px-1.5 tabular-nums"
                 />
-                <Slider
+                <input
+                  type="range"
                   aria-label="片段入点"
-                  size="sm"
                   min={0}
                   max={Math.max(0, selectedClip.endSec - MIN_CLIP_DURATION)}
                   step={0.5}
                   value={selectedClip.startSec}
-                  onValueChange={(next) =>
+                  onChange={(event) =>
                     updateClipRange(selectedClip.id, {
-                      startSec: next,
+                      startSec: Number(event.target.value),
                     })
                   }
                   className="w-20"
                 />
-              </div>
+              </label>
 
-              <div className="inline-flex items-center gap-1.5">
+              <label className="inline-flex items-center gap-1.5">
                 <span className="text-muted-foreground">出点（秒）</span>
                 <Input
                   type="number"
@@ -1142,21 +1130,21 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   }
                   className="w-16 px-1.5 tabular-nums"
                 />
-                <Slider
+                <input
+                  type="range"
                   aria-label="片段出点"
-                  size="sm"
                   min={selectedClip.startSec + MIN_CLIP_DURATION}
                   max={sliderMaxEnd}
                   step={0.5}
                   value={selectedClip.endSec}
-                  onValueChange={(next) =>
+                  onChange={(event) =>
                     updateClipRange(selectedClip.id, {
-                      endSec: next,
+                      endSec: Number(event.target.value),
                     })
                   }
                   className="w-20"
                 />
-              </div>
+              </label>
             </div>
 
             <div className="flex items-center gap-1">

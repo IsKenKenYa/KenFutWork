@@ -8,39 +8,15 @@ import {
 import {
   AppearanceProvider,
   applyAppearanceToDocument,
-  observeDocumentMaterial,
   readCachedAppearance,
-  registerLiquidGlassExtendedLoader,
-  registerLiquidGlassLoader,
-  registerPluginTheme,
-  registerWallpaperRemoteSync,
   resolveColorScheme,
   useOptionalAppearance,
-  WallpaperBackdrop,
   writeCachedAppearance,
 } from "@kenfutwork/ui";
 import { useTheme } from "next-themes";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { UI_THEME_CHANGE_EVENT } from "../components/workbench/zcode/lib/uiThemes";
 import { useLocalInstance } from "./local-instance-context";
-import {
-  deleteInstanceWallpaper,
-  fetchInstanceSettings,
-  fetchPluginThemes,
-  updateInstanceSettings,
-  uploadInstanceWallpaper,
-} from "./server-api";
-
-// 全站按需注册液态玻璃 WebGL2 光学运行时：仅在激活液态玻璃主题时懒加载，其余主题零首屏开销。
-registerLiquidGlassLoader(() => import("@kenfutwork/ui/liquid-glass"));
-registerLiquidGlassExtendedLoader(
-  () => import("@kenfutwork/ui/liquid-glass-lab"),
-);
-// 将自定义壁纸上传与删除同步至本机实例服务端，跨浏览器与重启保持一致。
-registerWallpaperRemoteSync({
-  upload: (dataUrl) => uploadInstanceWallpaper(null, dataUrl),
-  remove: () => deleteInstanceWallpaper(null),
-});
+import { fetchInstanceSettings, updateInstanceSettings } from "./server-api";
 
 export function toThemePreference(theme: string | undefined): ThemePreference {
   if (theme === "dark") return "zai-dark";
@@ -56,60 +32,8 @@ export function toNextTheme(
   return "system";
 }
 
-function invokeTauriWindowMaterial(
-  material: "liquid" | "frosted" | "solid",
-): Promise<string | null> {
-  if (typeof window === "undefined") return Promise.resolve(null);
-  const internals = (
-    window as unknown as {
-      __TAURI_INTERNALS__?: {
-        invoke?: (
-          cmd: string,
-          args?: Record<string, unknown>,
-        ) => Promise<unknown>;
-      };
-    }
-  ).__TAURI_INTERNALS__;
-  if (typeof internals?.invoke !== "function") return Promise.resolve(null);
-  return internals
-    .invoke("set_window_material", { material })
-    .then((result) => (typeof result === "string" ? result : null))
-    .catch(() => null);
-}
-
-/** 桌面端原生窗口材质同步器：随全局外观材质切换 macOS NSGlassEffectView。 */
-function DesktopNativeVibrancySync() {
-  useEffect(() => {
-    if (!("__TAURI_INTERNALS__" in window)) return;
-    let revision = 0;
-    const stop = observeDocumentMaterial((target) => {
-      const request = ++revision;
-      void invokeTauriWindowMaterial(target).then((applied) => {
-        if (request !== revision) return;
-        if (applied === "liquid" || applied === "frosted") {
-          document.documentElement.dataset.kfNativeVibrancy = applied;
-        } else {
-          delete document.documentElement.dataset.kfNativeVibrancy;
-        }
-      });
-    });
-    return () => {
-      revision++;
-      stop();
-    };
-  }, []);
-
-  return null;
-}
-
 /** 将 next-themes 的解析明暗桥接到全局 AppearanceProvider，作为全站唯一外观真相源。 */
-export function AppearanceBridge({
-  children,
-  applyToDocument = true,
-}: {
-  children: ReactNode;
-  applyToDocument?: boolean;
-}) {
+export function AppearanceBridge({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
   const overrideScheme =
     resolvedTheme === "dark"
@@ -118,12 +42,7 @@ export function AppearanceBridge({
         ? "light"
         : undefined;
   return (
-    <AppearanceProvider
-      overrideScheme={overrideScheme}
-      applyToDocument={applyToDocument}
-    >
-      {applyToDocument ? <DesktopNativeVibrancySync /> : null}
-      {applyToDocument ? <WallpaperBackdrop /> : null}
+    <AppearanceProvider overrideScheme={overrideScheme}>
       {children}
     </AppearanceProvider>
   );
@@ -231,42 +150,6 @@ export function InstanceThemeSync() {
       });
     return () => {
       cancelled = true;
-    };
-  }, [instance]);
-
-  // 启动后拉取已启用插件声明的主题包，自动注册到全局主题引擎并触发刷新。
-  useEffect(() => {
-    if (!instance) return;
-    let cancelled = false;
-    const disposers: Array<() => void> = [];
-    void fetchPluginThemes(null)
-      .then(({ themes }) => {
-        if (cancelled) return;
-        for (const theme of themes) {
-          try {
-            disposers.push(registerPluginTheme(theme));
-          } catch {
-            // 忽略单个损坏或冲突的插件主题条目。
-          }
-        }
-        if (themes.length > 0 && typeof window !== "undefined") {
-          window.dispatchEvent(new Event(UI_THEME_CHANGE_EVENT));
-          if (appearanceCtxRef.current) {
-            applyAppearanceToDocument(
-              appearanceCtxRef.current.settings,
-              appearanceCtxRef.current.resolvedScheme,
-            );
-          }
-        }
-      })
-      .catch(() => {
-        // 插件主题拉取失败不阻断核心工作台启动。
-      });
-    return () => {
-      cancelled = true;
-      for (const dispose of disposers) {
-        dispose();
-      }
     };
   }, [instance]);
 

@@ -21,22 +21,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useStore } from "zustand";
-import {
-  Badge,
-  Button,
-  Checkbox,
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Surface,
-  Textarea,
-} from "@/components/ui";
+import { Badge, Button, Input, Surface } from "@/components/ui";
 import {
   ASSET_CATEGORY_LABELS,
   type CanvasAssetCategory,
@@ -155,10 +142,6 @@ function createStoryboardId(prefix: string): string {
       ? crypto.randomUUID().slice(0, 8)
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   return `${prefix}-${suffix}`;
-}
-
-function hasShotPrompt(shot: StoryboardShotDraft): boolean {
-  return shot.prompt.trim().length > 0;
 }
 
 function createDefaultShotDraft(index: number): StoryboardShotDraft {
@@ -316,7 +299,7 @@ export function buildStoryboardGraphCommands(
   const effectiveNegativePrompt = styleLock?.negativePrompt?.trim() ?? "";
   const effectiveAspectRatio = styleLock?.aspectRatio;
   const effectiveStyleRefNodeId = styleLock?.referenceNodeId?.trim() ?? "";
-  const validShots = shots.filter(hasShotPrompt);
+  const validShots = shots.filter((shot) => shot.prompt.trim().length > 0);
   if (validShots.length === 0) {
     return { groupId: "", commands: [], shotCount: 0 };
   }
@@ -521,14 +504,11 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
   const [scriptInput, setScriptInput] = useState("");
   const [parsingScript, setParsingScript] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
-  const draftRef = useRef({ shots, scriptInput });
-  draftRef.current = { shots, scriptInput };
 
-  const pendingShots = useMemo(
-    () => shots.filter((shot) => !hasShotPrompt(shot)),
+  const validShotCount = useMemo(
+    () => shots.filter((shot) => shot.prompt.trim().length > 0).length,
     [shots],
   );
-  const validShotCount = shots.length - pendingShots.length;
 
   const updateShot = (
     shotId: string,
@@ -577,9 +557,6 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
     const complete = adapter.aiText?.complete;
     const text = scriptInput.trim();
     if (!complete || !text) return;
-    const isCurrentDraft = () =>
-      draftRef.current.shots === shots &&
-      draftRef.current.scriptInput === scriptInput;
     setParsingScript(true);
     setScriptError(null);
     try {
@@ -587,7 +564,6 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
         prompt: text,
         systemPrompt: AI_SCRIPT_BREAKDOWN_SYSTEM_PROMPT,
       });
-      if (!isCurrentDraft()) return;
       const parsedShots = parseStoryboardScriptResponse(result.text);
       if (parsedShots.length === 0) {
         setScriptError("未解析到有效镜头");
@@ -596,7 +572,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
       setShots(parsedShots);
       setScriptOpen(false);
     } catch {
-      if (isCurrentDraft()) setScriptError("剧本拆解失败");
+      setScriptError("剧本拆解失败");
     } finally {
       setParsingScript(false);
     }
@@ -612,13 +588,11 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
     });
     if (!groupId || commands.length === 0) return;
     store.getState().dispatchBatch(commands);
-    // 只移除已铺入画布的镜头，保留未完成的镜头和剧本原文。
-    setShots(
-      pendingShots.length
-        ? pendingShots
-        : [createDefaultShotDraft(0), createDefaultShotDraft(1)],
-    );
-    if (!pendingShots.length) setIncludeVideoNodes(true);
+    // 仅在成功铺入画布后重置草稿，切换抽屉隐藏时保留编辑内容。
+    setShots([createDefaultShotDraft(0), createDefaultShotDraft(1)]);
+    setIncludeVideoNodes(true);
+    setScriptOpen(false);
+    setScriptInput("");
     setScriptError(null);
     onApplied(groupId);
   };
@@ -630,7 +604,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
       padding="none"
       className={
         open
-          ? "absolute top-[var(--kfc-floating-bar-top,52px)] right-3 bottom-3 z-30 flex w-[380px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 shadow-lg"
+          ? "absolute top-[52px] right-3 bottom-3 z-30 flex w-[380px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 bg-card/95 shadow-lg backdrop-blur-md"
           : "hidden"
       }
     >
@@ -672,22 +646,16 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
         </div>
 
         <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="storyboard-include-video"
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input
+              type="checkbox"
               checked={includeVideoNodes}
               data-testid="storyboard-include-video"
-              onCheckedChange={(checked) =>
-                setIncludeVideoNodes(checked === true)
-              }
+              onChange={(event) => setIncludeVideoNodes(event.target.checked)}
+              className="h-3.5 w-3.5 rounded border-input accent-primary"
             />
-            <Label
-              htmlFor="storyboard-include-video"
-              className="cursor-pointer text-xs font-normal text-foreground"
-            >
-              同步视频节点
-            </Label>
-          </div>
+            <span>同步视频节点</span>
+          </label>
           <Button
             type="button"
             size="xs"
@@ -823,63 +791,51 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
                     </div>
 
                     <div className="grid grid-cols-3 gap-1.5">
-                      <div className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                      <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                         <span>景别</span>
-                        <Select
+                        <select
                           value={shot.shotSize}
-                          onValueChange={(value) =>
+                          onChange={(event) =>
                             updateShot(shot.id, (prev) => ({
                               ...prev,
-                              shotSize: value as StoryboardShotSize,
+                              shotSize: event.target
+                                .value as StoryboardShotSize,
                             }))
                           }
+                          aria-label={`镜头 #${index + 1} 景别`}
+                          data-testid={`storyboard-shot-size-${index}`}
+                          className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                         >
-                          <SelectTrigger
-                            size="sm"
-                            aria-label={`镜头 #${index + 1} 景别`}
-                            data-testid={`storyboard-shot-size-${index}`}
-                            className="w-full"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {SHOT_SIZE_OPTIONS.map((option) => (
-                              <SelectItem key={option} value={option}>
-                                {option}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
+                          {SHOT_SIZE_OPTIONS.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
 
-                      <div className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                      <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                         <span>运镜</span>
-                        <Select
+                        <select
                           value={shot.cameraMove}
-                          onValueChange={(value) =>
+                          onChange={(event) =>
                             updateShot(shot.id, (prev) => ({
                               ...prev,
-                              cameraMove: value as StoryboardCameraMove,
+                              cameraMove: event.target
+                                .value as StoryboardCameraMove,
                             }))
                           }
+                          aria-label={`镜头 #${index + 1} 运镜`}
+                          data-testid={`storyboard-shot-move-${index}`}
+                          className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                         >
-                          <SelectTrigger
-                            size="sm"
-                            aria-label={`镜头 #${index + 1} 运镜`}
-                            data-testid={`storyboard-shot-move-${index}`}
-                            className="w-full"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {CAMERA_MOVE_OPTIONS.map((option) => (
-                              <SelectItem key={option} value={option}>
-                                {option}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
+                          {CAMERA_MOVE_OPTIONS.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
 
                       <div className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                         <label htmlFor={`storyboard-shot-duration-${shot.id}`}>
@@ -904,7 +860,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
                       </div>
                     </div>
 
-                    <Textarea
+                    <textarea
                       value={shot.prompt}
                       onChange={(event) =>
                         updateShot(shot.id, (prev) => ({
@@ -916,7 +872,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
                       aria-label={`镜头 #${index + 1} 画面描述`}
                       rows={2}
                       data-testid={`storyboard-shot-prompt-${index}`}
-                      className="min-h-[56px] resize-none px-2.5 py-1.5 text-xs"
+                      className="w-full resize-none rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                     />
 
                     <Input

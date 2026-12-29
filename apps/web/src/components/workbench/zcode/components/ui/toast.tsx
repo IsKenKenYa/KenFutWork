@@ -4,18 +4,12 @@
  * 不引入第三方库，用 React portal 渲染到 body，3 秒自动消失。
  * 调用方式：`import { toast } from "@zui/components/ui/toast.js"; toast("message");`
  */
-
-import { dismissGlassToast, dispatchGlassToast } from "@kenfutwork/ui";
-import { cn } from "@zui/components/lib/utils.js";
-import { Info, TriangleAlert, X } from "lucide-react";
-import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { useEffect, useState } from "react";
+import { Info, TriangleAlert, X } from "lucide-react";
+import { cn } from "@zui/components/lib/utils.js";
 
-export type ToastPosition =
-  | "top-center"
-  | "top-right"
-  | "bottom-left"
-  | "bottom-center";
+export type ToastPosition = "top-center" | "top-right" | "bottom-left" | "bottom-center";
 type ToastVariant = "default" | "update" | "info" | "warning";
 
 export interface ToastOptions {
@@ -45,15 +39,9 @@ export interface ToastItem {
   dedupeKey?: string;
 }
 
-export function upsertToastItem(
-  items: readonly ToastItem[],
-  item: ToastItem,
-): ToastItem[] {
+export function upsertToastItem(items: readonly ToastItem[], item: ToastItem): ToastItem[] {
   if (!item.dedupeKey) return [...items, item];
-  return [
-    ...items.filter((current) => current.dedupeKey !== item.dedupeKey),
-    item,
-  ];
+  return [...items.filter((current) => current.dedupeKey !== item.dedupeKey), item];
 }
 
 export function resolveToastStackClassName(position: ToastPosition): string {
@@ -79,65 +67,8 @@ let updateToastItem: ((id: number, patch: ToastUpdate) => void) | null = null;
 const pendingToastIds = new Set<number>();
 const pendingToastUpdates = new Map<number, ToastUpdate>();
 const dismissedBeforeMountToastIds = new Set<number>();
-const glassToastRecords = new Map<
-  number,
-  { glassId: string; item: ToastItem }
->();
-const glassToastByDedupeKey = new Map<string, number>();
 const DEFAULT_TOAST_DURATION_MS = 3000;
 const TOAST_TRANSITION_DURATION_MS = 200;
-
-function mapToastVariantToGlass(
-  variant: ToastVariant | undefined,
-): "default" | "info" | "warning" {
-  if (variant === "warning") return "warning";
-  if (variant === "info" || variant === "update") return "info";
-  return "default";
-}
-
-function dispatchToGlassToaster(item: ToastItem): string | null {
-  if (item.anchorId) return null;
-  if (item.dedupeKey) {
-    const prevNumericId = glassToastByDedupeKey.get(item.dedupeKey);
-    if (prevNumericId !== undefined && prevNumericId !== item.id) {
-      const prevRecord = glassToastRecords.get(prevNumericId);
-      if (prevRecord) {
-        dismissGlassToast(prevRecord.glassId);
-        glassToastRecords.delete(prevNumericId);
-      }
-      glassToastByDedupeKey.delete(item.dedupeKey);
-    }
-  }
-  const lines = item.message.split("\n");
-  const title = lines[0] ?? item.message;
-  const description =
-    lines.length > 1 ? lines.slice(1).join("\n") : undefined;
-  const normalizedDuration =
-    !Number.isFinite(item.durationMs) || item.durationMs <= 0
-      ? Number.POSITIVE_INFINITY
-      : item.durationMs;
-  const glassId = dispatchGlassToast({
-    title,
-    ...(description ? { description } : {}),
-    variant: mapToastVariantToGlass(item.variant),
-    duration: normalizedDuration,
-    ...(item.actionLabel && item.onAction
-      ? {
-          action: {
-            label: item.actionLabel,
-            onAction: item.onAction,
-          },
-        }
-      : {}),
-  });
-  if (glassId) {
-    glassToastRecords.set(item.id, { glassId, item });
-    if (item.dedupeKey) {
-      glassToastByDedupeKey.set(item.dedupeKey, item.id);
-    }
-  }
-  return glassId;
-}
 
 function ensureHost() {
   if (addToast) {
@@ -165,19 +96,14 @@ function ToastContainer() {
       }
       // 挂载前的进度更新和既有去重必须同时生效，不能合入分享提示后又堆叠同一操作。
       setItems((prev) =>
-        upsertToastItem(
-          prev,
-          pendingUpdate ? { ...item, ...pendingUpdate } : item,
-        ),
+        upsertToastItem(prev, pendingUpdate ? { ...item, ...pendingUpdate } : item),
       );
     };
     removeToast = (id: number) => {
       setItems((prev) => prev.filter((item) => item.id !== id));
     };
     updateToastItem = (id: number, patch: ToastUpdate) => {
-      setItems((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-      );
+      setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
     };
 
     return () => {
@@ -191,16 +117,10 @@ function ToastContainer() {
     setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const topCenterItems = items.filter(
-    (item) => item.position === "top-center" && !item.anchorId,
-  );
+  const topCenterItems = items.filter((item) => item.position === "top-center" && !item.anchorId);
   const topRightItems = items.filter((item) => item.position === "top-right");
-  const bottomLeftItems = items.filter(
-    (item) => item.position === "bottom-left",
-  );
-  const bottomCenterItems = items.filter(
-    (item) => item.position === "bottom-center",
-  );
+  const bottomLeftItems = items.filter((item) => item.position === "bottom-left");
+  const bottomCenterItems = items.filter((item) => item.position === "bottom-center");
   const anchoredTopCenterItems = new Map<string, ToastItem[]>();
   for (const item of items) {
     if (item.position !== "top-center" || !item.anchorId) continue;
@@ -226,23 +146,13 @@ function ToastContainer() {
       {/* 左下角 */}
       <div className={resolveToastStackClassName("bottom-left")}>
         {bottomLeftItems.map((item) => (
-          <ToastMessage
-            key={item.id}
-            item={item}
-            onDone={handleRemove}
-            isBottom
-          />
+          <ToastMessage key={item.id} item={item} onDone={handleRemove} isBottom />
         ))}
       </div>
       {/* 底部居中：保存和连通性等操作结果固定在窗口底部，不随设置内容滚动。 */}
       <div className={resolveToastStackClassName("bottom-center")}>
         {bottomCenterItems.map((item) => (
-          <ToastMessage
-            key={item.id}
-            item={item}
-            onDone={handleRemove}
-            isBottom
-          />
+          <ToastMessage key={item.id} item={item} onDone={handleRemove} isBottom />
         ))}
       </div>
       {[...anchoredTopCenterItems].map(([anchorId, anchorItems]) => (
@@ -257,9 +167,7 @@ function ToastContainer() {
   );
 }
 
-export function resolveToastAnchorLeft(
-  rect: Pick<DOMRect, "left" | "width">,
-): number {
+export function resolveToastAnchorLeft(rect: Pick<DOMRect, "left" | "width">): number {
   return rect.left + rect.width / 2;
 }
 
@@ -274,15 +182,12 @@ export function AnchoredToastStack({
 }) {
   const [left, setLeft] = useState<number | null>(null);
 
-  const hasItems = items.length > 0;
-
   useEffect(() => {
-    if (!hasItems) return;
     let observedAnchor: HTMLElement | null = null;
-    let rafId: number | null = null;
+    const resizeObserver =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => syncPosition());
 
-    const runSyncPosition = () => {
-      rafId = null;
+    const syncPosition = () => {
       const anchor = document.getElementById(anchorId);
       if (anchor !== observedAnchor) {
         if (observedAnchor) resizeObserver?.unobserve(observedAnchor);
@@ -290,47 +195,27 @@ export function AnchoredToastStack({
         if (observedAnchor) resizeObserver?.observe(observedAnchor);
       }
       setLeft(
-        observedAnchor
-          ? resolveToastAnchorLeft(observedAnchor.getBoundingClientRect())
-          : null,
+        observedAnchor ? resolveToastAnchorLeft(observedAnchor.getBoundingClientRect()) : null,
       );
     };
+    syncPosition();
 
-    const scheduleSyncPosition = () => {
-      if (rafId !== null) return;
-      rafId = requestAnimationFrame(runSyncPosition);
-    };
-
-    const resizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(scheduleSyncPosition);
-
-    runSyncPosition();
-
-    // 仅在存在活动提示时短时监听锚点定位，且用 rAF 合帧避免每次 DOM 变更同步触发强制重排。
     const mutationObserver =
-      typeof MutationObserver === "undefined"
-        ? null
-        : new MutationObserver(scheduleSyncPosition);
-    mutationObserver?.observe(document.body, {
-      childList: true,
-      subtree: true,
-    });
-    window.addEventListener("resize", scheduleSyncPosition);
-    document.addEventListener("scroll", scheduleSyncPosition, {
+      typeof MutationObserver === "undefined" ? null : new MutationObserver(syncPosition);
+    mutationObserver?.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("resize", syncPosition);
+    document.addEventListener("scroll", syncPosition, {
       capture: true,
       passive: true,
     });
 
     return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
-      window.removeEventListener("resize", scheduleSyncPosition);
-      document.removeEventListener("scroll", scheduleSyncPosition, true);
+      window.removeEventListener("resize", syncPosition);
+      document.removeEventListener("scroll", syncPosition, true);
     };
-  }, [anchorId, hasItems]);
+  }, [anchorId]);
 
   return (
     <div
@@ -426,7 +311,7 @@ export function ToastMessageView({
   return (
     <div
       className={cn(
-        "rounded-2xl border bg-toast text-ui-base shadow-lg transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transform-none motion-reduce:transition-opacity",
+        "rounded-2xl border bg-toast/60 text-ui-base shadow-lg backdrop-blur-xl transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transform-none motion-reduce:transition-opacity",
         isUpdate
           ? "origin-bottom-left w-[min(300px,calc(100vw-1rem))] max-w-[min(300px,calc(100vw-1rem))] border-popover-border text-foreground shadow-lg"
           : isNotice
@@ -453,9 +338,7 @@ export function ToastMessageView({
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-ui-base font-medium text-foreground">
-              {displayTitle}
-            </div>
+            <div className="truncate text-ui-base font-medium text-foreground">{displayTitle}</div>
             {displayBody ? (
               <div className="mt-0.5 truncate text-ui-base leading-4 text-foreground-subtle">
                 {displayBody}
@@ -476,15 +359,9 @@ export function ToastMessageView({
         // 固定最小高度会在 12px 内容 padding 之外继续补高，产生额外上下留白。
         <div className="flex min-w-0 items-center gap-4 px-4">
           {item.variant === "warning" ? (
-            <TriangleAlert
-              className="size-4 shrink-0 text-warning"
-              aria-hidden="true"
-            />
+            <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
           ) : (
-            <Info
-              className="size-4 shrink-0 text-foreground-subtle"
-              aria-hidden="true"
-            />
+            <Info className="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
           )}
           <div className="flex min-w-0 flex-[1_0_0] items-start gap-4 py-3 text-sm">
             <div className="min-w-0 flex-1 leading-5">
@@ -525,25 +402,12 @@ export function ToastMessageView({
   );
 }
 
-function enqueueStandardToast(item: ToastItem): void {
+export function toast(message: string, options?: ToastOptions): number {
   ensureHost();
   // ensureHost 是同步的，但 addToast 在下一帧 React 渲染后才可用
   // 用 requestAnimationFrame 保证 container 已挂载
-  pendingToastIds.add(item.id);
-  const tryAdd = () => {
-    if (addToast) {
-      const pendingUpdate = pendingToastUpdates.get(item.id);
-      pendingToastUpdates.delete(item.id);
-      addToast(pendingUpdate ? { ...item, ...pendingUpdate } : item);
-    } else {
-      requestAnimationFrame(tryAdd);
-    }
-  };
-  tryAdd();
-}
-
-export function toast(message: string, options?: ToastOptions): number {
   const id = nextId++;
+  pendingToastIds.add(id);
   const durationMs = options?.durationMs ?? DEFAULT_TOAST_DURATION_MS;
   const position = options?.position ?? "top-center";
   const variant = options?.variant ?? "default";
@@ -553,48 +417,35 @@ export function toast(message: string, options?: ToastOptions): number {
   const dismissLabel = options?.dismissLabel;
   const anchorId = options?.anchorId;
   const dedupeKey = options?.dedupeKey;
-  const item: ToastItem = {
-    id,
-    message,
-    durationMs,
-    position,
-    variant,
-    actionLabel,
-    onAction,
-    dismissible,
-    dismissLabel,
-    anchorId,
-    dedupeKey,
+  const tryAdd = () => {
+    if (addToast) {
+      const item: ToastItem = {
+        id,
+        message,
+        durationMs,
+        position,
+        variant,
+        actionLabel,
+        onAction,
+        dismissible,
+        dismissLabel,
+        anchorId,
+        dedupeKey,
+      };
+      const pendingUpdate = pendingToastUpdates.get(id);
+      pendingToastUpdates.delete(id);
+      addToast(pendingUpdate ? { ...item, ...pendingUpdate } : item);
+    } else {
+      requestAnimationFrame(tryAdd);
+    }
   };
-  // 液态玻璃主题激活且非锚定提示时，委托全局挂载的上游原版 GlassToaster。
-  if (dispatchToGlassToaster(item) !== null) {
-    return id;
-  }
 
-  enqueueStandardToast(item);
+  tryAdd();
   return id;
 }
 
 /** 更新已有 Toast，适合把同一长耗时操作的阶段变化收敛到一个提示中。 */
 export function updateToast(id: number, patch: ToastUpdate): void {
-  const glassRecord = glassToastRecords.get(id);
-  if (glassRecord) {
-    dismissGlassToast(glassRecord.glassId);
-    glassToastRecords.delete(id);
-    if (
-      glassRecord.item.dedupeKey &&
-      glassToastByDedupeKey.get(glassRecord.item.dedupeKey) === id
-    ) {
-      glassToastByDedupeKey.delete(glassRecord.item.dedupeKey);
-    }
-    const updatedItem: ToastItem = { ...glassRecord.item, ...patch };
-    if (dispatchToGlassToaster(updatedItem) !== null) {
-      return;
-    }
-    // 若已切出液态玻璃主题或新增 anchorId，把更新后的通知转投常规宿主，避免丢失。
-    enqueueStandardToast(updatedItem);
-    return;
-  }
   if (pendingToastIds.has(id)) {
     pendingToastUpdates.set(id, {
       ...(pendingToastUpdates.get(id) ?? {}),
@@ -606,18 +457,6 @@ export function updateToast(id: number, patch: ToastUpdate): void {
 }
 
 export function dismissToast(id: number): void {
-  const glassRecord = glassToastRecords.get(id);
-  if (glassRecord) {
-    dismissGlassToast(glassRecord.glassId);
-    glassToastRecords.delete(id);
-    if (
-      glassRecord.item.dedupeKey &&
-      glassToastByDedupeKey.get(glassRecord.item.dedupeKey) === id
-    ) {
-      glassToastByDedupeKey.delete(glassRecord.item.dedupeKey);
-    }
-    return;
-  }
   if (pendingToastIds.has(id)) {
     pendingToastUpdates.delete(id);
     dismissedBeforeMountToastIds.add(id);

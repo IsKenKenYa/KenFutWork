@@ -41,7 +41,7 @@ export function PluginAddMenu({
   const { intl } = useZCodeIntl();
   const creator = usePluginCreator(onCreateTask, { workspacePath, workspaceIdentity });
   return (
-    <DropdownMenu glassBehavior="stretch">
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="default" data-testid={testId}>
           {creator.busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}

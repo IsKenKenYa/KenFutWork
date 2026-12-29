@@ -1,11 +1,4 @@
 import { Button } from "@zui/components/ui/button.js";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@zui/components/ui/select.js";
 import { useState } from "react";
 import type { OpenDesignHit } from "./openDesignRuntime";
 
@@ -123,24 +116,20 @@ export function OpenDesignEditInspector({
             placeholder={hit.fontWeight}
             onChange={setFontWeight}
           />
-          <div className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1">
             <span className="text-ui-caption text-foreground-subtle">对齐</span>
-            <Select value={textAlign} onValueChange={setTextAlign}>
-              <SelectTrigger
-                size="sm"
-                aria-label="对齐"
-                className="h-7 w-full text-ui-caption"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">不变</SelectItem>
-                <SelectItem value="left">左对齐</SelectItem>
-                <SelectItem value="center">居中</SelectItem>
-                <SelectItem value="right">右对齐</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+            <select
+              aria-label="对齐"
+              value={textAlign}
+              onChange={(event) => setTextAlign(event.target.value)}
+              className="h-7 rounded-md border border-border bg-surface px-2 text-ui-caption"
+            >
+              <option value="">不变</option>
+              <option value="left">左对齐</option>
+              <option value="center">居中</option>
+              <option value="right">右对齐</option>
+            </select>
+          </label>
           <StyleTextField
             label="圆角"
             value={borderRadius}

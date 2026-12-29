@@ -213,16 +213,6 @@ export function tierToCodeMode(
   }
 }
 
-/** 已有会话按实际授权显示。自定义规则与自动审查共用 build 审批模式。 */
-export function sessionPermissionTier(
-  mode: string,
-  defaultTier: PermissionTier,
-): PermissionTier {
-  if (mode === "yolo") return "full-access";
-  if (mode === "edit") return "auto-approve";
-  return tierToCodeMode(defaultTier) === "build" ? defaultTier : "default";
-}
-
 /**
  * composer 会话设置的权限三档：变更前确认 / 自动审批 / 完全访问。
  *
@@ -954,8 +944,9 @@ function CommandReviewSection() {
               />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="overflow-hidden rounded-xl border border-border bg-card">
-                <div className="grid grid-cols-[minmax(0,1fr)_88px] items-center bg-card px-4 py-3 text-center text-ui-base text-foreground-subtle">
+              {/* 卡片底色写死白色（用户口径：卡片颜色改为白色）；全部居中，操作列统一放编辑与删除。 */}
+              <div className="overflow-hidden rounded-xl border border-border bg-white">
+                <div className="grid grid-cols-[minmax(0,1fr)_88px] items-center bg-white px-4 py-3 text-center text-ui-base text-foreground-subtle">
                   <span className="text-left">命令前缀</span>
                   <span>操作</span>
                 </div>
@@ -1714,10 +1705,10 @@ function RuleEditor({
       </div>
       {/* 表格：全部居中，最后一列「操作」统一提供编辑与删除按钮。 */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="overflow-hidden rounded-xl border border-border bg-white">
           <div
             className={cn(
-              "grid items-center bg-card px-4 py-3 text-center text-ui-base text-foreground-subtle",
+              "grid items-center bg-white px-4 py-3 text-center text-ui-base text-foreground-subtle",
               gridCols,
             )}
           >

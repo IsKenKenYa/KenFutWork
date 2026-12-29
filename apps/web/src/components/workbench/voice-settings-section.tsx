@@ -5,7 +5,6 @@ import type {
   VoiceModelCandidate,
   VoiceSettings,
 } from "@kenfutwork/shared";
-import { Switch } from "@kenfutwork/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { VOICE_SETTINGS_CHANGED_EVENT } from "@/components/composer-voice";
@@ -271,18 +270,39 @@ export function VoiceSettingsSection({
         ))}
 
         {settings.mode === "loop" ? (
-          <div
-            className={`${SETTINGS_ROW} justify-between transition-colors hover:bg-muted/60`}
+          <label
+            className={`${SETTINGS_ROW} cursor-pointer justify-between transition-colors hover:bg-muted/60`}
           >
             <span>朗读回复</span>
-            <Switch
-              aria-label="朗读回复"
-              checked={settings.speakReplies}
-              onCheckedChange={(checked) =>
-                void patch({ speakReplies: checked }, "speakReplies")
-              }
-            />
-          </div>
+            <span className="relative inline-flex h-5 w-9 shrink-0 items-center">
+              <span
+                aria-hidden="true"
+                className={`h-5 w-9 rounded-full transition-colors ${
+                  settings.speakReplies
+                    ? "bg-primary"
+                    : "bg-muted-foreground/30"
+                }`}
+              />
+              <span
+                aria-hidden="true"
+                className={`absolute left-0.5 size-4 rounded-full bg-background transition-transform ${
+                  settings.speakReplies ? "translate-x-4" : ""
+                }`}
+              />
+              <input
+                type="checkbox"
+                aria-label="朗读回复"
+                checked={settings.speakReplies}
+                onChange={(event) =>
+                  void patch(
+                    { speakReplies: event.target.checked },
+                    "speakReplies",
+                  )
+                }
+                className="sr-only"
+              />
+            </span>
+          </label>
         ) : null}
 
         <div className="w-full space-y-2">

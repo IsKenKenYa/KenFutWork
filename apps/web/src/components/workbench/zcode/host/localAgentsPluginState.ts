@@ -3,7 +3,6 @@ import {
   type HarnessIconKind,
   LOCAL_AGENTS_PLUGIN_BUNDLE_NAME,
 } from "@kenfutwork/shared";
-import { useDefaultHarnessId } from "@zui/hooks/useSettingService.js";
 import {
   fetchAgentConversations,
   inferAgentIconKind,
@@ -41,12 +40,13 @@ let windowListenersBound = false;
 
 export interface ConversationAgentInfo {
   kind: "single" | "group";
-  agentRef: string | null;
+  agentRef: string;
   displayName: string;
   iconKind: HarnessIconKind;
   memberCount?: number;
 }
 
+let conversationAgentsSnapshot: ReadonlyMap<string, string> = new Map();
 let conversationInfoSnapshot: ReadonlyMap<string, ConversationAgentInfo> =
   new Map();
 let conversationAgentsFetchedAt = 0;
@@ -77,7 +77,11 @@ function publishPluginEnabled(next: boolean) {
   for (const listener of pluginListeners) listener();
 }
 
-function publishAgentMap(nextInfo: ReadonlyMap<string, ConversationAgentInfo>) {
+function publishAgentMap(
+  next: ReadonlyMap<string, string>,
+  nextInfo: ReadonlyMap<string, ConversationAgentInfo>,
+) {
+  conversationAgentsSnapshot = next;
   conversationInfoSnapshot = nextInfo;
   conversationAgentsFetchedAt = Date.now();
   for (const listener of agentMapListeners) listener();
@@ -98,14 +102,11 @@ function buildConversationInfo(item: GroupChatSummary): ConversationAgentInfo {
       memberCount: item.groupMembers.length,
     };
   }
-  return singleAgentInfo(item.agentRef);
-}
-
-function singleAgentInfo(agentRef: string | null): ConversationAgentInfo {
-  const iconKind = inferAgentIconKind(agentRef);
+  const ref = item.agentRef || "first-party";
+  const iconKind = inferAgentIconKind(ref);
   return {
     kind: "single",
-    agentRef,
+    agentRef: ref,
     displayName: resolveAgentIconLabel(iconKind),
     iconKind,
   };
@@ -116,11 +117,19 @@ function loadConversationAgentCache(force: boolean) {
   if (isFresh || inflightAgentMap) return;
   const task = fetchAgentConversations()
     .then((list) => {
+      const next = new Map<string, string>();
       const nextInfo = new Map<string, ConversationAgentInfo>();
       for (const item of list) {
         nextInfo.set(item.id, buildConversationInfo(item));
+        if (
+          item.conversationKind === "single" &&
+          item.agentRef &&
+          item.agentRef !== "first-party"
+        ) {
+          next.set(item.id, item.agentRef);
+        }
       }
-      publishAgentMap(nextInfo);
+      publishAgentMap(next, nextInfo);
     })
     .catch(() => {})
     .finally(() => {
@@ -270,10 +279,23 @@ export function useLocalAgentsPluginEnabled(): boolean {
  */
 export function useConversationAgentRef(taskId: string): string | null {
   const enabled = useLocalAgentsPluginEnabled();
-  const info = useConversationAgentInfo(enabled ? taskId : null);
-  return info?.kind === "single" && info.agentRef !== "first-party"
-    ? info.agentRef
-    : null;
+  useEffect(() => {
+    if (!enabled) return;
+    loadConversationAgentCache(false);
+    return subscribeGroupChatsChanged(() => loadConversationAgentCache(true));
+  }, [enabled]);
+
+  const map = useSyncExternalStore(
+    (listener) => {
+      agentMapListeners.add(listener);
+      return () => {
+        agentMapListeners.delete(listener);
+      };
+    },
+    () => conversationAgentsSnapshot,
+    () => new Map<string, string>(),
+  );
+  return enabled ? (map.get(taskId) ?? null) : null;
 }
 
 /**
@@ -282,7 +304,6 @@ export function useConversationAgentRef(taskId: string): string | null {
 export function useConversationAgentInfo(
   taskId: string | null | undefined,
 ): ConversationAgentInfo | null {
-  const defaultHarnessId = useDefaultHarnessId();
   useEffect(() => {
     if (!taskId) return;
     loadConversationAgentCache(false);
@@ -300,8 +321,5 @@ export function useConversationAgentInfo(
     () => new Map<string, ConversationAgentInfo>(),
   );
   if (!taskId) return null;
-  const info = infoMap.get(taskId);
-  return info?.kind === "single" && !info.agentRef
-    ? singleAgentInfo(defaultHarnessId)
-    : (info ?? null);
+  return infoMap.get(taskId) ?? null;
 }

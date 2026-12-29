@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -115,29 +114,24 @@ export function FontPickerDialog({
   // Font CSS is loaded via useEffect above (visibleFamilies), not during render
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+    <div
+      aria-hidden="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30"
+      onClick={onClose}
     >
-      <DialogContent
-        size="auto"
-        showCloseButton={false}
-        aria-modal="true"
-        aria-describedby={undefined}
-        overlayClassName="bg-black/45"
-        className="flex max-h-[min(88dvh,520px)] w-[420px] flex-col gap-0 p-0"
+      <div
+        role="none"
+        className="w-[420px] max-h-[520px] bg-popover rounded-xl shadow-lg border flex flex-col"
+        onClick={(e) => e.stopPropagation()}
       >
-        <DialogTitle className="sr-only">选择字体</DialogTitle>
         {/* Search */}
-        <div className="p-3 border-b border-border">
+        <div className="p-3 border-b">
           <input
             type="text"
             placeholder="搜索字体..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full px-3 py-1.5 text-sm border border-input-border bg-input text-foreground rounded-lg outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="w-full px-3 py-1.5 text-sm border rounded-lg outline-none focus:ring-1 focus:ring-black/10"
           />
         </div>
 
@@ -210,7 +204,7 @@ export function FontPickerDialog({
             添加
           </button>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>
   );
 }

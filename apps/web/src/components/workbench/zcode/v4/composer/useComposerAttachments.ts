@@ -1,7 +1,7 @@
 /* oxlint-disable eslint(max-lines) -- 附件采集、分 scope 上传调度和生命周期必须在同一 hook 中原子收口。 */
 
 import type { IPromptAttachmentTransferService } from "@zcode/services";
-import { type IPlatformService, isLocalWorkspaceTarget } from "@zcode/shared";
+import type { IPlatformService } from "@zcode/shared";
 import type {
   AttachmentRef,
   V4AttachmentBudget,
@@ -202,6 +202,17 @@ function progressPercent(uploadedBytes: number, totalBytes: number): number {
   );
 }
 
+function isRemoteAttachmentTarget(
+  target: Pick<UploadTarget, "remoteSessionId" | "workspaceIdentity">,
+) {
+  // 这里曾要求 workspaceIdentity 能被当前解析器识别。远端 identity 新增格式或
+  // 暂时非规范时，在 remoteSessionId 注入前会被误判为本地 workspace，使 host localPath
+  // 直接走零复制交给远端 Agent。identity 只承担隔离语义；任意非空值都必须按远端 fail closed。
+  return Boolean(
+    target.remoteSessionId?.trim() || target.workspaceIdentity?.trim(),
+  );
+}
+
 export function useComposerAttachments(
   options: UseComposerAttachmentsOptions,
 ): ComposerAttachmentsApi {
@@ -385,7 +396,7 @@ export function useComposerAttachments(
         if (!item || !target.sessionId) return;
         effectiveBudget = await target.budget();
         if (controllersRef.current.get(controllerKey) !== controller) return;
-        if (item.localPath && !isLocalWorkspaceTarget(target)) {
+        if (item.localPath && isRemoteAttachmentTarget(target)) {
           if (!target.remoteSessionId) {
             updateItem(targetScopeKey, attachmentId, (current) => ({
               ...current,
@@ -582,7 +593,7 @@ export function useComposerAttachments(
       const waitingForRemoteSession = Boolean(
         target &&
           item.localPath &&
-          !isLocalWorkspaceTarget(target) &&
+          isRemoteAttachmentTarget(target) &&
           !target.remoteSessionId,
       );
       if (!target?.sessionId || waitingForRemoteSession) {
@@ -601,11 +612,7 @@ export function useComposerAttachments(
   useEffect(() => {
     const current = readComposerAttachmentScope(scopeKey);
     const remoteTargetReady =
-      isLocalWorkspaceTarget({
-        workspacePath,
-        remoteSessionId,
-        workspaceIdentity,
-      }) ||
+      !isRemoteAttachmentTarget({ remoteSessionId, workspaceIdentity }) ||
       Boolean(remoteSessionId);
     if (attachmentSessionId && remoteTargetReady) {
       for (const item of current) {
@@ -626,7 +633,6 @@ export function useComposerAttachments(
     scopeKey,
     updateItem,
     workspaceIdentity,
-    workspacePath,
   ]);
 
   /** A restarted host interrupts unfinished uploads; committed refs remain durable and readable. */

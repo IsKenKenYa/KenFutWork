@@ -58,7 +58,7 @@ export function TerminalShellMenu({
   const currentLabel =
     response.shells.find((shell) => shell.id === current)?.label ?? "Shell";
   return (
-    <DropdownMenu glassBehavior="grow">
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -78,7 +78,6 @@ export function TerminalShellMenu({
             <DropdownMenuRadioItem
               key={shell.id}
               value={shell.id}
-              closeOnClick
               onSelect={() => {
                 onSelectShell(shell.id);
               }}

@@ -21,7 +21,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -80,32 +79,14 @@ export function ManagementDocument({
     [client],
   );
   const desktop = Boolean(createMacDesktopChrome());
-  const [target, setTarget] = useState(() => {
-    // 首次可见直挂时先同步写入 pending target，确保子页（如 PluginStorePage）首帧就能消费深链意图。
-    if (visible) prepareTarget(initialTarget);
-    return initialTarget;
-  });
-  const preparedInitialRef = useRef<{
-    target: ManagementTarget;
-    visible: boolean;
-  } | null>(visible ? { target: initialTarget, visible: true } : null);
+  const [target, setTarget] = useState(initialTarget);
   useLayoutEffect(() => {
     if (!visible) return;
     setMcpStorePlatform(platform);
     return () => setMcpStorePlatform(null);
   }, [platform, visible]);
   useEffect(() => {
-    if (!visible) {
-      preparedInitialRef.current = null;
-      return;
-    }
-    if (
-      preparedInitialRef.current?.visible &&
-      preparedInitialRef.current.target === initialTarget
-    ) {
-      return;
-    }
-    preparedInitialRef.current = { target: initialTarget, visible: true };
+    if (!visible) return;
     prepareTarget(initialTarget);
     setTarget(initialTarget);
   }, [initialTarget, visible]);

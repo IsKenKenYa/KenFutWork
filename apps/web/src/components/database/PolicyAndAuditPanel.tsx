@@ -15,13 +15,6 @@ import {
   type DatabasePolicyPreset,
 } from "@kenfutwork/shared";
 import {
-  Checkbox,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Switch,
-} from "@kenfutwork/ui";
-import {
   Bot,
   Check,
   ChevronDown,
@@ -42,7 +35,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DatabaseActionDialog } from "./DatabaseActionDialog";
+import {
+  DatabaseActionDialog,
+  DatabaseDialogPortal,
+} from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
 
 const CATEGORY_INFO: Record<
@@ -154,12 +150,23 @@ function ToggleSwitch({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <Switch
+    <button
       id={id}
-      checked={checked}
+      type="button"
+      role="switch"
+      aria-checked={checked}
       aria-label={label}
-      onCheckedChange={onChange}
-    />
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${
+        checked ? "bg-foreground" : "bg-muted-foreground/25"
+      }`}
+    >
+      <span
+        className={`block size-4 rounded-full bg-background shadow-xs transition-transform ${
+          checked ? "translate-x-4" : "translate-x-0"
+        }`}
+      />
+    </button>
   );
 }
 
@@ -844,14 +851,12 @@ export function AuditLogPanel({
           </SelectContent>
         </Select>
         {connectionId ? (
-          <label
-            htmlFor="db-audit-only-current"
-            className="inline-flex h-7 cursor-pointer items-center gap-1.5 px-1 text-muted-foreground select-none"
-          >
-            <Checkbox
-              id="db-audit-only-current"
+          <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 px-1 text-muted-foreground select-none">
+            <input
+              type="checkbox"
               checked={onlyCurrent}
-              onCheckedChange={(v) => setOnlyCurrent(v === true)}
+              onChange={(e) => setOnlyCurrent(e.target.checked)}
+              className="m-0 size-3.5 shrink-0"
             />
             <span className="leading-none">仅看当前连接</span>
           </label>
@@ -1114,161 +1119,168 @@ function AuditDetailDialog({
         : "执行成功。";
 
   return (
-    <Dialog
-      open
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose();
-      }}
-    >
-      <DialogContent
-        size="lg"
-        showCloseButton={false}
+    <DatabaseDialogPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
         aria-label="审计详情"
-        aria-describedby={undefined}
         data-testid="database-audit-detail-dialog"
-        overlayProps={{ className: "z-[120] bg-black/45 backdrop-blur-[1px]" }}
-        className="z-[120] flex max-h-[85vh] flex-col gap-0 overflow-hidden bg-background p-0 shadow-2xl"
+        className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-3.5">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <DialogTitle className="text-sm font-semibold text-foreground">
-                审计详情
-              </DialogTitle>
-              <span
-                className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium ${badge.className}`}
-              >
-                {badge.label}
-              </span>
-            </div>
-            <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {new Date(entry.createdAt).toLocaleString()}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭审计详情"
-            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4 pr-3 pl-5 text-xs [scrollbar-gutter:stable]">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3.5 sm:grid-cols-4">
-            <div>
-              <div className="text-[11px] text-muted-foreground">执行者</div>
-              <div className="mt-0.5 font-medium text-foreground">
-                {entry.actorKind === "agent" ? "AI" : "人工"}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-muted-foreground">连接</div>
-              <div
-                className="mt-0.5 truncate font-medium text-foreground"
-                title={entry.connectionName}
-              >
-                {entry.connectionName}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-muted-foreground">引擎</div>
-              <div className="mt-0.5 font-medium text-foreground">
-                {DATABASE_ENGINE_META[entry.engine]?.shortLabel ?? entry.engine}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-muted-foreground">环境</div>
-              <div className="mt-0.5 font-medium text-foreground">
-                {ENV_LABEL[entry.environment] ?? entry.environment}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-muted-foreground">操作分类</div>
-              <div
-                className="mt-0.5 font-medium text-foreground"
-                title={entry.category}
-              >
-                {CATEGORY_INFO[entry.category]?.title ?? entry.category}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-muted-foreground">策略判定</div>
-              <div className="mt-0.5 font-medium text-foreground">
-                {POLICY_DECISION_LABEL[entry.policyDecision] ??
-                  entry.policyDecision}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-muted-foreground">耗时</div>
-              <div className="mt-0.5 font-mono font-medium text-foreground tabular-nums">
-                {entry.durationMs} ms
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-muted-foreground">影响行数</div>
-              <div className="mt-0.5 font-mono font-medium text-foreground tabular-nums">
-                {entry.affectedRows !== null ? `${entry.affectedRows} 行` : "—"}
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="font-medium text-foreground">执行语句</span>
-              <AuditCopyButton
-                copied={copiedKey === "sql"}
-                onCopy={() => copyText("sql", entry.statementText)}
-              />
-            </div>
-            <pre
-              data-testid="database-audit-sql"
-              className={`max-h-56 ${AUDIT_BLOCK_CLASS}`}
-            >
-              {entry.statementText}
-            </pre>
-          </div>
-
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="font-medium text-foreground">执行日志</span>
-              <AuditCopyButton
-                copied={copiedKey === "log"}
-                onCopy={() => copyText("log", logSummary)}
-              />
-            </div>
-            <pre
-              data-testid="database-audit-log"
-              className={`max-h-40 ${AUDIT_BLOCK_CLASS}`}
-            >
-              {logSummary}
-            </pre>
-          </div>
-
-          <div className="space-y-1.5 rounded-xl border border-border/60 bg-background p-3">
-            <div className="text-[11px] font-medium text-muted-foreground">
-              关联标识
-            </div>
-            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-              {traceIds.map((row) => (
-                <div
-                  key={row.label}
-                  className="flex items-center gap-2 text-[11px]"
+        <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl">
+          <div className="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-3.5">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-semibold text-foreground">
+                  审计详情
+                </h3>
+                <span
+                  className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium ${badge.className}`}
                 >
-                  <span className="shrink-0 text-muted-foreground">
-                    {row.label}
-                  </span>
-                  <code className="min-w-0 truncate rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
-                    {row.value}
-                  </code>
+                  {badge.label}
+                </span>
+              </div>
+              <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {new Date(entry.createdAt).toLocaleString()}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭审计详情"
+              className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4 pr-3 pl-5 text-xs [scrollbar-gutter:stable]">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3.5 sm:grid-cols-4">
+              <div>
+                <div className="text-[11px] text-muted-foreground">执行者</div>
+                <div className="mt-0.5 font-medium text-foreground">
+                  {entry.actorKind === "agent" ? "AI" : "人工"}
                 </div>
-              ))}
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">连接</div>
+                <div
+                  className="mt-0.5 truncate font-medium text-foreground"
+                  title={entry.connectionName}
+                >
+                  {entry.connectionName}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">引擎</div>
+                <div className="mt-0.5 font-medium text-foreground">
+                  {DATABASE_ENGINE_META[entry.engine]?.shortLabel ??
+                    entry.engine}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">环境</div>
+                <div className="mt-0.5 font-medium text-foreground">
+                  {ENV_LABEL[entry.environment] ?? entry.environment}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">
+                  操作分类
+                </div>
+                <div
+                  className="mt-0.5 font-medium text-foreground"
+                  title={entry.category}
+                >
+                  {CATEGORY_INFO[entry.category]?.title ?? entry.category}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">
+                  策略判定
+                </div>
+                <div className="mt-0.5 font-medium text-foreground">
+                  {POLICY_DECISION_LABEL[entry.policyDecision] ??
+                    entry.policyDecision}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">耗时</div>
+                <div className="mt-0.5 font-mono font-medium text-foreground tabular-nums">
+                  {entry.durationMs} ms
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">
+                  影响行数
+                </div>
+                <div className="mt-0.5 font-mono font-medium text-foreground tabular-nums">
+                  {entry.affectedRows !== null
+                    ? `${entry.affectedRows} 行`
+                    : "—"}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="font-medium text-foreground">执行语句</span>
+                <AuditCopyButton
+                  copied={copiedKey === "sql"}
+                  onCopy={() => copyText("sql", entry.statementText)}
+                />
+              </div>
+              <pre
+                data-testid="database-audit-sql"
+                className={`max-h-56 ${AUDIT_BLOCK_CLASS}`}
+              >
+                {entry.statementText}
+              </pre>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="font-medium text-foreground">执行日志</span>
+                <AuditCopyButton
+                  copied={copiedKey === "log"}
+                  onCopy={() => copyText("log", logSummary)}
+                />
+              </div>
+              <pre
+                data-testid="database-audit-log"
+                className={`max-h-40 ${AUDIT_BLOCK_CLASS}`}
+              >
+                {logSummary}
+              </pre>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-border/60 bg-background p-3">
+              <div className="text-[11px] font-medium text-muted-foreground">
+                关联标识
+              </div>
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {traceIds.map((row) => (
+                  <div
+                    key={row.label}
+                    className="flex items-center gap-2 text-[11px]"
+                  >
+                    <span className="shrink-0 text-muted-foreground">
+                      {row.label}
+                    </span>
+                    <code className="min-w-0 truncate rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                      {row.value}
+                    </code>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </DatabaseDialogPortal>
   );
 }
 

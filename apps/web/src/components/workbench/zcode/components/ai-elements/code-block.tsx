@@ -6,29 +6,13 @@
  */
 "use client";
 
-import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
-import { CodeViewer } from "@zui/components/ui/code-viewer.js";
-import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import {
-  FileDisplayIcon,
-  resolveFileDisplayDescriptor,
-} from "@zui/lib/fileDisplay.js";
-import {
-  isMermaidLanguage,
-  shouldRenderMermaidCodeBlock,
-} from "@zui/lib/mermaidLanguage.js";
-import {
-  getCurrentMermaidDocumentVisibility,
-  resolveMermaidAutoRenderDecision,
-} from "@zui/lib/mermaidRenderBudget.js";
-import { logger } from "@zui/logger.js";
-import type { Theme } from "@zui/useTheme.js";
+import { Button } from "../ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { cn } from "../lib/utils";
 import { CheckIcon, CopyIcon, Maximize2Icon, WrapTextIcon } from "lucide-react";
 import type { ComponentProps, CSSProperties, HTMLAttributes } from "react";
 import {
   createContext,
-  lazy,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -37,29 +21,19 @@ import {
   useState,
 } from "react";
 import type { BundledTheme } from "shiki";
-import { cn } from "../lib/utils";
-import { Button } from "../ui/button";
+import { CodeViewer } from "@zui/components/ui/code-viewer.js";
+import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
+import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@zui/lib/fileDisplay.js";
+import { isMermaidLanguage, shouldRenderMermaidCodeBlock } from "@zui/lib/mermaidLanguage.js";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
-
-// Mermaid（含 Cytoscape/dagre，~3.9 MB）仅在消息实际渲染 mermaid 代码块时按需懒加载。
-const LazyMermaidBlock = lazy(() =>
-  import("@zui/components/ai-elements/mermaid-block.js").then((mod) => ({
-    default: mod.MermaidBlock,
-  })),
-);
-const LazyDiagramPreviewDialog = lazy(() =>
-  import("@zui/components/ai-elements/diagram-preview-dialog.js").then(
-    (mod) => ({
-      default: mod.DiagramPreviewDialog,
-    }),
-  ),
-);
+  getCurrentMermaidDocumentVisibility,
+  resolveMermaidAutoRenderDecision,
+} from "@zui/lib/mermaidRenderBudget.js";
+import { MermaidBlock } from "@zui/components/ai-elements/mermaid-block.js";
+import { DiagramPreviewDialog } from "@zui/components/ai-elements/diagram-preview-dialog.js";
+import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { logger } from "@zui/logger.js";
+import type { Theme } from "@zui/useTheme.js";
 
 // Types
 type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
@@ -144,10 +118,7 @@ function useDocumentVisibilityRevision(enabled: boolean): number {
       return;
     }
 
-    if (
-      typeof document === "undefined" ||
-      typeof document.addEventListener !== "function"
-    ) {
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") {
       return;
     }
 
@@ -224,14 +195,8 @@ export const CodeBlockHeader = ({
       {children ?? (
         <>
           <CodeBlockTitle className="min-w-0">
-            <FileDisplayIcon
-              src={descriptor.fileIconSrc}
-              size={16}
-              className="shrink-0"
-            />
-            <CodeBlockFilename className="truncate lowercase">
-              {languageLabel}
-            </CodeBlockFilename>
+            <FileDisplayIcon src={descriptor.fileIconSrc} size={16} className="shrink-0" />
+            <CodeBlockFilename className="truncate lowercase">{languageLabel}</CodeBlockFilename>
           </CodeBlockTitle>
           <CodeBlockActions>
             {isMermaidLanguage(languageLabel) ? (
@@ -272,10 +237,7 @@ export const CodeBlockActions = ({
   className,
   ...props
 }: HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn("-my-1 -mr-1 flex items-center gap-1", className)}
-    {...props}
-  >
+  <div className={cn("-my-1 -mr-1 flex items-center gap-1", className)} {...props}>
     {children}
   </div>
 );
@@ -300,14 +262,10 @@ export const CodeBlock = ({
 }: CodeBlockProps) => {
   const { intl } = useZCodeIntl();
   const [isWrapped, setIsWrapped] = useState(wrapLongLines);
-  const [mermaidPreviewSvg, setMermaidPreviewSvg] = useState<string | null>(
-    null,
-  );
+  const [mermaidPreviewSvg, setMermaidPreviewSvg] = useState<string | null>(null);
   const [mermaidPreviewOpen, setMermaidPreviewOpen] = useState(false);
-  const canRenderMermaidCode =
-    renderMermaid && shouldRenderMermaidCodeBlock(language, code);
-  const documentVisibilityRevision =
-    useDocumentVisibilityRevision(canRenderMermaidCode);
+  const canRenderMermaidCode = renderMermaid && shouldRenderMermaidCodeBlock(language, code);
+  const documentVisibilityRevision = useDocumentVisibilityRevision(canRenderMermaidCode);
   const mermaidAutoRenderDecision = useMemo(() => {
     if (!canRenderMermaidCode) {
       return null;
@@ -358,13 +316,7 @@ export const CodeBlock = ({
       toggleWrapLongLines,
       wrapLongLines: isWrapped,
     }),
-    [
-      code,
-      isWrapped,
-      mermaidPreviewSvg,
-      openMermaidPreview,
-      toggleWrapLongLines,
-    ],
+    [code, isWrapped, mermaidPreviewSvg, openMermaidPreview, toggleWrapLongLines],
   );
 
   return (
@@ -373,14 +325,13 @@ export const CodeBlock = ({
         {children}
         <div className={cn("p-2 pt-0 pb-3", contentClassName)}>
           {shouldRenderMermaid ? (
-            <Suspense fallback={null}>
-              <LazyMermaidBlock
-                code={code}
-                theme={appTheme}
-                onOpenPreview={openMermaidPreview}
-                onPreviewSvgChange={setMermaidPreviewSvg}
-              />
-            </Suspense>
+            <MermaidBlock
+              code={code}
+              theme={appTheme}
+              onOpenPreview={openMermaidPreview}
+              onPreviewSvgChange={setMermaidPreviewSvg}
+              // className={cn(children ? "border-t border-border" : null)}
+            />
           ) : (
             <CodeViewer
               code={code}
@@ -408,14 +359,12 @@ export const CodeBlock = ({
           )}
         </div>
         {shouldRenderMermaid && mermaidPreviewSvg ? (
-          <Suspense fallback={null}>
-            <LazyDiagramPreviewDialog
-              open={mermaidPreviewOpen}
-              onOpenChange={setMermaidPreviewOpen}
-              svg={mermaidPreviewSvg}
-              title={intl.formatMessage({ id: "codeBlock.mermaid.ariaLabel" })}
-            />
-          </Suspense>
+          <DiagramPreviewDialog
+            open={mermaidPreviewOpen}
+            onOpenChange={setMermaidPreviewOpen}
+            svg={mermaidPreviewSvg}
+            title={intl.formatMessage({ id: "codeBlock.mermaid.ariaLabel" })}
+          />
         ) : null}
       </CodeBlockContainer>
     </CodeBlockContext.Provider>
@@ -470,10 +419,8 @@ export const CodeBlockMermaidPreviewButton = ({
   ...props
 }: CodeBlockMermaidPreviewButtonProps) => {
   const { intl } = useZCodeIntl();
-  const { mermaidPreviewAvailable, openMermaidPreview } =
-    useContext(CodeBlockContext);
-  const label =
-    title ?? intl.formatMessage({ id: "codeBlock.mermaid.openPreview" });
+  const { mermaidPreviewAvailable, openMermaidPreview } = useContext(CodeBlockContext);
+  const label = title ?? intl.formatMessage({ id: "codeBlock.mermaid.openPreview" });
 
   return (
     <ControlHintTooltip title={label} side="top">
@@ -531,10 +478,7 @@ export const CodeBlockCopyButton = ({
         await navigator.clipboard.writeText(code);
         setIsCopied(true);
         onCopy?.();
-        timeoutRef.current = window.setTimeout(
-          () => setIsCopied(false),
-          timeout,
-        );
+        timeoutRef.current = window.setTimeout(() => setIsCopied(false), timeout);
       }
     } catch (error) {
       onError?.(error as Error);
@@ -569,51 +513,38 @@ export const CodeBlockCopyButton = ({
 
 export type CodeBlockLanguageSelectorProps = ComponentProps<typeof Select>;
 
-export const CodeBlockLanguageSelector = (
-  props: CodeBlockLanguageSelectorProps,
-) => <Select {...props} />;
+export const CodeBlockLanguageSelector = (props: CodeBlockLanguageSelectorProps) => (
+  <Select {...props} />
+);
 
-export type CodeBlockLanguageSelectorTriggerProps = ComponentProps<
-  typeof SelectTrigger
->;
+export type CodeBlockLanguageSelectorTriggerProps = ComponentProps<typeof SelectTrigger>;
 
 export const CodeBlockLanguageSelectorTrigger = ({
   className,
   ...props
 }: CodeBlockLanguageSelectorTriggerProps) => (
   <SelectTrigger
-    className={cn(
-      "h-7 border-none bg-transparent px-2 text-ui-base shadow-none",
-      className,
-    )}
+    className={cn("h-7 border-none bg-transparent px-2 text-ui-base shadow-none", className)}
     size="sm"
     {...props}
   />
 );
 
-export type CodeBlockLanguageSelectorValueProps = ComponentProps<
-  typeof SelectValue
->;
+export type CodeBlockLanguageSelectorValueProps = ComponentProps<typeof SelectValue>;
 
-export const CodeBlockLanguageSelectorValue = (
-  props: CodeBlockLanguageSelectorValueProps,
-) => <SelectValue {...props} />;
+export const CodeBlockLanguageSelectorValue = (props: CodeBlockLanguageSelectorValueProps) => (
+  <SelectValue {...props} />
+);
 
-export type CodeBlockLanguageSelectorContentProps = ComponentProps<
-  typeof SelectContent
->;
+export type CodeBlockLanguageSelectorContentProps = ComponentProps<typeof SelectContent>;
 
 export const CodeBlockLanguageSelectorContent = ({
   align = "end",
   ...props
-}: CodeBlockLanguageSelectorContentProps) => (
-  <SelectContent align={align} {...props} />
+}: CodeBlockLanguageSelectorContentProps) => <SelectContent align={align} {...props} />;
+
+export type CodeBlockLanguageSelectorItemProps = ComponentProps<typeof SelectItem>;
+
+export const CodeBlockLanguageSelectorItem = (props: CodeBlockLanguageSelectorItemProps) => (
+  <SelectItem {...props} />
 );
-
-export type CodeBlockLanguageSelectorItemProps = ComponentProps<
-  typeof SelectItem
->;
-
-export const CodeBlockLanguageSelectorItem = (
-  props: CodeBlockLanguageSelectorItemProps,
-) => <SelectItem {...props} />;
