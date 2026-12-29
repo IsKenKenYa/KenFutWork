@@ -1,6 +1,7 @@
 import { useGlass } from "@kenfutwork/ui";
 import type { HostWorkbenchMode, HostWorkbenchNavigation } from "@zcode/shared";
 import appLogoUrl from "@zui/assets/kenfutwork-mark.png";
+import { cn } from "@zui/components/lib/utils.js";
 
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import {
@@ -53,81 +54,66 @@ export function WorkbenchModeNavigation({
   const modeItems = MODE_ORDER.filter((id) => availableModes.includes(id)).map(
     (id) => ({ id, label: MODE_LABELS[id], icon: MODE_ICONS[id] }),
   );
-  if (glass && !collapsed)
-    return (
-      <div className="px-2 pt-3 pb-1">
-        <glass.GlassTabBar
-          aria-label="模式切换"
-          items={modeItems.map(({ id, ...item }) => ({ ...item, value: id }))}
+  const track = (
+    <div
+      role="radiogroup"
+      aria-label="模式切换"
+      data-glass-host={glass ? "" : undefined}
+      className={cn(
+        "flex",
+        collapsed ? "flex-col items-center gap-1" : "items-stretch",
+        glass
+          ? "relative isolate gap-1 rounded-full bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70"
+          : !collapsed && "border-y border-foreground/20",
+      )}
+    >
+      {glass && (
+        <glass.GlassTrack
           value={mode}
-          onValueChange={onModeChange}
-          style={{ width: "100%" }}
+          orientation={collapsed ? "vertical" : "horizontal"}
         />
-      </div>
-    );
-  if (collapsed)
-    return (
-      <div
-        role="radiogroup"
-        data-glass-host={glass ? "" : undefined}
-        aria-label="模式切换"
-        className="flex flex-col items-center gap-1"
-      >
-        {glass && <glass.GlassLens value={mode} orientation="vertical" />}
-        {modeItems.map((item) => (
-          // biome-ignore lint/a11y/useSemanticElements: 与展开态同款 radio 按钮，保持图标和布局
-          <button
-            key={item.id}
-            type="button"
-            role="radio"
-            aria-checked={mode === item.id}
-            title={item.label}
-            aria-label={item.label}
-            data-active={mode === item.id}
-            onClick={() => onModeChange(item.id)}
-            className={
-              glass
-                ? "relative isolate rounded-full p-2 text-foreground-subtle hover:bg-surface-hover data-[active=true]:text-foreground"
-                : "rounded-md p-2 hover:bg-surface-hover data-[active=true]:bg-selected data-[active=true]:text-foreground data-[active=false]:text-foreground-subtle"
-            }
-          >
-            {glass && mode === item.id && (
-              <span
-                aria-hidden
-                data-glass-highlight=""
-                className="absolute inset-0 -z-10 rounded-full bg-selected"
-              />
-            )}
-            {item.icon}
-          </button>
-        ))}
-      </div>
-    );
-  return (
-    <div className="px-2 pt-3 pb-1">
-      {/* 用户口径：保留模式行上下两条分界线（tab 轨道），每档自己是圆角卡片。 */}
-      <div
-        role="radiogroup"
-        aria-label="模式切换"
-        className="flex items-stretch border-y border-foreground/20"
-      >
-        {modeItems.map((item) => (
-          // biome-ignore lint/a11y/useSemanticElements: 提取现有分段radio按钮，保持文字分档的布局
-          <button
-            key={item.id}
-            type="button"
-            role="radio"
-            aria-checked={mode === item.id}
-            data-active={mode === item.id}
-            onClick={() => onModeChange(item.id)}
-            className="flex min-h-[34px] min-w-0 flex-1 items-center justify-center rounded-md py-1.5 text-[13px] whitespace-nowrap text-foreground-subtle transition-colors hover:bg-surface-hover hover:text-foreground data-[active=true]:bg-selected data-[active=true]:text-foreground"
-          >
-            <span className="truncate">{item.label}</span>
-          </button>
-        ))}
-      </div>
+      )}
+      {modeItems.map(({ id, icon, label }) => (
+        // biome-ignore lint/a11y/useSemanticElements: 展开与收起共用单选语义与透镜。
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={mode === id}
+          title={collapsed ? label : undefined}
+          aria-label={collapsed ? label : undefined}
+          data-active={mode === id}
+          onClick={() => onModeChange(id)}
+          className={cn(
+            "text-foreground-subtle data-[active=true]:text-foreground",
+            collapsed
+              ? "p-2"
+              : "flex min-w-0 flex-1 items-center justify-center text-[13px] whitespace-nowrap transition-colors hover:text-foreground",
+            glass
+              ? "relative rounded-full [[data-glass-moving]_&]:transition-none"
+              : "rounded-md hover:bg-surface-hover data-[active=true]:bg-selected",
+            !collapsed &&
+              (glass ? "min-h-[32px] py-1 font-medium" : "min-h-[34px] py-1.5"),
+          )}
+        >
+          {glass && mode === id && glass.highlight}
+          {collapsed && !glass ? (
+            icon
+          ) : (
+            <span
+              className={cn(
+                glass && "relative z-20",
+                collapsed ? "flex" : "truncate",
+              )}
+            >
+              {collapsed ? icon : label}
+            </span>
+          )}
+        </button>
+      ))}
     </div>
   );
+  return collapsed ? track : <div className="px-2 pt-3 pb-1">{track}</div>;
 }
 
 export function HostWorkbenchModeNavigation({

@@ -244,14 +244,6 @@ function resolveSidebarTaskViewMode(params: {
   return "workspace";
 }
 
-const taskHighlight = (
-  <span
-    aria-hidden
-    data-glass-highlight=""
-    className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-background"
-  />
-);
-
 export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   workspacePath,
   workspaceRemoteSessionId,
@@ -1013,7 +1005,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   // 这里把 render prop 稳定在真正影响工具栏展示的状态上，避免消息流更新污染侧栏任务区。
   const workspaceTaskToolbar = useCallback(
     () => (
-      <div className="pl-2.5 pr-3">
+      <div className={cn("pl-2.5 pr-3", glass && "pt-2 pb-1")}>
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-1">
             <Tabs
@@ -1027,12 +1019,12 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。 */}
               <TabsList
                 ref={primaryTaskTabsListRef}
-                data-glass-host={glass ? "" : undefined}
-                className="relative h-7 w-fit overflow-hidden rounded-full bg-surface p-0.5 group-data-horizontal/tabs:h-7"
+                className={cn(
+                  "relative h-7 w-fit rounded-full p-0.5 group-data-horizontal/tabs:h-7",
+                  glass ? "gap-0.5 overflow-visible" : "overflow-hidden bg-surface",
+                )}
               >
-                {glass ? (
-                  <glass.GlassLens value={activePrimaryTaskMode} />
-                ) : (
+                {!glass && (
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
@@ -1046,7 +1038,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                   value="workspace"
                   className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
-                  {glass && activePrimaryTaskMode === "workspace" && taskHighlight}
                   <Folder aria-hidden="true" className="size-3 shrink-0" />
                   <span>
                     {intl.formatMessage({
@@ -1061,7 +1052,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                   value="grouped"
                   className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
-                  {glass && activePrimaryTaskMode === "grouped" && taskHighlight}
                   <Hash aria-hidden="true" className="size-3 shrink-0" />
                   <span>
                     {intl.formatMessage({
@@ -1077,7 +1067,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     value="canvas"
                     className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                   >
-                    {glass && activePrimaryTaskMode === "canvas" && taskHighlight}
                     <Palette aria-hidden="true" className="size-3 shrink-0" />
                     <span>
                       {intl.formatMessage({
@@ -1242,7 +1231,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     }
     onCreateTask({ createSource: "project" });
   }, [onCreateTask, workspaceReadOnly]);
-  const pluginActions = (collapsed: boolean) => (
+  const sharedNavigation = (collapsed: boolean) => (
     <>
       <SidebarNavButton
         collapsed={collapsed}
@@ -1290,20 +1279,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           }}
         />
       ) : null}
-    </>
-  );
-  const sharedNavigation = (collapsed: boolean) => (
-    <>
-      {glass ? (
-        <glass.GlassButtonGroup
-          aria-label="插件与技能"
-          orientation="vertical"
-          size="sm"
-          className={collapsed ? "w-9" : "w-full"}
-        >
-          {pluginActions(collapsed)}
-        </glass.GlassButtonGroup>
-      ) : pluginActions(collapsed)}
       <PluginSidebarNavigation {...(collapsed ? { collapsed: true } : {})} />
     </>
   );
@@ -1351,7 +1326,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     return (
       <aside
         data-testid={TID_SIDEBAR}
-        className="flex h-full flex-col overflow-hidden"
+        className={cn("flex h-full flex-col", glass ? "overflow-visible" : "overflow-hidden")}
       >
         <HostSidebarRail
           onExpand={() => onToggleSidebar?.()}
@@ -1365,7 +1340,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     <aside
       data-testid={TID_SIDEBAR}
       // 这里用设计系统的结构面 token 固定侧栏层级，避免不同合成器把左侧容器混成异常灰块。
-      className="flex h-full flex-col overflow-hidden"
+      className={cn("flex h-full flex-col", glass ? "overflow-visible" : "overflow-hidden")}
     >
       {/* 顶部空白拖拽条已按用户口径去掉（品牌行自带拖拽区、贴窗口顶）；
           仅 Mac 桌面 chrome 保留：红绿灯安全区与顶部浮层按钮仍需要这块空间。 */}

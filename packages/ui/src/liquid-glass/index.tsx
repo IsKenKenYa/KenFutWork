@@ -64,6 +64,19 @@ import { GlassTabBar } from "./glass-tab-bar.js";
 import { GlassTabs } from "./glass-tabs.js";
 
 const panelOptics = { ...CARD_OPTICS, pointerLight: false, dark: DARK };
+const trackOptics = { pointerLight: false, cursorLight: false, mirror: 0 };
+
+// 与合并前的模式栏和项目标签共用同一组光学参数，按压由移动的透镜接收。
+function GlassTrack(
+  props: Pick<ComponentProps<typeof GlassLens>, "value" | "orientation">,
+) {
+  return (
+    <>
+      <GlassLayer surface="hybrid" swell={false} optics={trackOptics} />
+      <GlassLens {...props} surface="hybrid" />
+    </>
+  );
+}
 
 // 工作台和设置各有独立背景。浮层在 body 中，需读取浮层下面的页面。
 const backdrop = "[data-desktop-window-frame], .kenfutwork-code-shell";
@@ -162,7 +175,14 @@ export const glassLayers = {
   StatusBadge,
   GlassCard: WorkbenchCard,
   GlassButtonGroup,
-  GlassLens,
+  GlassTrack,
+  highlight: (
+    <span
+      aria-hidden="true"
+      data-glass-highlight=""
+      className="pointer-events-none absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34] [[data-glass-moving]_&]:opacity-0"
+    />
+  ),
   Dialog: {
     Root: GlassDialog,
     Content: GlassDialogContent,

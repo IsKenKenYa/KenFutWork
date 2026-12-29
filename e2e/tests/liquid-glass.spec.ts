@@ -229,7 +229,7 @@ test("外观菜单按需开启玻璃，保存后重开，切回经典时卸载�
   }
 });
 
-test("主题选择展开玻璃列表，工作台导航可切换模式，工具栏共用一块玻璃", async ({
+test("工作台模式保留文字轨道，拖动透镜切换模式，项目标签使用同一动效", async ({
   page,
 }) => {
   const saved = await settings();
@@ -250,40 +250,67 @@ test("主题选择展开玻璃列表，工作台导航可切换模式，工具�
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
     await page.getByTestId("settings-back-button").click();
-    const modes = page.getByRole("tablist", { name: "模式切换" });
+    const modes = page.getByRole("radiogroup", { name: "模式切换" });
+    const code = modes.getByRole("radio", { name: "Code" });
+    const design = modes.getByRole("radio", { name: "Design" });
     await expect(modes).toHaveAttribute("data-glass-ready", "");
-    await modes.getByRole("tab", { name: "Design" }).click();
+    await expect(modes).toHaveCSS("height", "40px");
+    await expect(modes.locator("svg")).toHaveCount(0);
+    await expect(modes.locator(":scope > canvas")).toHaveCount(2);
+    await expect(code).toBeChecked();
+    await expect(code).toHaveCSS("font-size", "13px");
+    const start = await code.boundingBox();
+    const end = await design.boundingBox();
+    if (!start || !end) throw new Error("模式栏未显示");
+    expect(Math.abs(start.width - end.width)).toBeLessThanOrEqual(1);
+    await page.mouse.move(
+      start.x + start.width / 2,
+      start.y + start.height / 2,
+    );
+    await page.mouse.down();
+    await expect(modes).toHaveAttribute("data-glass-moving", "");
+    await expect(code.locator("[data-glass-highlight]")).toHaveCSS(
+      "opacity",
+      "0",
+    );
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, {
+      steps: 8,
+    });
+    await expect(code).toBeChecked();
+    await page.mouse.up();
     await expect(
       page.getByRole("region", { name: "画布工作区" }),
     ).toBeVisible();
     const expand = page.getByRole("button", { name: "展开侧栏", exact: true });
-    if (await expand.isVisible()) {
-      await expect(page.getByRole("radio", { name: "Design" })).toBeChecked();
-      await expand.click();
-    }
-    await expect(modes.getByRole("tab", { name: "Design" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    if (!(await expand.isVisible()))
+      await page.getByRole("button", { name: "收起侧栏", exact: true }).click();
+    await expect(design).toBeChecked();
+    await expect(design.locator("svg")).toHaveCount(1);
+    await expect(modes.locator(":scope > canvas")).toHaveCount(2);
+    await expect(modes).toHaveCSS("flex-direction", "column");
+    await expand.click();
+    await expect(design).toBeChecked();
+    await expect(modes).not.toHaveAttribute("data-glass-moving", "");
+    await expect(design.locator("[data-glass-highlight]")).toHaveCSS(
+      "opacity",
+      "1",
     );
-    await modes.getByRole("tab", { name: "Code" }).click();
-    await expect(modes.getByRole("tab", { name: "Code" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    const tools = page.getByRole("toolbar", { name: "插件与技能" });
-    await expect(tools).toHaveAttribute("data-glass-ready", "");
-    await expect(tools.locator("[data-glass-host]")).toHaveCount(0);
-    const plugins = tools.getByRole("button", { name: "插件市场" });
-    await plugins.focus();
-    await page.keyboard.press("ArrowDown");
-    await expect(tools.getByRole("button", { name: "技能" })).toBeFocused();
-    await page.keyboard.press("End");
-    await expect(tools.getByRole("button", { name: "MCP" })).toBeFocused();
-    await page.keyboard.press("Home");
-    await expect(plugins).toBeFocused();
+    await code.click();
+    await expect(code).toBeChecked();
+    await expect(
+      page
+        .getByTestId("plugin-store-sidebar-open")
+        .locator("xpath=ancestor::*[@role='toolbar']"),
+    ).toHaveCount(0);
     await expect(
       page.getByRole("tab", { name: "项目", exact: true }),
     ).toBeVisible();
+    const groups = page
+      .getByRole("tablist")
+      .filter({ has: page.getByRole("tab", { name: "分组", exact: true }) });
+    await expect(groups).toHaveCSS("overflow", "visible");
+    await expect(groups).toHaveCSS("height", "28px");
+    await expect(groups.locator(":scope > canvas")).toHaveCount(2);
     await page.getByRole("tab", { name: "分组", exact: true }).click();
     await expect(
       page
@@ -501,7 +528,7 @@ test("画布删除在玻璃对话框内支持取消和滑动确认，只删除�
   try {
     await openWorkbench(page, "/workbench?mode=code");
     await enableGlass(page);
-    await page.getByRole("tab", { name: "Design", exact: true }).click();
+    await page.getByRole("radio", { name: "Design", exact: true }).click();
     await expect(
       page.getByRole("region", { name: "画布工作区" }),
     ).toBeVisible();
@@ -595,7 +622,7 @@ test("画布删除在玻璃对话框内支持取消和滑动确认，只删除�
     expect(deleted).toEqual([`/api/canvases/${id}`]);
     expect(errors).toEqual([]);
     const host = await expandSidebar(page);
-    await host.getByRole("tab", { name: "Code", exact: true }).click();
+    await host.getByRole("radio", { name: "Code", exact: true }).click();
   } finally {
     await restore(page, saved);
   }

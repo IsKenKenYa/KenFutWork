@@ -11,55 +11,123 @@ import { cn } from "../lib/cn.js";
 import { useGlass, withGlassPanel } from "../theme/glass-decoration.js";
 
 /* ── 标签页（Tabs） ── */
+const TabsValue = React.createContext<{
+  value: string | null;
+  orientation: "horizontal" | "vertical";
+}>({ value: null, orientation: "horizontal" });
+const GlassTabsList = React.createContext(false);
+
 export function Tabs({
   className,
+  orientation = "horizontal",
+  value,
+  defaultValue,
+  onValueChange,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Root>) {
+  const [selected, setSelected] = React.useState(defaultValue);
+  const current = value ?? selected ?? null;
+  const context = React.useMemo(
+    () => ({ value: current, orientation }),
+    [current, orientation],
+  );
   return (
-    <TabsPrimitive.Root
-      data-slot="tabs"
-      className={cn("flex flex-col gap-3", className)}
-      {...props}
-    />
+    <TabsValue.Provider value={context}>
+      <TabsPrimitive.Root
+        data-slot="tabs"
+        orientation={orientation}
+        {...(value !== undefined && { value })}
+        {...(defaultValue !== undefined && { defaultValue })}
+        onValueChange={(next) => {
+          if (value === undefined) setSelected(next);
+          onValueChange?.(next);
+        }}
+        className={cn("flex flex-col gap-3", className)}
+        {...props}
+      />
+    </TabsValue.Provider>
   );
 }
 
 export function TabsList({
   className,
   variant = "segmented",
+  children,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> & {
-  variant?: "segmented" | "underline";
+  variant?: "segmented" | "underline" | "default" | "line";
 }) {
+  const glass = useGlass();
+  const track = React.useContext(TabsValue);
+  const segmented = variant === "segmented" || variant === "default";
+  // 终端和文档等平直标签栏允许滚动，只有胶囊形分段控件显示透镜。
+  const lens =
+    glass &&
+    segmented &&
+    !props.asChild &&
+    !/\b(?:bg-transparent|rounded-none|overflow-(?:hidden|clip))\b/.test(
+      className ?? "",
+    );
   return (
-    <TabsPrimitive.List
-      data-slot="tabs-list"
-      data-variant={variant}
-      className={cn(
-        "inline-flex items-center gap-1",
-        variant === "segmented"
-          ? "w-fit rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5"
-          : "border-b border-[var(--kf-border)]",
-        className,
-      )}
-      {...props}
-    />
+    <GlassTabsList.Provider value={!!lens}>
+      <TabsPrimitive.List
+        data-slot="tabs-list"
+        data-variant={variant}
+        data-glass-host={lens ? "" : undefined}
+        className={cn(
+          "inline-flex items-center gap-1",
+          segmented
+            ? "w-fit rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5"
+            : "border-b border-[var(--kf-border)]",
+          lens &&
+            "relative isolate rounded-full border-transparent bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70",
+          className,
+        )}
+        {...props}
+      >
+        {lens ? (
+          <>
+            <glass.GlassTrack {...track} />
+            {children}
+          </>
+        ) : (
+          children
+        )}
+      </TabsPrimitive.List>
+    </GlassTabsList.Provider>
   );
 }
 
 export function TabsTrigger({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
+  const glass = useGlass();
+  const track = React.useContext(TabsValue);
+  const lens = React.useContext(GlassTabsList) && glass && !props.asChild;
   return (
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
         "inline-flex min-h-[var(--kf-control-h-sm)] cursor-pointer items-center justify-center gap-1.5 rounded-[var(--kf-radius-sm)] px-3 text-xs font-medium text-[var(--kf-fg-muted)] whitespace-nowrap transition-[background-color,color] duration-[var(--kf-duration-fast)] select-none hover:text-[var(--kf-fg)] data-[state=active]:bg-[var(--kf-card)] data-[state=active]:text-[var(--kf-fg)] data-[state=active]:shadow-[var(--kf-shadow-xs)] disabled:pointer-events-none disabled:opacity-50",
         className,
+        lens &&
+          "relative rounded-full data-[state=active]:bg-transparent data-[state=active]:shadow-none data-active:bg-transparent dark:data-active:bg-transparent [[data-glass-moving]_&]:transition-none",
       )}
       {...props}
-    />
+    >
+      {lens ? (
+        <>
+          {props.value === track.value && glass.highlight}
+          <span className="relative z-20 inline-flex items-center gap-[inherit]">
+            {children}
+          </span>
+        </>
+      ) : (
+        children
+      )}
+    </TabsPrimitive.Trigger>
   );
 }
 
