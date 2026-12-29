@@ -3,7 +3,6 @@
 import {
   createContext,
   type ComponentProps,
-  type MouseEvent,
   type ReactNode,
   useContext,
 } from "react";
@@ -11,7 +10,6 @@ import { twMerge } from "tailwind-merge";
 import { GlassSlider } from "./controls/lenses.js";
 import { GlassCheckbox, GlassSwitch } from "./controls/toggles.js";
 import { GlassBadge } from "./glass-badge.js";
-import { GlassButton } from "./glass-button.js";
 import {
   Bar,
   GlassButtonGroup,
@@ -63,14 +61,9 @@ import {
   GlassPopupContext,
   surfaceCard,
 } from "./glass-popup.js";
-import { PANEL_DARK } from "./glass-surface.js";
-import {
-  GlassSelect,
-  SelectAnchor,
-  SelectPanel,
-  SelectPopup,
-} from "./glass-select.js";
+import { GlassSelect } from "./glass-select.js";
 import { GlassSlideToConfirm } from "./glass-slide-to-confirm.js";
+import { PANEL_DARK } from "./glass-surface.js";
 import { GlassTabBar } from "./glass-tab-bar.js";
 import { GlassTabs } from "./glass-tabs.js";
 
@@ -104,6 +97,8 @@ function GlassTrack(
   );
 }
 
+const Group = createContext(false);
+
 function GlassGroup({ className, children, ...props }: ComponentProps<"div">) {
   return (
     <div
@@ -117,7 +112,7 @@ function GlassGroup({ className, children, ...props }: ComponentProps<"div">) {
       {...props}
     >
       <GlassLayer surface="hybrid" />
-      {children}
+      <Group.Provider value={true}>{children}</Group.Provider>
     </div>
   );
 }
@@ -126,14 +121,7 @@ function GlassGroup({ className, children, ...props }: ComponentProps<"div">) {
 const backdrop = "[data-desktop-window-frame], .kenfutwork-code-shell";
 
 function WorkbenchCard(props: ComponentProps<"div">) {
-  return (
-    <GlassCard
-      {...props}
-      backdrop={backdrop}
-      surface="liquid"
-      optics={panelOptics}
-    />
-  );
+  return <GlassCard {...props} surface="frosted" adaptive={false} />;
 }
 
 // 数字、图标和状态保留原字形，只有短提示使用 GlassBadge 的滚动文字。
@@ -186,11 +174,16 @@ function WorkbenchInput({
 }
 
 const TriggerSlot = createContext(false);
+const capsuleSizes = new Set(["lg", "icon", "icon-sm", "icon-md", "icon-lg"]);
 
 function WorkbenchButton(
-  props: ComponentProps<"button"> & { "data-variant"?: string | null },
+  props: ComponentProps<"button"> & {
+    "data-variant"?: string | null;
+    "data-size"?: string | null;
+  },
 ) {
   const grouped = useContext(Bar);
+  const shared = useContext(Group);
   const popup = useContext(GlassPopupContext);
   const trigger = useContext(TriggerSlot);
   const variant = props["data-variant"];
@@ -200,32 +193,66 @@ function WorkbenchButton(
         <button {...props} />
       </GlassButtonGroupItem>
     );
-  if (popup && trigger)
+  if (shared)
     return (
       <button
         {...props}
-        data-glass-host=""
-        className={`${props.className ?? ""} relative isolate rounded-full! overflow-visible!`}
-      >
-        <GlassPopupAnchor popup={popup} />
-        <span className="inline-flex min-w-0 items-center justify-center gap-[inherit]">
-          {props.children}
-        </span>
-      </button>
+        className={twMerge(
+          props.className,
+          "relative z-10 rounded-full border-transparent bg-transparent shadow-none hover:border-transparent hover:bg-[var(--kf-surface-hover)]",
+          variant === "default" &&
+            "bg-[var(--kf-primary)] text-[var(--kf-primary-fg)] hover:bg-[var(--kf-primary-hover)]",
+          variant === "destructive" &&
+            "text-[var(--kf-destructive)] hover:bg-[var(--kf-destructive)] hover:text-[var(--kf-destructive-fg)]",
+          variant === "warning" &&
+            "text-[var(--kf-warning)] hover:bg-[var(--kf-warning)] hover:text-[var(--kf-warning-fg)]",
+        )}
+      />
     );
-  if (variant === "link" || variant === "ghost") return <button {...props} />;
-  const { onClick, ...rest } = props;
+  const size = props["data-size"] ?? "default";
+  const anchor = trigger && popup;
+  if (!anchor) {
+    if (variant === "link" || variant === "ghost") return <button {...props} />;
+    if (size === "xs" || size === "icon-xs") {
+      return (
+        <button
+          {...props}
+          className={twMerge(props.className, "backdrop-blur-xs")}
+        />
+      );
+    }
+  }
+  const tinted =
+    variant === "default" || variant === "destructive" || variant === "warning";
   return (
-    <GlassButton
-      size="inherit"
-      material={
-        variant === "secondary" || variant === "outline" ? "clear" : "tinted"
-      }
-      {...rest}
-      onClick={
-        onClick && ((event) => onClick(event as MouseEvent<HTMLButtonElement>))
-      }
-    />
+    <button
+      {...props}
+      data-glass-host=""
+      className={twMerge(
+        props.className,
+        "active:scale-100",
+        capsuleSizes.has(size) && "rounded-full",
+      )}
+    >
+      {anchor ? (
+        <>
+          <GlassPopupAnchor popup={anchor} />
+          <span className="inline-flex min-w-0 items-center justify-center gap-[inherit]">
+            {props.children}
+          </span>
+        </>
+      ) : (
+        <>
+          <GlassLayer
+            surface="hybrid"
+            material={tinted ? "tinted" : "clear"}
+            swell={!props.disabled}
+            pull={!props.disabled}
+          />
+          {props.children}
+        </>
+      )}
+    </button>
   );
 }
 
@@ -295,9 +322,7 @@ export const glassLayers = {
     Content: GlassPopoverContent,
   },
   GlassSelect,
-  SelectAnchor,
-  SelectPanel,
-  SelectPopup,
+  GlassLayer,
   GlassTabBar,
   GlassTabs,
   panel: (

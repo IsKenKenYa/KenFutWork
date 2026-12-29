@@ -37,7 +37,7 @@ type GlassWindow = typeof window & {
     >;
 };
 
-test("共享选择框使用同一块玻璃展开选项，键盘跳过禁用项并可选回空值", async ({
+test("分组选择框使用独立玻璃面板，键盘跳过禁用项并可选回空值", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -54,6 +54,7 @@ test("共享选择框使用同一块玻璃展开选项，键盘跳过禁用项�
     import { glassLayers } from "./liquid-glass";
     import { GlassContext } from "./theme/glass-decoration";
     import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./primitives/navigation";
+    import { Select as RadixSelect } from "radix-ui";
     function Selector() {
       const [value, setValue] = useState("");
       return <GlassContext.Provider value={glassLayers}>
@@ -61,8 +62,11 @@ test("共享选择框使用同一块玻璃展开选项，键盘跳过禁用项�
           <SelectTrigger aria-label="语言" style={{ margin: 60, width: 180, height: 34 }}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="">自动</SelectItem>
-            <SelectItem value="en" disabled>英文</SelectItem>
-            <SelectItem value="zh">简体中文</SelectItem>
+            <RadixSelect.Group>
+              <RadixSelect.Label>界面语言</RadixSelect.Label>
+              <SelectItem value="en" disabled>英文</SelectItem>
+              <SelectItem value="zh">简体中文</SelectItem>
+            </RadixSelect.Group>
           </SelectContent>
         </Select>
         <output>{value || "自动"}</output>
@@ -79,8 +83,9 @@ test("共享选择框使用同一块玻璃展开选项，键盘跳过禁用项�
   ] as const) {
     await combo.click();
     const panel = page.getByRole("listbox");
-    await expect(panel).toHaveAttribute("data-glass-popup", "");
-    await expect(panel.locator("canvas")).toBeVisible();
+    await expect(panel).toHaveAttribute("data-glass-ready", "");
+    await expect(panel).toHaveCSS("--glass-card-blur", "10.25px");
+    await expect(panel.locator(":scope > canvas")).toHaveCount(1);
     await expect(panel.getByRole("option", { name: "英文" })).toBeDisabled();
     await page.keyboard.press(key);
     await expect(panel.getByRole("option", { name })).toBeFocused();
@@ -470,6 +475,131 @@ test("浮层复用自身玻璃并保留表单与分段选择操作", async ({ pa
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
   }
+});
+
+test("已在浮层内及带裁切样式的选择框复用外壳，弹出的长列表仍可滚动", async ({
+  page,
+}) => {
+  await page.setContent('<div id="root"></div>');
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { createRoot } from "react-dom/client";
+    import { glassLayers } from "./liquid-glass";
+    import { GlassContext } from "./theme/glass-decoration";
+    import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./primitives/navigation";
+    import { Popover, PopoverTrigger, PopoverContent } from "./primitives/overlays";
+    function Selector({label, className}) {
+      return <Select defaultValue="0">
+        <SelectTrigger aria-label={label} className={className}><SelectValue /></SelectTrigger>
+        <SelectContent style={{width:200, maxHeight:140,display:"flex",flexDirection:"column"}}>
+          {Array.from({length:32},(_,i)=><SelectItem key={i} value={String(i)} style={{height:32}}>{label}{i}</SelectItem>)}
+        </SelectContent>
+      </Select>;
+    }
+    createRoot(document.getElementById("root")).render(
+      <GlassContext.Provider value={glassLayers}>
+        <Selector label="裁切" className="overflow-hidden"/>
+        <Selector label="透明" className="bg-transparent"/>
+        <Popover>
+          <PopoverTrigger>展开</PopoverTrigger>
+          <PopoverContent style={{width:220,height:60}}>
+            <Selector label="嵌套"/>
+          </PopoverContent>
+        </Popover>
+      </GlassContext.Provider>
+    );
+    `,
+  );
+  await page.getByRole("button", { name: "展开" }).click();
+  await expect(page.getByRole("dialog")).toHaveAttribute(
+    "data-glass-ready",
+    "",
+  );
+  for (const name of ["裁切", "透明", "嵌套"]) {
+    const select = page.getByRole("combobox", { name });
+    await expect(select).toBeVisible();
+    await expect(select.locator("canvas")).toHaveCount(0);
+  }
+  const nested = page.getByRole("combobox", { name: "嵌套" });
+  await nested.click();
+  const list = page.getByRole("listbox");
+  await expect(list).toHaveAttribute("data-glass-ready", "");
+  await page.keyboard.press("End");
+  const last = list.getByRole("option").last();
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(list).toBeHidden();
+  await expect(nested).toHaveText("嵌套31");
+  await expect(nested).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("按钮组和小按钮共用底色，正常按钮和展示卡片保留独立玻璃", async ({
+  page,
+}) => {
+  await page.setContent(
+    '<html data-kf-pack="liquid-glass"><body><div id="root"></div></body></html>',
+  );
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await page.addStyleTag({
+    content:
+      "button {border: 1px solid transparent; background-color: var(--kf-primary);}",
+  });
+  await loadRenderer(
+    page,
+    `
+    import {createRoot} from "react-dom/client";
+    import {glassLayers} from "./liquid-glass";
+    import {GlassContext} from "./theme/glass-decoration";
+    import {Button} from "./primitives/actions";
+    import {Surface} from "./primitives/display";
+    const {GlassGroup}=glassLayers;
+    createRoot(document.getElementById("root")).render(
+      <GlassContext.Provider value={glassLayers}>
+        <GlassGroup aria-label="页面"><Button>上一页</Button><Button variant="secondary">下一页</Button></GlassGroup>
+        <Button size="xs">标记</Button>
+        <Button size="icon-xs">移除</Button>
+        <Button variant="ghost">隐藏</Button>
+        <Button disabled>保存</Button>
+        <Button size="lg">创建</Button>
+        <Surface>内容</Surface>
+        <Surface variant="glass" className="overflow-hidden">裁切</Surface>
+        <Surface variant="glass" style={{width:210,height:92}}>展示</Surface>
+      </GlassContext.Provider>
+    );`,
+  );
+  const group = page.getByRole("group", { name: "页面" });
+  await expect(group).toHaveAttribute("data-glass-ready", "");
+  await expect(group.locator("canvas")).toHaveCount(1);
+  for (const name of ["标记", "移除", "隐藏", "上一页", "下一页"]) {
+    await expect(
+      page.getByRole("button", { name }).locator("canvas"),
+    ).toHaveCount(0);
+  }
+  for (const name of ["保存", "创建"]) {
+    await expect(page.getByRole("button", { name })).toHaveAttribute(
+      "data-glass-ready",
+      "",
+    );
+  }
+  await expect(page.getByRole("button", { name: "保存" })).toBeDisabled();
+  for (const name of ["裁切", "内容"]) {
+    await expect(
+      page.getByText(name, { exact: true }).locator("canvas"),
+    ).toHaveCount(0);
+  }
+  await expect(page.getByText("展示", { exact: true })).toHaveAttribute(
+    "data-glass-ready",
+    "",
+  );
 });
 
 test("滑块跟随键盘与拖动更新，禁用后保持数值", async ({ page }) => {

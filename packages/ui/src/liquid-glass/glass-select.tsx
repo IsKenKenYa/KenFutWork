@@ -30,10 +30,10 @@ import {
   SelectValue,
 } from '@ui-sdk/react/select'
 import { matchRanges, matchSegments } from '@ui-sdk/react/text-match'
-import { useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 
 import type { GlassTempo } from './engine.js'
-import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, useGlassPopup } from './glass-popup.js'
+import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './glass-popup.js'
 import type { GlassSurface } from './glass-surface.js'
 
 export type GlassSelectOption = {
@@ -198,19 +198,3 @@ export function GlassSelect({ label, 'aria-label': ariaLabel, options, value, de
 }
 
 export default GlassSelect
-
-/** 带自定义操作或分组的 Radix 选项保留原有表单行为，触发器与列表共用上游的弹层。 */
-export function SelectPopup({ children }: { children: ReactNode }) {
-  const popup = useGlassPopup({ matchWidth: true })
-  return <GlassPopupContext.Provider value={popup}>{children}</GlassPopupContext.Provider>
-}
-
-export function SelectAnchor() {
-  const popup = useContext(GlassPopupContext)
-  return popup && <GlassPopupAnchor popup={popup} />
-}
-
-export function SelectPanel() {
-  const popup = useContext(GlassPopupContext)
-  return popup && <GlassPopupSurface popup={popup} />
-}

@@ -26,7 +26,7 @@ import type { GlassTempo } from './engine.js'
 import { GlassLayer, GlassSwap, type GlassMaterial } from './glass-layer.js'
 import { DEFAULT_SURFACE, useGlassSurface, type GlassSurface } from './glass-surface.js'
 
-export type GlassButtonSize = 'sm' | 'md' | 'lg' | 'xl' | 'inherit'
+export type GlassButtonSize = 'sm' | 'md' | 'lg' | 'xl'
 
 export type GlassButtonProps = {
   children?: ReactNode
@@ -50,7 +50,6 @@ export type GlassButtonProps = {
 } & Omit<ComponentProps<typeof Button>, 'children' | 'className' | 'render'>
 
 const sizes: Record<GlassButtonSize, string> = {
-  inherit: '',
   sm: 'h-8 gap-1.5 px-4 text-[13px] [&_svg]:size-3.5',
   md: 'h-10 gap-2 px-5 text-sm [&_svg]:size-4',
   lg: 'h-12 gap-2 px-6 text-[15px] [&_svg]:size-[18px]',
@@ -106,7 +105,7 @@ export function GlassButton({
     )
   }
   return (
-    <Button data-glass-host="" data-glass-tempo={tempo} type={type} className={size === 'inherit' ? className : `${classes} ${className}`} {...rest}>
+    <Button data-glass-host="" data-glass-tempo={tempo} type={type} className={`${classes} ${className}`} {...rest}>
       {content(children)}
     </Button>
   )

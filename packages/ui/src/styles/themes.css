@@ -632,12 +632,6 @@
   outline-offset: 2px;
 }
 
-[data-glass-popup][data-slot="select-content"] {
-  animation: none;
-  border-color: transparent;
-  box-shadow: none;
-}
-
 /* 按钮文字切换使用上游 GlassSwap 的时长和逐字动画。 */
 @keyframes glass-in {
   from { opacity: 0; filter: blur(3px); transform: translateY(4px); }

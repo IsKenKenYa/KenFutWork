@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useGlass } from "@kenfutwork/ui";
+import { SelectContent as SharedSelectContent, useGlass, useGlassSelectTrigger } from "@kenfutwork/ui";
 import { Select as SelectPrimitive } from "radix-ui";
 import { cva, type VariantProps } from "class-variance-authority";
 
@@ -43,8 +43,7 @@ const selectTriggerVariants = cva(
 );
 
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  const Frame = useGlass()?.SelectPopup ?? React.Fragment;
-  return <Frame><SelectPrimitive.Root data-slot="select" {...props} /></Frame>;
+  return <SelectPrimitive.Root data-slot="select" {...props} />;
 }
 
 function SelectGroup({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Group>) {
@@ -72,23 +71,27 @@ function SelectTrigger({
   VariantProps<typeof selectTriggerVariants> & {
     indicator?: React.ReactNode;
   }) {
-  const glass = useGlass();
+  const glass = useGlassSelectTrigger({ className, ...props }, variant);
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
-      data-glass-host={glass ? "" : undefined}
+      data-glass-host={glass?.layer ? "" : undefined}
       data-variant={variant}
       data-size={size}
-      className={cn(selectTriggerVariants({ variant, size }), className)}
+      className={cn(selectTriggerVariants({ variant, size }), glass?.className, className)}
       {...props}
     >
-      {glass && <glass.SelectAnchor />}
-      {children}
-      <SelectPrimitive.Icon asChild>
-        {indicator ?? (
-          <ChevronDownIcon className="pointer-events-none size-3.5 text-foreground-subtle" />
-        )}
-      </SelectPrimitive.Icon>
+      {props.asChild ? children : (
+        <>
+          {glass?.layer}
+          {children}
+          <SelectPrimitive.Icon asChild>
+            {indicator ?? (
+              <ChevronDownIcon className="pointer-events-none size-3.5 text-foreground-subtle" />
+            )}
+          </SelectPrimitive.Icon>
+        </>
+      )}
     </SelectPrimitive.Trigger>
   );
 }
@@ -101,13 +104,17 @@ function SelectContent({
   align = "center",
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
-  const glass = useGlass();
+  if (useGlass()) {
+    return (
+      <SharedSelectContent position={position} align={align} className={className} {...props}>
+        {children}
+      </SharedSelectContent>
+    );
+  }
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         data-slot="select-content"
-        data-glass-popup={glass ? "" : undefined}
-        data-glass-skip={glass ? "" : undefined}
         data-align-trigger={position === "item-aligned"}
         className={cn(
           // 可操作的 Select 必须高于 z-50 tooltip，避免提示遮住选项。
@@ -118,10 +125,8 @@ function SelectContent({
         align={align}
         {...props}
       >
-        {glass && <glass.SelectPanel />}
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
-          data-glass-list={glass ? "" : undefined}
           data-position={position}
           className={cn(
             // popper 模式下如果把 viewport 高度锁成 trigger 高度，

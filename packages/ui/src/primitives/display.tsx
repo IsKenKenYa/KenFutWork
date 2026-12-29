@@ -42,7 +42,10 @@ export function Surface({
     asChild?: boolean;
   }) {
   const glass = useGlass();
-  const Comp = asChild ? Slot.Root : (glass?.GlassCard ?? "div");
+  const optical =
+    variant === "glass" &&
+    !/\boverflow-(?:hidden|clip)\b/.test(className ?? "");
+  const Comp = asChild ? Slot.Root : glass && optical ? glass.GlassCard : "div";
   return (
     <Comp
       data-slot="surface"

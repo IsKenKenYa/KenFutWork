@@ -164,12 +164,34 @@ test("外观菜单按需开启玻璃，保存后重开，切回经典时卸载�
     await page.keyboard.press("Escape");
     await expect(trigger).toHaveAttribute("data-glass-ready", "");
     const overflow = await page
-      .locator('[data-slot="card"][data-glass-ready]')
+      .locator('[data-slot="card"]:visible')
       .evaluateAll((cards) =>
-        cards.map((card) => [
-          card.scrollWidth - card.clientWidth,
-          card.scrollHeight - card.clientHeight,
-        ]),
+        cards.map((card) => {
+          const rect = card.getBoundingClientRect();
+          // 玻璃阴影有透明边缘，确认它不会移动内容或把控件推到卡片外。
+          card.scrollTo({
+            left: card.scrollWidth,
+            top: card.scrollHeight,
+            behavior: "instant",
+          });
+          const controls = [...card.querySelectorAll("button, input")].filter(
+            (el) =>
+              el.clientWidth && getComputedStyle(el).position !== "absolute",
+          );
+          return [
+            card.scrollLeft,
+            card.scrollTop,
+            ...controls.map((el) => {
+              const box = el.getBoundingClientRect();
+              return Math.max(
+                box.right - rect.right,
+                box.bottom - rect.bottom,
+                rect.left - box.left,
+                rect.top - box.top,
+              );
+            }),
+          ];
+        }),
       );
     expect(overflow.length).toBeGreaterThan(0);
     expect(Math.max(...overflow.flat())).toBeLessThanOrEqual(1);
@@ -793,6 +815,37 @@ test("输入区独立折射，引用候选与媒体模型面板只使用各自�
   }
 });
 
+test("常规设置的语言列表使用玻璃面板，关闭可继续操作选择框", async ({
+  page,
+}) => {
+  const saved = await settings();
+  try {
+    await openWorkbench(page);
+    await enableGlass(page);
+    await openSettingsSection(page, "常规");
+    const trigger = page.getByTestId("settings-locale-select-trigger");
+    await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    const current = await trigger.innerText();
+    for (const key of ["Space", "ArrowDown"]) {
+      await trigger.focus();
+      await page.keyboard.press(key);
+      const list = page.getByRole("listbox");
+      await expect(list).toHaveAttribute("data-glass-ready", "");
+      await expect(list.locator(":scope > canvas")).toHaveCount(1);
+      await expect(list.getByRole("option").first()).toBeVisible();
+      await expect(list).toHaveCSS("--glass-card-blur", "10.25px");
+      await page.keyboard.press("End");
+      await expect(list.getByRole("option").last()).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(list).toBeHidden();
+      await expect(trigger).toHaveText(current);
+      await expect(trigger).toBeFocused();
+    }
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({ page }) => {
   const saved = await settings();
   const errors: string[] = [];
@@ -804,8 +857,13 @@ test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({
     const card = page.locator('[data-slot="card"]').filter({
       has: page.getByRole("combobox", { name: "主题选择" }),
     });
-    await expect(card).toHaveAttribute("data-glass-ready", "");
-    await expect(card).toHaveCSS("--glass-card-blur", "3px");
+    await expect(card.locator(":scope > canvas")).toHaveCount(0);
+    await expect(card).toHaveCSS(
+      "backdrop-filter",
+      /saturate\((2|200%)\) blur\(22px\)/,
+    );
+    await expect(card).not.toHaveCSS("box-shadow", "none");
+    await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await page.getByRole("button", { name: "管理主题" }).click();
     const dialog = page.getByRole("dialog", { name: "管理主题" });
     const input = dialog.getByRole("searchbox", { name: "搜索主题" });

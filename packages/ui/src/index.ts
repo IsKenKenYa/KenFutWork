@@ -115,6 +115,7 @@ export {
   TabsContent,
   TabsList,
   TabsTrigger,
+  useGlassSelectTrigger,
 } from "./primitives/navigation.js";
 export {
   ConfirmDialog,

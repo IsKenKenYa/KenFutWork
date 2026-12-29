@@ -932,22 +932,24 @@
   }
 
   :root[data-kf-pack="liquid-glass"] :is(
-    [data-slot="card"], [data-slot="input"], [data-slot="textarea"],
-    [data-slot="select-trigger"], [data-slot="surface"], [data-slot="settings-group"]
-  ) {
+    [data-slot="input"], [data-slot="textarea"],
+    [data-slot="select-trigger"], [data-slot="settings-group"]
+  ):not([data-glass-ready]) {
     background-color: color-mix(in oklab, var(--kf-card) var(--kf-surface-alpha), transparent);
     box-shadow: var(--kf-shadow-sm);
   }
 
   :root[data-kf-pack="liquid-glass"] :is(
+    [data-slot="card"], [data-slot="surface"],
     [data-slot="dialog-content"], [data-slot="popover-content"],
-    [data-slot="dropdown-menu-content"], [data-slot="context-menu-content"],
+    [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"],
     [data-slot="select-content"], [data-slot="sheet-content"]
-  ) {
-    background-color: color-mix(in oklab, var(--kf-popover) 87%, transparent);
-    -webkit-backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
-    backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
-    box-shadow: var(--kf-shadow-md);
+  ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]) {
+    background-color: color-mix(in oklab, var(--kf-card) var(--kf-surface-alpha), transparent);
+    -webkit-backdrop-filter: saturate(200%) blur(var(--kf-backdrop-blur));
+    backdrop-filter: saturate(200%) blur(var(--kf-backdrop-blur));
+    box-shadow: var(--kf-shadow-sm);
   }
 }
 
