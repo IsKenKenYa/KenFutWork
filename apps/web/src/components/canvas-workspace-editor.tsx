@@ -650,8 +650,10 @@ export function CanvasWorkspaceEditor({
     >
       <div className="absolute top-2.5 left-3 z-20 flex h-8 items-center gap-1.5">
         <CanvasLogoMenu
+          key={canvasData.id}
           accessToken={accessToken}
           canvasId={canvasData.id}
+          canvasName={canvasData.name}
           onCanvasSync={handleCanvasSync}
           prepareCanvas={prepareCanvasAssetOperation}
           onNewCanvas={handleNewCanvas}

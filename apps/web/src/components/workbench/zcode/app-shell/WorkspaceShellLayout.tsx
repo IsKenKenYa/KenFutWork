@@ -1975,22 +1975,27 @@ export const WorkspaceShellLayout = memo(
         const detail = (event as CustomEvent<CanvasDocumentDeleted>).detail;
         if (!detail || detail.projectId !== documentProjectId) return;
         const state = documentSidePaneStateRef.current;
-        const deleted =
-          state?.tabs.filter(
-            (tab) =>
-              tab.type === "document" &&
-              tab.projectId === detail.projectId &&
-              tab.workspaceKey === workspaceKey &&
-              tab.documentId === detail.canvasId,
-          ) ?? [];
-        const wasActive = deleted.some((tab) => tab.id === state?.activeTabId);
-        for (const tab of deleted) handleCloseSidePaneTab(tab.id);
-        if (wasActive && isWorkspaceVisible)
-          handleOpenDocument({
-            resourceType: "canvas",
-            projectId: detail.projectId,
-            title: "画布",
-          });
+        if (!state) return;
+        const deleted = state.tabs.find(
+          (tab) =>
+            tab.type === "document" &&
+            tab.resourceType === "canvas" &&
+            tab.projectId === detail.projectId &&
+            tab.workspaceKey === workspaceKey &&
+            tab.documentId === detail.canvasId,
+        );
+        if (!deleted) return;
+        handleCloseSidePaneTab(deleted.id);
+        if (deleted.id === state.activeTabId && isWorkspaceVisible)
+          handleOpenDocument(
+            resolveDesignDocumentEntry(
+              {
+                ...state,
+                tabs: state.tabs.filter((tab) => tab.id !== deleted.id),
+              },
+              { projectId: detail.projectId, workspaceKey },
+            ),
+          );
       };
       window.addEventListener(CANVAS_DOCUMENT_DELETED_EVENT, remove);
       return () =>

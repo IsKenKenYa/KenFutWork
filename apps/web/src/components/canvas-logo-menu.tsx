@@ -1,5 +1,6 @@
 "use client";
 
+import { useGlass } from "@kenfutwork/ui";
 import {
   Copy,
   Download,
@@ -13,21 +14,24 @@ import {
 } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import * as Classic from "@/components/ui/dropdown-menu";
 import { exportCanvasAssets, restoreCanvasAssets } from "@/lib/server-api";
 import type { KenFutCanvasHostActions } from "./canvas/kenfut-canvas-host";
+
+const classicMenu = {
+  Root: Classic.DropdownMenu,
+  Trigger: Classic.DropdownMenuTrigger,
+  Content: Classic.DropdownMenuContent,
+  Group: Classic.DropdownMenuGroup,
+  Item: Classic.DropdownMenuItem,
+  Shortcut: Classic.DropdownMenuShortcut,
+  Separator: Classic.DropdownMenuSeparator,
+};
 
 interface CanvasLogoMenuProps {
   accessToken: string | null;
   canvasId: string;
+  canvasName?: string;
   onCanvasSync: () => Promise<void>;
   prepareCanvas: () => Promise<string | null>;
   /** 建/删画布由宿主工作台执行（见 `canvas-editor-bridge`）。 */
@@ -41,6 +45,7 @@ interface CanvasLogoMenuProps {
 export function CanvasLogoMenu({
   accessToken,
   canvasId,
+  canvasName,
   onCanvasSync,
   prepareCanvas,
   onNewCanvas,
@@ -48,6 +53,16 @@ export function CanvasLogoMenu({
   projectName,
   hostActions,
 }: CanvasLogoMenuProps) {
+  const glass = useGlass();
+  const {
+    Root: DropdownMenu,
+    Trigger: DropdownMenuTrigger,
+    Content: DropdownMenuContent,
+    Group: DropdownMenuGroup,
+    Item: DropdownMenuItem,
+    Shortcut: DropdownMenuShortcut,
+    Separator: DropdownMenuSeparator,
+  } = glass?.Menu ?? classicMenu;
   const { error: toastError } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -130,11 +145,16 @@ export function CanvasLogoMenu({
         open={menuOpen}
         onOpenChange={(open) => {
           setMenuOpen(open);
-          if (!open) setConfirmingDelete(false);
+          if (!open && !glass) setConfirmingDelete(false);
         }}
       >
         <DropdownMenuTrigger
-          className="flex size-8 cursor-pointer items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-foreground shadow-[var(--kfc-shadow-float)] outline-none transition-colors hover:bg-accent"
+          data-canvas-id={canvasId}
+          className={
+            glass
+              ? "size-8! px-0!"
+              : "flex size-8 cursor-pointer items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-foreground shadow-[var(--kfc-shadow-float)] outline-none transition-colors hover:bg-accent"
+          }
           aria-label="菜单"
         >
           <Menu className="size-4" />
@@ -142,44 +162,54 @@ export function CanvasLogoMenu({
 
         <DropdownMenuContent align="start" sideOffset={6} className="w-56">
           <DropdownMenuGroup>
-            <DropdownMenuItem onClick={onNewCanvas}>
+            <DropdownMenuItem onSelect={onNewCanvas}>
               <Plus className="size-4" />
               新建画布
             </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              closeOnClick={false}
-              onClick={() => {
-                if (!confirmingDelete) {
-                  setConfirmingDelete(true);
-                  return;
-                }
-                setMenuOpen(false);
-                onDeleteCanvas();
-              }}
-            >
-              <Trash2 className="size-4" />
-              {confirmingDelete ? "确认删除?" : "删除画布"}
-            </DropdownMenuItem>
+            {glass ? (
+              <glass.Menu.Item
+                destructive
+                onSelect={() => setConfirmingDelete(true)}
+              >
+                <Trash2 className="size-4" />
+                删除画布
+              </glass.Menu.Item>
+            ) : (
+              <Classic.DropdownMenuItem
+                variant="destructive"
+                closeOnClick={false}
+                onClick={() => {
+                  if (!confirmingDelete) {
+                    setConfirmingDelete(true);
+                    return;
+                  }
+                  setMenuOpen(false);
+                  onDeleteCanvas();
+                }}
+              >
+                <Trash2 className="size-4" />
+                {confirmingDelete ? "确认删除?" : "删除画布"}
+              </Classic.DropdownMenuItem>
+            )}
           </DropdownMenuGroup>
 
           <DropdownMenuSeparator />
 
           <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+            <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
               <ImagePlus className="size-4" />
               导入图片
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleExportCanvas}>
+            <DropdownMenuItem onSelect={handleExportCanvas}>
               <Download className="size-4" />
               导出画布
               <DropdownMenuShortcut>.canvas.json</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void handleExportAssets()}>
+            <DropdownMenuItem onSelect={() => void handleExportAssets()}>
               <Download className="size-4" />
               导出素材包
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void handleRestoreAssets()}>
+            <DropdownMenuItem onSelect={() => void handleRestoreAssets()}>
               <ImagePlus className="size-4" />
               恢复素材索引
             </DropdownMenuItem>
@@ -188,17 +218,17 @@ export function CanvasLogoMenu({
           <DropdownMenuSeparator />
 
           <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => hostActions?.undo()}>
+            <DropdownMenuItem onSelect={() => hostActions?.undo()}>
               <Undo2 className="size-4" />
               撤销
               <DropdownMenuShortcut>⌘Z</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => hostActions?.redo()}>
+            <DropdownMenuItem onSelect={() => hostActions?.redo()}>
               <Redo2 className="size-4" />
               重做
               <DropdownMenuShortcut>⇧⌘Z</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => hostActions?.duplicateSelected()}>
+            <DropdownMenuItem onSelect={() => hostActions?.duplicateSelected()}>
               <Copy className="size-4" />
               复制对象
               <DropdownMenuShortcut>⌘D</DropdownMenuShortcut>
@@ -208,13 +238,40 @@ export function CanvasLogoMenu({
           <DropdownMenuSeparator />
 
           <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => hostActions?.fitView()}>
+            <DropdownMenuItem onSelect={() => hostActions?.fitView()}>
               <Maximize2 className="size-4" />
               显示画布所有元素
             </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {glass && (
+        <glass.Dialog.Root
+          alert
+          open={confirmingDelete}
+          onOpenChange={setConfirmingDelete}
+        >
+          <glass.Dialog.Content>
+            <glass.Dialog.Title>删除画布</glass.Dialog.Title>
+            <glass.Dialog.Description className="break-all">
+              {canvasName}
+            </glass.Dialog.Description>
+            <glass.Dialog.Footer stack>
+              <glass.Dialog.Close>取消</glass.Dialog.Close>
+              <glass.GlassSlideToConfirm
+                fillClassName="bg-destructive text-white"
+                onConfirm={() => {
+                  setConfirmingDelete(false);
+                  onDeleteCanvas();
+                }}
+              >
+                滑动删除画布
+              </glass.GlassSlideToConfirm>
+            </glass.Dialog.Footer>
+          </glass.Dialog.Content>
+        </glass.Dialog.Root>
+      )}
 
       <input
         ref={fileInputRef}

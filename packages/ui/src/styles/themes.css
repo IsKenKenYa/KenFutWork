@@ -660,6 +660,18 @@
   from { opacity: 0; }
 }
 
+@keyframes glass-spin {
+  to { transform: rotate(1turn); }
+}
+
+@keyframes glass-breathe {
+  50% { opacity: .35; }
+}
+
+[data-glass-spin] {
+  animation: glass-spin .8s linear infinite;
+}
+
 @keyframes glass-marquee {
   to { transform: translateX(-50%); }
 }
@@ -684,6 +696,9 @@
 @media (prefers-reduced-motion: reduce) {
   [data-glass-marquee] {
     animation: none;
+  }
+  [data-glass-spin] {
+    animation: glass-breathe 1.6s ease-in-out infinite;
   }
   [data-glass-in], [data-glass-letter] {
     animation: glass-fade .15s ease-out both;

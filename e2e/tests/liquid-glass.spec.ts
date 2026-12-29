@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { createConversation } from "../support/code-ui";
+import { createConversation, type E2eProject } from "../support/code-ui";
 import { openWorkbench, serverApi } from "../support/local-access";
-import { openSettingsSection, settingsRow } from "../support/settings";
+import {
+  expandSidebar,
+  openSettingsSection,
+  settingsRow,
+} from "../support/settings";
 
 async function choose(page: Page, label: string, name: string) {
   await page.getByRole("combobox", { name: label }).click();
@@ -293,22 +297,28 @@ test("主题选择展开玻璃列表，工作台导航可切换模式，工具�
   }
 });
 
+async function createProject(page: Page, name: string): Promise<E2eProject> {
+  await expandSidebar(page);
+  await page.getByTestId("project-add").click();
+  const create = page.getByRole("dialog");
+  await create.locator("input").first().fill(name);
+  const created = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/api/projects"),
+  );
+  await create.getByRole("button", { name: "创建", exact: true }).click();
+  const response = await created;
+  expect(response.ok()).toBe(true);
+  return (await response.json()).project;
+}
+
 test("玻璃菜单可更改排序，查看对话分支并下载当前会话", async ({ page }) => {
   const saved = await settings();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   try {
     await openWorkbench(page);
-    await page.getByTestId("project-add").click();
-    const create = page.getByRole("dialog");
     const name = `玻璃菜单-${randomUUID().slice(0, 8)}`;
-    await create.locator("input").first().fill(name);
-    const created = page.waitForResponse(
-      (r) =>
-        r.request().method() === "POST" && r.url().endsWith("/api/projects"),
-    );
-    await create.getByRole("button", { name: "创建", exact: true }).click();
-    const { project } = await (await created).json();
+    const project = await createProject(page, name);
     const session = await createConversation(project, "整理项目文件");
     await expect(
       page
@@ -468,6 +478,124 @@ test("排序菜单刚挂载就关闭时不残留动画，随后可再次打开",
     await page.keyboard.press("Escape");
     await expect(filter).toBeFocused();
     await expect(page.getByRole("menu")).toBeHidden();
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("画布删除在玻璃对话框内支持取消和滑动确认，只删除选中的画布", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const deleted: string[] = [];
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    if (
+      request.method() === "DELETE" &&
+      request.url().includes("/api/canvases/")
+    ) {
+      deleted.push(new URL(request.url()).pathname);
+    }
+  });
+  try {
+    await openWorkbench(page, "/workbench?mode=code");
+    await enableGlass(page);
+    await page.getByRole("tab", { name: "Design", exact: true }).click();
+    await expect(
+      page.getByRole("region", { name: "画布工作区" }),
+    ).toBeVisible();
+    const project = await createProject(
+      page,
+      `玻璃画布-${randomUUID().slice(0, 8)}`,
+    );
+    const list = async (): Promise<string[]> => {
+      const response = await serverApi(
+        "GET",
+        `/api/projects/${project.id}/canvases`,
+      );
+      expect(response.ok).toBe(true);
+      return (await response.json()).canvases.map((c: { id: string }) => c.id);
+    };
+    await expect.poll(list).toHaveLength(1);
+    const [id] = await list();
+    if (!id) throw new Error("没有创建画布");
+    const menu = page
+      .locator('[data-testid="inline-canvas-document"]:not([inert])')
+      .getByRole("button", { name: "菜单", exact: true });
+    const dialog = page.getByRole("alertdialog", { name: "删除画布" });
+    const slider = dialog.getByRole("slider", { name: "滑动删除画布" });
+    const openDelete = async (target: string) => {
+      await expect(menu).toHaveAttribute("data-canvas-id", target);
+      await menu.click();
+      await page.getByRole("menuitem", { name: "删除画布" }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveAccessibleDescription("未命名画布");
+      await expect(slider).toBeEnabled();
+    };
+    await openDelete(id);
+    await expect(dialog).toHaveAttribute("data-glass-ready", "");
+    await slider.press("ArrowRight");
+    await slider.press("Home");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await openDelete(id);
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(dialog).toBeHidden();
+    expect(deleted).toEqual([]);
+    expect(await list()).toEqual([id]);
+    await menu.click();
+    await page.getByRole("menuitem", { name: "新建画布" }).click();
+    await expect.poll(list).toHaveLength(2);
+    const second = (await list()).find((canvas) => canvas !== id);
+    if (!second) throw new Error("没有创建第二张画布");
+    await openDelete(second);
+    await page.context().setOffline(true);
+    try {
+      await slider.press("End");
+      await expect(dialog).toBeHidden();
+      await expect(
+        page
+          .getByRole("alert")
+          .filter({ hasText: /网络|请求|连接|失败|fetch|load/i })
+          .first(),
+      ).toBeVisible();
+      expect(await list()).toEqual(expect.arrayContaining([id, second]));
+    } finally {
+      await page.context().setOffline(false);
+    }
+    expect(deleted).toEqual([`/api/canvases/${second}`]);
+    deleted.length = 0;
+    await openDelete(second);
+    await slider.press("End");
+    await expect(dialog).toBeHidden();
+    await expect.poll(list).toEqual([id]);
+    expect(deleted).toEqual([`/api/canvases/${second}`]);
+    deleted.length = 0;
+    await openDelete(id);
+    const track = dialog.locator("[data-glass-value]");
+    const bounds = await track.boundingBox();
+    if (!bounds) throw new Error("未显示删除滑块");
+    const y = bounds.y + bounds.height / 2;
+    const slide = async (distance: number) => {
+      await page.mouse.move(bounds.x + bounds.height / 2, y);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + distance * bounds.width, y, {
+        steps: 8,
+      });
+      await page.mouse.up();
+    };
+    await slide(0.28);
+    await expect(track).toHaveAttribute("data-glass-value", "0");
+    expect(deleted).toEqual([]);
+    await slide(1);
+    await expect(dialog).toBeHidden();
+    await expect.poll(list).not.toContain(id);
+    await expect(page.getByText("还没有画布", { exact: true })).toBeVisible();
+    expect(deleted).toEqual([`/api/canvases/${id}`]);
+    expect(errors).toEqual([]);
+    const host = await expandSidebar(page);
+    await host.getByRole("tab", { name: "Code", exact: true }).click();
   } finally {
     await restore(page, saved);
   }

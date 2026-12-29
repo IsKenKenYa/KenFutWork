@@ -17,6 +17,14 @@ import {
 } from "./glass-button-group.js";
 import { CARD_OPTICS, DARK, GlassCard } from "./glass-card.js";
 import {
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogTitle,
+} from "./glass-dialog.js";
+import {
   GlassDropdownMenu,
   GlassDropdownMenuContent,
   GlassDropdownMenuItem,
@@ -51,6 +59,7 @@ import {
   SelectPanel,
   SelectPopup,
 } from "./glass-select.js";
+import { GlassSlideToConfirm } from "./glass-slide-to-confirm.js";
 import { GlassTabBar } from "./glass-tab-bar.js";
 import { GlassTabs } from "./glass-tabs.js";
 
@@ -154,6 +163,15 @@ export const glassLayers = {
   GlassCard: WorkbenchCard,
   GlassButtonGroup,
   GlassLens,
+  Dialog: {
+    Root: GlassDialog,
+    Content: GlassDialogContent,
+    Title: GlassDialogTitle,
+    Description: GlassDialogDescription,
+    Footer: GlassDialogFooter,
+    Close: GlassDialogClose,
+  },
+  GlassSlideToConfirm,
   Menu: {
     Root: GlassMenu,
     Trigger: GlassMenuTrigger,

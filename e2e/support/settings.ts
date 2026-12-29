@@ -28,11 +28,23 @@ export function managementFrame(page: Page): Page {
   return page;
 }
 
-/** 点工作台侧栏的设置按钮，等待同页挂载的管理宿主出现导航后返回 `Page`（兼顾 Radix Portal）。 */
-export async function openSettingsFrame(page: Page): Promise<Page> {
-  // 管理宿主在页面里预挂载但隐藏，必须点侧栏设置按钮才会显示。
+export async function expandSidebar(page: Page) {
   const workbench = page.locator(WORKBENCH_FRAME);
   await workbench.waitFor({ state: "visible", timeout: 90_000 });
+  const expand = workbench.getByRole("button", {
+    name: "展开侧栏",
+    exact: true,
+  });
+  const settings = workbench.getByTestId("task-settings-button");
+  await expand.or(settings).first().waitFor({ state: "visible" });
+  if (await expand.isVisible()) await expand.click();
+  await expect(settings).toBeVisible();
+  return workbench;
+}
+
+/** 点工作台侧栏的设置按钮，等待同页挂载的管理宿主出现导航后返回 `Page`（兼顾 Radix Portal）。 */
+export async function openSettingsFrame(page: Page): Promise<Page> {
+  const workbench = await expandSidebar(page);
   await workbench.locator('[data-testid="task-settings-button"]').click();
   const management = page.locator(MANAGEMENT_FRAME);
   await management.waitFor({ state: "visible", timeout: 90_000 });
