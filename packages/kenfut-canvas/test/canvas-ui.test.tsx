@@ -57,6 +57,25 @@ function FlowHooksProbe(props: {
 }
 
 describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
+  it("首帧按内容测量文本节点并保留分组尺寸", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+    const { container } = render(
+      <KenFutCanvas store={store} registry={registry} />,
+    );
+    const text = container.querySelector<HTMLElement>(
+      '.react-flow__node[data-id="text-1"]',
+    );
+    expect(text?.style.width).toBe("250px");
+    expect(text?.style.height).toBe("");
+    expect(
+      container.querySelector('.react-flow__node[data-id="group-shot-1"]'),
+    ).toHaveStyle({ width: "680px", height: "340px" });
+  });
+
   it("renders KenFutCanvas with GroupNode, live hook propagation, and undo/redo keyboard shortcuts", () => {
     const registry = createDemoNodeRegistry();
     const store = createCanvasStore({

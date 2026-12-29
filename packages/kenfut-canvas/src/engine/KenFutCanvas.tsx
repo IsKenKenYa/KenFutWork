@@ -194,7 +194,6 @@ function toFlowNode(
   measuredDimensions: Record<string, { width: number; height: number }>,
 ): Node {
   const position = dragPositions[node.id] ?? node.position;
-  const measured = measuredDimensions[node.id];
   const fallbackWidth = node.size?.width ?? 280;
   const fallbackHeight = node.size?.height ?? 200;
   return {
@@ -207,7 +206,11 @@ function toFlowNode(
     ...(node.extent !== undefined ? { extent: node.extent } : {}),
     ...(node.zIndex !== undefined ? { zIndex: node.zIndex } : {}),
     ...(node.hidden !== undefined ? { hidden: node.hidden } : {}),
-    ...(measured ? { measured } : {}),
+    // 文档尺寸供首帧定位，内容节点的实际高度由浏览器测量。
+    measured: measuredDimensions[node.id] ?? node.size ?? {
+      width: fallbackWidth,
+      height: fallbackHeight,
+    },
     ...(node.type === "group"
       ? {
           width: fallbackWidth,
@@ -216,7 +219,6 @@ function toFlowNode(
         }
       : {
           initialWidth: fallbackWidth,
-          initialHeight: fallbackHeight,
           ...(node.size !== undefined
             ? {
                 width: node.size.width,
