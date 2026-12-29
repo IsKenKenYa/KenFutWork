@@ -697,6 +697,10 @@ canvas[data-glass-control] {
   pointer-events: none;
 }
 
+[role="switch"]:has(> canvas[data-glass-control]) {
+  touch-action: none;
+}
+
 :is([role="switch"], [role="checkbox"]):has(> canvas[data-glass-control]),
 [data-glass-range] {
   position: relative;
@@ -711,22 +715,56 @@ canvas[data-glass-control] {
   visibility: hidden;
 }
 
-[data-glass-range] > input {
-  display: block;
-  width: 100%;
-  cursor: inherit;
+@layer base {
+  :where([data-glass-slider]) {
+    width: 100%;
+  }
 }
 
-[data-glass-range]:has(> canvas[data-glass-ready]:not([hidden])) > input {
+[data-glass-slider] {
+  min-height: 20px;
+}
+
+[data-glass-range] {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  min-height: 20px;
+  cursor: grab;
+}
+
+[data-glass-range] > [data-slot="slider-track"] {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--kf-bg-alt);
+}
+
+[data-glass-range] [data-slot="slider-indicator"] {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--kf-primary);
+}
+
+[data-glass-range] [data-slot="slider-thumb"] {
+  width: min(24px, 100%);
+  height: 14px;
+  border-radius: 999px;
+  background: white;
+  box-shadow: 0 1px 4px #0003;
+}
+
+[data-glass-range]:has(> canvas[data-glass-ready]:not([hidden])) > [data-slot="slider-track"] {
   opacity: 0;
 }
 
-[data-glass-range]:has(> input:focus-visible) {
+[data-glass-range]:has(input:focus-visible) {
   outline: 2px solid var(--kf-focus-ring);
 }
 
-[data-glass-range]:has(> input:disabled) {
+[data-glass-range][data-disabled] {
   opacity: 0.5;
+  cursor: not-allowed;
 }
 
 @media (prefers-reduced-motion: no-preference) {

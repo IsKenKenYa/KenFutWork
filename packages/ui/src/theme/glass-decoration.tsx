@@ -24,11 +24,7 @@ export function useGlassInput(type: string | undefined) {
   return glass && textInputs.has(type ?? "text") ? glass.Input : null;
 }
 
-export function GlassDecoration({
-  kind,
-}: {
-  kind: "panel" | "switch" | "checkbox";
-}) {
+export function GlassDecoration({ kind }: { kind: "panel" }) {
   return useContext(GlassContext)?.[kind] ?? null;
 }
 

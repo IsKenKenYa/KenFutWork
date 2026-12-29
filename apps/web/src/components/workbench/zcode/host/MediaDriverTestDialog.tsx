@@ -168,7 +168,7 @@ function DriverVideoPlayer({ src }: { src: string }) {
           step={0.05}
           value={Math.min(currentTime, duration || 0)}
           aria-label="播放进度"
-          onChange={(event) => handleSeek(Number(event.target.value))}
+          onValueChange={handleSeek}
           style={{
             background: `linear-gradient(to right, #ffffff ${progressPct}%, rgba(255, 255, 255, 0.25) ${progressPct}%)`,
           }}

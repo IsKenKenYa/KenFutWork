@@ -6,7 +6,8 @@ import {
   type ReactNode,
   useContext,
 } from "react";
-import { GlassCheckbox, GlassSlider, GlassSwitch } from "./controls/lenses.js";
+import { GlassSlider } from "./controls/lenses.js";
+import { GlassCheckbox, GlassSwitch } from "./controls/toggles.js";
 import { GlassBadge } from "./glass-badge.js";
 import { GlassButton } from "./glass-button.js";
 import {
@@ -194,7 +195,7 @@ export const glassLayers = {
       optics={panelOptics}
     />
   ),
-  switch: <GlassSwitch />,
-  checkbox: <GlassCheckbox />,
+  Switch: GlassSwitch,
+  Checkbox: GlassCheckbox,
   Slider: GlassSlider,
 };

@@ -2,6 +2,14 @@
 
 // 基于 bilalgursen/liquid-glass 4.0.7 的 Switch、Checkbox、RangeSlider 绘制部分（MIT）。
 import { useLayoutEffect, useRef, useState } from "react";
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderThumb,
+  SliderTrack,
+} from "@ui-sdk/react/slider";
+import type { CSSProperties } from "react";
 import { drawTrack, roundRect, scaleOptics } from "./glass/draw.js";
 import {
   PRESS,
@@ -13,56 +21,54 @@ import {
 import type { Box, GlassViewSpec } from "./glass/runtime.js";
 import { useGlassCanvas } from "./glass/useGlassCanvas.js";
 
-function isChecked(state: string | null) {
-  return state === "true" || state === "mixed" ? 1 : 0;
-}
-
-function useLens(kind: "switch" | "checkbox" | "slider", progress = 0) {
-  const [checked, setChecked] = useState<string | null>(null);
+function useLens(
+  kind: "switch" | "checkbox" | "slider",
+  progress: number,
+  dragging = false,
+  length = 0,
+) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const target = kind === "slider" ? saturate(progress) : isChecked(checked);
-  const sim = useRef({ pos: { x: target, v: 0 }, press: { x: 0, v: 0 } });
-
-  // Radix 会把受控、非受控和表单重置后的状态写到同一个 aria-checked 属性。
-  useLayoutEffect(() => {
-    if (kind === "slider") return;
-    const host = ref.current?.parentElement;
-    if (!host) return;
-    // 首次显示使用实际位置，避免重放选中动画和重复上传轨道纹理。
-    sim.current.pos.x = isChecked(host.getAttribute("aria-checked"));
-    const update = () => setChecked(host.getAttribute("aria-checked"));
-    const observer = new MutationObserver(update);
-    observer.observe(host, {
-      attributes: true,
-      attributeFilter: ["aria-checked"],
-    });
-    update();
-    return () => observer.disconnect();
-  }, [kind]);
+  const target = saturate(progress);
+  const sim = useRef({
+    pos: { x: target, v: 0 },
+    press: { x: 0, v: 0 },
+    stretch: 0,
+  });
 
   const step: GlassViewSpec["step"] = (dt, reduced) => {
     const { pos, press } = sim.current;
     const moving =
       !reduced && kind === "switch" && Math.abs(pos.x - target) > 0.08;
     const pressed =
-      moving || ref.current?.parentElement?.matches(":active") ? 1 : 0;
+      dragging || moving || ref.current?.parentElement?.matches(":active")
+        ? 1
+        : 0;
     if (reduced) {
       pos.x = target;
       press.x = pressed;
       pos.v = press.v = 0;
+      sim.current.stretch = 0;
       return false;
     }
     const travel = stepSpring(
       pos,
       target,
-      kind === "switch" ? 15 : 18,
-      kind === "switch" ? 0.7 : 1,
+      kind === "slider" ? 30 : dragging ? 40 : kind === "switch" ? 15 : 18,
+      !dragging && kind === "switch" ? 0.7 : 1,
       dt,
     );
     const swell = stepSpring(press, pressed, PRESS.omega, PRESS.zeta, dt);
-    return travel || swell;
+    if (kind === "slider") {
+      const stretch = Math.max(
+        -0.04,
+        Math.min(0.04, pos.v * length * 3e-5 * 3),
+      );
+      sim.current.stretch +=
+        (stretch - sim.current.stretch) * Math.min(1, dt * 18);
+    }
+    return travel || swell || Math.abs(sim.current.stretch) > 1e-4;
   };
-  return { sim, step, ref, mixed: checked === "mixed" };
+  return { sim, step, ref };
 }
 
 const track = { w: 137, h: 60 };
@@ -77,8 +83,20 @@ const knobOptics = {
 };
 const white = { frostCenter: "#ffffff", frostEdge: "#e9ebef" };
 
-export function GlassSwitch() {
-  const lens = useLens("switch");
+export const switchTravel = travel / track.w;
+
+export function SwitchLens({
+  checked,
+  position,
+}: {
+  checked: boolean;
+  position: number | null;
+}) {
+  const lens = useLens(
+    "switch",
+    position ?? Number(checked),
+    position !== null,
+  );
   const unit = 18 / track.h;
   const margin = { x: 60, top: 50, bottom: 130 };
   const width = track.w + margin.x * 2;
@@ -176,8 +194,14 @@ const cap = { w: 120, h: 120 };
 const raised = { w: 144, h: 144 };
 const capOptics = scaleOptics(sliderOptics, raised.h / 120);
 
-export function GlassCheckbox() {
-  const lens = useLens("checkbox");
+export function CheckboxLens({
+  checked,
+  mixed,
+}: {
+  checked: boolean;
+  mixed: boolean;
+}) {
+  const lens = useLens("checkbox", Number(checked || mixed));
   const unit = 16 / 100;
   const canvas = useGlassCanvas(lens.ref, {
     width: 180 * unit,
@@ -191,7 +215,7 @@ export function GlassCheckbox() {
         track: tokens.well,
         accent: tokens.accent,
         fill: saturate(pos.x),
-        mixed: lens.mixed,
+        mixed,
       });
       const box = pressedLens(press.x, cap, raised, 0, {
         ...capOptics,
@@ -217,11 +241,17 @@ export function GlassCheckbox() {
   );
 }
 
-export function GlassSlider({ progress }: { progress: number }) {
-  const lens = useLens("slider", progress);
+function SliderLens({
+  progress,
+  dragging,
+}: {
+  progress: number;
+  dragging: boolean;
+}) {
   const [width, setWidth] = useState(0);
   const unit = 6 / 32;
   const length = width / unit;
+  const lens = useLens("slider", progress, dragging, length);
   const canvas = useGlassCanvas(lens.ref, {
     width: width + 160 * unit,
     height: 300 * unit,
@@ -249,14 +279,18 @@ export function GlassSlider({ progress }: { progress: number }) {
         length / 2,
         thumb.hx * (1 - 0.44 * saturate(press.x)),
       );
-      const x = Math.min(length - inset, Math.max(inset, pos.x * length));
+      const { stretch } = lens.sim.current;
+      const x = Math.min(
+        length - inset,
+        Math.max(inset, pos.x * length - 22 * saturate(press.x)),
+      );
       return {
         ...thumb,
         x: 80 + x,
         y: 80,
-        stretchX: 1,
-        stretchY: 1,
-        shiftX: 0,
+        stretchX: 1 + Math.abs(stretch),
+        stretchY: 1 - Math.abs(stretch) * 0.45,
+        shiftX: stretch * -60,
         ...white,
       };
     },
@@ -280,5 +314,52 @@ export function GlassSlider({ progress }: { progress: number }) {
         height: 300 * unit,
       }}
     />
+  );
+}
+
+export interface RangeInputProps {
+  value: number;
+  onValueChange: (value: number) => void;
+  min: number;
+  max: number;
+  step?: number;
+  disabled?: boolean;
+  className?: string;
+  style?: CSSProperties;
+  name?: string;
+  "aria-label": string;
+}
+
+export function GlassSlider({
+  className,
+  style,
+  "aria-label": label,
+  min,
+  max,
+  value,
+  ...props
+}: RangeInputProps) {
+  const progress = max > min ? (value - min) / (max - min) : 0;
+  return (
+    <Slider
+      {...props}
+      data-glass-slider=""
+      value={value}
+      min={min}
+      max={max}
+      className={className}
+    >
+      <SliderControl data-glass-range="">
+        {({ dragging }) => (
+          <>
+            <SliderTrack style={style}>
+              <SliderIndicator />
+              <SliderThumb aria-label={label} />
+            </SliderTrack>
+            <SliderLens progress={progress} dragging={dragging} />
+          </>
+        )}
+      </SliderControl>
+    </Slider>
   );
 }

@@ -966,7 +966,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
               step={0.1}
               value={Math.min(Math.max(0, playheadSec), previewDuration || 1)}
               disabled={previewDuration <= 0}
-              onChange={(event) => handleSeek(Number(event.target.value))}
+              onValueChange={handleSeek}
               className="min-w-0 flex-1"
             />
           </div>
@@ -1104,10 +1104,8 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   max={Math.max(0, selectedClip.endSec - MIN_CLIP_DURATION)}
                   step={0.5}
                   value={selectedClip.startSec}
-                  onChange={(event) =>
-                    updateClipRange(selectedClip.id, {
-                      startSec: Number(event.target.value),
-                    })
+                  onValueChange={(startSec) =>
+                    updateClipRange(selectedClip.id, { startSec })
                   }
                   className="w-20"
                 />
@@ -1143,10 +1141,8 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   max={sliderMaxEnd}
                   step={0.5}
                   value={selectedClip.endSec}
-                  onChange={(event) =>
-                    updateClipRange(selectedClip.id, {
-                      endSec: Number(event.target.value),
-                    })
+                  onValueChange={(endSec) =>
+                    updateClipRange(selectedClip.id, { endSec })
                   }
                   className="w-20"
                 />

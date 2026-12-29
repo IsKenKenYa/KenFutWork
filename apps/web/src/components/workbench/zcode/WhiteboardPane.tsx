@@ -295,11 +295,11 @@ export function WhiteboardPane({
           </div>
           <ControlHintTooltip title={intl.formatMessage({ id: "whiteboard.strokeWidth" })}>
             <RangeInput
-              min="2"
-              max="18"
+              min={2}
+              max={18}
               value={strokeWidth}
               aria-label={intl.formatMessage({ id: "whiteboard.strokeWidth" })}
-              onChange={(event) => setStrokeWidth(Number(event.target.value))}
+              onValueChange={setStrokeWidth}
               className="hidden h-7 w-20 accent-primary md:block"
             />
           </ControlHintTooltip>

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { GlassDecoration } from "@kenfutwork/ui";
+import { useGlass } from "@kenfutwork/ui";
 import { Check, Minus } from "lucide-react";
 import { Checkbox as CheckboxPrimitive } from "radix-ui";
 import { cn } from "../lib/utils";
@@ -9,8 +9,9 @@ type CheckboxProps = React.ComponentProps<typeof CheckboxPrimitive.Root> & {
 };
 
 function Checkbox({ className, checkIconStrokeWidth, ...props }: CheckboxProps) {
+  const Control = useGlass()?.Checkbox ?? CheckboxPrimitive;
   return (
-    <CheckboxPrimitive.Root
+    <Control.Root
       data-slot="checkbox"
       className={cn(
         "peer size-4 shrink-0 rounded-sm border border-input-border bg-input text-primary-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-input-border-focused/30 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary",
@@ -18,8 +19,7 @@ function Checkbox({ className, checkIconStrokeWidth, ...props }: CheckboxProps) 
       )}
       {...props}
     >
-      <GlassDecoration kind="checkbox" />
-      <CheckboxPrimitive.Indicator
+      <Control.Indicator
         data-slot="checkbox-indicator"
         className="flex items-center justify-center text-current [&[data-state=indeterminate]_[data-slot=checkbox-checked-icon]]:hidden [&[data-state=indeterminate]_[data-slot=checkbox-indeterminate-icon]]:block"
       >
@@ -39,8 +39,8 @@ function Checkbox({ className, checkIconStrokeWidth, ...props }: CheckboxProps) 
           )}
           strokeWidth={checkIconStrokeWidth}
         />
-      </CheckboxPrimitive.Indicator>
-    </CheckboxPrimitive.Root>
+      </Control.Indicator>
+    </Control.Root>
   );
 }
 

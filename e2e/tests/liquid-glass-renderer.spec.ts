@@ -146,6 +146,156 @@ test("玻璃输入框保留焦点、表单值、重置和原生特殊类型", as
   expect(errors).toEqual([]);
 });
 
+test("开关沿拖动方向切换一次，取消手势保留原选择，复选框能重置", async ({
+  page,
+  browserName,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { glassLayers } from "./liquid-glass";
+    import { GlassContext } from "./theme/glass-decoration";
+    import { Checkbox, Switch } from "./primitives/fields";
+    function Options() {
+      const [enabled, setEnabled] = useState(false);
+      const [changes, setChanges] = useState(0);
+      const [disabled, setDisabled] = useState(false);
+      return <GlassContext.Provider value={glassLayers}>
+        <form style={{ margin: 80, display: "flex", gap: 24 }}>
+          <label htmlFor="sync">更新项目</label>
+          <Switch id="sync" name="sync" value="yes" checked={enabled} disabled={disabled}
+            onCheckedChange={value => {setEnabled(value);setChanges(n => n+1)}}
+            style={{width: 36, height: 20}} />
+          <Switch aria-label="显示图标" name="icons" defaultChecked />
+          <Checkbox aria-label="所有项目" defaultChecked="indeterminate" name="all" disabled={disabled} />
+          <output>{changes}</output>
+          <button type="reset">重置</button>
+          <button type="button" onClick={() => setDisabled(true)}>锁定</button>
+        </form>
+      </GlassContext.Provider>;
+    }
+    createRoot(document.body).render(<Options />);
+  `,
+  );
+  const toggle = page.getByRole("switch", { name: "更新项目" });
+  const icons = page.getByRole("switch", { name: "显示图标" });
+  const box = page.getByRole("checkbox", { name: "所有项目" });
+  const count = page.locator("output");
+  const formValues = () =>
+    page
+      .locator("form")
+      .evaluate((form: HTMLFormElement) =>
+        Object.fromEntries(new FormData(form)),
+      );
+  await expect(toggle.locator("canvas")).toHaveAttribute(
+    "data-glass-ready",
+    "",
+  );
+  await expect(box).toHaveAttribute("aria-checked", "mixed");
+  await expect(icons).toBeChecked();
+  expect(await formValues()).toEqual({ icons: "on" });
+  const bounds = await toggle.boundingBox();
+  if (!bounds) throw new Error("开关未显示");
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  if (browserName === "chromium") {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + 48, y }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchCancel",
+      touchPoints: [],
+    });
+    await cdp.detach();
+    await expect(toggle).not.toBeChecked();
+    await expect(count).toHaveText("0");
+  }
+  const drag = async (dx: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 3 });
+    await page.mouse.up();
+  };
+  await drag(-12);
+  await expect(toggle).not.toBeChecked();
+  await expect(count).toHaveText("0");
+  await drag(48);
+  await expect(toggle).toBeChecked();
+  await expect(count).toHaveText("1");
+  await drag(12);
+  await expect(count).toHaveText("1");
+  await drag(-48);
+  await expect(toggle).not.toBeChecked();
+  await expect(count).toHaveText("2");
+  await toggle.press("Space");
+  await expect(count).toHaveText("3");
+  await page.locator("label").click();
+  await expect(count).toHaveText("4");
+  await toggle.click();
+  await expect(count).toHaveText("5");
+  await box.press("Space");
+  await expect(box).toBeChecked();
+  await icons.click();
+  expect(await formValues()).toEqual({ sync: "yes", all: "on" });
+  await page.getByRole("button", { name: "重置" }).click();
+  await expect(box).toHaveAttribute("aria-checked", "mixed");
+  await expect(icons).toBeChecked();
+  await page.getByRole("button", { name: "锁定" }).click();
+  await expect(box).toBeDisabled();
+  await expect(toggle).toBeDisabled();
+  expect(await formValues()).toEqual({ icons: "on" });
+});
+
+test("剪辑滑块保留小数步长和零长度区间", async ({ page }) => {
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { glassLayers } from "./liquid-glass";
+    import { GlassContext } from "./theme/glass-decoration";
+    import { RangeInput } from "./primitives/fields";
+    function Trim() {
+      const [value, setValue] = useState(0.35);
+      return <GlassContext.Provider value={glassLayers}>
+        <div style={{width: 260, padding: 30}}>
+          <RangeInput aria-label="片段出点" min={0.25} max={2.25} step={0.05} value={value} onValueChange={setValue} />
+          <RangeInput aria-label="播放进度" min={0} max={0} step={0.05} value={0} onValueChange={setValue} />
+          <output>{value}</output>
+        </div>
+      </GlassContext.Provider>
+    }
+    createRoot(document.body).render(<Trim />);
+  `,
+  );
+  const end = page.getByRole("slider", { name: "片段出点" });
+  const empty = page.getByRole("slider", { name: "播放进度" });
+  await end.press("ArrowRight");
+  await expect(page.locator("output")).toHaveText("0.4");
+  await end.press("End");
+  await expect(page.locator("output")).toHaveText("2.25");
+  await empty.press("ArrowLeft");
+  await expect(empty).toHaveValue("0");
+  await expect(page.locator("output")).toHaveText("2.25");
+  await end.press("Home");
+  await expect(page.locator("output")).toHaveText("0.25");
+});
+
 test("滑块跟随键盘与拖动更新，禁用后保持数值", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addStyleTag({
@@ -165,7 +315,7 @@ test("滑块跟随键盘与拖动更新，禁用后保持数值", async ({ page 
       return <GlassContext.Provider value={glassLayers}>
         <div style={{ display: "flex", width: 320, padding: 40 }}>
           <RangeInput min={2} max={18} value={value} disabled={disabled}
-            aria-label="画笔宽度" onChange={event => setValue(event.target.valueAsNumber)} />
+            aria-label="画笔宽度" onValueChange={setValue} />
         </div>
         <button onClick={() => setDisabled(true)}>锁定</button>
       </GlassContext.Provider>;
@@ -188,10 +338,13 @@ test("滑块跟随键盘与拖动更新，禁用后保持数值", async ({ page 
   await input.press("ArrowRight");
   await expect(input).toHaveValue("3");
   await expect.poll(image).toBe(initial);
-  const box = await input.boundingBox();
+  const box = await page.locator("[data-glass-range]").boundingBox();
   if (!box) throw new Error("滑块未显示");
+  expect(box.width).toBe(320);
   const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + 8, y);
+  await page.mouse.click(box.x + box.width / 4, y);
+  await expect(input).toHaveValue("6");
+  await page.mouse.move(box.x + box.width / 4, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, y, { steps: 4 });
   await page.mouse.up();
