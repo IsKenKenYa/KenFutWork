@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { useZCodeIntl, ZCodeIntlProvider } from "@zui/i18n/IntlProvider.js";
 import { afterEach, expect, test } from "vitest";
+import { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
 
 const LOCALE_PREFERENCE_KEY = "zcode-locale-preference";
 
@@ -37,6 +38,31 @@ test("无已存偏好时 initialLocale 仍然生效（宿主默认中文）", ()
     </ZCodeIntlProvider>,
   );
   expect(screen.getByTestId("locale").textContent).toBe("zh-CN");
+});
+
+test("刷新期间中止旧窗口的语言读取，重开仍使用当前选择", async () => {
+  const client = new CodeHttpChannelClient({ apiBase: window.location.origin });
+  const old = render(
+    <ZCodeIntlProvider
+      initialLocale="zh-CN"
+      settingService={client.services.settingService}
+    >
+      <LocaleProbe />
+    </ZCodeIntlProvider>,
+  );
+  old.unmount();
+  client.dispose();
+  window.localStorage.setItem(LOCALE_PREFERENCE_KEY, "en-US");
+  render(
+    <ZCodeIntlProvider initialLocale="zh-CN">
+      <LocaleProbe />
+    </ZCodeIntlProvider>,
+  );
+  await expect(client.services.settingService.get()).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(screen.getByTestId("locale").textContent).toBe("en-US");
+  expect(window.localStorage.getItem(LOCALE_PREFERENCE_KEY)).toBe("en-US");
 });
 
 test("宿主弹窗写 localStorage 后同窗口 storage 事件实时切换语言", () => {

@@ -5,6 +5,7 @@ import type {
 } from "@zcode/services";
 import type { Locale, LocalePreference } from "@zcode/shared";
 import { DEFAULT_LOCALE } from "@zcode/shared";
+import { refreshSettingsStore } from "@zui/hooks/useSettingService.js";
 import {
   readNavigatorLanguage,
   readSafeLocalStorage,
@@ -239,14 +240,16 @@ export function ZCodeIntlProvider({
     [settingService],
   );
 
-  // 从 settingService 读取持久化的 locale
+  // 与工作台和设置页共用同一次读取，仅使用成功返回的当前语言。
   useEffect(() => {
     if (!settingService) return;
     let disposed = false;
     const initialOperationSeq = localePreferenceOperationSeqRef.current;
-    settingService.get().then(async (settings) => {
+    void refreshSettingsStore(settingService).then(async ({ settings, error }) => {
       if (
         disposed ||
+        error ||
+        !settings ||
         localePreferenceOperationSeqRef.current !== initialOperationSeq
       ) {
         return;

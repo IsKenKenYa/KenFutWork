@@ -15,7 +15,7 @@ type SettingsSnapshot = {
 
 interface SettingsStore {
   snapshot: SettingsSnapshot;
-  inflightRefresh: Promise<void> | null;
+  inflightRefresh: Promise<SettingsSnapshot> | null;
   listeners: Set<(snapshot: SettingsSnapshot) => void>;
 }
 
@@ -63,10 +63,10 @@ function emitSettingsSnapshot(store: SettingsStore) {
   }
 }
 
-async function refreshSettingsStore(settingService: ISettingService | undefined) {
+export async function refreshSettingsStore(settingService: ISettingService | undefined) {
   const store = getSettingsStore(settingService);
   if (!settingService) {
-    return;
+    return store.snapshot;
   }
   if (store.inflightRefresh) {
     return store.inflightRefresh;
@@ -87,7 +87,6 @@ async function refreshSettingsStore(settingService: ISettingService | undefined)
         loading: false,
         error: null,
       };
-      emitSettingsSnapshot(store);
     } catch (error) {
       store.snapshot = {
         // 设置读取失败时保留旧快照，避免一次刷新错误把已可用的设置页降级为空状态。
@@ -95,8 +94,9 @@ async function refreshSettingsStore(settingService: ISettingService | undefined)
         loading: false,
         error,
       };
-      emitSettingsSnapshot(store);
     }
+    emitSettingsSnapshot(store);
+    return store.snapshot;
   })().finally(() => {
     store.inflightRefresh = null;
   });
