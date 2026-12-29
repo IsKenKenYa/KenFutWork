@@ -558,7 +558,7 @@ function mapProjectCreateError(error: unknown) {
   );
 }
 
-function mapProjectSummary(options: {
+export function mapProjectSummary(options: {
   canvas?: {
     id: string;
     is_primary: boolean;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   canvasListResponseSchema,
   codeProjectEditorProjectSchema,
+  projectCreateResponseSchema,
   projectListResponseSchema,
 } from "@kenfutwork/shared";
 import { describe, expect, it } from "vitest";
@@ -52,6 +53,50 @@ async function expectEmptyProject(projectId: string, workspacePath: string) {
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
   "原项目创建的真实宿主 integration",
   () => {
+    it("按项目编号查看任务时不依赖其他项目的目录和画布", async () => {
+      const create = async (name: string) => {
+        const result = await isolatedHttp.request("/api/projects", {
+          kind: "code",
+          name,
+        });
+        expect(result.status, JSON.stringify(result.body)).toBe(201);
+        return projectCreateResponseSchema.parse(result.body).project;
+      };
+      const project = await create("可用项目");
+      const other = await create("缺少主目录");
+      const persistence = createPostgresPersistence({
+        databaseUrl: isolatedHttp.databaseUrl(),
+      });
+      try {
+        const instance = persistence.forInstance(other.instanceId);
+        expect(
+          await instance.execute(
+            "update public.projects set work_dir = null where instance_id = :instance and id = $1",
+            [other.id],
+          ),
+        ).toBe(1);
+        const list = (projectId: string) =>
+          isolatedHttp.request("/api/code-ui/rpc", {
+            service: "zcode-task",
+            method: "listTasks",
+            args: [{ projectId, workspacePath: project.workDir }],
+          });
+        const response = await list(project.id);
+        expect(response.status, JSON.stringify(response.body)).toBe(200);
+        expect(response.body.result).toEqual([]);
+        expect(await list(randomUUID())).toMatchObject({
+          status: 404,
+          body: { error: { code: "code_ui_not_found" } },
+        });
+        expect(await list(other.id)).toMatchObject({
+          status: 500,
+          body: { error: { code: "invalid_work_dir" } },
+        });
+      } finally {
+        await persistence.close();
+      }
+    });
+
     it("无id创建本机多目录Code项目，保留目录权限且重放不重复创建或产生Task和Canvas", async () => {
       const directory = await realpath(
         await mkdtemp(join(tmpdir(), "code-project-creation-")),

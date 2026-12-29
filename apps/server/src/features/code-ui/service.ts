@@ -11,7 +11,9 @@ import {
   type CodeUiEvent,
   type CodeUiWorkspace,
   canvasDocumentUpdatedMessageSchema,
+  codeUiWorkspaceSchema,
   type ExecutionMode,
+  type ProjectSummary,
   zcodeUiProtocol as protocol,
   type RunCreateRequest,
   resolveContextWindow,
@@ -86,7 +88,11 @@ import type { PermissionService } from "../permissions/permission-service.js";
 import type { PluginMarketSourceController } from "../plugins/market-source.js";
 import type { PluginRegistryService } from "../plugins/plugin-registry-service.js";
 import type { ProcessSandbox } from "../process-sandbox/types.js";
-import type { ProjectService } from "../projects/project-service.js";
+import {
+  mapProjectSummary,
+  type ProjectService,
+  ProjectServiceError,
+} from "../projects/project-service.js";
 import { resolveProjectWorkDirectory } from "../projects/work-dir.js";
 import {
   type SettingsService,
@@ -3525,7 +3531,16 @@ export class CodeUiService {
         .filter((project) => project.kind !== "flow")
         .map((project) => [project.id, project]),
     );
-    return [...unique.values()].map((project) => ({
+    return [...unique.values()].map((project) =>
+      this.workspaceForProject(user, project),
+    );
+  }
+
+  private workspaceForProject(
+    user: LocalActor,
+    project: ProjectSummary,
+  ): CodeUiWorkspace {
+    return {
       projectId: project.id,
       name: project.name,
       kind: project.kind as "code" | "design" | "work",
@@ -3540,7 +3555,7 @@ export class CodeUiService {
           project.id,
         ),
       additionalDirectories: project.additionalDirectories,
-    }));
+    };
   }
 
   private async prepareWorkContext(
@@ -3588,16 +3603,34 @@ export class CodeUiService {
     user: LocalActor,
     path: string,
   ): Promise<CodeUiWorkspace> {
-    const projects = await this.listWorkspaces(user);
-    const explicit = projects.find((candidate) => candidate.projectId === path);
-    if (explicit) return explicit;
-    const matches = projects.filter((candidate) => candidate.path === path);
-    if (matches.length > 1)
-      throw new CodeUiRepositoryError(
-        "command_conflict",
-        "多个 Code 项目共享此目录，请明确提供项目身份。",
-      );
-    if (matches[0]) return matches[0];
+    if (codeUiWorkspaceSchema.shape.projectId.safeParse(path).success) {
+      // 订阅和任务列表均携带项目编号，只读取该实例下仍在使用的项目。
+      const project = await this.deps.projects
+        .getProject(user, path)
+        .catch((error: unknown) => {
+          if (
+            error instanceof ProjectServiceError &&
+            error.code === "project_not_found"
+          )
+            return null;
+          throw error;
+        });
+      if (project && project.kind !== "flow") {
+        return this.workspaceForProject(
+          user,
+          mapProjectSummary({ project, instanceId: user.instanceId }),
+        );
+      }
+    } else {
+      const projects = await this.listWorkspaces(user);
+      const matches = projects.filter((candidate) => candidate.path === path);
+      if (matches.length > 1)
+        throw new CodeUiRepositoryError(
+          "command_conflict",
+          "多个 Code 项目共享此目录，请明确提供项目身份。",
+        );
+      if (matches[0]) return matches[0];
+    }
     throw new CodeUiRepositoryError(
       "not_found",
       "Code 工作目录不属于当前工作区或已经归档",
