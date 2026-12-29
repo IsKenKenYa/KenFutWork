@@ -1,5 +1,5 @@
 import * as React from "react";
-import { GlassDecoration } from "@kenfutwork/ui";
+import { useGlass } from "@kenfutwork/ui";
 
 import { cn } from "../lib/utils";
 
@@ -8,8 +8,9 @@ function Card({
   size = "default",
   ...props
 }: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
+  const Surface = useGlass()?.GlassCard ?? "div";
   return (
-    <div
+    <Surface
       data-slot="card"
       data-size={size}
       className={cn(
@@ -17,10 +18,7 @@ function Card({
         className,
       )}
       {...props}
-    >
-      <GlassDecoration kind="panel" />
-      {props.children}
-    </div>
+    />
   );
 }
 

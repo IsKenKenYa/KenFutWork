@@ -130,7 +130,7 @@
 | 版权人 | Copyright (c) 2026 Bilal Abdullah Gürşen。玻璃表面与标签栏动效的 MIT 声明同时保留在 `glass-surface.tsx` 和 `glass-tab-bar-motion.ts` 中。Copyright (c) 2026 Glass HQ · Copyright (c) 2026 unzoid · Copyright (c) 2026 ktiays (UiUi) · Copyright (c) 2025-2026 ktiays (IPR) · Copyright (c) 2024-Present ktiays (Respring) |
 | 许可 | MIT；全文保存于 [`licenses/liquid-glass-MIT.txt`](../licenses/liquid-glass-MIT.txt) |
 | 代码位置 | `packages/ui/src/liquid-glass/` 下的组件、`engine.ts`、`dom-snapshot.ts`、`glass-surface.tsx`、`glass-adapt.ts`、`glass-layer.tsx` 和 `controls/glass/`。组件样式在 `packages/ui/src/styles/themes.css`。 |
-| 修改记录 | KenFutWork 的按需入口 `index.tsx` 连接工作台控件。按钮、按钮组、选项卡和选择器适配现有尺寸、标签及键盘操作，弹层支持 Radix 的打开状态。`controls/lenses.tsx` 从 Switch、Checkbox 和 RangeSlider 提取绘制部分，连接现有 Radix 及原生表单控件。渲染模块调整了着色器异步编译、首帧调度、背景采样、纹理复用、指针与滚动重绘、动效设置以及画布尺寸与资源释放。 |
+| 修改记录 | KenFutWork 的按需入口 `index.tsx` 连接工作台控件。按钮、按钮组、选项卡和选择器适配现有尺寸、标签及键盘操作，弹层支持 Radix 的打开状态。卡片使用工作台背景，徽标适配静态读数，输入框接入原有清空动作和表单反馈。`controls/lenses.tsx` 从 Switch、Checkbox 和 RangeSlider 提取绘制部分，连接现有 Radix 及原生表单控件。渲染模块调整了着色器异步编译、首帧调度、背景采样、纹理复用、指针与滚动重绘、动效设置以及画布尺寸与资源释放。 |
 | 义务履行 | 仓库保留完整 MIT 文本 `licenses/liquid-glass-MIT.txt`，由 `scripts/package-legal.mjs` 打包进 `legal/upstream/liquid-glass-MIT.txt`。 |
 
 ### A10. Claude Code 官方市场清单测试夹具（Anthropic 公开数据）

@@ -1,3 +1,4 @@
+import { useGlass } from "@kenfutwork/ui";
 import { Search, X } from "lucide-react";
 import type { ComponentProps } from "react";
 import { cn } from "@zui/components/lib/utils.js";
@@ -18,6 +19,21 @@ export function SettingsSearchInput({
   onClear?: () => void;
 }) {
   const canClear = Boolean(onClear && props.value && !props.disabled);
+  const glass = useGlass();
+  if (glass) {
+    return (
+      <glass.Input
+        {...props}
+        type="search"
+        data-slot="input"
+        start={<Search className="size-4" aria-hidden="true" />}
+        className={cn("w-full min-w-0 [&_input::-webkit-search-cancel-button]:appearance-none", containerClassName, className)}
+        clearLabel={clearLabel}
+        clearTestId={clearTestId}
+        onClear={onClear}
+      />
+    );
+  }
 
   return (
     <div className={cn("relative", containerClassName)}>

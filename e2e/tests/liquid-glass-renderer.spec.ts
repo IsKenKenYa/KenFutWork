@@ -91,6 +91,61 @@ test("共享选择框使用同一块玻璃展开选项，键盘跳过禁用项�
   expect(errors).toEqual([]);
 });
 
+test("玻璃输入框保留焦点、表单值、重置和原生特殊类型", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setContent('<div id="root"></div>');
+  await loadRenderer(
+    page,
+    `
+    import { useRef, useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { glassLayers } from "./liquid-glass";
+    import { GlassContext } from "./theme/glass-decoration";
+    import { Input } from "./primitives/fields";
+    import { Badge } from "./primitives/display";
+    function Fields() {
+      const ref = useRef(null);
+      const [query, setQuery] = useState("");
+      return <GlassContext.Provider value={glassLayers}>
+        <form>
+          <Input aria-label="名称" name="label" defaultValue="示例" ref={ref} />
+          <Input aria-label="搜索" name="query" type="search" value={query} onChange={e => setQuery(e.target.value)} />
+          <Input aria-label="地址" name="address" disabled value="本机" />
+          <Input aria-label="数量" name="count" type="number" defaultValue={2} />
+          <button type="button" onClick={() => ref.current.select()}>选择名称</button>
+          <button type="reset">还原</button>
+          <Badge aria-label="字数">{query.length}</Badge>
+        </form>
+      </GlassContext.Provider>;
+    }
+    createRoot(document.getElementById("root")).render(<Fields />);
+  `,
+  );
+  const label = page.getByRole("textbox", { name: "名称" });
+  const query = page.getByRole("searchbox");
+  await expect(page.locator("[data-glass-host] > input")).toHaveCount(3);
+  await expect(page.getByRole("spinbutton")).toHaveValue("2");
+  await expect(page.getByLabel("地址")).toBeDisabled();
+  await page.getByText("选择名称").click();
+  await expect(label).toBeFocused();
+  await label.press("A");
+  await expect(label).toHaveValue("A");
+  await query.fill("修改");
+  await expect(page.getByLabel("字数")).toHaveText("2");
+  await expect(page.getByLabel("字数")).toHaveAttribute("data-glass-host", "");
+  expect(
+    await page
+      .locator("form")
+      .evaluate((form) =>
+        Object.fromEntries(new FormData(form as HTMLFormElement)),
+      ),
+  ).toEqual({ label: "A", query: "修改", count: "2" });
+  await page.getByText("还原").click();
+  await expect(label).toHaveValue("示例");
+  expect(errors).toEqual([]);
+});
+
 test("滑块跟随键盘与拖动更新，禁用后保持数值", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addStyleTag({

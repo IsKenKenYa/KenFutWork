@@ -169,6 +169,7 @@ export function AppearanceSectionContent({
 }) {
   const { intl } = useZCodeIntl();
   const appearanceCtx = useOptionalAppearance();
+  const glass = useGlass();
   const normalizedTheme = normalizeThemePreference(theme);
   const [systemSchemeTick, setSystemSchemeTick] = useState(0);
   useEffect(() => {
@@ -482,7 +483,7 @@ export function AppearanceSectionContent({
               control={
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant={glass ? "default" : "ghost"}
                   size="lg"
                   onClick={() => setManagerOpen(true)}
                   className="w-24 shrink-0 bg-black text-white hover:bg-black/85 hover:text-white"

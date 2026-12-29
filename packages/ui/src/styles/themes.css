@@ -660,7 +660,31 @@
   from { opacity: 0; }
 }
 
+@keyframes glass-marquee {
+  to { transform: translateX(-50%); }
+}
+
+[data-glass-marquee] {
+  animation: glass-marquee var(--glass-marquee-duration, 5s) linear infinite;
+}
+
+[data-glass-ready] [data-glass-fallback] {
+  visibility: hidden;
+}
+
+[data-glass-ready] [data-glass-fallback] [data-glass-marquee] {
+  animation: none;
+}
+
+[data-glass-host]:has(> input:focus-visible) {
+  outline: 2px solid var(--kf-focus-ring);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  [data-glass-marquee] {
+    animation: none;
+  }
   [data-glass-in], [data-glass-letter] {
     animation: glass-fade .15s ease-out both;
   }

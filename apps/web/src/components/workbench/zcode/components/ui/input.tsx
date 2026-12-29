@@ -1,3 +1,4 @@
+import { useGlassInput } from "@kenfutwork/ui";
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
@@ -31,6 +32,20 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
   { className, htmlSize, size = "default", type, ...props },
   ref,
 ) {
+  const GlassInput = useGlassInput(type);
+  if (GlassInput) {
+    return (
+      <GlassInput
+        ref={ref}
+        type={type}
+        htmlSize={htmlSize}
+        size={size}
+        data-slot="input"
+        className={cn("w-full min-w-0", className)}
+        {...props}
+      />
+    );
+  }
   return (
     <input
       ref={ref}

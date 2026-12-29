@@ -290,6 +290,41 @@ test("主题选择展开玻璃列表，工作台导航可切换模式，工具�
   }
 });
 
+test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({ page }) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "主题选择", "液态玻璃");
+    const card = page.locator('[data-slot="card"]').filter({
+      has: page.getByRole("combobox", { name: "主题选择" }),
+    });
+    await expect(card).toHaveAttribute("data-glass-ready", "");
+    await expect(card).toHaveCSS("--glass-card-blur", "3px");
+    await page.getByRole("button", { name: "管理主题" }).click();
+    const dialog = page.getByRole("dialog", { name: "管理主题" });
+    const input = dialog.getByRole("searchbox", { name: "搜索主题" });
+    const badge = dialog.locator('[data-slot="badge"]');
+    await expect(badge).toHaveAttribute("data-glass-ready", "");
+    await expect(badge.locator("[data-glass-marquee]")).toBeAttached();
+    await expect(input.locator("..")).toHaveAttribute("data-glass-ready", "");
+    await input.fill("经典");
+    await expect(dialog.getByRole("checkbox", { name: "选择主题 液态玻璃" })).toHaveCount(0);
+    await expect(dialog.getByRole("checkbox", { name: "选择主题 ZCode 经典" })).toBeVisible();
+    await dialog.getByRole("button", { name: "清空搜索" }).click();
+    await expect(input).toHaveValue("");
+    await expect(input).toBeFocused();
+    await expect(badge).toHaveAttribute("data-glass-ready", "");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("设置覆盖时暂停工作台绘制，返回时保留原会话草稿和玻璃效果", async ({
   page,
 }) => {

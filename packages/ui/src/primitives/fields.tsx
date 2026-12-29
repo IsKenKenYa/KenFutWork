@@ -9,7 +9,11 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import { GlassContext, GlassDecoration } from "../theme/glass-decoration.js";
+import {
+  GlassContext,
+  GlassDecoration,
+  useGlassInput,
+} from "../theme/glass-decoration.js";
 
 const inputVariants = cva(
   "w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
@@ -36,6 +40,18 @@ export function Input({
   type,
   ...props
 }: InputProps) {
+  const GlassInput = useGlassInput(type);
+  if (GlassInput) {
+    return (
+      <GlassInput
+        type={type}
+        data-slot="input"
+        size={size}
+        className={cn("w-full min-w-0", className)}
+        {...props}
+      />
+    );
+  }
   return (
     <input
       type={type}

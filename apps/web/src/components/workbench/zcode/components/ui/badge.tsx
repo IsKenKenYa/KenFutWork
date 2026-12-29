@@ -1,3 +1,4 @@
+import { useGlass } from "@kenfutwork/ui";
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
@@ -31,7 +32,8 @@ function Badge({
   asChild = false,
   ...props
 }: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot.Root : "span";
+  const glass = useGlass();
+  const Comp = asChild ? Slot.Root : (glass?.StatusBadge ?? "span");
 
   return (
     <Comp

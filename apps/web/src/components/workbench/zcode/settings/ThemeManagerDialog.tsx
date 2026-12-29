@@ -1,3 +1,4 @@
+import { useGlass } from "@kenfutwork/ui";
 import { ZCODE_AGENT_PROVIDER } from "@zcode/shared";
 import type { CreateTaskRequest } from "@zui/app-shell/types.js";
 import { cn } from "@zui/components/lib/utils.js";
@@ -147,6 +148,7 @@ export function ThemeManagerDialog({
   onDeleteTheme,
   onCreateTask,
 }: ThemeManagerDialogProps) {
+  const glass = useGlass();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -436,7 +438,9 @@ export function ThemeManagerDialog({
                         <span className="truncate text-ui-base font-medium text-foreground">
                           {item.name}
                         </span>
-                        {isCurrent ? (
+                        {isCurrent && glass ? (
+                          <glass.GlassBadge className="shrink-0">当前</glass.GlassBadge>
+                        ) : isCurrent ? (
                           <span className="shrink-0 rounded bg-selected px-1.5 py-0.5 text-ui-xs text-foreground">
                             当前
                           </span>

@@ -191,6 +191,7 @@ export {
   GlassDecoration,
   type GlassLayers,
   useGlass,
+  useGlassInput,
   withGlassPanel,
 } from "./theme/glass-decoration.js";
 export {

@@ -1,14 +1,22 @@
 "use client";
 
-import { type ComponentProps, type MouseEvent, useContext } from "react";
+import {
+  type ComponentProps,
+  type MouseEvent,
+  type ReactNode,
+  useContext,
+} from "react";
 import { GlassCheckbox, GlassSlider, GlassSwitch } from "./controls/lenses.js";
+import { GlassBadge } from "./glass-badge.js";
 import { GlassButton } from "./glass-button.js";
 import {
   Bar,
   GlassButtonGroup,
   GlassButtonGroupItem,
 } from "./glass-button-group.js";
-import { GlassLayer, type GlassOptics } from "./glass-layer.js";
+import { CARD_OPTICS, DARK, GlassCard } from "./glass-card.js";
+import { GlassInput } from "./glass-input.js";
+import { GlassLayer } from "./glass-layer.js";
 import { GlassLens } from "./glass-lens.js";
 import {
   GlassSelect,
@@ -19,35 +27,70 @@ import {
 import { GlassTabBar } from "./glass-tab-bar.js";
 import { GlassTabs } from "./glass-tabs.js";
 
-// 沿用上游 GlassCard 的静态折射与明暗配色，阴影由原面板样式控制。
-const panelOptics: GlassOptics = {
-  bendMode: "radial",
-  borderWidth: 0.95,
-  borderAlpha: 0,
-  outlineWidth: 0.1,
-  outlineAlpha: 0,
-  saturation: 1.5,
-  refraction: 1,
-  bendDepth: 0.7,
-  bendCurve: 12,
-  dispersion: 0,
-  magnify: 0,
-  light: 0,
-  cursorLight: false,
-  pointerLight: false,
-  shadow: 0,
-  dark: {
-    tintColor: "#282828",
-    tint: 0.62,
-    borderColor: "#ffffff",
-    borderAlpha: 0.45,
-    outlineColor: "#000000",
-    outlineAlpha: 0.17,
-  },
-};
+const panelOptics = { ...CARD_OPTICS, pointerLight: false, dark: DARK };
 
 // 工作台和设置各有独立背景。浮层在 body 中，需读取浮层下面的页面。
 const backdrop = "[data-desktop-window-frame], .kenfutwork-code-shell";
+
+function WorkbenchCard(props: ComponentProps<"div">) {
+  return (
+    <GlassCard
+      {...props}
+      backdrop={backdrop}
+      surface="liquid"
+      optics={panelOptics}
+    />
+  );
+}
+
+// 数字、图标和状态保留原字形，只有短提示使用 GlassBadge 的滚动文字。
+function StatusBadge({ children, ...props }: ComponentProps<"span">) {
+  return (
+    <span data-glass-host="" {...props}>
+      <GlassLayer material="tinted" swell={false} />
+      {children}
+    </span>
+  );
+}
+
+function WorkbenchInput({
+  value,
+  defaultValue,
+  size,
+  htmlSize,
+  className,
+  start,
+  onClear,
+  clearLabel,
+  clearTestId,
+  ...props
+}: Omit<ComponentProps<"input">, "size"> & {
+  size?: "xs" | "sm" | "default" | "lg" | null | undefined;
+  htmlSize?: number | undefined;
+  start?: ReactNode;
+  onClear?: (() => void) | undefined;
+  clearLabel?: string | undefined;
+  clearTestId?: string | undefined;
+}) {
+  return (
+    <GlassInput
+      size={size === "lg" ? "md" : "sm"}
+      htmlSize={htmlSize}
+      data-size={size}
+      className={className}
+      start={start}
+      value={value === undefined ? undefined : String(value)}
+      defaultValue={
+        defaultValue === undefined ? undefined : String(defaultValue)
+      }
+      clearable={!!onClear}
+      onClear={onClear}
+      clearLabel={clearLabel}
+      clearTestId={clearTestId}
+      {...props}
+    />
+  );
+}
 
 function WorkbenchButton(
   props: ComponentProps<"button"> & { "data-variant"?: string | null },
@@ -78,6 +121,10 @@ function WorkbenchButton(
 
 export const glassLayers = {
   Button: WorkbenchButton,
+  Input: WorkbenchInput,
+  GlassBadge,
+  StatusBadge,
+  GlassCard: WorkbenchCard,
   GlassButtonGroup,
   GlassLens,
   GlassSelect,
