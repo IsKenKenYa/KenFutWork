@@ -285,23 +285,25 @@ export function SharedProjectNavigationProvider({
       const key = `${latest.projectId}:${preset}`;
       const inflight = sharingRef.current.get(key);
       if (inflight) return inflight;
+      const enabledModes = [
+        ...(latest.enabledModes ?? [latest.kind ?? "code"]),
+        preset,
+      ];
       const request: Promise<boolean> = surfaceRequest(
         `/api/projects/${encodeURIComponent(latest.projectId)}`,
         {
           method: "PATCH",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            enabled_modes: [
-              ...(latest.enabledModes ?? [latest.kind ?? "code"]),
-              preset,
-            ],
-          }),
+          body: JSON.stringify({ enabled_modes: enabledModes }),
         },
       )
-        .then(() => client.refreshWorkspaces())
         .then(() => {
+          // 服务端确认后只更新该项目，切换无需等待整个项目列表重新读取。
           setError(null);
-          return true;
+          return client.workspaces.applyProjectModes(
+            latest.projectId,
+            enabledModes,
+          );
         })
         .catch((failure: unknown) => {
           setError(

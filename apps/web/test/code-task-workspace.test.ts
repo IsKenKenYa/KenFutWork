@@ -2,6 +2,35 @@ import { describe, expect, it, vi } from "vitest";
 import { TaskWorkspaceRegistry } from "../src/components/workbench/zcode/host/taskWorkspaceRegistry";
 
 describe("Project默认与Task固定目录", () => {
+  it("切换方式的回执只更新对应项目，保留新名称与目录，移除后不再添加", () => {
+    const registry = new TaskWorkspaceRegistry();
+    const project = {
+      projectId: "project",
+      kind: "design" as const,
+      name: "已改名",
+      path: "/new",
+      additionalDirectories: [],
+    };
+    const other = { ...project, projectId: "other", path: "/other" };
+    registry.registerProjects([project, other]);
+    let updates = 0;
+    registry.subscribe(() => updates++);
+
+    const confirm = () =>
+      registry.applyProjectModes(project.projectId, ["design", "code"]);
+    expect(confirm()).toBe(true);
+    expect(confirm()).toBe(true);
+    expect(updates).toBe(1);
+    expect(registry.projectCatalog()).toEqual([
+      { ...project, enabledModes: ["design", "code"] },
+      other,
+    ]);
+    registry.replaceProjects([other]);
+    expect(confirm()).toBe(false);
+    expect(registry.projectCatalog()).toEqual([other]);
+    expect(updates).toBe(2);
+  });
+
   it("重复同步相同Project DTO不通知订阅者，项目内容变化才通知", () => {
     const registry = new TaskWorkspaceRegistry();
     const workspace = {

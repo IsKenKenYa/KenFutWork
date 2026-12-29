@@ -78,6 +78,16 @@ export class TaskWorkspaceRegistry {
     }
     if (changed) this.notify();
   }
+  applyProjectModes(
+    projectId: string,
+    enabledModes: NonNullable<CodeUiWorkspace["enabledModes"]>,
+  ) {
+    const current = this.projects.get(projectId);
+    if (!current) return false;
+    this.registerProjects([{ ...current, enabledModes }]);
+    return true;
+  }
+
   replaceProjects(workspaces: CodeUiWorkspace[]) {
     const current = [...this.projects.values()];
     if (
