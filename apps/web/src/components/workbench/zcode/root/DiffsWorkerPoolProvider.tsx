@@ -1,23 +1,19 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
 import {
-  WorkerPoolContext,
+  WorkerPoolContextProvider,
   useWorkerPool,
   type WorkerInitializationRenderOptions,
 } from "@pierre/diffs/react";
-import type { WorkerPoolManager } from "@pierre/diffs/worker";
 import { createDiffsWorkerHighlighterOptions } from "@zui/lib/diffsHighlighterEngine.js";
 import { logger } from "@zui/logger.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@zui/store/index.js";
 import { useZCodeStore } from "@zui/store/StoreProvider.js";
 
-// 局部启动调度参数（非治理项）：延迟到首屏交互完成后的空闲窗口再初始化语法高亮 Worker，避免冷启动抢占主线程与连接槽。
-const IDLE_INIT_TIMEOUT_MS = 1_500;
-const FALLBACK_INIT_DELAY_MS = 800;
-
-let activePoolConsumers = 0;
+const HighlighterOptionsContext = createContext<WorkerInitializationRenderOptions | null>(null);
 
 function createDiffsWorker(): Worker {
-  return new Worker(new URL("../workers/diffs.worker.ts", import.meta.url), {
+  // 直接用包提供的 Worker 入口，Turbopack 会移除只包含副作用导入的中间模块。
+  return new Worker(new URL("@pierre/diffs/worker/worker.js", import.meta.url), {
     type: "module",
     name: "zcode-diffs-worker",
   });
@@ -81,81 +77,27 @@ export function DiffsWorkerPoolProvider({ children }: { children: ReactNode }) {
     [codePreviewSettings.darkTheme, codePreviewSettings.lightTheme],
   );
 
-  const poolSize = useMemo(() => resolveWorkerPoolSize(), []);
-  const canUseWorkerPool = typeof window !== "undefined" && typeof Worker !== "undefined";
-  const [poolManager, setPoolManager] = useState<WorkerPoolManager | undefined>(undefined);
+  return (
+    <HighlighterOptionsContext.Provider value={highlighterOptions}>
+      {children}
+    </HighlighterOptionsContext.Provider>
+  );
+}
 
-  useEffect(() => {
-    if (!canUseWorkerPool) {
-      return;
-    }
-
-    let cancelled = false;
-    let acquired = false;
-    let terminateSingleton: (() => void) | null = null;
-    const initPool = () => {
-      if (cancelled) return;
-      void import("@pierre/diffs/worker")
-        .then((mod) => {
-          if (cancelled) return;
-          const manager = mod.getOrCreateWorkerPoolSingleton({
-            poolOptions: {
-              workerFactory: createDiffsWorker,
-              poolSize,
-            },
-            highlighterOptions,
-          });
-          terminateSingleton = mod.terminateWorkerPoolSingleton;
-          activePoolConsumers += 1;
-          acquired = true;
-          setPoolManager(manager);
-        })
-        .catch((error: unknown) => {
-          logger.warn("[DiffsWorkerPoolProvider] 延迟初始化高亮 Worker 失败", {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        });
-    };
-
-    const win = window as Window & {
-      requestIdleCallback?: (
-        callback: IdleRequestCallback,
-        options?: IdleRequestOptions,
-      ) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-
-    let idleHandle: number | undefined;
-    let timerHandle: ReturnType<typeof setTimeout> | undefined;
-    if (typeof win.requestIdleCallback === "function") {
-      idleHandle = win.requestIdleCallback(initPool, {
-        timeout: IDLE_INIT_TIMEOUT_MS,
-      });
-    } else {
-      timerHandle = setTimeout(initPool, FALLBACK_INIT_DELAY_MS);
-    }
-
-    return () => {
-      cancelled = true;
-      if (idleHandle !== undefined && typeof win.cancelIdleCallback === "function") {
-        win.cancelIdleCallback(idleHandle);
-      }
-      if (timerHandle !== undefined) {
-        clearTimeout(timerHandle);
-      }
-      if (acquired) {
-        activePoolConsumers = Math.max(0, activePoolConsumers - 1);
-        if (activePoolConsumers === 0) {
-          terminateSingleton?.();
-        }
-      }
-    };
-  }, [canUseWorkerPool, poolSize]);
+// 只在代码或差异视图中使用，最后一个视图关闭后由 @pierre/diffs 释放共享 Worker。
+export function DiffsWorkerPool({ children }: { children: ReactNode }) {
+  const highlighterOptions = useContext(HighlighterOptionsContext);
+  if (!highlighterOptions || typeof Worker === "undefined") {
+    return <>{children}</>;
+  }
 
   return (
-    <WorkerPoolContext.Provider value={poolManager}>
+    <WorkerPoolContextProvider
+      poolOptions={{ workerFactory: createDiffsWorker, poolSize: resolveWorkerPoolSize() }}
+      highlighterOptions={highlighterOptions}
+    >
       <WorkerRenderOptionsSync highlighterOptions={highlighterOptions} />
       {children}
-    </WorkerPoolContext.Provider>
+    </WorkerPoolContextProvider>
   );
 }

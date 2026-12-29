@@ -28,6 +28,13 @@ async function appearance() {
   return (await settings()).appearance;
 }
 
+async function codePreviewWorkers(page: Page) {
+  const names = await Promise.all(
+    page.workers().map((worker) => worker.evaluate(() => self.name)),
+  );
+  return names.filter((name) => name === "zcode-diffs-worker").length;
+}
+
 async function restore(
   page: Page,
   saved: Awaited<ReturnType<typeof settings>>,
@@ -233,6 +240,7 @@ test("外观菜单按需开启玻璃，保存后重开，切回经典时卸载�
       lightThemeId: "liquid-glass",
       darkThemeId: "liquid-glass",
     });
+    expect(await codePreviewWorkers(page)).toBe(0);
     await page.reload();
     await expect(root).toHaveAttribute("data-kf-pack", "liquid-glass");
     await openSettingsSection(page, "外观");
@@ -879,10 +887,12 @@ test("命令中心的玻璃搜索可查操作、会话正文和项目文件，�
     const project = await createProject(page, `搜索-${key}`);
     const text = `项目纪要${key}`;
     const session = await createConversation(project, text);
-    const fileName = `设计说明-${key}.txt`;
-    await writeFile(join(project.workDir, fileName), "玻璃主题的项目文件", {
-      flag: "wx",
-    });
+    const fileName = `设计说明-${key}.ts`;
+    await writeFile(
+      join(project.workDir, fileName),
+      'const title = "玻璃主题的项目文件";',
+      { flag: "wx" },
+    );
     await enableGlass(page);
     await page.reload();
     const host = await expandSidebar(page);
@@ -948,11 +958,23 @@ test("命令中心的玻璃搜索可查操作、会话正文和项目文件，�
     await field.fill(`@设计说明 ${key}`);
     const item = dialog.getByRole("option").filter({ hasText: fileName });
     await expect(item).toBeVisible();
+    expect(await codePreviewWorkers(page)).toBe(0);
     await item.click();
     await expect(dialog).toBeHidden();
     await expect(
       host.getByText(fileName, { exact: true }).first(),
     ).toBeVisible();
+    await expect.poll(() => codePreviewWorkers(page)).toBeGreaterThan(0);
+    const keyword = host
+      .locator("[data-line] span")
+      .filter({ hasText: /^const$/ })
+      .first();
+    await expect(keyword).toBeVisible();
+    await expect(keyword).toHaveAttribute("style", /--diffs-token-dark:/);
+    await host
+      .getByRole("button", { name: `关闭 ${fileName}`, exact: true })
+      .click();
+    await expect.poll(() => codePreviewWorkers(page)).toBe(0);
     await search();
     await dialog.getByRole("button", { name: "清除搜索历史" }).click();
     await expect(dialog.getByText("搜索历史", { exact: true })).toHaveCount(0);
