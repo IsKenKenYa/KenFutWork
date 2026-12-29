@@ -4,10 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
-import {
-  GlassButtonLayer,
-  GlassDecoration,
-} from "../theme/glass-decoration.js";
+import { useGlass } from "../theme/glass-decoration.js";
 
 /**
  * 全站唯一 Button 原语：
@@ -70,7 +67,8 @@ export function Button({
   type,
   ...props
 }: ButtonProps) {
-  const Comp = asChild ? Slot.Root : "button";
+  const glass = useGlass();
+  const Comp = asChild ? Slot.Root : (glass?.Button ?? "button");
   return (
     <Comp
       data-slot="button"
@@ -79,16 +77,7 @@ export function Button({
       {...(!asChild ? { type: type ?? "button" } : {})}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
-    >
-      {asChild ? (
-        props.children
-      ) : (
-        <>
-          <GlassButtonLayer variant={variant} />
-          {props.children}
-        </>
-      )}
-    </Comp>
+    />
   );
 }
 
@@ -167,6 +156,18 @@ export function SegmentedControl<T extends string = string>({
   size = "default",
   className,
 }: SegmentedControlProps<T>) {
+  const glass = useGlass();
+  if (glass)
+    return (
+      <glass.GlassTabs
+        aria-label={ariaLabel}
+        size={size === "sm" ? "sm" : "md"}
+        className={className ?? ""}
+        value={value}
+        onValueChange={onValueChange}
+        options={options}
+      />
+    );
   return (
     <div
       role="tablist"
@@ -201,7 +202,6 @@ export function SegmentedControl<T extends string = string>({
                 : "text-[var(--kf-fg-muted)] hover:text-[var(--kf-fg)]",
             )}
           >
-            {active && <GlassDecoration kind="field" />}
             {option.icon ? <span aria-hidden="true">{option.icon}</span> : null}
             <span>{option.label}</span>
           </button>

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { GlassButtonLayer } from "@kenfutwork/ui";
+import { useGlass } from "@kenfutwork/ui";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 
@@ -55,7 +55,8 @@ function Button({
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
   }) {
-  const Comp = asChild ? Slot.Root : "button";
+  const glass = useGlass();
+  const Comp = asChild ? Slot.Root : (glass?.Button ?? "button");
 
   return (
     <Comp
@@ -64,14 +65,7 @@ function Button({
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
-    >
-      {asChild ? props.children : (
-        <>
-          <GlassButtonLayer variant={variant} />
-          {props.children}
-        </>
-      )}
-    </Comp>
+    />
   );
 }
 

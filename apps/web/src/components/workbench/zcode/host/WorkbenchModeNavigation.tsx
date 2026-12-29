@@ -1,3 +1,4 @@
+import { useGlass } from "@kenfutwork/ui";
 import type { HostWorkbenchMode, HostWorkbenchNavigation } from "@zcode/shared";
 import appLogoUrl from "@zui/assets/kenfutwork-mark.png";
 
@@ -48,18 +49,31 @@ export function WorkbenchModeNavigation({
   onModeChange: (mode: HostWorkbenchMode) => void;
   collapsed?: boolean;
 }) {
+  const glass = useGlass();
   const modeItems = MODE_ORDER.filter((id) => availableModes.includes(id)).map(
     (id) => ({ id, label: MODE_LABELS[id], icon: MODE_ICONS[id] }),
   );
+  if (glass && !collapsed)
+    return (
+      <div className="px-2 pt-3 pb-1">
+        <glass.GlassTabBar
+          aria-label="模式切换"
+          items={modeItems.map(({ id, ...item }) => ({ ...item, value: id }))}
+          value={mode}
+          onValueChange={onModeChange}
+          style={{ width: "100%" }}
+        />
+      </div>
+    );
   if (collapsed)
     return (
-      // 收起态与展开态是同一个控件：保留 radiogroup/radio 语义，
-      // 否则侧栏一收，模式切换在读屏与自动化里就"消失"了。
       <div
         role="radiogroup"
+        data-glass-host={glass ? "" : undefined}
         aria-label="模式切换"
         className="flex flex-col items-center gap-1"
       >
+        {glass && <glass.GlassLens value={mode} orientation="vertical" />}
         {modeItems.map((item) => (
           // biome-ignore lint/a11y/useSemanticElements: 与展开态同款 radio 按钮，保持图标和布局
           <button
@@ -71,8 +85,13 @@ export function WorkbenchModeNavigation({
             aria-label={item.label}
             data-active={mode === item.id}
             onClick={() => onModeChange(item.id)}
-            className="rounded-md p-2 hover:bg-surface-hover data-[active=true]:bg-selected data-[active=true]:text-foreground data-[active=false]:text-foreground-subtle"
+            className={glass
+              ? "relative isolate rounded-full p-2 text-foreground-subtle hover:bg-surface-hover data-[active=true]:text-foreground"
+              : "rounded-md p-2 hover:bg-surface-hover data-[active=true]:bg-selected data-[active=true]:text-foreground data-[active=false]:text-foreground-subtle"}
           >
+            {glass && mode === item.id && (
+              <span aria-hidden data-glass-highlight="" className="absolute inset-0 -z-10 rounded-full bg-selected" />
+            )}
             {item.icon}
           </button>
         ))}

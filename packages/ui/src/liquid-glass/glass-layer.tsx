@@ -1151,12 +1151,11 @@ export function GlassLayer({
             paint: (around, reach) => {
               const r = host.getBoundingClientRect()
               const box = { left: r.left + (r.width - w) / 2 - padX, top: r.top + (r.height - h) / 2 - padTop, width: w + 2 * padX + spare, height: h + padTop + padBottom }
-              drawAround(noting(around, mirrorNotes), (backdrop ? host.closest(backdrop) : null) ?? document.body, box, reach, {
+              return drawAround(around, mirrorNotes, (backdrop ? host.closest(backdrop) : null) ?? document.body, box, reach, {
                 skip: (el) => el === host || el.hasAttribute('data-glass-skip') || (!!except && el.matches(except)),
                 onStale: dirty,
                 seen,
               })
-              return isSame()
             },
           },
           refraction: clear

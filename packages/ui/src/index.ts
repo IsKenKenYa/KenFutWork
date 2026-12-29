@@ -187,10 +187,10 @@ export {
   writeCachedAppearance,
 } from "./theme/engine.js";
 export {
-  GlassButtonLayer,
   GlassContext,
   GlassDecoration,
   type GlassLayers,
+  useGlass,
   withGlassPanel,
 } from "./theme/glass-decoration.js";
 export {

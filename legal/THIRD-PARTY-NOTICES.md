@@ -127,10 +127,10 @@
 | 项 | 内容 |
 | --- | --- |
 | 上游 | [bilalgursen/liquid-glass 4.0.7](https://github.com/bilalgursen/liquid-glass/tree/64e81488d06060c6e5d3a4625a25d8fcf31afc0b) 的[官方注册表](https://liquidglass.onemorethink.dev/r/liquid-glass.json)。光学着色器与实现另融合 [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass)、[0kzh/glisse](https://github.com/0kzh/glisse) 与 ktiays UiUi/IPR/Respring 的 MIT 公开实现。 |
-| 版权人 | Copyright (c) 2026 Bilal Abdullah Gürşen（及上游 MIT 贡献者） |
+| 版权人 | Copyright (c) 2026 Bilal Abdullah Gürşen。玻璃表面与标签栏动效的 MIT 声明同时保留在 `glass-surface.tsx` 和 `glass-tab-bar-motion.ts` 中。Copyright (c) 2026 Glass HQ · Copyright (c) 2026 unzoid · Copyright (c) 2026 ktiays (UiUi) · Copyright (c) 2025-2026 ktiays (IPR) · Copyright (c) 2024-Present ktiays (Respring) |
 | 许可 | MIT；全文保存于 [`licenses/liquid-glass-MIT.txt`](../licenses/liquid-glass-MIT.txt) |
-| 代码位置 | `packages/ui/src/liquid-glass/` 采用上游 10 个渲染模块。表面使用 `engine.ts`、`dom-snapshot.ts`、`glass-surface.tsx`、`glass-adapt.ts`、`glass-layer.tsx`，交互控件使用 `controls/glass/` 下的 `runtime.ts`、`draw.ts`、`physics.ts`、`tokens.ts`、`useGlassCanvas.ts`。 |
-| 修改记录 | KenFutWork 的按需入口 `index.tsx` 采用 GlassCard 的光学参数。`controls/lenses.tsx` 从 Switch、Checkbox 和 RangeSlider 提取绘制部分，连接现有 Radix 及原生表单控件。渲染模块调整了着色器异步编译、首帧调度、背景采样、纹理复用、指针与滚动重绘、动效设置以及画布尺寸与资源释放。 |
+| 代码位置 | `packages/ui/src/liquid-glass/` 下的组件、`engine.ts`、`dom-snapshot.ts`、`glass-surface.tsx`、`glass-adapt.ts`、`glass-layer.tsx` 和 `controls/glass/`。组件样式在 `packages/ui/src/styles/themes.css`。 |
+| 修改记录 | KenFutWork 的按需入口 `index.tsx` 连接工作台控件。按钮、按钮组、选项卡和选择器适配现有尺寸、标签及键盘操作，弹层支持 Radix 的打开状态。`controls/lenses.tsx` 从 Switch、Checkbox 和 RangeSlider 提取绘制部分，连接现有 Radix 及原生表单控件。渲染模块调整了着色器异步编译、首帧调度、背景采样、纹理复用、指针与滚动重绘、动效设置以及画布尺寸与资源释放。 |
 | 义务履行 | 仓库保留完整 MIT 文本 `licenses/liquid-glass-MIT.txt`，由 `scripts/package-legal.mjs` 打包进 `legal/upstream/liquid-glass-MIT.txt`。 |
 
 ### A10. Claude Code 官方市场清单测试夹具（Anthropic 公开数据）
@@ -166,7 +166,7 @@
 | [Anthropic sandbox-runtime](https://github.com/anthropics/sandbox-runtime) `0.0.78` | Apache-2.0 | Task OS 沙箱；本仓 `patches/@anthropic-ai__sandbox-runtime@0.0.78.patch` 仅补 macOS ARM 的 `hw.optional.neon` 读取，修改者为 KenFutWork 贡献者。上游作者 Anthropic PBC；完整许可保留于 `patches/LICENSE-sandbox-runtime.txt`，桌面分发复制到 `legal/sandbox-runtime-LICENSE.txt` |
 | [Next.js](https://github.com/vercel/next.js) / [React](https://github.com/facebook/react) | MIT | 前端框架（App Router + React 19） |
 | [Radix UI](https://github.com/radix-ui/primitives) | MIT | 无头组件原语 |
-| [@ui-sdk/core](https://github.com/vercel-labs/ui) / `@ui-sdk/react` `0.1.0-beta.13` | Apache-2.0 | 历史版本使用的交互组件。现行主题沿用 Radix UI 和浏览器表单控件。保留的许可文本 `licenses/ui-sdk-Apache-2.0.txt` 随安装包分发至 `legal/upstream/ui-sdk-Apache-2.0.txt`。 |
+| [@ui-sdk/core](https://github.com/vercel-labs/ui) / `@ui-sdk/react` `0.1.0-beta.13` | Apache-2.0 | Vercel Labs 及上游贡献者。液态玻璃组件通过 npm 依赖使用其交互、焦点和键盘支持。许可文本 `licenses/ui-sdk-Apache-2.0.txt` 随安装包分发至 `legal/upstream/ui-sdk-Apache-2.0.txt`。 |
 | [lucide-react](https://github.com/lucide-icons/lucide) | ISC、MIT | 图标（A5） |
 | class-variance-authority | MIT | 组件变体样式 |
 | [Fastify](https://github.com/fastify/fastify) | MIT | 后端 HTTP 框架 |
@@ -321,6 +321,7 @@
 | Material Icon Theme | MIT | 绿 | 保留 MIT 全文 |
 | shadcn/ui | MIT | 绿 | 保留来源注释与 MIT |
 | `bilalgursen/liquid-glass` | MIT | 绿 | 保留 `licenses/liquid-glass-MIT.txt`。组件修改记录见 A13。 |
+| `@ui-sdk/core` / `@ui-sdk/react` | Apache-2.0 | 绿 | 保留 `licenses/ui-sdk-Apache-2.0.txt` 和上游版权声明。 |
 | lucide-react | ISC | 绿 | 保留 ISC |
 | Excalidraw / Next.js / React / Tailwind / Base UI / embedded-postgres / PostgreSQL | MIT / PostgreSQL License | 绿 | 随包保留各自许可与版权 |
 | `@xyflow/react` / `@dagrejs/dagre` / `react-konva` / `konva` / `wavesurfer.js` / `zustand` / `immer` / `three` / `suncalc` | MIT / BSD-3-Clause / BSD-2-Clause | 绿 | KenFutCanvas（`packages/kenfut-canvas`、`packages/kenfut-canvas-previs3d` 自身亦为 MIT）随包保留各自版权与许可全文（含 `suncalc` BSD-2-Clause 与 `wavesurfer.js` BSD-3-Clause） |

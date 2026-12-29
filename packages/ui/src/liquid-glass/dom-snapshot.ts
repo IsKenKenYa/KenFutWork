@@ -1204,14 +1204,16 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
  */
 export function drawAround(
   ctx: CanvasRenderingContext2D,
+  mirrorNotes: unknown[],
   root: Element,
   box: { left: number; top: number; width: number; height: number },
   reach: number,
   options: Pick<DomSnapshotOptions, 'skip' | 'onStale' | 'seen'>,
 ) {
-  drawDom(ctx, root, {
+  drawDom(noting(ctx, mirrorNotes), root, {
     ...options,
     origin: box,
     region: { left: box.left - reach, top: box.top - reach, right: box.left + box.width + reach, bottom: box.top + box.height + reach },
   })
+  return isSame()
 }

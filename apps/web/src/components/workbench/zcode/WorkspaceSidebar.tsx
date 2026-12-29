@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- 归档视图开关沿用现有 sidebar 结构，先保持同文件收口。 */
 
+import { useGlass } from "@kenfutwork/ui";
 import {
   closestCenter,
   DndContext,
@@ -251,6 +252,14 @@ function resolveSidebarTaskViewMode(params: {
   }
   return "workspace";
 }
+
+const taskHighlight = (
+  <span
+    aria-hidden
+    data-glass-highlight=""
+    className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-background"
+  />
+);
 
 export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   workspacePath,
@@ -535,6 +544,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       return next;
     });
   }, []);
+  const glass = useGlass();
   const primaryTaskTabsListRef = useRef<HTMLDivElement | null>(null);
   const primaryTaskTabTriggerRefs = useRef<
     Record<PrimaryTaskMode, HTMLButtonElement | null>
@@ -937,7 +947,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
 
   useLayoutEffect(() => {
     const listNode = primaryTaskTabsListRef.current;
-    if (!listNode) {
+    if (glass || !listNode) {
       return;
     }
 
@@ -997,7 +1007,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       resizeObserver?.disconnect();
       window.removeEventListener("resize", scheduleUpdate);
     };
-  }, [activePrimaryTaskMode]);
+  }, [activePrimaryTaskMode, glass]);
 
   const archivedTasksActionLabel = intl.formatMessage({
     // 归档视图打开后按钮图标会切换为 X，之前 tooltip 仍固定显示“归档”，
@@ -1024,13 +1034,18 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。 */}
               <TabsList
                 ref={primaryTaskTabsListRef}
+                data-glass-host={glass ? "" : undefined}
                 className="relative h-7 w-fit overflow-hidden rounded-full bg-surface p-0.5 group-data-horizontal/tabs:h-7"
               >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
-                  style={primaryTaskIndicatorStyle}
-                />
+                {glass ? (
+                  <glass.GlassLens value={activePrimaryTaskMode} />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
+                    style={primaryTaskIndicatorStyle}
+                  />
+                )}
                 <TabsTrigger
                   ref={(node) => {
                     primaryTaskTabTriggerRefs.current.workspace = node;
@@ -1038,6 +1053,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                   value="workspace"
                   className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
+                  {glass && activePrimaryTaskMode === "workspace" && taskHighlight}
                   <Folder aria-hidden="true" className="size-3 shrink-0" />
                   <span>
                     {intl.formatMessage({
@@ -1052,6 +1068,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                   value="grouped"
                   className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
+                  {glass && activePrimaryTaskMode === "grouped" && taskHighlight}
                   <Hash aria-hidden="true" className="size-3 shrink-0" />
                   <span>
                     {intl.formatMessage({
@@ -1067,6 +1084,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     value="canvas"
                     className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                   >
+                    {glass && activePrimaryTaskMode === "canvas" && taskHighlight}
                     <Palette aria-hidden="true" className="size-3 shrink-0" />
                     <span>
                       {intl.formatMessage({
@@ -1221,6 +1239,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     [
       activePrimaryTaskMode,
       archivedTasksActionLabel,
+      glass,
       handlePrimaryTaskModeChange,
       handleToggleAllTaskGroups,
       handleWorkspaceTaskViewChange,
@@ -1247,7 +1266,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     }
     onCreateTask({ createSource: "project" });
   }, [onCreateTask, workspaceReadOnly]);
-  const sharedNavigation = (collapsed: boolean) => (
+  const pluginActions = (collapsed: boolean) => (
     <>
       <SidebarNavButton
         collapsed={collapsed}
@@ -1295,6 +1314,20 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           }}
         />
       ) : null}
+    </>
+  );
+  const sharedNavigation = (collapsed: boolean) => (
+    <>
+      {glass ? (
+        <glass.GlassButtonGroup
+          aria-label="插件与技能"
+          orientation="vertical"
+          size="sm"
+          className={collapsed ? "w-9" : "w-full"}
+        >
+          {pluginActions(collapsed)}
+        </glass.GlassButtonGroup>
+      ) : pluginActions(collapsed)}
       <PluginSidebarNavigation {...(collapsed ? { collapsed: true } : {})} />
     </>
   );

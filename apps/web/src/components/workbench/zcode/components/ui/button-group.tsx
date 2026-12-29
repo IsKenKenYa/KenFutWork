@@ -1,3 +1,4 @@
+import { useGlass } from "@kenfutwork/ui";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 
@@ -26,6 +27,16 @@ function ButtonGroup({
   orientation,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof buttonGroupVariants>) {
+  const glass = useGlass();
+  if (glass) return (
+    <glass.GlassButtonGroup
+      data-slot="button-group"
+      orientation={orientation ?? "horizontal"}
+      size="sm"
+      className={className}
+      {...props}
+    />
+  );
   return (
     <div
       role="group"

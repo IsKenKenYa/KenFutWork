@@ -1,7 +1,23 @@
 "use client";
 
+import { type ComponentProps, type MouseEvent, useContext } from "react";
 import { GlassCheckbox, GlassSlider, GlassSwitch } from "./controls/lenses.js";
+import { GlassButton } from "./glass-button.js";
+import {
+  Bar,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+} from "./glass-button-group.js";
 import { GlassLayer, type GlassOptics } from "./glass-layer.js";
+import { GlassLens } from "./glass-lens.js";
+import {
+  GlassSelect,
+  SelectAnchor,
+  SelectPanel,
+  SelectPopup,
+} from "./glass-select.js";
+import { GlassTabBar } from "./glass-tab-bar.js";
+import { GlassTabs } from "./glass-tabs.js";
 
 // 沿用上游 GlassCard 的静态折射与明暗配色，阴影由原面板样式控制。
 const panelOptics: GlassOptics = {
@@ -33,13 +49,43 @@ const panelOptics: GlassOptics = {
 // 工作台和设置各有独立背景。浮层在 body 中，需读取浮层下面的页面。
 const backdrop = "[data-desktop-window-frame], .kenfutwork-code-shell";
 
-/** 仅装饰现有控件，触摸、键盘、表单行为继续由宿主处理。 */
+function WorkbenchButton(
+  props: ComponentProps<"button"> & { "data-variant"?: string | null },
+) {
+  const grouped = useContext(Bar);
+  const variant = props["data-variant"];
+  if (grouped)
+    return (
+      <GlassButtonGroupItem asChild disabled={props.disabled}>
+        <button {...props} />
+      </GlassButtonGroupItem>
+    );
+  if (variant === "link" || variant === "ghost") return <button {...props} />;
+  const { onClick, ...rest } = props;
+  return (
+    <GlassButton
+      size="inherit"
+      material={
+        variant === "secondary" || variant === "outline" ? "clear" : "tinted"
+      }
+      {...rest}
+      onClick={
+        onClick && ((event) => onClick(event as MouseEvent<HTMLButtonElement>))
+      }
+    />
+  );
+}
+
 export const glassLayers = {
-  button: <GlassLayer backdrop={backdrop} pull={false} />,
-  tinted: <GlassLayer backdrop={backdrop} material="tinted" pull={false} />,
-  field: (
-    <GlassLayer backdrop={backdrop} swell={false} optics={{ shadow: 0 }} />
-  ),
+  Button: WorkbenchButton,
+  GlassButtonGroup,
+  GlassLens,
+  GlassSelect,
+  SelectAnchor,
+  SelectPanel,
+  SelectPopup,
+  GlassTabBar,
+  GlassTabs,
   panel: (
     <GlassLayer
       backdrop={backdrop}

@@ -8,5 +8,6 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "references": [{ "path": "./tsconfig.liquid-glass.json" }],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/liquid-glass"]
 }

@@ -37,6 +37,60 @@ type GlassWindow = typeof window & {
     >;
 };
 
+test("共享选择框使用同一块玻璃展开选项，键盘跳过禁用项并可选回空值", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setContent('<div id="root"></div>');
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { glassLayers } from "./liquid-glass";
+    import { GlassContext } from "./theme/glass-decoration";
+    import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./primitives/navigation";
+    function Selector() {
+      const [value, setValue] = useState("");
+      return <GlassContext.Provider value={glassLayers}>
+        <Select value={value} onValueChange={setValue}>
+          <SelectTrigger aria-label="语言" style={{ margin: 60, width: 180, height: 34 }}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">自动</SelectItem>
+            <SelectItem value="en" disabled>英文</SelectItem>
+            <SelectItem value="zh">简体中文</SelectItem>
+          </SelectContent>
+        </Select>
+        <output>{value || "自动"}</output>
+      </GlassContext.Provider>;
+    }
+    createRoot(document.getElementById("root")).render(<Selector />);
+  `,
+  );
+  const combo = page.getByRole("combobox", { name: "语言" });
+  await expect(combo).toHaveAttribute("data-glass-ready", "");
+  for (const [key, name, label] of [
+    ["ArrowDown", "简体中文", "zh"],
+    ["ArrowUp", "自动", "自动"],
+  ] as const) {
+    await combo.click();
+    const panel = page.getByRole("listbox");
+    await expect(panel).toHaveAttribute("data-glass-popup", "");
+    await expect(panel.locator("canvas")).toBeVisible();
+    await expect(panel.getByRole("option", { name: "英文" })).toBeDisabled();
+    await page.keyboard.press(key);
+    await expect(panel.getByRole("option", { name })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("output")).toHaveText(label);
+    await expect(combo).toBeFocused();
+  }
+  expect(errors).toEqual([]);
+});
+
 test("滑块跟随键盘与拖动更新，禁用后保持数值", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addStyleTag({
@@ -106,9 +160,9 @@ test("减少动态效果时背景变色直接显示新反光", async ({ page }) 
     import { glassLayers } from "./liquid-glass";
     createRoot(document.body).render(
       <section style={{ padding: 90, background: "#062edd" }}>
-        <button style={{ width: 140, height: 40, borderRadius: 16 }}>
-          {glassLayers.button}切换颜色
-        </button>
+        <glassLayers.Button data-variant="outline" style={{ width: 140, height: 40, borderRadius: 16 }}>
+          切换颜色
+        </glassLayers.Button>
       </section>
     );
   `,

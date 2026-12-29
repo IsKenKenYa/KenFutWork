@@ -2,6 +2,7 @@ import type { AppearanceCustomTheme } from "@kenfutwork/shared";
 import {
   getBuiltinStylePack,
   resolveActiveThemeId,
+  useGlass,
   useOptionalAppearance,
 } from "@kenfutwork/ui";
 import type { CreateTaskRequest } from "@zui/app-shell/types.js";
@@ -33,7 +34,7 @@ import { THEME_MODES } from "@zui/settings/settingsPageConfig.js";
 import type { CodePreviewSettings } from "@zui/store/index.js";
 import type { Theme } from "@zui/useTheme.js";
 import { normalizeThemePreference, resolveTheme } from "@zui/useTheme.js";
-import { startTransition, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, startTransition, useCallback, useEffect, useMemo, useState } from "react";
 import {
   applyCurrentUiTheme,
   DEFAULT_UI_THEME_ID,
@@ -58,6 +59,41 @@ const SOURCE_SUFFIX: Record<
 };
 
 const DEFAULT_THEME_PACK_ID = "zcode-classic" as const;
+
+function AppearanceSelect({
+  label, value, options, onValueChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: ReactNode }[];
+  onValueChange: (value: string) => void;
+}) {
+  const glass = useGlass();
+  if (glass) return (
+    <glass.GlassSelect
+      label={null}
+      aria-label={label}
+      className="w-[260px]! min-w-0 [&>button]:h-8 [&>button]:px-3 [&>button]:text-ui-base"
+      options={options}
+      value={value}
+      onValueChange={(next) => {
+        if (next !== null) onValueChange(next);
+      }}
+    />
+  );
+  return (
+    <Select value={value} onValueChange={onValueChange}>
+      <SelectTrigger size="lg" aria-label={label} className="w-[260px] min-w-0 justify-between">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 function FontSizeInput({
   value,
@@ -395,8 +431,18 @@ export function AppearanceSectionContent({
               })}
               controlLayout="wide"
               control={
-                <Select
+                <AppearanceSelect
+                  label={intl.formatMessage({ id: "settings.themeMode" })}
                   value={normalizedTheme}
+                  options={THEME_MODES.map(({ mode, icon: Icon }) => ({
+                    value: mode,
+                    label: (
+                      <span className="flex items-center gap-2">
+                        <Icon className="size-4" aria-hidden="true" />
+                        {intl.formatMessage({ id: `settings.themeMode.${mode}` })}
+                      </span>
+                    ),
+                  }))}
                   onValueChange={(value) => {
                     const nextMode = value as Theme;
                     setTheme(nextMode);
@@ -409,62 +455,26 @@ export function AppearanceSectionContent({
                             : "system",
                     });
                   }}
-                >
-                  <SelectTrigger
-                    size="lg"
-                    aria-label={intl.formatMessage({
-                      id: "settings.themeMode",
-                    })}
-                    className="w-[260px] min-w-0 justify-between"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {THEME_MODES.map(({ mode, icon: Icon }) => (
-                      <SelectItem key={mode} value={mode}>
-                        <span className="flex items-center gap-2">
-                          <Icon className="size-4" aria-hidden="true" />
-                          {intl.formatMessage({
-                            id: `settings.themeMode.${mode}`,
-                          })}
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
               }
             />
             <SettingsRow
               label="主题选择"
               controlLayout="wide"
               control={
-                <Select
+                <AppearanceSelect
+                  label="主题选择"
                   value={selectedThemeId}
+                  options={uiThemes.map((item) => ({
+                    value: item.id,
+                    label: item.name + SOURCE_SUFFIX[item.source ?? "builtin"],
+                  }))}
                   onValueChange={(value) => {
                     const target = uiThemes.find((item) => item.id === value);
-                    // 先让 Radix 关闭菜单并恢复焦点，再更新整页的配色和控件。
+                    // 菜单关闭时优先恢复焦点。
                     if (target) startTransition(() => applyThemeChoice(target));
                   }}
-                >
-                  <SelectTrigger
-                    size="lg"
-                    aria-label="主题选择"
-                    className="w-[260px] min-w-0 justify-between"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {uiThemes.map((item) => {
-                      const sourceKey = item.source ?? "builtin";
-                      return (
-                        <SelectItem key={item.id} value={item.id}>
-                          {item.name}
-                          {SOURCE_SUFFIX[sourceKey]}
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
+                />
               }
             />
             <SettingsRow

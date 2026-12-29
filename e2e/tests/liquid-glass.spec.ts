@@ -222,6 +222,74 @@ test("外观菜单按需开启玻璃，保存后重开，切回经典时卸载�
   }
 });
 
+test("主题选择展开玻璃列表，工作台导航可切换模式，工具栏共用一块玻璃", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "主题选择", "液态玻璃");
+    const trigger = page.getByRole("combobox", { name: "主题选择" });
+    await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    await trigger.click();
+    const list = page.locator("[data-glass-popup]").filter({
+      has: page.getByRole("option", { name: "ZCode 经典" }),
+    });
+    await expect(list).toBeVisible();
+    await expect(list.locator("canvas").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await page.getByTestId("settings-back-button").click();
+    const modes = page.getByRole("tablist", { name: "模式切换" });
+    await expect(modes).toHaveAttribute("data-glass-ready", "");
+    await modes.getByRole("tab", { name: "Design" }).click();
+    await expect(
+      page.getByRole("region", { name: "画布工作区" }),
+    ).toBeVisible();
+    const expand = page.getByRole("button", { name: "展开侧栏", exact: true });
+    if (await expand.isVisible()) {
+      await expect(page.getByRole("radio", { name: "Design" })).toBeChecked();
+      await expand.click();
+    }
+    await expect(modes.getByRole("tab", { name: "Design" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await modes.getByRole("tab", { name: "Code" }).click();
+    await expect(modes.getByRole("tab", { name: "Code" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const tools = page.getByRole("toolbar", { name: "插件与技能" });
+    await expect(tools).toHaveAttribute("data-glass-ready", "");
+    await expect(tools.locator("[data-glass-host]")).toHaveCount(0);
+    const plugins = tools.getByRole("button", { name: "插件市场" });
+    await plugins.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(tools.getByRole("button", { name: "技能" })).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(tools.getByRole("button", { name: "MCP" })).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(plugins).toBeFocused();
+    await expect(
+      page.getByRole("tab", { name: "项目", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("tab", { name: "分组", exact: true }).click();
+    await expect(
+      page
+        .getByRole("tab", { name: "分组", exact: true })
+        .locator("[data-glass-highlight]"),
+    ).toBeAttached();
+    await page.getByRole("tab", { name: "项目", exact: true }).click();
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("设置覆盖时暂停工作台绘制，返回时保留原会话草稿和玻璃效果", async ({
   page,
 }) => {

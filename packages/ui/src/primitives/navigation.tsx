@@ -8,7 +8,7 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import { GlassDecoration, withGlassPanel } from "../theme/glass-decoration.js";
+import { useGlass, withGlassPanel } from "../theme/glass-decoration.js";
 
 /* ── 标签页（Tabs） ── */
 export function Tabs({
@@ -119,6 +119,7 @@ export function Select({
   "aria-label": _ariaLabel,
   ...props
 }: SelectProps) {
+  const Frame = useGlass()?.SelectPopup ?? React.Fragment;
   const [uncontrolledValue, setUncontrolledValue] = React.useState<
     string | undefined
   >(defaultValue);
@@ -141,17 +142,19 @@ export function Select({
   );
 
   return (
-    <SelectContext.Provider value={contextValue}>
-      <SelectPrimitive.Root
-        data-slot="select"
-        {...(encodedValue !== undefined ? { value: encodedValue } : {})}
-        {...(encodedDefault !== undefined
-          ? { defaultValue: encodedDefault }
-          : {})}
-        onValueChange={handleValueChange}
-        {...props}
-      />
-    </SelectContext.Provider>
+    <Frame>
+      <SelectContext.Provider value={contextValue}>
+        <SelectPrimitive.Root
+          data-slot="select"
+          {...(encodedValue !== undefined ? { value: encodedValue } : {})}
+          {...(encodedDefault !== undefined
+            ? { defaultValue: encodedDefault }
+            : {})}
+          onValueChange={handleValueChange}
+          {...props}
+        />
+      </SelectContext.Provider>
+    </Frame>
   );
 }
 
@@ -165,16 +168,18 @@ export function SelectTrigger({
   hideChevron?: boolean;
   chevronClassName?: string;
 }) {
+  const glass = useGlass();
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
+      data-glass-host={glass ? "" : undefined}
       className={cn(
         "flex min-h-[var(--kf-control-h-md)] cursor-pointer items-center justify-between gap-2 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] px-3 py-1.5 text-sm text-[var(--kf-fg)] whitespace-nowrap transition-[border-color,background-color] duration-[var(--kf-duration-fast)] hover:border-[var(--kf-border-strong)] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[var(--kf-fg-subtle)] data-[state=open]:border-[var(--kf-focus-ring)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className,
       )}
       {...props}
     >
-      <GlassDecoration kind="field" />
+      {glass && <glass.SelectAnchor />}
       {children}
       {hideChevron ? null : (
         <SelectPrimitive.Icon asChild>
@@ -219,10 +224,13 @@ export function SelectContent({
   position = "popper",
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
+  const glass = useGlass();
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         data-slot="select-content"
+        data-glass-popup={glass ? "" : undefined}
+        data-glass-skip={glass ? "" : undefined}
         position={position}
         align={align}
         alignOffset={alignOffset}
@@ -234,8 +242,10 @@ export function SelectContent({
         )}
         {...props}
       >
-        <GlassDecoration kind="panel" />
-        <SelectPrimitive.Viewport>{children}</SelectPrimitive.Viewport>
+        {glass && <glass.SelectPanel />}
+        <SelectPrimitive.Viewport data-glass-list={glass ? "" : undefined}>
+          {children}
+        </SelectPrimitive.Viewport>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   );

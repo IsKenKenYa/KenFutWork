@@ -632,6 +632,40 @@
   outline-offset: 2px;
 }
 
+[data-glass-popup][data-slot="select-content"] {
+  animation: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* 按钮文字切换使用上游 GlassSwap 的时长和逐字动画。 */
+@keyframes glass-in {
+  from { opacity: 0; filter: blur(3px); transform: translateY(4px); }
+}
+
+@keyframes glass-letter {
+  from { opacity: 0; filter: blur(10px) brightness(0); }
+}
+
+[data-glass-in] {
+  animation: glass-in var(--glass-swap-time, .38s) var(--glass-swap-ease, cubic-bezier(.2,.8,.2,1)) both;
+}
+
+[data-glass-letter] {
+  animation: glass-letter var(--glass-letter-time, .4s) var(--glass-letter-ease, ease-out) both;
+  animation-delay: calc(var(--glass-c, 0) * .01s);
+}
+
+@keyframes glass-fade {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-glass-in], [data-glass-letter] {
+    animation: glass-fade .15s ease-out both;
+  }
+}
+
 /* 第一帧绘制成功后，才由光学层显示开关、复选框或滑块。 */
 canvas[data-glass-control] {
   position: absolute;

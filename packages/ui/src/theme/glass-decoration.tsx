@@ -1,30 +1,19 @@
 "use client";
 
-import {
-  type ComponentType,
-  createContext,
-  type ReactElement,
-  type ReactNode,
-  useContext,
-} from "react";
+import { createContext, type ReactNode, useContext } from "react";
 
-/** 效果层只负责绘制。按钮、焦点、表单和弹窗仍由原控件管理。 */
-export interface GlassLayers {
-  button: ReactElement;
-  tinted: ReactElement;
-  panel: ReactElement;
-  field: ReactElement;
-  switch: ReactElement;
-  checkbox: ReactElement;
-  Slider: ComponentType<{ progress: number }>;
-}
+export type GlassLayers = typeof import("../liquid-glass/index.js").glassLayers;
 
 export const GlassContext = createContext<GlassLayers | null>(null);
+
+export function useGlass() {
+  return useContext(GlassContext);
+}
 
 export function GlassDecoration({
   kind,
 }: {
-  kind: Exclude<keyof GlassLayers, "Slider">;
+  kind: "panel" | "switch" | "checkbox";
 }) {
   return useContext(GlassContext)?.[kind] ?? null;
 }
@@ -43,20 +32,5 @@ export function withGlassPanel({
       <GlassDecoration kind="panel" />
       {children}
     </>
-  );
-}
-
-export function GlassButtonLayer({
-  variant,
-}: {
-  variant?: string | null | undefined;
-}) {
-  if (variant === "ghost" || variant === "link") return null;
-  return (
-    <GlassDecoration
-      kind={
-        variant === "outline" || variant === "secondary" ? "button" : "tinted"
-      }
-    />
   );
 }
