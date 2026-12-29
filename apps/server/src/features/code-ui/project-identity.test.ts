@@ -713,6 +713,29 @@ it("单Task轻量元数据在工作区全量列表不可用时仍可读，保留
   });
 });
 
+it("按项目查看普通、置顶和归档任务不需要读取其他项目的会话", async () => {
+  const { actor, service, root, pathA, taskId, firstId, secondId } =
+    await fixture({ enumerationUnavailable: true });
+  const list = async (method: string, projectId = secondId) => {
+    const response = await service.hostRpc(actor, "zcode-task", method, [
+      { workspacePath: pathA, projectId },
+    ]);
+    return zcodeTaskMetaSchema.array().parse(response?.result);
+  };
+  const expected = [{ taskId, projectId: secondId, workspacePath: pathA }];
+  expect(await list("listTasks")).toMatchObject(expected);
+  expect(await list("listTasks", firstId)).toEqual([]);
+  root.pinned = true;
+  expect(await list("listTasks")).toEqual([]);
+  expect(await list("listPinnedTasks")).toMatchObject(expected);
+  root.archived = true;
+  expect(await list("listPinnedTasks")).toEqual([]);
+  expect(await list("listArchivedTasks")).toMatchObject(expected);
+  await expect(list("listTasks", randomUUID())).rejects.toMatchObject({
+    code: "not_found",
+  });
+});
+
 it("明确Human创建真实空Task不依赖模型配置，首次发送仍明确拒绝不可执行模型", async () => {
   const { actor, service, pathA, secondId } = await fixture();
   const ack = await service.createSession(actor, {

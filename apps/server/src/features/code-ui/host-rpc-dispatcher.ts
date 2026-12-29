@@ -358,7 +358,6 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       };
     }
     const workspace = await ctx.deps.localInstance.resolve(user);
-    const projects = await ctx.listWorkspaces(user);
     const target = args[0] as {
       workspacePath: string;
       taskId?: string;
@@ -385,6 +384,7 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
       return { result: null };
     }
     if (method === "getTaskMeta") {
+      const projects = await ctx.listWorkspaces(user);
       const found = target?.taskId
         ? await ctx.deps.repository.find(workspace.instanceId, target.taskId)
         : null;
@@ -410,8 +410,9 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
             : null,
       };
     }
-    const records = await ctx.deps.repository.listRoots(workspace.instanceId);
-    if (method === "listPinnedTaskIds")
+    if (method === "listPinnedTaskIds") {
+      const projects = await ctx.listWorkspaces(user);
+      const records = await ctx.deps.repository.listRoots(workspace.instanceId);
       return {
         result: records
           .filter(
@@ -426,19 +427,26 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           )
           .map((entry) => entry.id),
       };
+    }
     const project = await ctx.requireWorkspace(
       user,
       target.projectId ?? target.workspacePath,
     );
-    const scoped = records.filter(
-      (entry) => entry.project_id === project.projectId,
-    );
-    if (method === "listDeletedTaskIds")
+    if (method === "listDeletedTaskIds") {
+      const records = await ctx.deps.repository.listRoots(workspace.instanceId);
       return {
-        result: scoped
-          .filter((entry) => entry.deleted_at)
+        result: records
+          .filter(
+            (entry) =>
+              entry.project_id === project.projectId && entry.deleted_at,
+          )
           .map((entry) => entry.id),
       };
+    }
+    const scoped = await ctx.deps.repository.list(
+      workspace.instanceId,
+      project.projectId,
+    );
     const visible = scoped.filter((entry) =>
       method === "listArchivedTasks"
         ? entry.archived
