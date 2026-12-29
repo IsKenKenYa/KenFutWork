@@ -30,10 +30,8 @@ import { parseModelPickerValue } from "@zui/lib/zcodeSessionProjection.js";
 import { initializeNewTaskDraft } from "@zui/v4/composer/newTaskDraft.js";
 import {
   clearV4ComposerDraft,
-  type ComposerContent,
   persistV4ComposerDraft,
   readV4ComposerDraft,
-  sameComposerContent,
   V4_DRAFT_SCOPE_ROOT,
   type V4ComposerDraft,
 } from "@zui/v4/composer/composerDraftStore.js";
@@ -77,11 +75,6 @@ function shouldHydrateWorkspaceCatalog(params: {
   return params.slashCommands.length === 0 || !hasModePresentation;
 }
 
-export type UpdateComposerContent = (
-  content: ComposerContent,
-  submitted?: ComposerContent,
-) => void;
-
 interface DraftConfigControl {
   modelSelectionRead: ModelSelectionRead;
   /** Renderer 下一次提交的配置；Session 只在 scope 首次初始化时提供种子。 */
@@ -91,7 +84,9 @@ interface DraftConfigControl {
   /** 当前草稿生命周期冻结的初始化 config；只供 prewarm/createSession 建立时使用。 */
   resolveInitialDraftConfig: () => Partial<SessionConfigState> | undefined;
   composerDraft: V4ComposerDraft;
-  updateComposerContent: UpdateComposerContent;
+  updateComposerContent: (
+    content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">,
+  ) => void;
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
   /** 新任务被接纳后，把当前完整 Root Draft 原子式转移到真实 Session scope。 */
   promoteComposerDraft: (createdSessionId: string) => void;
@@ -102,7 +97,7 @@ interface DraftConfigControl {
   ) => () => void;
   handleDraftSelectModel: (modelProvider: string, model: string) => void;
   handleDraftSelectThought: (thought: string) => void;
-  handleDraftSwitchMode: (mode: string, confirmed?: boolean) => void;
+  handleDraftSwitchMode: (mode: string) => void;
   handleDraftSyncDefaultMode: (mode: string) => void;
 }
 
@@ -290,33 +285,16 @@ export function useDraftConfigControl(params: {
     return config;
   }, [appFollowupMode]);
 
-  const updateComposerContent = useCallback<UpdateComposerContent>(
-    (content, submitted) => {
-      const update = (current: V4ComposerDraft): V4ComposerDraft => ({
+  const updateComposerContent = useCallback(
+    (content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">) => {
+      updateComposerDraft((current) => ({
         ...current,
         editorStateJson: undefined,
         mention: undefined,
         ...content,
-      });
-      // 原会话不再可见时，只清理与发送内容一致的草稿。
-      if (submitted && stateRef.current.scopeKey !== scopeKey) {
-        const saved = readV4ComposerDraft(
-          workspacePath,
-          workspaceIdentity,
-          scopeId,
-        );
-        if (saved && sameComposerContent(saved, submitted))
-          persistV4ComposerDraft(
-            workspacePath,
-            workspaceIdentity,
-            scopeId,
-            update(saved),
-          );
-        return;
-      }
-      updateComposerDraft(update);
+      }));
     },
-    [updateComposerDraft, scopeKey, workspacePath, workspaceIdentity, scopeId],
+    [updateComposerDraft],
   );
   const replaceComposerDraft = useCallback(
     (replacement: Omit<V4ComposerDraft, "updatedAt">) => {
@@ -489,7 +467,7 @@ export function useDraftConfigControl(params: {
   );
 
   const handleDraftSwitchMode = useCallback(
-    (mode: string, confirmed = false) => {
+    (mode: string) => {
       if (mode === "plan" || mode === "plan-off") {
         updateComposerDraft((current) => ({
           ...current,
@@ -501,32 +479,15 @@ export function useDraftConfigControl(params: {
       }
       // 模式与模型同属当前 scope；不再写全局偏好，避免别的任务反向覆盖。
       const parsed = submissionModeSchema.safeParse(mode);
-      if (!parsed.success) return;
-      const update = (current: V4ComposerDraft): V4ComposerDraft => ({
-        ...current,
-        mode: parsed.data,
-        modeSource: "explicit",
-        initializeFromNewTask: undefined,
-      });
-      // 权限回执可能在切换会话后到达，只更新原会话仍存在的草稿。
-      if (confirmed && stateRef.current.scopeKey !== scopeKey) {
-        const saved = readV4ComposerDraft(
-          workspacePath,
-          workspaceIdentity,
-          scopeId,
-        );
-        if (saved)
-          persistV4ComposerDraft(
-            workspacePath,
-            workspaceIdentity,
-            scopeId,
-            update(saved),
-          );
-        return;
-      }
-      updateComposerDraft(update);
+      if (parsed.success)
+        updateComposerDraft((current) => ({
+          ...current,
+          mode: parsed.data,
+          modeSource: "explicit",
+          initializeFromNewTask: undefined,
+        }));
     },
-    [updateComposerDraft, scopeKey, workspacePath, workspaceIdentity, scopeId],
+    [updateComposerDraft],
   );
 
   const handleDraftSyncDefaultMode = useCallback(

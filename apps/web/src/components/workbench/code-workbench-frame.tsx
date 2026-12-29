@@ -6,17 +6,9 @@ import type {
   WorkbenchMode,
   WorkbenchModes,
 } from "@kenfutwork/shared";
-import { groupChatRuns } from "@zui/lib/groupChatRuns.js";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DatabaseWorkbenchModal } from "@/components/database/DatabaseWorkbenchHosts";
 import {
   DATABASE_SEND_TO_AI_EVENT,
@@ -33,7 +25,6 @@ import {
   THEME_PREFERENCE_EVENT,
   type Theme,
 } from "@/components/workbench/zcode/useTheme";
-import { useWebSocket } from "@/hooks/use-websocket";
 import { triggerDownload } from "@/lib/download";
 import { getServerBaseUrl } from "@/lib/env";
 import { toNextTheme } from "@/lib/instance-theme";
@@ -81,12 +72,6 @@ const InlineDatabaseSurface = dynamic(
 
 const DEFAULT_MODES: WorkbenchModes = ["code", "design"];
 
-function GroupChatEvents() {
-  const { onEvent } = useWebSocket({ documentScope: "group-chats" });
-  useEffect(() => onEvent(groupChatRuns.receive), [onEvent]);
-  return null;
-}
-
 /** 同页挂载 Code 工作台宿主，取消跨 iframe 边界。 */
 export function CodeWorkbenchFrame({
   mode,
@@ -117,11 +102,6 @@ export function CodeWorkbenchFrame({
   // 壳层应用挂载前由这一屏盖住：启动链路自始至终只有一张加载屏，
   // 不再在加载期间露出任何半成品界面。
   const [shellMounted, setShellMounted] = useState(false);
-  const listenToGroupChats = useSyncExternalStore(
-    groupChatRuns.subscribe,
-    groupChatRuns.needsEvents,
-    () => false,
-  );
   // 侧栏插件按父页当前主区模式过滤（work 视图沿用 code 作用域；shared 恒可见）。
   const pluginMode =
     mode === "design" || mode === "flow" ? mode : ("code" as const);
@@ -344,7 +324,6 @@ export function CodeWorkbenchFrame({
 
   return (
     <>
-      {listenToGroupChats ? <GroupChatEvents /> : null}
       <CodeWorkbenchHost
         apiBase={apiBase}
         user={hostUser}

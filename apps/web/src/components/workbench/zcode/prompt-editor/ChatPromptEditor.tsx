@@ -8,10 +8,6 @@ import type {
   ReactNode,
 } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  LiquidGlassSurfaceOverlay,
-  useLiquidGlassRuntime,
-} from "@kenfutwork/ui";
 import { TID_CHAT_SEND_BUTTON } from "@zcode/shared";
 import { ArrowUpIcon, Hand, XIcon } from "lucide-react";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
@@ -41,13 +37,6 @@ function runAfterFrame(callback: () => void) {
   }
   callback();
 }
-
-/** 输入壳作为静态承载面关闭指针跟踪光照与按压光斑，避免光标经过时反复重拍背景导致弹层掉帧。 */
-const COMPOSER_GLASS_OPTICS = Object.freeze({
-  cursorLight: false,
-  pointerLight: false,
-  mirror: 0,
-});
 
 export function ChatPromptEditor({
   workspacePath,
@@ -342,8 +331,6 @@ export function ChatPromptEditor({
       ? dragAttachmentHint
       : undefined;
 
-  const { active: liquidGlassActive } = useLiquidGlassRuntime();
-
   return (
     <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className={cn("relative", className)}>
       {triggerPanelContainer ? null : (
@@ -353,28 +340,16 @@ export function ChatPromptEditor({
         />
       )}
       <div
-        data-glass-host={liquidGlassActive ? "" : undefined}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          "relative flex flex-col gap-3 rounded-2xl border border-input-border bg-input p-3 transition-colors hover:border-input-border-hover focus-within:bg-input-focused",
-          liquidGlassActive
-            ? "isolate overflow-visible rounded-[24px] focus-within:border-input-border-focused"
-            : "overflow-hidden focus-within:!border-input-border-focused",
+          "relative flex flex-col gap-3 overflow-hidden rounded-2xl border border-input-border bg-input p-3 transition-colors hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused",
           (isWorkspaceFileDropActive || isExternalFileDropActive) &&
             "border-brand bg-input-focused ring-1 ring-brand/30",
           shellClassName,
         )}
       >
-        {liquidGlassActive ? (
-          <LiquidGlassSurfaceOverlay
-            surface="frosted"
-            floating
-            swell={false}
-            optics={COMPOSER_GLASS_OPTICS}
-          />
-        ) : null}
         {draggingOverlayHint ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-accent/55 backdrop-blur-sm">
             <div className="flex items-center gap-2 rounded-full border border-border bg-accent px-4 py-2 text-ui-base text-foreground shadow-sm">

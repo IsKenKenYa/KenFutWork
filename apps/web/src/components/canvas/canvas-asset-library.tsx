@@ -19,17 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
-import {
-  Badge,
-  Button,
-  Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Surface,
-} from "@/components/ui";
+import { Badge, Button, Input, Surface } from "@/components/ui";
 
 export type CanvasAssetCategory = "role" | "scene" | "item" | "style" | "media";
 
@@ -479,7 +469,7 @@ function CanvasAssetLibraryPanel(props: Omit<CanvasAssetLibraryProps, "open">) {
       asChild
       variant="elevated"
       padding="none"
-      className="absolute top-[var(--kfc-floating-bar-top,52px)] right-3 bottom-3 z-30 flex w-80 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 shadow-lg"
+      className="absolute top-[52px] right-3 bottom-3 z-30 flex w-80 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 bg-card/95 shadow-lg backdrop-blur-md"
     >
       <aside aria-label="创作资产库" data-testid="canvas-asset-library">
         <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">
@@ -588,31 +578,24 @@ function CanvasAssetLibraryPanel(props: Omit<CanvasAssetLibraryProps, "open">) {
                         <span className="text-[11px] text-muted-foreground">
                           分类
                         </span>
-                        <Select
+                        <select
                           value={item.category}
-                          onValueChange={(value) =>
+                          onChange={(event) =>
                             handleCategoryChange(
                               item.nodeId as string,
-                              value as CanvasAssetCategory,
+                              event.target.value as CanvasAssetCategory,
                             )
                           }
+                          aria-label={`设置 ${item.label} 分类`}
+                          data-testid={`asset-category-select-${item.nodeId}`}
+                          className="h-6 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
                         >
-                          <SelectTrigger
-                            size="xs"
-                            aria-label={`设置 ${item.label} 分类`}
-                            data-testid={`asset-category-select-${item.nodeId}`}
-                            className="min-w-[72px]"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {CATEGORY_ORDER.map((cat) => (
-                              <SelectItem key={cat} value={cat}>
-                                {ASSET_CATEGORY_LABELS[cat]}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          {CATEGORY_ORDER.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {ASSET_CATEGORY_LABELS[cat]}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     )}
                     <div className="flex flex-wrap items-center gap-1 pt-0.5">

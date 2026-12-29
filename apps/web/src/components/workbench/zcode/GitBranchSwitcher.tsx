@@ -1,4 +1,3 @@
-import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import type { GitRepositorySummary } from "@zcode/shared";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
@@ -77,7 +76,6 @@ export function GitBranchSwitcher({
   avoidPopoverCollisions = true,
   showFooterActions = true,
 }: GitBranchSwitcherProps) {
-  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const { intl, locale } = useZCodeIntl();
   const numberFormatter = new Intl.NumberFormat(locale);
   const commandListRef = useRef<HTMLDivElement | null>(null);
@@ -204,12 +202,7 @@ export function GitBranchSwitcher({
         }
         className={cn("flex items-center px-1 pt-2", className)}
       >
-        <Popover
-          glassBehavior="morph"
-          glassFrom={popoverSide === "top" ? "bottom" : "top"}
-          open={open}
-          onOpenChange={setOpen}
-        >
+        <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <Button
               type="button"
@@ -251,12 +244,7 @@ export function GitBranchSwitcher({
             align="start"
             side={popoverSide}
             avoidCollisions={avoidPopoverCollisions}
-            className={cn(
-              liquidGlassActive
-                ? "w-80! gap-0 p-1.5!"
-                : "w-80 gap-0 bg-menu p-0",
-              popoverClassName,
-            )}
+            className={cn("w-80 gap-0 bg-menu p-0", popoverClassName)}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
               if (isCoarseTouchDevice()) {

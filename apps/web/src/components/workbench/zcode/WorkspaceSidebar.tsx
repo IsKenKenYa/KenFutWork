@@ -17,7 +17,6 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { useLiquidGlassRuntime, useOptionalAppearance } from "@kenfutwork/ui";
 import type {
   Locale,
   RemoteTarget,
@@ -52,8 +51,6 @@ import { Tabs, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import type { RemoteConnectionLogEntry } from "@zui/hooks/useRemoteConnectionLogs.js";
 import { useWorkspaceTaskLists } from "@zui/hooks/useWorkspaceTaskLists.js";
-import { GroupChatListSection } from "@zui/host/GroupChatListSection.js";
-import { WorkspaceGroupedTasksSection } from "@zui/host/WorkspaceGroupedTasksSection.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { CodeViewerSource } from "@zui/lib/codeViewer.js";
 import { setPendingSettingsSectionIntent } from "@zui/lib/settingsNavigation.js";
@@ -108,6 +105,8 @@ import {
 import { WorkspacePurposeSection } from "@zui/WorkspaceSidebar/WorkspacePurposeSection.js";
 import { WorkspaceSidebarFooter } from "@zui/WorkspaceSidebarFooter.js";
 import { WorkspaceTimelineTasksSection } from "@zui/WorkspaceTimelineTasksSection.js";
+import { GroupChatListSection } from "@zui/host/GroupChatListSection.js";
+import { WorkspaceGroupedTasksSection } from "@zui/host/WorkspaceGroupedTasksSection.js";
 import {
   Archive,
   Blocks,
@@ -357,7 +356,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   onFileTreeOpenChange?: (open: boolean) => void;
 }) {
   const { intl, localePreference, setLocalePreference } = useZCodeIntl();
-  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const platform = useOptionalPlatform();
   const supportsAutomations = platform?.supportsAutomations !== false;
   const handleTaskRowSelect = useCallback(
@@ -859,7 +857,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     taskOrganizeBy === "project" &&
     projectWorkspaceTabs.length > 0;
   const areAllTaskGroupsExpanded =
-    purposeSectionPreferences.projectsExpanded && areAllWorkspaceGroupsExpanded;
+    purposeSectionPreferences.projectsExpanded &&
+    areAllWorkspaceGroupsExpanded;
   const toggleAllTaskGroupsPresentation =
     resolveSidebarTaskGroupTogglePresentation({
       current: {
@@ -937,9 +936,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   ]);
 
   useLayoutEffect(() => {
-    if (liquidGlassActive) {
-      return;
-    }
     const listNode = primaryTaskTabsListRef.current;
     if (!listNode) {
       return;
@@ -1001,7 +997,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       resizeObserver?.disconnect();
       window.removeEventListener("resize", scheduleUpdate);
     };
-  }, [activePrimaryTaskMode, liquidGlassActive]);
+  }, [activePrimaryTaskMode]);
 
   const archivedTasksActionLabel = intl.formatMessage({
     // 归档视图打开后按钮图标会切换为 X，之前 tooltip 仍固定显示“归档”，
@@ -1014,7 +1010,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   // 这里把 render prop 稳定在真正影响工具栏展示的状态上，避免消息流更新污染侧栏任务区。
   const workspaceTaskToolbar = useCallback(
     () => (
-      <div className={cn("pl-2.5 pr-3", liquidGlassActive && "pt-2 pb-1")}>
+      <div className="pl-2.5 pr-3">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-1">
             <Tabs
@@ -1025,31 +1021,22 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                 id: "workspaceSidebar.organize",
               })}
             >
-              {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。
-                  液态玻璃主题下交由上游 GlassLayer + GlassLens 驱动光学透镜滑块，不再退化为普通灰胶囊。 */}
+              {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。 */}
               <TabsList
                 ref={primaryTaskTabsListRef}
-                disableGlass={!liquidGlassActive}
-                className={cn(
-                  "relative h-7 w-fit rounded-full p-0.5 group-data-horizontal/tabs:h-7",
-                  liquidGlassActive
-                    ? "gap-0.5 overflow-visible"
-                    : "overflow-hidden bg-surface",
-                )}
+                className="relative h-7 w-fit overflow-hidden rounded-full bg-surface p-0.5 group-data-horizontal/tabs:h-7"
               >
-                {!liquidGlassActive ? (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
-                    style={primaryTaskIndicatorStyle}
-                  />
-                ) : null}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
+                  style={primaryTaskIndicatorStyle}
+                />
                 <TabsTrigger
                   ref={(node) => {
                     primaryTaskTabTriggerRefs.current.workspace = node;
                   }}
                   value="workspace"
-                  className="relative z-10 h-6 min-h-0 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
+                  className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
                   <Folder aria-hidden="true" className="size-3 shrink-0" />
                   <span>
@@ -1063,7 +1050,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     primaryTaskTabTriggerRefs.current.grouped = node;
                   }}
                   value="grouped"
-                  className="relative z-10 h-6 min-h-0 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
+                  className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
                   <Hash aria-hidden="true" className="size-3 shrink-0" />
                   <span>
@@ -1078,7 +1065,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                       primaryTaskTabTriggerRefs.current.canvas = node;
                     }}
                     value="canvas"
-                    className="relative z-10 h-6 min-h-0 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
+                    className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                   >
                     <Palette aria-hidden="true" className="size-3 shrink-0" />
                     <span>
@@ -1118,7 +1105,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {showTaskViewFilter ? (
-              <DropdownMenu glassBehavior="grow">
+              <DropdownMenu>
                 <ControlHintTooltip
                   title={intl.formatMessage({
                     id: "workspaceSidebar.taskViewOptions",
@@ -1238,7 +1225,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       handleToggleAllTaskGroups,
       handleWorkspaceTaskViewChange,
       intl,
-      liquidGlassActive,
       primaryTaskIndicatorStyle,
       showArchivedTasks,
       showTaskSortOptions,
@@ -1247,7 +1233,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       taskSortBy,
       taskViewMode,
       toggleAllTaskGroupsPresentation,
-      workbenchMode,
       workspaceTaskViewValue,
     ],
   );
@@ -1348,32 +1333,19 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     </>
   );
 
-  // 收起态（浏览器/内嵌形态）或外观设置启用“紧凑窄轨”模式：56px 图标栏——黑标 + 展开按钮 + 模式图标 + 入口列。
-  const appearanceCtx = useOptionalAppearance();
-  const isCompactRailLayout = appearanceCtx?.settings.layout.sidebar === "rail";
+  // 收起态（浏览器/内嵌形态）：48px 图标栏——黑标 + 展开按钮 + 模式图标 + 入口列，
+  // 不收缩到什么都没有（用户口径：像之前一样留 rail；桌面 chrome 形态
+  // 由顶部浮层承担，仍走整体隐藏）。
   const railMode =
-    isCompactRailLayout ||
-    (!isSidebarVisible && !isDesktop && !isMacDesktop && !isWindowsDesktop);
+    !isSidebarVisible && !isDesktop && !isMacDesktop && !isWindowsDesktop;
   if (railMode) {
     return (
       <aside
         data-testid={TID_SIDEBAR}
-        data-kf-zone="sidebar"
-        className={cn(
-          "flex h-full flex-col",
-          liquidGlassActive ? "overflow-visible" : "overflow-hidden",
-        )}
+        className="flex h-full flex-col overflow-hidden"
       >
-        {isMacDesktop ? <div className="h-12 shrink-0 [app-region:drag]" /> : null}
         <HostSidebarRail
-          onExpand={() => {
-            if (isCompactRailLayout) {
-              appearanceCtx?.updateAppearance({ layout: { sidebar: "list" } });
-            }
-            if (!isSidebarVisible) {
-              onToggleSidebar?.();
-            }
-          }}
+          onExpand={() => onToggleSidebar?.()}
           actions={railNavigation}
         />
       </aside>
@@ -1383,12 +1355,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   return (
     <aside
       data-testid={TID_SIDEBAR}
-      data-kf-zone="sidebar"
       // 这里用设计系统的结构面 token 固定侧栏层级，避免不同合成器把左侧容器混成异常灰块。
-      className={cn(
-        "flex h-full flex-col",
-        liquidGlassActive ? "overflow-visible" : "overflow-hidden",
-      )}
+      className="flex h-full flex-col overflow-hidden"
     >
       {/* 顶部空白拖拽条已按用户口径去掉（品牌行自带拖拽区、贴窗口顶）；
           仅 Mac 桌面 chrome 保留：红绿灯安全区与顶部浮层按钮仍需要这块空间。 */}

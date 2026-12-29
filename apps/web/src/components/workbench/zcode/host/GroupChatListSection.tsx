@@ -17,13 +17,6 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@zui/components/ui/context-menu.js";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@zui/components/ui/dropdown-menu.js";
 import { toast } from "@zui/components/ui/toast.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import {
@@ -40,7 +33,6 @@ import {
   ChevronDown,
   ChevronRight,
   Columns2,
-  Ellipsis,
   Hash,
   MailOpen,
   Pencil,
@@ -48,7 +40,6 @@ import {
   PinOff,
   Plus,
   Trash2,
-  Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GroupChatCreateDialog } from "./GroupChatCreateDialog";
@@ -144,7 +135,7 @@ function GroupChatActionMenuItems({
       <Separator />
       <Item onSelect={onCopySessionId}>
         <Hash className={MENU_ICON_CLASS} aria-hidden="true" />
-        <span>复制会话 ID</span>
+        <span>复制群聊 ID</span>
       </Item>
       <Item
         className="text-destructive focus:text-destructive"
@@ -316,9 +307,9 @@ export function GroupChatListSection({
   const handleCopySessionId = useCallback(async (conversationId: string) => {
     try {
       await navigator.clipboard.writeText(conversationId);
-      toast("已复制会话 ID");
+      toast("已复制群聊 ID");
     } catch {
-      toast("复制会话 ID 失败");
+      toast("复制群聊 ID 失败");
     }
   }, []);
 
@@ -459,24 +450,21 @@ export function GroupChatListSection({
                           isActive ? "bg-selected" : "hover:bg-surface-hover",
                         )}
                       >
-                        <button
-                          type="button"
-                          title={rowTooltip}
-                          onClick={() => handleOpenRow(group)}
-                          className="flex h-6 min-w-0 flex-1 items-center gap-2 text-left outline-none"
-                        >
-                          <span className="relative flex size-4 shrink-0 items-center justify-center text-foreground-subtle">
-                            {isPinned ? (
-                              <Pin
-                                className="size-3.5 shrink-0"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Users
-                                className="size-3.5 shrink-0"
-                                aria-hidden="true"
-                              />
-                            )}
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="relative flex size-4 shrink-0 items-center justify-center">
+                            <button
+                              type="button"
+                              aria-label={
+                                isPinned ? "取消置顶群聊" : "置顶群聊"
+                              }
+                              title={isPinned ? "取消置顶" : "置顶群聊"}
+                              onClick={(event) =>
+                                void handleTogglePin(group, event)
+                              }
+                              className="inline-flex size-4 items-center justify-center rounded-sm text-foreground-subtle transition-colors hover:text-foreground"
+                            >
+                              <Pin className="size-3.5 shrink-0" />
+                            </button>
                             {isUnread ? (
                               <span
                                 className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-primary"
@@ -485,82 +473,49 @@ export function GroupChatListSection({
                               />
                             ) : null}
                           </span>
-                          <span
-                            className={cn(
-                              "min-w-0 flex-1 truncate text-ui-base text-foreground",
-                              isUnread && "font-semibold",
-                            )}
-                          >
-                            {group.title}
-                          </span>
-                          <span className="mr-1 flex shrink-0 items-center gap-1 text-ui-base text-foreground-subtle tabular-nums group-hover/task-item:hidden group-has-[[data-state=open]]/task-item:hidden">
-                            <span>{group.groupMembers.length}人</span>
-                            {timeLabel ? (
-                              <>
-                                <span
-                                  aria-hidden="true"
-                                  className="text-foreground-subtlest"
-                                >
-                                  ·
-                                </span>
-                                <span>{timeLabel}</span>
-                              </>
-                            ) : null}
-                          </span>
-                        </button>
-                        <div className="hidden shrink-0 items-center gap-0.5 group-hover/task-item:inline-flex group-has-[[data-state=open]]/task-item:inline-flex">
                           <button
                             type="button"
-                            aria-label={isPinned ? "取消置顶群聊" : "置顶群聊"}
-                            title={isPinned ? "取消置顶" : "置顶群聊"}
-                            onClick={(event) =>
-                              void handleTogglePin(group, event)
-                            }
+                            title={rowTooltip}
+                            onClick={() => handleOpenRow(group)}
+                            className="flex h-6 min-w-0 flex-1 items-center text-left outline-none"
+                          >
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 truncate text-ui-base text-foreground",
+                                isUnread && "font-semibold",
+                              )}
+                            >
+                              {group.title}
+                            </span>
+                          </button>
+                        </div>
+                        <span className="mr-1 flex shrink-0 items-center gap-1 text-ui-base text-foreground-subtle tabular-nums group-hover/task-item:hidden group-focus-within/task-item:hidden">
+                          <span>{group.groupMembers.length}人</span>
+                          {timeLabel ? (
+                            <>
+                              <span
+                                aria-hidden="true"
+                                className="text-foreground-subtlest"
+                              >
+                                ·
+                              </span>
+                              <span>{timeLabel}</span>
+                            </>
+                          ) : null}
+                        </span>
+                        <div className="hidden shrink-0 items-center gap-0.5 group-hover/task-item:inline-flex group-focus-within/task-item:inline-flex">
+                          <button
+                            type="button"
+                            aria-label="归档群聊"
+                            title="归档群聊"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleArchive(group);
+                            }}
                             className="inline-flex size-6 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
                           >
-                            {isPinned ? (
-                              <PinOff className="size-3.5" />
-                            ) : (
-                              <Pin className="size-3.5" />
-                            )}
+                            <Archive className="size-3.5" />
                           </button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button
-                                type="button"
-                                aria-label="更多群聊操作"
-                                title="更多操作"
-                                onClick={(event) => event.stopPropagation()}
-                                className="inline-flex size-6 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
-                              >
-                                <Ellipsis className="size-3.5" />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                              <GroupChatActionMenuItems
-                                group={group}
-                                canOpenInSplit={canOpenInSplit}
-                                Item={DropdownMenuItem}
-                                Separator={DropdownMenuSeparator}
-                                onTogglePin={() => void handleTogglePin(group)}
-                                onStartRename={() => {
-                                  setRenamingGroup(group);
-                                  setRenameDraft(group.title);
-                                }}
-                                onArchive={() => void handleArchive(group)}
-                                onToggleUnread={() =>
-                                  void handleToggleUnread(group)
-                                }
-                                {...(handleOpenInSplit
-                                  ? { onOpenInSplit: handleOpenInSplit }
-                                  : {})}
-                                onCopySessionId={() =>
-                                  void handleCopySessionId(group.id)
-                                }
-                                onDelete={() => void handleDelete(group.id)}
-                              />
-                            </DropdownMenuContent>
-                          </DropdownMenu>
                         </div>
                       </li>
                     </ContextMenuTrigger>

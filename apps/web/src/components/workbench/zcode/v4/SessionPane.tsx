@@ -8,7 +8,6 @@ import type {
   ConversationShareAccessMode,
   GitChangeSourceId,
   GitRepositorySummary,
-  ModelSelection,
   SessionCreateSource,
   ZCodeProvider,
   ZCodeTaskChangeSummary,
@@ -56,13 +55,8 @@ import {
   useBaseWorkspaceServices,
   useWorkspaceServicesResolution,
 } from "@zui/hooks/useWorkspaceServices.js";
-import {
-  consumePendingDraftAgentRef,
-  notifyGroupChatsChanged,
-} from "@zui/host/localAgentsPluginState.js";
 import { subscribeSessionBranchSwitched } from "@zui/host/sessionBranchTree.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { updateConversationAgent } from "@zui/lib/agentDirectory.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@zui/lib/assistantPreviewCards.js";
 import { isProviderNotReadyError } from "@zui/lib/chatPrepareError.js";
 import { buildChatSessionScrollMemoryKey } from "@zui/lib/chatSessionScrollMemory.js";
@@ -84,7 +78,6 @@ import {
   resolveConversationSharePublishErrorMessageId,
   sanitizeConversationShareWarnings,
 } from "@zui/lib/conversationShareError.js";
-import { groupChatRuns } from "@zui/lib/groupChatRuns.js";
 import { resolveProviderLabel } from "@zui/lib/registryProviderView.js";
 import {
   buildSelectionSideChatKey,
@@ -147,6 +140,8 @@ import { useZCodeStoreWithDefault } from "@zui/store/StoreProvider.js";
 import { useOptionalTabStore } from "@zui/store/TabStoreProvider.js";
 import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import type { GroupedDraftTaskState } from "@zui/store/zcodeSessionStoreTypes.js";
+import { notifyGroupChatsChanged } from "@zui/host/localAgentsPluginState.js";
+import { updateConversationAgent } from "@zui/lib/agentDirectory.js";
 import {
   type AssistantPreviewPptxAutoOpenTarget,
   advanceAssistantPreviewPptxAutoOpenGate,
@@ -196,7 +191,6 @@ import { shouldIgnoreEscapeForStopGeneration } from "@zui/v4/composer/escapeStop
 import { resolveAppFollowupMode } from "@zui/v4/composer/followupModeSettings.js";
 import { formatModelChangeLabel } from "@zui/v4/composer/modelTriggerDisplay.js";
 import { projectSessionConfigToTaskConfigOptions } from "@zui/v4/composer/sessionConfigTaskCache.js";
-import { ToolbarShortcutScope } from "@zui/v4/composer/toolbarShortcuts.js";
 import {
   buildDraftCreateConfigPayload,
   useDraftConfigControl,
@@ -335,7 +329,7 @@ export interface SessionPaneProps {
   focused?: boolean;
   /**
    * pane 是否真实可见。分屏的非 focused pane 仍传 true；forceMount 的隐藏侧栏 tab 传 false。
-   * 隐藏时不响应工具条快捷键，不影响会话订阅。
+   * 只影响 foreground UI telemetry，不影响 live subscription 或后台 /event/report。
    */
   telemetryVisible?: boolean;
   /** 向右拆分新 draft 窗格（叶子数达上限时宿主不下发）。 */
@@ -456,7 +450,7 @@ function toComposerUiError(
 function submissionConfigFromCommand(
   type: CommandType,
   payload: Record<string, unknown>,
-) {
+): ComposerSubmissionConfig | null {
   const candidate =
     type === "createSession"
       ? (payload.firstInput as Record<string, unknown> | undefined)
@@ -465,19 +459,14 @@ function submissionConfigFromCommand(
         : undefined;
   if (!candidate?.modelSelection || !candidate.mode) return null;
   return {
-    modelSelection: candidate.modelSelection as ModelSelection,
+    modelSelection:
+      candidate.modelSelection as ComposerSubmissionConfig["modelSelection"],
     mode: candidate.mode as ComposerSubmissionConfig["mode"],
     planEnabled:
       typeof candidate.planEnabled === "boolean"
         ? candidate.planEnabled
         : candidate.mode === "plan",
   };
-}
-
-async function bindDraftAgent(sessionId: string, agentRef: string) {
-  const bind = await updateConversationAgent(sessionId, agentRef);
-  if (!bind.ok) throw new Error(bind.message);
-  notifyGroupChatsChanged();
 }
 
 function isConversationFileDrag(dataTransfer: DataTransfer): boolean {
@@ -511,6 +500,7 @@ function resolveQueuedComposerRestore(
     ...(item.workContext
       ? { workContext: structuredClone(item.workContext) }
       : {}),
+    ...(item.mode ? { mode: item.mode } : {}),
     ...(typeof item.planEnabled === "boolean"
       ? { planEnabled: item.planEnabled }
       : {}),
@@ -1362,19 +1352,11 @@ export function SessionPane({
   const composerBindingRef = useRef({ sessionId, workspaceKey });
   composerBindingRef.current = { sessionId, workspaceKey };
   const configCommandBarrier = useMemo(() => createConfigCommandBarrier(), []);
-  const pendingPermissionRef = useRef<{
-    sessionId: string | null;
-    workspaceKey: string;
-    mode: string;
-    accepted: Promise<boolean>;
-  } | null>(null);
   // 软审核不是阻塞交互，不能隐藏 Composer 或禁用选区引用。
   const blockingInteractionId =
     snapshot?.pendingInteractions.find(
       (interaction) => interaction.payload.kind !== "workspaceHookReview",
     )?.interactionId ?? null;
-  const [permissionMenuTarget, setPermissionMenuTarget] =
-    useState<HTMLDivElement | null>(null);
   const selectionSideChatKey = sessionId
     ? buildSelectionSideChatKey(workspaceKey, sessionId)
     : null;
@@ -1394,30 +1376,8 @@ export function SessionPane({
     taskId: null,
   });
 
-  const { settings: sharedSettings } = useSettings();
-  const agentScope = JSON.stringify([workspaceKey, sessionId]);
-  const [agentSelection, setAgentSelection] = useState(() => ({
-    scope: agentScope,
-    ref: readOnly ? null : consumePendingDraftAgentRef(sessionId),
-  }));
-  if (agentSelection.scope !== agentScope) {
-    setAgentSelection({
-      scope: agentScope,
-      ref: readOnly ? null : consumePendingDraftAgentRef(sessionId),
-    });
-  }
-  const selectAgent = useCallback(
-    (ref: string) => setAgentSelection({ scope: agentScope, ref }),
-    [agentScope],
-  );
-  const selectedAgentRef =
-    agentSelection.ref ??
-    (snapshot?.sessionId === sessionId ? snapshot.meta.agentRef : null) ??
-    sharedSettings?.defaultHarnessId ??
-    "first-party";
-  const usesAgentModel = selectedAgentRef !== "first-party";
   const {
-    agentStartupAllowed: hostModelReady,
+    agentStartupAllowed: draftAgentStartupAllowed,
     error: draftModelReadinessError,
     dismissError: dismissDraftModelReadinessError,
     ensureReadyForSend: ensureDraftModelReadyForSend,
@@ -1429,7 +1389,6 @@ export function SessionPane({
     sessionId,
     modelSelectionService,
   });
-  const draftAgentStartupAllowed = usesAgentModel || hostModelReady;
 
   // Composer 保存下一次 Submission 的 renderer intent；prewarm session 仅承载草稿预热。
   const {
@@ -1492,17 +1451,9 @@ export function SessionPane({
   ]);
   const recommendStartPlan = useStartPlanRecommendation(modelSelectionView);
   const createSubmissionFromComposer = useCallback(() => {
-    const permission =
-      pendingPermissionRef.current?.sessionId === sessionId &&
-      pendingPermissionRef.current.workspaceKey === workspaceKey
-        ? pendingPermissionRef.current
-        : null;
     const config = createComposerSubmissionConfig(
-      permission
-        ? { ...draftConfigRef.current, mode: permission.mode }
-        : draftConfigRef.current,
+      draftConfigRef.current,
       modelSelectionView,
-      selectedAgentRef,
     );
     if (!config) return null;
     const workContext =
@@ -1511,32 +1462,21 @@ export function SessionPane({
         workspacePath,
         ...(workspaceIdentity ? { workspaceIdentity } : {}),
       });
-    const submission = workContext
+    return workContext
       ? Object.freeze({ ...config, workContext: structuredClone(workContext) })
       : config;
-    // 点击后只等当时的权限选择，模型、计划和工作目标都沿用点击时的值。
-    return permission
-      ? permission.accepted.then((ok) => (ok ? submission : null))
-      : submission;
   }, [
     composerDraft.workContext,
     draftConfigRef,
     modelSelectionView,
-    selectedAgentRef,
     platform,
-    sessionId,
-    workspaceKey,
     workspacePath,
     workspaceIdentity,
   ]);
   const composerSubmissionReady = useMemo(
     () =>
-      createComposerSubmissionConfig(
-        draftConfig,
-        modelSelectionView,
-        selectedAgentRef,
-      ) !== null,
-    [draftConfig, modelSelectionView, selectedAgentRef],
+      createComposerSubmissionConfig(draftConfig, modelSelectionView) !== null,
+    [draftConfig, modelSelectionView],
   );
   const codingPlanUpgradeDialog = useOptionalCodingPlanUpgradeDialog();
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
@@ -1607,6 +1547,7 @@ export function SessionPane({
       workspacePath,
     ],
   );
+  const { settings: sharedSettings } = useSettings();
   const readPlanIdentitySnapshot = usePlanIdentitySnapshot(
     sharedSettings?.providerFamilyDomain,
     sharedSettings?.providerFamilyDomain
@@ -2880,7 +2821,6 @@ export function SessionPane({
       submission?: ComposerSubmissionConfig,
       onAccepted?: (messageId: string) => void,
       executionMode?: Parameters<typeof sendCommand>[1],
-      taskControl?: ConversationTaskControl | null,
     ): Promise<boolean | "confirmationRequired"> => {
       let type: CommandType | null = null;
       let payload: Record<string, unknown> = {};
@@ -2937,15 +2877,12 @@ export function SessionPane({
         type === "sendGoalCommand" || type === "compact"
           ? executionMode
           : undefined,
-        taskControl,
       );
       if (ack.status === "accepted") onAccepted?.(ack.commandId);
       if (ack.reasonCode === "guard.heldQueueConfirmationStale") {
         return "confirmationRequired";
       }
       if (ack.status !== "accepted" && ack.status !== "noop") {
-        if (command.kind === "sendGoalCommand")
-          throw new Error(ack.message ?? ack.reasonCode);
         logger.warn(
           `[v4-pane] slash ${command.kind} 被拒绝: ${ack.status} ${ack.reasonCode ?? ""}`,
         );
@@ -2994,8 +2931,8 @@ export function SessionPane({
           onAcceptedSelection?.();
         return ack;
       };
-      let submission = (await options?.submission) ?? null;
-      if (options?.submission && !submission) return "blocked" as const;
+      // 进入 barrier 前已经冻结；等待配置/附件期间不再回读 Composer 或 Session。
+      let submission = options?.submission ?? null;
       const heldQueueDisposition = options?.heldQueueDisposition;
       const expectedHeldQueueItemIds = options?.expectedHeldQueueItemIds;
       const readyAttachments = options?.attachments ?? [];
@@ -3028,7 +2965,7 @@ export function SessionPane({
         if (!slashCommand.task) return "sent" as const;
       }
 
-      if (!usesAgentModel && !(await ensureDraftModelReadyForSend())) {
+      if (!(await ensureDraftModelReadyForSend())) {
         return "blocked" as const;
       }
 
@@ -3079,16 +3016,6 @@ export function SessionPane({
         logger.warn("[v4-pane] Submission 缺少完整模型或模式配置");
         return "blocked" as const;
       }
-      if (
-        !submission.modelSelection &&
-        slashCommand?.kind === "sendGoalCommand"
-      ) {
-        setSendSubmissionError({
-          code: "SEND_FAILED",
-          message: "目标验收需要对话模型，请在供应商设置中添加。",
-        });
-        return "blocked" as const;
-      }
       const currentRoutingMode = snapshotRef.current?.inputRouting.mode;
       if (
         currentRoutingMode === "choice" &&
@@ -3099,11 +3026,7 @@ export function SessionPane({
         // resumeGoal 等控制命令也不应被发送消息确认框截获。
         return "confirmationRequired" as const;
       }
-      if (
-        !usesAgentModel &&
-        submission.modelSelection &&
-        (slashCommand === null || slashCommand.kind === "sendGoalCommand")
-      ) {
+      if (slashCommand === null || slashCommand.kind === "sendGoalCommand") {
         const original = submission.modelSelection;
         const chosen = await recommendStartPlan(original);
         if (!chosen) return "blocked" as const;
@@ -3166,8 +3089,6 @@ export function SessionPane({
         const prewarm = prewarmBindingRef.current;
         if (prewarm?.beginPromotion()) {
           try {
-            if (agentSelection.ref)
-              await bindDraftAgent(prewarm.sessionId, agentSelection.ref);
             const consumed = await dispatchSlashCommand(
               draftSlashCommand,
               prewarm.sessionId,
@@ -3181,8 +3102,6 @@ export function SessionPane({
                   createSourceAtSend,
                   messageId,
                 ),
-              options?.executionMode,
-              prewarm.taskControl ?? null,
             );
             if (consumed === "confirmationRequired") return consumed;
             if (consumed) {
@@ -3225,9 +3144,12 @@ export function SessionPane({
           throw new Error("createSession 缺少 sessionId");
         }
         const newSessionId = createResult.sessionId;
-        if (agentSelection.ref)
-          await bindDraftAgent(newSessionId, agentSelection.ref);
-        const consumed = await dispatchSlashCommand(
+        handleDraftSessionCreated(
+          newSessionId,
+          groupedDraftTaskAtSend,
+          createSourceAtSend,
+        );
+        await dispatchSlashCommand(
           draftSlashCommand,
           newSessionId,
           0,
@@ -3237,25 +3159,28 @@ export function SessionPane({
           (messageId) =>
             reportDraftCreated(newSessionId, createSourceAtSend, messageId),
           options?.executionMode,
-          createResult.taskControl ?? null,
-        );
-        if (consumed === "confirmationRequired") return consumed;
-        onAcceptedSelection?.();
-        handleDraftSessionCreated(
-          newSessionId,
-          groupedDraftTaskAtSend,
-          createSourceAtSend,
         );
         return;
       }
       if (!sessionId) {
+        const draftAgentRef =
+          options?.agentRef && options.agentRef !== "first-party"
+            ? options.agentRef
+            : undefined;
         // 草稿附件在 composer 中已绑定预热 session 完成预传。
         // 这里只提交 ready ref，禁止在 send click 内再启动上传。
         const prewarm = prewarmBindingRef.current;
         if (prewarm?.beginPromotion()) {
           try {
-            if (agentSelection.ref)
-              await bindDraftAgent(prewarm.sessionId, agentSelection.ref);
+            if (draftAgentRef) {
+              const bind = await updateConversationAgent(
+                prewarm.sessionId,
+                draftAgentRef,
+              );
+              if (!bind.ok) {
+                throw new Error(bind.message);
+              }
+            }
             const ack = await dispatchSubmissionCommand(
               "sendText",
               {
@@ -3279,6 +3204,7 @@ export function SessionPane({
             );
             if (ack.status === "accepted") {
               prewarm.promote();
+              if (draftAgentRef) notifyGroupChatsChanged();
               handleDraftSessionCreated(
                 prewarm.sessionId,
                 groupedDraftTaskAtSend,
@@ -3320,7 +3246,7 @@ export function SessionPane({
         if (
           readyAttachments.length === 0 &&
           !sharedContextRefs?.length &&
-          !agentSelection.ref
+          !draftAgentRef
         ) {
           const ack = await dispatchSubmissionCommand(
             "createSession",
@@ -3366,8 +3292,16 @@ export function SessionPane({
           throw new Error("createSession 缺少 sessionId");
         }
         const newSessionId = createResult.sessionId;
-        if (agentSelection.ref)
-          await bindDraftAgent(newSessionId, agentSelection.ref);
+        if (draftAgentRef) {
+          const bind = await updateConversationAgent(
+            newSessionId,
+            draftAgentRef,
+          );
+          if (!bind.ok) {
+            throw new Error(bind.message);
+          }
+          notifyGroupChatsChanged();
+        }
         const sendAck = await dispatchSubmissionCommand(
           "sendText",
           {
@@ -3444,8 +3378,6 @@ export function SessionPane({
       captureAcceptedModelSelection,
       dispatchSlashCommand,
       ensureDraftModelReadyForSend,
-      agentSelection.ref,
-      usesAgentModel,
       availableSelectionSideSlashCommandNames,
       appSlashCommands,
       appFollowupMode,
@@ -3483,7 +3415,8 @@ export function SessionPane({
             ? createSubmissionFromComposer()
             : options.submission,
       };
-      // 同一会话的权限选择和发送按点击顺序执行。
+      // followupMode 仍通过 Session CAS 同步；模型和模式已封装进 Submission，不再
+      // 依赖“配置命令先到、sendText 后到”的跨命令时序。
       return configCommandBarrier.enqueue(async () => {
         try {
           return await dispatchSendTextAfterConfig(
@@ -4183,64 +4116,12 @@ export function SessionPane({
     ],
   );
 
-  // 只有用户在根会话明确选择权限时才发命令。加载默认档和编辑规划仍只更新草稿。
-  const applyPermission = useCallback(
-    async (mode: string) => {
-      const current = snapshotRef.current;
-      if (!sessionId || current?.sessionId !== sessionId) {
-        toast("请等待会话加载后重新选择权限");
-        return false;
-      }
-      try {
-        const ack = await dispatchCommand(
-          "switchCollaborationMode",
-          { mode },
-          sessionId,
-          current.revision,
-          current.logEpoch,
-        );
-        if (
-          ack.status === "accepted" ||
-          ack.status === "noop" ||
-          ack.status === "duplicate"
-        ) {
-          handleDraftSwitchMode(mode, true);
-          return true;
-        }
-        toast(ack.message ?? "请重新选择会话权限");
-      } catch (error) {
-        logger.warn("[v4-pane] 会话权限更新失败", { error: String(error) });
-        toast("请刷新会话确认权限");
-      }
-      return false;
+  // 模式与模型一样属于下一次 Submission；选择时只更新 Composer。
+  const handleSwitchMode = useCallback(
+    (mode: string) => {
+      handleDraftSwitchMode(mode);
     },
-    [dispatchCommand, handleDraftSwitchMode, sessionId],
-  );
-
-  const handleApplyPermission = useCallback(
-    async (mode: string, draftSave?: Promise<boolean>) => {
-      const accepted = configCommandBarrier.enqueue(async () => {
-        if (sessionId) return applyPermission(mode);
-        if (!(await draftSave)) return false;
-        handleDraftSwitchMode(mode, true);
-        return true;
-      });
-      const change = { sessionId, workspaceKey, mode, accepted };
-      pendingPermissionRef.current = change;
-      try {
-        return await accepted;
-      } finally {
-        if (pendingPermissionRef.current === change)
-          pendingPermissionRef.current = null;
-      }
-    },
-    [
-      applyPermission,
-      configCommandBarrier,
-      handleDraftSwitchMode,
-      sessionId,
-      workspaceKey,
-    ],
+    [handleDraftSwitchMode],
   );
 
   // context usage 面板的压缩入口（命令文本 = "/compact"，复用 slash 解析路径）。
@@ -4259,21 +4140,9 @@ export function SessionPane({
     [dispatchSlashCommand, sessionId],
   );
 
-  const groupCanStop = useSyncExternalStore(
-    groupChatRuns.subscribe,
-    () => Boolean(sessionId && groupChatRuns.isRunning(sessionId)),
-    () => false,
-  );
-
   // 误停排障需要区分按钮与 Esc；普通 info 在生产禁用，必须走生命周期日志。
   const handleStop = useCallback(
     (source: "button" | "escape") => {
-      if (sessionId && groupChatRuns.isRunning(sessionId)) {
-        void groupChatRuns.stop(sessionId).catch(() => {
-          toast("群聊未停止，请重试");
-        });
-        return;
-      }
       const current = snapshotRef.current;
       if (!sessionId || !current?.control.canStop) {
         logger.lifecycle.info("[v4-pane] stop 命令被跳过（无可停执行）", {
@@ -4344,7 +4213,7 @@ export function SessionPane({
   // 「stop 等危险操作永远作用于明确的 pane，快捷键走 focused pane」。
   useEffect(() => {
     if (!focused || readOnly) return;
-    if (!sessionId || (!groupCanStop && !snapshot?.control.canStop)) return;
+    if (!sessionId || !snapshot?.control.canStop) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (shouldIgnoreEscapeForStopGeneration(event)) return;
@@ -4353,14 +4222,7 @@ export function SessionPane({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    focused,
-    groupCanStop,
-    handleStop,
-    readOnly,
-    sessionId,
-    snapshot?.control.canStop,
-  ]);
+  }, [focused, handleStop, readOnly, sessionId, snapshot?.control.canStop]);
 
   // handleStop 带 source 参数（button / escape 两个调用点），但 ConversationComposer 是 memo：
   // 直接写 onStop={() => handleStop("button")} 每次 render 都换引用，memo 白做，而 composer
@@ -4727,14 +4589,14 @@ export function SessionPane({
     mcpUnavailableNotice,
   });
   const composerError =
-    (usesAgentModel ? null : draftModelReadinessError) ??
+    draftModelReadinessError ??
     sendSubmissionError ??
     (quotaBanner.takesOverError ? null : projectedComposerError);
   useEffect(() => {
     setSendSubmissionError(null);
   }, [sessionId]);
   const handleDismissComposerError = useCallback(() => {
-    if (!usesAgentModel && draftModelReadinessError) {
+    if (draftModelReadinessError) {
       dismissDraftModelReadinessError();
       return;
     }
@@ -4755,7 +4617,6 @@ export function SessionPane({
     dismissDraftModelReadinessError,
     draftModelReadinessError,
     sendSubmissionError,
-    usesAgentModel,
   ]);
   const handleOpenModelSettings = useCallback(() => {
     setPendingSettingsSectionIntent("modelProvider");
@@ -5189,27 +5050,12 @@ export function SessionPane({
     workspaceKey,
   ]);
 
-  const paneRef = useRef<HTMLDivElement>(null);
-  const acceptsToolbarShortcut = useCallback(
-    (event: KeyboardEvent) => {
-      if (!focused || !telemetryVisible) return false;
-      // 主区和侧栏各自有焦点，来自会话内部的按键只交给所属会话。
-      const owner =
-        event.target instanceof Element
-          ? event.target.closest(
-              '[data-kf-zone="conversation"][data-session-id]',
-            )
-          : null;
-      return !owner || owner === paneRef.current;
-    },
-    [focused, telemetryVisible],
-  );
   // subagent 右侧 child tab 是观察视图；复用普通 SessionPane 时
   // 若仍创建 composer，会让用户误以为可以直接向 child session 继续输入。
   const composerNode = readOnly ? null : (
     <ConversationComposer
       key="conversation-composer"
-      // 运行中的权限取自当前会话，其余发送选项读取草稿。
+      // Snapshot 仍服务用量、路由与运行态；工具栏的 mode/model 只读下方 Composer Draft。
       snapshot={snapshot}
       sessionId={sessionId}
       // 草稿 taskId 仍为 null，但 prewarm 已经拥有独立 AgentRuntime。
@@ -5220,9 +5066,6 @@ export function SessionPane({
       composerDraft={composerDraft}
       replaceComposerDraft={replaceComposerDraft}
       submissionReady={composerSubmissionReady}
-      selectedAgentRef={selectedAgentRef}
-      onSelectAgentRef={selectAgent}
-      groupCanStop={groupCanStop}
       updateComposerContent={updateComposerContent}
       createSubmissionFromComposer={createSubmissionFromComposer}
       contextHeader={
@@ -5244,7 +5087,6 @@ export function SessionPane({
       }
       centered={isDraft}
       blockingRequestId={blockingInteractionId}
-      permissionMenuTarget={permissionMenuTarget}
       listenAddToChatEvents={focused}
       // Q5 外部插入按 host 语义放开到 Live 会话：右栏浏览器拾取的坐标引用
       // 就是要填进当前会话的下一条消息输入框（上游只有草稿在用，故原本只放行草稿）。
@@ -5281,13 +5123,7 @@ export function SessionPane({
       onStop={handleStopFromButton}
       onSelectModel={handleSelectModel}
       onSelectThought={handleSelectThought}
-      onSwitchMode={handleDraftSwitchMode}
-      onApplyPermission={
-        !selectionSideChat &&
-        (!sessionId || !rootSessionId || rootSessionId === sessionId)
-          ? handleApplyPermission
-          : undefined
-      }
+      onSwitchMode={handleSwitchMode}
       onSyncDefaultMode={handleDraftSyncDefaultMode}
       onOpenRunningBackgroundWorks={
         sessionId && runningBackgroundWorkCount > 0
@@ -5433,12 +5269,6 @@ export function SessionPane({
       {sessionId && snapshot ? (
         <V4InteractionDialogs
           key="conversation-interactions"
-          permissionHeaderActions={
-            <div
-              className="ml-auto empty:hidden"
-              ref={setPermissionMenuTarget}
-            />
-          }
           sessionId={sessionId}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
@@ -5447,9 +5277,7 @@ export function SessionPane({
           snapshot={snapshot}
         />
       ) : null}
-      <ToolbarShortcutScope value={acceptsToolbarShortcut}>
-        {composerNode}
-      </ToolbarShortcutScope>
+      {composerNode}
       {/* 办公模式显示主动任务推荐；编程模式保留原有小型场景入口。 */}
       {isDraft &&
       (!isOfficeMode ||
@@ -5491,9 +5319,7 @@ export function SessionPane({
 
   return (
     <div
-      ref={paneRef}
       data-testid={testId(TID_V4_SESSION_PANE, paneId)}
-      data-kf-zone="conversation"
       data-session-id={sessionId ?? "draft"}
       data-initial-draft-provider={
         initialDraftConfigForDiagnostics?.provider ?? ""

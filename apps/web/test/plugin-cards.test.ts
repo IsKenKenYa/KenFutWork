@@ -35,9 +35,9 @@ function marketEntry(overrides: Record<string, unknown> = {}) {
     installed: true,
     enabled: true,
     scope: null,
+    themes: [],
     ui: [],
     cards: [CARD],
-    themes: [],
     ...overrides,
   };
 }

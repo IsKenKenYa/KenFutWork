@@ -1,5 +1,4 @@
 /* oxlint-disable eslint(max-lines) -- 提示面板集中承载虚拟列表和 E2E 定位属性，暂不为少量测试属性拆组件。 */
-import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -144,7 +143,6 @@ export function MentionPanel({
   onSelect,
   trigger,
 }: MentionPanelProps) {
-  const liquidGlass = useLiquidGlassRuntime();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [hoveredOptionIndex, setHoveredOptionIndex] = useState<number | null>(null);
   const [scrollMaskState, setScrollMaskState] = useState<ScrollMaskState>(EMPTY_SCROLL_MASK_STATE);
@@ -251,13 +249,12 @@ export function MentionPanel({
     };
   }, [totalVirtualSize, updateScrollMaskState, virtualRows.length]);
 
-  const GlassCard = liquidGlass.active ? liquidGlass.kit?.GlassCard : undefined;
-  const surfaceCard = liquidGlass.active
-    ? liquidGlass.kit?.SURFACE_CARD
-    : undefined;
-
-  const panelBody = (
-    <>
+  return (
+    <div
+      className="mb-1 overflow-hidden rounded-2xl border border-border bg-menu shadow-xs"
+      data-testid={TID_PROMPT_SUGGESTION_PANEL}
+      data-trigger={trigger}
+    >
       {virtualRows.length > 0 ? (
         <div
           ref={scrollContainerRef}
@@ -320,30 +317,6 @@ export function MentionPanel({
           <span>{description}</span>
         </div>
       ) : null}
-    </>
-  );
-
-  if (GlassCard && surfaceCard) {
-    return (
-      <GlassCard
-        {...surfaceCard}
-        data-glass-skip=""
-        className="group/glass mb-1 rounded-[26px] p-1 text-neutral-900 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900 overflow-visible!"
-        data-testid={TID_PROMPT_SUGGESTION_PANEL}
-        data-trigger={trigger}
-      >
-        {panelBody}
-      </GlassCard>
-    );
-  }
-
-  return (
-    <div
-      className="mb-1 overflow-hidden rounded-2xl border border-border bg-menu shadow-xs"
-      data-testid={TID_PROMPT_SUGGESTION_PANEL}
-      data-trigger={trigger}
-    >
-      {panelBody}
     </div>
   );
 }

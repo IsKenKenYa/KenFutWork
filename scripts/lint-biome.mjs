@@ -18,8 +18,6 @@ const ZCODE_UI_ROOT = "apps/web/src/components/workbench/zcode/";
 const ZCODE_UI_HOST = `${ZCODE_UI_ROOT}host/`;
 /** 上下文分析面板的 vendored 上游（dsh-context），同样保持原字节。 */
 const CONTEXT_INSIGHTS_VENDOR = "packages/context-insights-ui/vendor/";
-/** 液态玻璃组件沿用 bilalgursen/liquid-glass 的代码格式，便于同步上游改动。 */
-const LIQUID_GLASS_UPSTREAM = "packages/ui/src/liquid-glass/";
 /** 移植到服务端目录的三个上游文件，同样保持原字节。 */
 const UPSTREAM_FILES = new Set([
   "apps/server/src/features/model-providers/zcode-model-config-rules.json",
@@ -29,7 +27,6 @@ const UPSTREAM_FILES = new Set([
 const isThirdParty = (path) =>
   (path.startsWith(ZCODE_UI_ROOT) && !path.startsWith(ZCODE_UI_HOST)) ||
   path.startsWith(CONTEXT_INSIGHTS_VENDOR) ||
-  path.startsWith(LIQUID_GLASS_UPSTREAM) ||
   /^packages\/zcode-[^/]+\//u.test(path) ||
   UPSTREAM_FILES.has(path);
 

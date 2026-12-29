@@ -17,33 +17,22 @@ import {
   writeCachedAppearance,
 } from "./engine.js";
 import type { ResolvedColorScheme } from "./style-packs.js";
-import {
-  clearLocalWallpaperDataUrl,
-  getCachedLocalWallpaperDataUrl,
-  loadLocalWallpaperDataUrl,
-  subscribeLocalWallpaper,
-} from "./wallpapers.js";
 
-export interface AppearanceActionsValue {
-  updateAppearance: (patch: AppearanceSettingsPatch) => void;
-  replaceAppearance: (next: AppearanceSettings) => void;
-  resetAppearance: () => void;
-}
-
-export interface AppearanceContextValue extends AppearanceActionsValue {
+export interface AppearanceContextValue {
   settings: AppearanceSettings;
   resolvedScheme: ResolvedColorScheme;
   activeThemeId: string;
   canvasThemeId: string;
   /** 本机主动编辑计数（不含服务端水合 replaceAppearance），供宿主避免旧响应覆盖读取期编辑。 */
   localEditSeq: number;
+  updateAppearance: (patch: AppearanceSettingsPatch) => void;
+  replaceAppearance: (next: AppearanceSettings) => void;
+  resetAppearance: () => void;
 }
 
 const AppearanceContext = React.createContext<AppearanceContextValue | null>(
   null,
 );
-const AppearanceActionsContext =
-  React.createContext<AppearanceActionsValue | null>(null);
 
 function detectSystemPrefersDark(): boolean {
   if (
@@ -134,31 +123,10 @@ export function AppearanceProvider({
     [settings, resolvedScheme],
   );
 
-  const [localWallpaperRev, setLocalWallpaperRev] = React.useState(0);
-
-  React.useEffect(() => {
-    const unsub = subscribeLocalWallpaper(() => {
-      setLocalWallpaperRev((rev) => rev + 1);
-    });
-    if (
-      settings.wallpaper.kind === "custom" &&
-      settings.wallpaper.hasLocalImage
-    ) {
-      void loadLocalWallpaperDataUrl();
-    }
-    return unsub;
-  }, [settings.wallpaper.kind, settings.wallpaper.hasLocalImage]);
-
   React.useEffect(() => {
     if (!applyToDocument || typeof document === "undefined") return;
-    void localWallpaperRev;
-    applyAppearanceToDocument(
-      settings,
-      resolvedScheme,
-      undefined,
-      getCachedLocalWallpaperDataUrl(),
-    );
-  }, [applyToDocument, localWallpaperRev, resolvedScheme, settings]);
+    applyAppearanceToDocument(settings, resolvedScheme);
+  }, [applyToDocument, resolvedScheme, settings]);
 
   const onPersistRef = React.useRef(onPersist);
   onPersistRef.current = onPersist;
@@ -200,20 +168,9 @@ export function AppearanceProvider({
       geometry: { ...DEFAULT_APPEARANCE_SETTINGS.geometry },
       layout: { ...DEFAULT_APPEARANCE_SETTINGS.layout },
       canvasSync: { ...DEFAULT_APPEARANCE_SETTINGS.canvasSync },
-      wallpaper: { ...DEFAULT_APPEARANCE_SETTINGS.wallpaper },
     };
-    void clearLocalWallpaperDataUrl();
     updateAppearance(resetPatch);
   }, [updateAppearance]);
-
-  const actionsValue = React.useMemo<AppearanceActionsValue>(
-    () => ({
-      updateAppearance,
-      replaceAppearance,
-      resetAppearance,
-    }),
-    [replaceAppearance, resetAppearance, updateAppearance],
-  );
 
   const value = React.useMemo<AppearanceContextValue>(
     () => ({
@@ -222,34 +179,27 @@ export function AppearanceProvider({
       activeThemeId,
       canvasThemeId,
       localEditSeq,
-      ...actionsValue,
+      updateAppearance,
+      replaceAppearance,
+      resetAppearance,
     }),
     [
-      actionsValue,
       activeThemeId,
       canvasThemeId,
       localEditSeq,
+      replaceAppearance,
+      resetAppearance,
       resolvedScheme,
       settings,
+      updateAppearance,
     ],
   );
 
   return (
-    <AppearanceActionsContext.Provider value={actionsValue}>
-      <AppearanceContext.Provider value={value}>
-        {children}
-      </AppearanceContext.Provider>
-    </AppearanceActionsContext.Provider>
+    <AppearanceContext.Provider value={value}>
+      {children}
+    </AppearanceContext.Provider>
   );
-}
-
-/** 仅读取稳定引用外观写操作，避免只触发修改的控件随主题状态变化重渲染。 */
-export function useAppearanceActions(): AppearanceActionsValue {
-  const ctx = React.useContext(AppearanceActionsContext);
-  if (!ctx) {
-    throw new Error("useAppearanceActions 必须在 AppearanceProvider 内使用");
-  }
-  return ctx;
 }
 
 /** 读取统一外观上下文；未挂载在 AppearanceProvider 内时立即抛出错误。 */

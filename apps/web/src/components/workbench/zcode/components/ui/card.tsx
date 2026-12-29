@@ -1,59 +1,22 @@
-import {
-  LiquidGlassSurfaceOverlay,
-  useLiquidGlassRuntime,
-} from "@kenfutwork/ui";
 import * as React from "react";
 
 import { cn } from "../lib/utils";
 
-const CARD_CLIPPING_RE = /\boverflow-(?:hidden|clip)\b/;
-const OPTICAL_CARD_GLASS_OPTICS = Object.freeze({
-  cursorLight: false,
-  pointerLight: false,
-  mirror: 0,
-});
-
-/**
- * 遵循 Apple macOS Liquid Glass 内容层/控制层分离原则：
- * - material（内容卡片默认）：零 WebGL2 画布，使用轻量合成层磨砂材质保障 20+ 列表卡片高帧率与低显存占用；
- * - optical（仅限悬浮 HUD/展示卡片显式开启）：挂载 WebGL2 光学折射层。
- */
 function Card({
   className,
   size = "default",
-  glass = "material",
-  children,
   ...props
-}: React.ComponentProps<"div"> & {
-  size?: "default" | "sm";
-  glass?: "material" | "optical";
-}) {
-  const { active: liquidGlassActive } = useLiquidGlassRuntime();
-  const blocksGlassLayer =
-    typeof className === "string" && CARD_CLIPPING_RE.test(className);
-  const enableGlass =
-    liquidGlassActive && glass === "optical" && !blocksGlassLayer;
+}: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
   return (
     <div
       data-slot="card"
       data-size={size}
-      data-glass-host={enableGlass ? "" : undefined}
       className={cn(
-        "group/card flex flex-col gap-4 rounded-xl border border-card-border bg-card py-4 text-ui-base/relaxed text-foreground has-[>img:first-child]:pt-0 data-[size=sm]:gap-3 data-[size=sm]:py-3 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
-        enableGlass ? "relative isolate overflow-visible" : "overflow-hidden",
+        "group/card flex flex-col gap-4 overflow-hidden rounded-xl border border-card-border bg-card py-4 text-ui-base/relaxed text-foreground has-[>img:first-child]:pt-0 data-[size=sm]:gap-3 data-[size=sm]:py-3 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
         className,
       )}
       {...props}
-    >
-      {enableGlass ? (
-        <LiquidGlassSurfaceOverlay
-          surface="frosted"
-          swell={false}
-          optics={OPTICAL_CARD_GLASS_OPTICS}
-        />
-      ) : null}
-      {children}
-    </div>
+    />
   );
 }
 

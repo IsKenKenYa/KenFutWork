@@ -1063,9 +1063,8 @@ it("市场源弹窗左侧打开添加 MCP 市场，提示在输入框内，校�
   expect(within(dialog).queryByText("还没有登记任何市场源")).toBeNull();
   expect(within(dialog).queryByText("JSON 需含 mcpServers")).toBeNull();
   const openAdd = within(dialog).getByTestId("marketplace-source-open-add");
-  expect(openAdd.getAttribute("data-variant")).toBe("outline");
   expect(openAdd.className).not.toContain("bg-primary");
-  expect(openAdd.className).not.toContain("bg-[var(--kf-primary)]");
+  expect(openAdd.className).toContain("border-border");
   fireEvent.click(
     within(dialog).getAllByTestId("marketplace-source-refresh")[0]!,
   );

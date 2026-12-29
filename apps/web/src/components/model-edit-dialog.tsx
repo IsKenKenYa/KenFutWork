@@ -1,8 +1,6 @@
 "use client";
 
 import type { ProviderInstanceModel } from "@kenfutwork/shared";
-import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
-import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 
 /**
@@ -128,16 +126,12 @@ function Chip({
           : "text-muted-foreground"
       } ${locked ? "opacity-70" : ""}`}
     >
-      <span
-        aria-hidden="true"
-        className={`flex size-3.5 shrink-0 items-center justify-center rounded-[4px] border ${
-          checked
-            ? "border-primary bg-primary text-primary-foreground"
-            : "border-input-border bg-input"
-        }`}
-      >
-        {checked ? <CheckIcon className="size-2.5" /> : null}
-      </span>
+      <input
+        type="checkbox"
+        checked={checked}
+        readOnly
+        className="pointer-events-none"
+      />
       {label}
       {locked ? "🔒" : null}
     </button>
@@ -167,29 +161,14 @@ export function ModelEditDialog({
   };
 
   return (
-    <Dialog
-      open
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !saving) onClose();
-      }}
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      role="dialog"
+      aria-label="编辑模型配置"
     >
-      <DialogContent
-        size="md"
-        showCloseButton={false}
-        aria-label="编辑模型配置"
-        aria-describedby={undefined}
-        onEscapeKeyDown={(event) => {
-          if (saving) event.preventDefault();
-        }}
-        onInteractOutside={(event) => {
-          if (saving) event.preventDefault();
-        }}
-        className="max-h-[85vh] gap-0 overflow-y-auto p-5"
-      >
+      <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-lg border bg-card p-5 shadow-lg">
         <div className="mb-4 flex items-center justify-between">
-          <DialogTitle className="text-base font-medium">
-            编辑模型配置
-          </DialogTitle>
+          <h4 className="text-base font-medium">编辑模型配置</h4>
           <button
             type="button"
             aria-label="关闭"
@@ -418,7 +397,7 @@ export function ModelEditDialog({
             </button>
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>
   );
 }

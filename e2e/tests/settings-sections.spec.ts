@@ -82,14 +82,19 @@ test.describe("设置页分区与控件", () => {
     await expect(
       management.getByText("代码设置", { exact: true }),
     ).toBeVisible();
+    await management.getByRole("combobox", { name: "界面主题" }).click();
     for (const name of ["浅色", "深色", "系统"]) {
       await expect(
-        settingsRow(management, "界面主题").getByRole("button", {
-          name,
-          exact: true,
-        }),
+        management.getByRole("option", { name, exact: true }),
       ).toBeVisible();
     }
+    await management.keyboard.press("Escape");
+    await expect(
+      management.getByRole("combobox", { name: "主题选择" }),
+    ).toBeVisible();
+    await expect(
+      management.getByRole("button", { name: "管理主题" }),
+    ).toBeVisible();
     await expect(
       settingsRow(management, "显示行号").getByRole("switch"),
     ).toBeVisible();
@@ -158,17 +163,35 @@ test.describe("设置页分区与控件", () => {
     }
   });
 
-  test("更换配色后，供应商端点和媒体字段使用统一界面字号", async ({ page }) => {
+  test("切换自定主题后，供应商端点和媒体字段使用统一界面字号", async ({
+    page,
+  }) => {
     await openSettingsSection(page, "外观");
     const size = page.getByLabel("界面字号", { exact: true });
     await size.fill("18");
     await size.press("Enter");
-    const theme = page.getByTestId("ui-theme-card-warm-paper");
+    await page.getByRole("button", { name: "管理主题" }).click();
+    const manager = page.getByRole("dialog", { name: "管理主题" });
+    const copies = manager.getByText(/^ZCode 经典 副本(?: \d+)?$/);
+    const previous = await copies.allTextContents();
+    await manager
+      .getByRole("button", { name: "复制主题 ZCode 经典", exact: true })
+      .click();
+    await expect(copies).toHaveCount(previous.length + 1);
+    const copy = (await copies.allTextContents()).find(
+      (name) => !previous.includes(name),
+    );
+    expect(copy).toBeTruthy();
+    await manager.getByRole("button", { name: "关闭", exact: true }).click();
+    const theme = page.getByRole("combobox", { name: "主题选择" });
     await theme.click();
-    await expect(theme).toHaveAttribute("aria-pressed", "true");
+    await page
+      .getByRole("option", { name: `${copy}（自定）`, exact: true })
+      .click();
+    await expect(theme).toHaveText(`${copy}（自定）`);
     await expect(page.locator("html")).toHaveAttribute(
       "data-ui-theme",
-      "warm-paper",
+      /^zcode-copy(?:-\d+)?$/,
     );
     await settingsNav(page, "模型设置").click();
     await page.getByTestId("model-provider-add-provider-button").click();

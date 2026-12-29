@@ -433,12 +433,10 @@ export function PermissionDialog({
   provider,
   responding = false,
   responseError,
-  headerActions,
 }: {
   request: ZCodePermissionRequest;
   responding?: boolean;
   responseError?: string;
-  headerActions?: ReactNode;
   onRespond: (requestId: string, option: ZCodePermissionOption, feedback?: string) => void;
   workspacePath: string;
   provider?: ZCodeProvider;
@@ -701,7 +699,6 @@ export function PermissionDialog({
                 {intl.formatMessage({ id: "chat.permission.title" })}
               </p>
               <InteractionRequestOriginBadge origin={request.origin} />
-              {headerActions}
             </div>
             {!shouldUseSwitchModePlaceholder &&
             !shouldUseWorkflowBlock &&

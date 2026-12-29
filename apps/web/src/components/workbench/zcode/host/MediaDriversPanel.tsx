@@ -8,7 +8,6 @@ import {
   type MediaDriverVersion,
   type ProviderInstanceResponse,
 } from "@kenfutwork/shared";
-import { Checkbox } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -682,7 +681,11 @@ export function MediaDriversPanel({
       return;
     }
     if (configData === undefined) return;
-    if (!configCredentialOrigins.length) {
+    const origins =
+      configCredentialOrigins.length > 0
+        ? configCredentialOrigins
+        : [...resolvedConfigDriver.currentVersion.approvedOrigins];
+    if (!origins.length) {
       setConfigError("请至少勾选一个允许使用密钥的地址");
       return;
     }
@@ -729,7 +732,7 @@ export function MediaDriversPanel({
             expectedGeneration: resolvedConfigDriver.generation,
             expectedRevision: resolvedConfigDriver.revision,
             expectedConnectionRevision: configData?.revision ?? 0,
-            credentialOrigins: configCredentialOrigins,
+            credentialOrigins: origins,
             values,
             secrets,
           }),
@@ -1194,14 +1197,13 @@ export function MediaDriversPanel({
                     ))}
                   </div>
                 </div>
-                <label
-                  htmlFor="media-driver-approve-origins"
-                  className="flex cursor-pointer items-center gap-2 pt-1 text-ui-sm text-foreground"
-                >
-                  <Checkbox
-                    id="media-driver-approve-origins"
+                <label className="flex items-center gap-2 pt-1 text-ui-sm text-foreground">
+                  <input
+                    type="checkbox"
                     checked={originsApproved}
-                    onCheckedChange={(v) => setOriginsApproved(v === true)}
+                    onChange={(event) =>
+                      setOriginsApproved(event.target.checked)
+                    }
                   />
                   授权访问以上域名
                 </label>
@@ -1432,17 +1434,16 @@ export function MediaDriversPanel({
                           (origin) => (
                             <label
                               key={origin}
-                              htmlFor={`media-driver-origin-${origin}`}
-                              className="flex cursor-pointer items-center gap-2 font-mono text-ui-sm wrap-anywhere text-foreground"
+                              className="flex items-center gap-2 font-mono text-ui-sm wrap-anywhere text-foreground"
                             >
-                              <Checkbox
-                                id={`media-driver-origin-${origin}`}
+                              <input
+                                type="checkbox"
                                 disabled={configSaving}
                                 checked={configCredentialOrigins.includes(
                                   origin,
                                 )}
-                                onCheckedChange={(v) => {
-                                  const checked = v === true;
+                                onChange={(event) => {
+                                  const checked = event.target.checked;
                                   if (configError) setConfigError(null);
                                   setConfigCredentialOrigins((prev) =>
                                     checked

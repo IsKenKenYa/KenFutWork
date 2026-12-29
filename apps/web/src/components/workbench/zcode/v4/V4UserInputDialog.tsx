@@ -6,7 +6,6 @@ import {
   testId,
 } from "@zcode/shared";
 import { Button } from "@zui/components/ui/button.js";
-import { Dialog, DialogBody, DialogContent, DialogTitle } from "@zui/components/ui/dialog.js";
 import { Input } from "@zui/components/ui/input.js";
 import type { V4UserInputViewModel } from "@zui/v4/pendingInteractionAdapter.js";
 import { runUserAction } from "@zui/lib/userActionTelemetry.js";
@@ -38,56 +37,46 @@ export function V4UserInputDialog({ model, onSubmit }: V4UserInputDialogProps) {
 
   const handleFreeTextSubmit = useCallback(() => {
     const trimmed = freeText.trim();
-    if (!trimmed) return;
-    onSubmit({ freeText: trimmed });
-  }, [freeText, onSubmit]);
+    if (!trimmed && model.freeText) return;
+    onSubmit(model.freeText ? { freeText: trimmed } : { optionId: model.options[0]?.optionId });
+  }, [freeText, model.freeText, model.options, onSubmit]);
 
   return (
-    <Dialog open>
-      <DialogContent
-        size="md"
-        data-testid={TID_V4_USER_INPUT_DIALOG}
-        showCloseButton={false}
-        aria-modal="true"
-        aria-describedby={undefined}
-        overlayClassName="z-[100] bg-black/45"
-        className="z-[100] gap-0 p-4"
-        onEscapeKeyDown={(event) => event.preventDefault()}
-        onInteractOutside={(event) => event.preventDefault()}
-      >
-        <DialogBody className="min-h-0 space-y-0 overflow-y-auto">
-          <DialogTitle className="mb-3 text-ui-base font-normal">{model.prompt}</DialogTitle>
-          {model.options.length > 0 ? (
-            <div className="mb-3 flex flex-col gap-2">
-              {model.options.map((option) => (
-                <Button
-                  key={option.optionId}
-                  type="button"
-                  variant="outline"
-                  data-testid={testId(TID_V4_USER_INPUT_OPTION, option.optionId)}
-                  onClick={() => handleOption(option.optionId)}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-          ) : null}
-          {model.freeText ? (
-            <div className="flex flex-col gap-2">
-              <Input
-                aria-label={model.prompt}
-                type={model.sensitive ? "password" : "text"}
-                value={freeText}
-                onChange={(event) => setFreeText(event.target.value)}
-                data-testid={TID_V4_USER_INPUT_TEXT}
-              />
-              <Button type="button" onClick={handleFreeTextSubmit}>
-                提交
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
+      data-testid={TID_V4_USER_INPUT_DIALOG}
+    >
+      <div className="w-full max-w-lg rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-lg">
+        <p className="mb-3 text-ui-base text-[var(--color-foreground)]">{model.prompt}</p>
+        {model.options.length > 0 ? (
+          <div className="mb-3 flex flex-col gap-2">
+            {model.options.map((option) => (
+              <Button
+                key={option.optionId}
+                type="button"
+                variant="outline"
+                data-testid={testId(TID_V4_USER_INPUT_OPTION, option.optionId)}
+                onClick={() => handleOption(option.optionId)}
+              >
+                {option.label}
               </Button>
-            </div>
-          ) : null}
-        </DialogBody>
-      </DialogContent>
-    </Dialog>
+            ))}
+          </div>
+        ) : null}
+        {model.freeText ? (
+          <div className="flex flex-col gap-2">
+            <Input
+              type={model.sensitive ? "password" : "text"}
+              value={freeText}
+              onChange={(event) => setFreeText(event.target.value)}
+              data-testid={TID_V4_USER_INPUT_TEXT}
+            />
+            <Button type="button" onClick={handleFreeTextSubmit}>
+              提交
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </div>
   );
 }

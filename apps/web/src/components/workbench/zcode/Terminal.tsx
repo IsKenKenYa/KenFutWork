@@ -305,7 +305,6 @@ export function Terminal({
   return (
     <section
       data-testid={TID_TERMINAL}
-      data-workspace-pane-surface="true"
       className="flex h-full min-h-0 flex-col gap-2 overflow-hidden bg-background p-3 pb-2"
     >
       <Tabs
@@ -326,10 +325,7 @@ export function Terminal({
           </div>
 
           <div className="min-w-0 flex-1 overflow-x-auto !scrollbar-hide">
-            <TabsList
-              disableGlass
-              className="flex !h-7 w-max justify-start gap-1 rounded-none bg-transparent p-0"
-            >
+            <TabsList className="flex !h-7 w-max justify-start gap-1 rounded-none bg-transparent p-0">
               {currentSessions.map((session) => {
                 const projectName =
                   getPathLeaf(session.cwd ?? "") || intl.formatMessage({ id: "terminal.title" });

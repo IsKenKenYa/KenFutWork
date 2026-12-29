@@ -1,5 +1,4 @@
 import {
-  type CodeTaskOrganizationTarget,
   type CodeUiWorkspace,
   type ProjectDirectoryRelinkResponse,
   type ProjectDirectoryRelinkSnapshot,
@@ -179,16 +178,6 @@ export class TaskWorkspaceRegistry {
   taskObservation(taskId: string): TaskObservationRecord | undefined {
     const obs = this.taskObservations.get(taskId);
     return obs ? { ...obs } : undefined;
-  }
-  invalidateTaskControl({ taskId, taskControl }: CodeTaskOrganizationTarget) {
-    const current = this.taskObservations.get(taskId);
-    if (
-      current?.projectId !== taskControl.projectId ||
-      current.branchGeneration !== taskControl.branchGeneration
-    )
-      return;
-    const { branchGeneration: _branchGeneration, ...remaining } = current;
-    this.taskObservations.set(taskId, remaining);
   }
   applyDirectoryRelink(
     snapshot: ProjectDirectoryRelinkSnapshot,

@@ -2,38 +2,6 @@ import { describe, expect, it } from "vitest";
 import { TaskWorkspaceRegistry } from "../src/components/workbench/zcode/host/taskWorkspaceRegistry";
 
 describe("Project默认与Task固定目录", () => {
-  it("归档失败只清除同一项目和版本的任务控制信息", () => {
-    const registry = new TaskWorkspaceRegistry();
-    const target = {
-      taskId: "task",
-      workspacePath: "/A",
-      workspaceIdentity: JSON.stringify(["project", "/A"]),
-      taskControl: { projectId: "project", branchGeneration: 3 },
-    };
-    registry.registerTask({
-      ...target,
-      projectId: "project",
-      pinRevision: 4,
-      lastUnreadAt: 20,
-    });
-    for (const taskControl of [
-      { projectId: "other", branchGeneration: 3 },
-      { projectId: "project", branchGeneration: 2 },
-    ]) {
-      registry.invalidateTaskControl({ ...target, taskControl });
-      expect(registry.taskObservation("task")?.branchGeneration).toBe(3);
-    }
-    registry.invalidateTaskControl(target);
-    expect(registry.taskObservation("task")).toEqual({
-      taskId: "task",
-      projectId: "project",
-      rootDirectory: "/A",
-      workspaceIdentity: target.workspaceIdentity,
-      pinRevision: 4,
-      lastUnreadAt: 20,
-    });
-  });
-
   it("默认A改B后旧Task仍A，创建新Task解析到B；重复注册不重绑旧Task", () => {
     const registry = new TaskWorkspaceRegistry();
     const project = {

@@ -15,7 +15,6 @@ import {
 import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
 import type { NodeRegistry } from "../registry/types.js";
 import type { CanvasEdge, CanvasNode } from "../schema/index.js";
-import { useCanvasGlassChrome } from "./context.js";
 import { resolveNodeInputs } from "./flow.js";
 import type { CanvasStoreApi } from "./store.js";
 
@@ -75,7 +74,6 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
     onToggleExpand,
     onNotice,
   } = props;
-  const renderGlassChrome = useCanvasGlassChrome();
   const [minimized, setMinimized] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isEnhancing, setIsEnhancing] = useState(false);
@@ -271,15 +269,8 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
       <div
         data-testid="kfc-inspector-dock"
         data-minimized="true"
-        data-glass-host={renderGlassChrome ? "" : undefined}
         className="kfc-inspector-dock kfc-inspector-dock--minimized nodrag nopan nowheel"
       >
-        {renderGlassChrome?.({
-          surface: "hybrid",
-          floating: true,
-          swell: false,
-          pull: false,
-        })}
         <button
           type="button"
           className="kfc-inspector-dock__restore"
@@ -298,15 +289,8 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
     <div
       data-testid="kfc-inspector-dock"
       data-minimized="false"
-      data-glass-host={renderGlassChrome ? "" : undefined}
       className="kfc-inspector-dock nodrag nopan nowheel"
     >
-      {renderGlassChrome?.({
-        surface: "frosted",
-        floating: true,
-        swell: false,
-        pull: false,
-      })}
       <div className="kfc-inspector-dock__header">
         <div className="kfc-inspector-dock__meta">
           <span className="kfc-inspector-dock__title">{title}</span>

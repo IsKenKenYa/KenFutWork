@@ -1,16 +1,7 @@
-import { uiMemoryDiagnosticsRegistry } from "@zui/lib/memoryDiagnostics.js";
+import type { BundledLanguage, BundledTheme, HighlighterGeneric, ThemedToken } from "shiki";
+import { bundledLanguages, bundledLanguagesInfo, createHighlighter } from "shiki";
 import { logger } from "@zui/logger.js";
-import type {
-  BundledLanguage,
-  BundledTheme,
-  HighlighterGeneric,
-  ThemedToken,
-} from "shiki";
-import {
-  bundledLanguages,
-  bundledLanguagesInfo,
-  createHighlighter,
-} from "shiki";
+import { uiMemoryDiagnosticsRegistry } from "@zui/lib/memoryDiagnostics.js";
 
 export interface TokenizedCode {
   tokens: ThemedToken[][];
@@ -41,9 +32,7 @@ export function shouldUseSyntaxHighlighting(language: string): boolean {
     return false;
   }
 
-  return (
-    bundledLanguageIds.has(candidate) || bundledLanguageAliases.has(candidate)
-  );
+  return bundledLanguageIds.has(candidate) || bundledLanguageAliases.has(candidate);
 }
 
 function normalizeCodeLanguage(language: string): BundledLanguage {
@@ -64,39 +53,14 @@ function normalizeCodeLanguage(language: string): BundledLanguage {
   return FALLBACK_CODE_LANGUAGE;
 }
 
-const MAX_HIGHLIGHTER_ENTRIES = 24;
-const MAX_TOKENS_CACHE_ENTRIES = 250;
-
 const highlighterCache = new Map<
   string,
   Promise<HighlighterGeneric<BundledLanguage, BundledTheme>>
 >();
 const tokensCache = new Map<string, TokenizedCode>();
 const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
-
-function setTokensCacheLru(key: string, value: TokenizedCode): void {
-  if (tokensCache.has(key)) {
-    tokensCache.delete(key);
-  }
-  tokensCache.set(key, value);
-  while (tokensCache.size > MAX_TOKENS_CACHE_ENTRIES) {
-    const oldest = tokensCache.keys().next().value;
-    if (oldest === undefined) break;
-    tokensCache.delete(oldest);
-  }
-}
-
-function evictOldestHighlighters(): void {
-  while (highlighterCache.size > MAX_HIGHLIGHTER_ENTRIES) {
-    const oldest = highlighterCache.keys().next().value;
-    if (oldest === undefined) break;
-    const evicted = highlighterCache.get(oldest);
-    highlighterCache.delete(oldest);
-    void evicted?.then((instance) => instance.dispose()).catch(() => undefined);
-  }
-}
-
-// 内存诊断计数器：记录有界 LRU 后的高亮器与 token 缓存条目数。
+// 内存诊断计数器：tokensCache 目前无淘汰，是审计里
+// renderer 最可疑的增长点，先把条数落到日志里。
 uiMemoryDiagnosticsRegistry.register("shiki", () => ({
   tokensCache: tokensCache.size,
   highlighters: highlighterCache.size,
@@ -107,21 +71,14 @@ const getResolvedCodeTheme = (theme?: BundledTheme): BundledTheme => {
     return theme;
   }
 
-  if (
-    typeof document !== "undefined" &&
-    document.documentElement.classList.contains("dark")
-  ) {
+  if (typeof document !== "undefined" && document.documentElement.classList.contains("dark")) {
     return "github-dark";
   }
 
   return "github-light";
 };
 
-const getCodeTokensCacheKey = (
-  code: string,
-  language: BundledLanguage,
-  theme: BundledTheme,
-) => {
+const getCodeTokensCacheKey = (code: string, language: BundledLanguage, theme: BundledTheme) => {
   const start = code.slice(0, 100);
   const end = code.length > 100 ? code.slice(-100) : "";
   return `${theme}:${language}:${code.length}:${start}:${end}`;
@@ -133,23 +90,15 @@ const getHighlighter = (
   const cacheKey = `${theme}:${language}`;
   const cached = highlighterCache.get(cacheKey);
   if (cached) {
-    highlighterCache.delete(cacheKey);
-    highlighterCache.set(cacheKey, cached);
     return cached;
   }
 
   const highlighterPromise = createHighlighter({
     langs: [language],
     themes: [theme],
-  }).catch((error) => {
-    if (highlighterCache.get(cacheKey) === highlighterPromise) {
-      highlighterCache.delete(cacheKey);
-    }
-    throw error;
   });
 
   highlighterCache.set(cacheKey, highlighterPromise);
-  evictOldestHighlighters();
   return highlighterPromise;
 };
 
@@ -185,16 +134,10 @@ export const highlightCode = (
 
   const resolvedTheme = getResolvedCodeTheme(theme);
   const resolvedLanguage = normalizeCodeLanguage(language);
-  const tokensCacheKey = getCodeTokensCacheKey(
-    code,
-    resolvedLanguage,
-    resolvedTheme,
-  );
+  const tokensCacheKey = getCodeTokensCacheKey(code, resolvedLanguage, resolvedTheme);
 
   const cached = tokensCache.get(tokensCacheKey);
   if (cached) {
-    tokensCache.delete(tokensCacheKey);
-    tokensCache.set(tokensCacheKey, cached);
     // 缓存命中时也需要通知 effect，但不能同步触发 setState。
     // 历史消息恢复时大量代码块会在同一次提交后挂载；同步 callback 会把 cache-hit 变成嵌套更新，
     // 和 Streamdown 的重渲染叠在一起时容易触发 React #185。推迟到微任务后再交给幂等 setter。
@@ -230,7 +173,7 @@ export const highlightCode = (
         tokens: result.tokens,
       };
 
-      setTokensCacheLru(tokensCacheKey, tokenized);
+      tokensCache.set(tokensCacheKey, tokenized);
 
       const subs = subscribers.get(tokensCacheKey);
       if (subs) {

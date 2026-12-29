@@ -6,7 +6,6 @@ import type {
   MediaDriverTestRequest,
   MediaDriverTestResponse,
 } from "@kenfutwork/shared";
-import { Slider } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -118,6 +117,11 @@ function DriverVideoPlayer({ src }: { src: string }) {
     video?.webkitEnterFullscreen?.();
   };
 
+  const progressPct =
+    duration > 0
+      ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
+      : 0;
+
   return (
     <div
       ref={containerRef}
@@ -157,16 +161,18 @@ function DriverVideoPlayer({ src }: { src: string }) {
             <PlayIcon className="size-3.5" aria-hidden="true" />
           )}
         </button>
-        <Slider
+        <input
+          type="range"
           min={0}
-          max={duration > 0 ? duration : 1}
+          max={duration > 0 ? duration : 0}
           step={0.05}
-          size="sm"
-          disabled={duration <= 0}
-          value={Math.min(currentTime, duration > 0 ? duration : 0)}
+          value={Math.min(currentTime, duration || 0)}
           aria-label="播放进度"
-          onValueChange={handleSeek}
-          className="min-w-0 flex-1"
+          onChange={(event) => handleSeek(Number(event.target.value))}
+          style={{
+            background: `linear-gradient(to right, #ffffff ${progressPct}%, rgba(255, 255, 255, 0.25) ${progressPct}%)`,
+          }}
+          className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full accent-white"
         />
         <span className="shrink-0 font-mono text-ui-xs tabular-nums text-white/85">
           {formatMediaTime(currentTime)} / {formatMediaTime(duration)}

@@ -146,7 +146,7 @@ export function TaskActionMenuContent({
         }}
       >
         <MailOpen className={MENU_ICON_CLASS} aria-hidden="true" />
-        <span>{intl.formatMessage({ id: "taskList.markUnread" })}</span>
+        <span>{intl.formatMessage({ id: "taskList.markAsUnread" })}</span>
       </Item>
       {onOpenInSplitPane ? (
         <Item
@@ -155,7 +155,7 @@ export function TaskActionMenuContent({
           onSelect={onOpenInSplitPane}
         >
           <Columns2 className={MENU_ICON_CLASS} aria-hidden="true" />
-          <span>{intl.formatMessage({ id: "v4Pane.openInSplit" })}</span>
+          <span>{intl.formatMessage({ id: "taskList.openInSplitPane" })}</span>
         </Item>
       ) : null}
       <Separator />

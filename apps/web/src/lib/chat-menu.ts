@@ -94,32 +94,7 @@ export function clampMenuPosition(
   };
 }
 
-/** 复制到剪贴板：优先 Clipboard API，失败时回落 execCommand（非安全上下文/旧内核）。 */
-export async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (!text) {
-    return false;
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // 回落：临时 textarea + execCommand（需在用户手势内调用）
-    try {
-      const area = document.createElement("textarea");
-      area.value = text;
-      area.setAttribute("readonly", "");
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.appendChild(area);
-      area.select();
-      const ok = document.execCommand("copy");
-      document.body.removeChild(area);
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-}
+export { copyTextToClipboard } from "../components/workbench/zcode/lib/clipboard";
 
 /** 读取剪贴板文本（权限被拒/不支持时返回 null，由调用方提示改用快捷键）。 */
 export async function readClipboardText(): Promise<string | null> {

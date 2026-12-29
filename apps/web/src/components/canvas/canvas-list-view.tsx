@@ -27,18 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
-import {
-  Badge,
-  Button,
-  Checkbox,
-  Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Surface,
-} from "@/components/ui";
+import { Badge, Button, Input, Surface } from "@/components/ui";
 
 export interface CanvasListViewProps {
   store: CanvasStoreApi;
@@ -373,10 +362,9 @@ export function CanvasListView(props: CanvasListViewProps) {
   return (
     <div
       data-testid="canvas-list-view"
-      data-workspace-canvas-surface="true"
-      className="flex h-full w-full flex-col bg-background pt-[var(--kfc-floating-bar-top,56px)] text-foreground"
+      className="flex h-full w-full flex-col bg-background pt-14 text-foreground"
     >
-      <div className="flex flex-col gap-2 border-b border-border/60 bg-background/55 px-4 py-2 backdrop-blur-sm">
+      <div className="flex flex-col gap-2 border-b border-border/60 bg-background/80 px-4 py-2 backdrop-blur-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             {CATEGORY_OPTIONS.map((option) => {
@@ -416,23 +404,16 @@ export function CanvasListView(props: CanvasListViewProps) {
                 className="h-8 pr-2.5 pl-8 text-xs"
               />
             </div>
-            <Select
+            <select
               value={sortMode}
-              onValueChange={(value) => setSortMode(value as SortMode)}
+              onChange={(event) => setSortMode(event.target.value as SortMode)}
+              aria-label="排序方式"
+              className="h-8 rounded-lg border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             >
-              <SelectTrigger
-                size="sm"
-                aria-label="排序方式"
-                className="h-8 min-w-[104px]"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="default">默认顺序</SelectItem>
-                <SelectItem value="name">名称</SelectItem>
-                <SelectItem value="type">类型</SelectItem>
-              </SelectContent>
-            </Select>
+              <option value="default">默认顺序</option>
+              <option value="name">名称</option>
+              <option value="type">类型</option>
+            </select>
             <Surface
               variant="muted"
               padding="none"
@@ -463,20 +444,15 @@ export function CanvasListView(props: CanvasListViewProps) {
             className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-primary/30 bg-primary/5 px-3 py-1.5 text-xs"
           >
             <div className="flex items-center gap-3">
-              <div className="inline-flex items-center gap-1.5">
-                <Checkbox
-                  id="canvas-list-select-all"
+              <label className="inline-flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
                   checked={allFilteredSelected}
-                  onCheckedChange={toggleSelectAllFiltered}
+                  onChange={toggleSelectAllFiltered}
                   aria-label="全选当前列表"
                 />
-                <label
-                  htmlFor="canvas-list-select-all"
-                  className="cursor-pointer select-none"
-                >
-                  已选 {validSelectedIds.length} 项
-                </label>
-              </div>
+                <span>已选 {validSelectedIds.length} 项</span>
+              </label>
               {batchResult ? (
                 <Badge
                   variant={batchResult.failed > 0 ? "warning" : "success"}
@@ -637,19 +613,21 @@ export function CanvasListView(props: CanvasListViewProps) {
                         </div>
                       )}
 
-                      <span
+                      <label
                         className={
                           checked
-                            ? "absolute top-2.5 left-2.5 inline-flex h-6 w-6 items-center justify-center rounded-md border border-border/60 bg-background/90 opacity-100 shadow-xs transition-opacity"
-                            : "absolute top-2.5 left-2.5 inline-flex h-6 w-6 items-center justify-center rounded-md border border-border/50 bg-background/75 opacity-60 transition-opacity group-hover:opacity-100"
+                            ? "absolute top-2.5 left-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border/60 bg-background/90 opacity-100 shadow-xs backdrop-blur-sm transition-opacity"
+                            : "absolute top-2.5 left-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border/50 bg-background/75 opacity-60 backdrop-blur-sm transition-opacity group-hover:opacity-100"
                         }
                       >
-                        <Checkbox
+                        <input
+                          type="checkbox"
                           checked={checked}
-                          onCheckedChange={() => toggleSelect(node.id)}
+                          onChange={() => toggleSelect(node.id)}
                           aria-label={`选择节点 ${title}`}
+                          className="h-3.5 w-3.5 cursor-pointer accent-primary"
                         />
-                      </span>
+                      </label>
 
                       <span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-background/85 px-2 py-0.5 text-[11px] font-medium backdrop-blur-sm">
                         <span

@@ -12,7 +12,6 @@ import { useExecutionModeController } from "@zui/host/ExecutionModeChip.js";
 import {
   type PermissionTier,
   PermissionTierSection,
-  sessionPermissionTier,
   tierToCodeMode,
 } from "@zui/host/PermissionTierControl.js";
 import { createComposerSubmissionConfig } from "@zui/v4/composer/composerSubmissionConfig.js";
@@ -202,14 +201,6 @@ it("tierToCodeMode 准确映射五种权限档", () => {
   expect(tierToCodeMode("custom")).toBe("build");
   // 自动审查：写入与有副作用命令必须进入审批链，由模型先判，再弹人工请求。
   expect(tierToCodeMode("auto-review")).toBe("build");
-});
-
-it("会话按正在使用的权限显示并保留同档位的自定义策略", () => {
-  expect(sessionPermissionTier("build", "full-access")).toBe("default");
-  expect(sessionPermissionTier("yolo", "default")).toBe("full-access");
-  expect(sessionPermissionTier("edit", "full-access")).toBe("auto-approve");
-  expect(sessionPermissionTier("build", "auto-review")).toBe("auto-review");
-  expect(sessionPermissionTier("build", "custom")).toBe("custom");
 });
 
 it("编排器快捷菜单隐藏自动审查档，全局为自动审查档时触发器仍正常展示并保持 build", async () => {
@@ -403,7 +394,7 @@ it("新建草稿首次读到 full-access 时立即同步 submission.mode 为 yol
   expect(submissions[0]).toMatchObject({ mode: "yolo", planEnabled: false });
 });
 
-it("草稿在计划中收紧权限立即影响首发，退出计划后保留选择，保存失败不改变权限", async () => {
+it("在非 plan 方式切换权限档同步更新 mode，保存失败时回滚", async () => {
   const user = userEvent.setup();
   let currentTier: PermissionTier = "default";
   let failPut = false;
@@ -438,20 +429,6 @@ it("草稿在计划中收紧权限立即影响首发，退出计划后保留选�
   );
 
   await openMenu(user);
-  await user.click(screen.getByRole("menuitemradio", { name: "计划" }));
-  await openMenu(user);
-  await user.click(screen.getByRole("menuitemradio", { name: /^变更前确认/ }));
-  await waitFor(() =>
-    expect(screen.getByTestId("draft-mode").textContent).toBe("build"),
-  );
-  await user.click(screen.getByRole("button", { name: "冻结提交" }));
-  expect(submissions[0]).toMatchObject({ mode: "build", planEnabled: true });
-  await openMenu(user);
-  await user.click(screen.getByRole("menuitemradio", { name: "自主" }));
-  await user.click(screen.getByRole("button", { name: "冻结提交" }));
-  expect(submissions[1]).toMatchObject({ mode: "build", planEnabled: false });
-
-  await openMenu(user);
   await user.click(screen.getByRole("menuitemradio", { name: /^自动审批/ }));
   await waitFor(() =>
     expect(screen.getByTestId("draft-mode").textContent).toBe("edit"),
@@ -465,10 +442,10 @@ it("草稿在计划中收紧权限立即影响首发，退出计划后保留选�
   );
 
   await user.click(screen.getByRole("button", { name: "冻结提交" }));
-  expect(submissions[2]).toMatchObject({ mode: "edit", planEnabled: false });
+  expect(submissions[0]).toMatchObject({ mode: "edit", planEnabled: false });
 });
 
-it("计划不继承全局完全访问，明确选择基础权限后仍需批准计划", async () => {
+it("处于 plan 方式时不因全局 full-access 升级为 yolo，切回自主后恢复为 yolo", async () => {
   const user = userEvent.setup();
   let execMode = "plan";
   surfaceJson.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -499,9 +476,10 @@ it("计划不继承全局完全访问，明确选择基础权限后仍需批准�
   expect(screen.getByTestId("draft-mode").textContent).toBe("build");
   expect(screen.getByTestId("draft-plan").textContent).toBe("true");
 
+  // 即使在 plan 模式下点选完全访问，仍保持规划不升权
   await openMenu(user);
   await user.click(screen.getByRole("menuitemradio", { name: /^完全访问/ }));
-  expect(screen.getByTestId("draft-mode").textContent).toBe("yolo");
+  expect(screen.getByTestId("draft-mode").textContent).toBe("build");
   expect(screen.getByTestId("draft-plan").textContent).toBe("true");
 
   // 切回自主后恢复为当前权限档对应的 yolo（而非固定回退 build）
@@ -515,7 +493,7 @@ it("计划不继承全局完全访问，明确选择基础权限后仍需批准�
   expect(submissions[0]).toMatchObject({ mode: "yolo", planEnabled: false });
 });
 
-it("计划期间权限保存失败，切回自主后仍保留原权限", async () => {
+it("权限档保存失败时不置规划期修改标记，也不误改会话模式", async () => {
   const user = userEvent.setup();
   let execMode = "plan";
   surfaceJson.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -542,6 +520,7 @@ it("计划期间权限保存失败，切回自主后仍保留原权限", async (
   await readyComposerModeTrigger();
   expect(screen.getByTestId("draft-mode").textContent).toBe("build");
 
+  // 规划中选完全访问：保存失败后不得留下待应用的修改标记
   await openMenu(user);
   await user.click(screen.getByRole("menuitemradio", { name: /^完全访问/ }));
   await waitFor(() =>

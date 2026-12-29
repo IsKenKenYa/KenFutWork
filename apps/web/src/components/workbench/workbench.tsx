@@ -122,14 +122,15 @@ function WorkbenchModeSurface() {
         onHostClientChange={setSharedHostClient}
         onShellMounted={handleShellMounted}
       />
-      {/* 管理文档同页直连：复用主工作台单一长连接，主壳首帧完成后仅空闲预取模块（不提前挂载第二套 React/Store 树）。 */}
+      {/* 管理文档同页直连：复用主工作台单一长连接，主壳首帧完成后在空闲片静默预热，
+          冷启动零开销且首次点设置/插件市场零等待。 */}
       <ManagementDocumentFrame
         target={management ?? { page: "settings" }}
         visible={management !== null}
         onClose={closeManagement}
         onCreateTask={createTaskFromManagement}
         sharedClient={sharedHostClient}
-        prefetchModuleOnIdle={shellReady}
+        idlePrewarm={shellReady}
       />
       {/* 安装 Work 插件后第一次进入：选 office 引擎与要一并安装的内置工具（只问一次）。 */}
       <WorkOfficeSetupDialog enabled={workEntry?.available === true} />
