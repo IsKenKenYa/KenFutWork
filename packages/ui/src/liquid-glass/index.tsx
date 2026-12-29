@@ -61,6 +61,7 @@ import {
   GlassPopupContext,
   surfaceCard,
 } from "./glass-popup.js";
+import { GlassSearch } from "./glass-search.js";
 import { GlassSelect } from "./glass-select.js";
 import { GlassSlideToConfirm } from "./glass-slide-to-confirm.js";
 import { PANEL_DARK } from "./glass-surface.js";
@@ -321,6 +322,7 @@ export const glassLayers = {
     Trigger: GlassPopoverTrigger,
     Content: GlassPopoverContent,
   },
+  GlassSearch,
   GlassSelect,
   GlassLayer,
   GlassTabBar,

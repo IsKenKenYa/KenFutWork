@@ -1,5 +1,7 @@
 /* eslint-disable max-lines -- 聚合命令、任务、文件三类搜索结果，后续可按 result section 拆分。 */
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useGlass } from "@kenfutwork/ui";
+import { Dialog, DialogContent, DialogTitle } from "@zui/components/ui/dialog.js";
 import { unpackWorkspaceFileEntries } from "@zcode/shared/workspaceFileEntriesCodec";
 import { fetchWorkspaceFileEntriesPacked } from "@zui/workspace-file-search/fetchWorkspaceFileEntries.js";
 import { Command as CommandPrimitive } from "cmdk";
@@ -429,6 +431,8 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
 }) {
   const { fileService } = useServices();
   const { intl } = useZCodeIntl();
+  const glass = useGlass();
+  const glassInput = useRef<HTMLInputElement>(null);
   const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
   const [rawQuery, setRawQuery] = useState("");
   const [manualScope, setManualScope] = useState<CommandCenterSearchScope>("all");
@@ -520,8 +524,8 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
     [searchQuery, taskList.items],
   );
   const fileRows = useMemo(
-    () => filterWorkspaceFileEntries(workspaceFiles, searchQuery),
-    [searchQuery, workspaceFiles],
+    () => searchFiles ? filterWorkspaceFileEntries(workspaceFiles, searchQuery) : [],
+    [searchFiles, searchQuery, workspaceFiles],
   );
   const recentChangeRows = useMemo(
     () => [...(effectiveActiveTaskChangeSummary?.files ?? [])].sort(compareRecentChangedFiles),
@@ -572,13 +576,11 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
     setWorkspaceFilesError(null);
     void fetchWorkspaceFileEntriesPacked(fileService, workspaceAbsPath)
       .then((result) => {
-        // Host 返回列式 packed 字符串（避免大数组结构化克隆），此处一次性解包。
-        const entries = unpackWorkspaceFileEntries(result, workspaceAbsPath);
         if (cancelled) {
           return;
         }
 
-        setWorkspaceFiles(entries);
+        setWorkspaceFiles(unpackWorkspaceFileEntries(result, workspaceAbsPath));
         setLoadedWorkspaceKey(workspaceKey);
       })
       .catch((error) => {
@@ -977,6 +979,131 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
     }
   };
 
+  const history = showHistory ? (
+    <CommandCenterSearchHistory
+      entries={historyEntries}
+      expanded={historyExpanded}
+      onToggleExpanded={() => setHistoryExpanded((value) => !value)}
+      onPickEntry={(entry) => {
+        const prefix = scopeToPrefix(entry.scope);
+        setManualScope(entry.scope);
+        setRawQuery(prefix ? `${prefix}${entry.query}` : entry.query);
+        glassInput.current?.focus();
+      }}
+      onClear={() => {
+        clearCommandCenterSearchHistory(workspaceKey);
+        setHistoryEntries([]);
+      }}
+      historyLabel={intl.formatMessage({ id: "commandCenter.history" })}
+      clearLabel={intl.formatMessage({ id: "commandCenter.clearHistory" })}
+      expandLabel={intl.formatMessage({ id: "commandCenter.expandHistory" })}
+      collapseLabel={intl.formatMessage({ id: "commandCenter.collapseHistory" })}
+    />
+  ) : null;
+
+  if (glass) {
+    if (!open) return null;
+    const untitled = intl.formatMessage({ id: "taskList.untitled" });
+    const layers = [
+      {
+        value: "commands" as const,
+        label: intl.formatMessage({ id: "commandCenter.scope.commands" }),
+        icon: <RocketIcon />,
+        items: !shouldShowCommandSection ? [] : commandOptions.map(({ command, title }) => {
+          const Icon = QUICK_PICK_ICON_BY_KIND[command.icon];
+          return {
+            value: command.id,
+            label: title,
+            description: command.shortcut,
+            icon: <Icon />,
+            disabled: command.disabled,
+            onSelect: () => runCommand(command),
+          };
+        }),
+      },
+      {
+        value: "conversations" as const,
+        label: intl.formatMessage({ id: "commandCenter.scope.conversations" }),
+        icon: <MessagesSquareIcon />,
+        items: !shouldShowConversationSection ? [] : hasSearchQuery
+          ? conversationRows.map((row) => ({
+              value: row.key,
+              label: getTaskTitle(row.task, untitled),
+              description: row.searchSnippet?.trim() ||
+                workspaceLabelByKey.get(row.task.workspaceIdentity?.trim() || row.task.workspacePath),
+              icon: <MessageSquareIcon />,
+              onSelect: () => selectTask(row),
+            }))
+          : recentTaskRows.map((task) => ({
+              value: task.taskId,
+              label: getTaskTitle(task, untitled),
+              description: formatTaskRelativeTime(task.updatedAt, intl),
+              icon: <MessageSquareIcon />,
+              onSelect: () => selectRecentTask(task),
+            })),
+      },
+      {
+        value: "files" as const,
+        label: intl.formatMessage({ id: "commandCenter.scope.files" }),
+        icon: <FileIcon />,
+        items: !shouldShowFileSection || (!searchFiles && activeScope !== "files") ? [] : hasSearchQuery
+          ? fileRows.map((entry) => ({
+              value: entry.path,
+              label: entry.name,
+              description: getWorkspaceFileDirectory(entry) || entry.relativePath,
+              onSelect: () => selectFile(entry),
+            }))
+          : recentChangeRows.map((file) => {
+              const path = toWorkspaceRelativePath(workspaceAbsPath, file.path);
+              return {
+                value: file.path,
+                label: getPathLeaf(path) || path,
+                description: `${path} (+${file.added} -${file.removed})`,
+                onSelect: () => selectRecentChange(file),
+              };
+            }),
+      },
+    ];
+    const idle = !rawQuery && activeScope === "all";
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          disableGlass
+          showCloseButton={false}
+          aria-describedby={undefined}
+          overlayClassName="bg-transparent"
+          onEscapeKeyDown={(event) => {
+            if (!idle) event.preventDefault();
+          }}
+          className="top-[14vh] w-full max-w-xl translate-y-0 animate-none gap-2 overflow-visible border-0 bg-transparent p-0 shadow-none ring-0 duration-0 data-open:animate-none data-closed:animate-none sm:max-w-xl platform-linux-desktop:top-[14vh]"
+        >
+          <DialogTitle className="sr-only">
+            {intl.formatMessage({ id: "quickPick.title" })}
+          </DialogTitle>
+          <glass.GlassSearch
+            arrive
+            tempo="quick"
+            inputRef={glassInput}
+            label={intl.formatMessage({ id: "quickPick.title" })}
+            placeholder={intl.formatMessage({ id: "commandCenter.placeholder" })}
+            empty={intl.formatMessage({ id: "commandCenter.noResults" })}
+            layers={layers}
+            filtered
+            loading={(searchConversations && taskList.loading) || (searchFiles && workspaceFilesLoading)}
+            error={searchFiles ? workspaceFilesError : null}
+            limit={COMMAND_CENTER_FILE_RESULT_LIMIT + COMMAND_CENTER_TASK_RESULT_LIMIT + commandOptions.length}
+            query={rawQuery}
+            onQueryChange={setRawQuery}
+            layer={activeScope === "all" ? null : activeScope}
+            onLayerChange={(next) => setScope(layers.find((item) => item.value === next)?.value ?? "all")}
+            className="w-full max-w-none"
+          />
+          {idle && history && <div className="rounded-2xl bg-popover/90 backdrop-blur-xl">{history}</div>}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <CommandDialog
       open={open}
@@ -1046,26 +1173,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
             </CommandEmpty>
           )}
         </CommandList>
-        {showHistory ? (
-          <CommandCenterSearchHistory
-            entries={historyEntries}
-            expanded={historyExpanded}
-            onToggleExpanded={() => setHistoryExpanded((value) => !value)}
-            onPickEntry={(entry) => {
-              const prefix = scopeToPrefix(entry.scope);
-              setManualScope(entry.scope);
-              setRawQuery(prefix ? `${prefix}${entry.query}` : entry.query);
-            }}
-            onClear={() => {
-              clearCommandCenterSearchHistory(workspaceKey);
-              setHistoryEntries([]);
-            }}
-            historyLabel={intl.formatMessage({ id: "commandCenter.history" })}
-            clearLabel={intl.formatMessage({ id: "commandCenter.clearHistory" })}
-            expandLabel={intl.formatMessage({ id: "commandCenter.expandHistory" })}
-            collapseLabel={intl.formatMessage({ id: "commandCenter.collapseHistory" })}
-          />
-        ) : null}
+        {history}
       </Command>
     </CommandDialog>
   );

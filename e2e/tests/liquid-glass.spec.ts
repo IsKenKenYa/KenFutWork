@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { createConversation, type E2eProject } from "../support/code-ui";
 import { openWorkbench, serverApi } from "../support/local-access";
@@ -841,6 +842,112 @@ test("常规设置的语言列表使用玻璃面板，关闭可继续操作选�
       await expect(trigger).toHaveText(current);
       await expect(trigger).toBeFocused();
     }
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("命令中心的玻璃搜索可查操作、会话正文和项目文件，并能重用历史", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await openWorkbench(page, "/workbench?mode=code");
+    const key = randomUUID().slice(0, 8);
+    const project = await createProject(page, `搜索-${key}`);
+    const text = `项目纪要${key}`;
+    const session = await createConversation(project, text);
+    const fileName = `设计说明-${key}.txt`;
+    await writeFile(join(project.workDir, fileName), "玻璃主题的项目文件", {
+      flag: "wx",
+    });
+    await enableGlass(page);
+    await page.reload();
+    const host = await expandSidebar(page);
+    await host.getByTestId(`task-item-${session.sessionId}`).click();
+    const trigger = host.getByRole("button", { name: /^搜索\s/ });
+    const dialog = page.getByRole("dialog");
+    const field = dialog.getByPlaceholder("搜索操作、任务或文件");
+    const search = async () => {
+      await trigger.click();
+      await expect(field).toBeFocused();
+      await expect(dialog.locator("[data-glass-drop]")).toHaveCount(3);
+      await expect(
+        dialog
+          .locator("[data-glass-host]")
+          .filter({ has: page.getByPlaceholder("搜索操作、任务或文件") }),
+      ).toHaveAttribute("data-glass-ready", "");
+    };
+    await search();
+    const drops = dialog.locator("[data-glass-drop]");
+    const spread = () =>
+      drops.evaluateAll((buttons) =>
+        buttons.every(
+          (button) =>
+            Number(
+              getComputedStyle(button).getPropertyValue("--glass-drop-out"),
+            ) > 0.99,
+        ),
+      );
+    await expect.poll(spread).toBe(true);
+    await dialog.getByRole("button", { name: "操作", exact: true }).click();
+    await expect(
+      dialog.getByRole("button", { name: "操作", pressed: true }),
+    ).toBeVisible();
+    await expect.poll(spread).toBe(false);
+    await expect
+      .poll(() =>
+        dialog
+          .locator("[data-glass-host]")
+          .evaluate((node) => node.clientHeight),
+      )
+      .toBeGreaterThan(48);
+    await field.press("Backspace");
+    await expect(
+      dialog.getByRole("button", { name: "操作", pressed: true }),
+    ).toHaveCount(0);
+    await field.fill(`>${key}`);
+    await expect(dialog.getByText("暂无相关结果")).toBeVisible();
+    await field.press("Escape");
+    await expect(field).toHaveValue("");
+    await field.fill(`#${text}`);
+    await expect(
+      dialog.getByRole("option").filter({ hasText: text }),
+    ).toBeVisible();
+    await field.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(host.getByText(text, { exact: true }).first()).toBeVisible();
+    await search();
+    await dialog.getByRole("button", { name: new RegExp(text) }).click();
+    await expect(field).toBeFocused();
+    await expect(
+      dialog.getByRole("option").filter({ hasText: text }),
+    ).toBeVisible();
+    await field.fill(`@设计说明 ${key}`);
+    const item = dialog.getByRole("option").filter({ hasText: fileName });
+    await expect(item).toBeVisible();
+    await item.click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      host.getByText(fileName, { exact: true }).first(),
+    ).toBeVisible();
+    await search();
+    await dialog.getByRole("button", { name: "清除搜索历史" }).click();
+    await expect(dialog.getByText("搜索历史", { exact: true })).toHaveCount(0);
+    await field.fill(">设置");
+    await dialog
+      .getByRole("option")
+      .filter({ has: page.getByText("设置", { exact: true }) })
+      .first()
+      .click();
+    await expect(page.getByTestId("settings-back-button")).toBeVisible();
+    await page.getByTestId("settings-back-button").click();
+    await search();
+    await field.press("Escape");
+    await expect(dialog).toBeHidden();
+    expect(errors).toEqual([]);
   } finally {
     await restore(page, saved);
   }
