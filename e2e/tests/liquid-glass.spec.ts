@@ -894,9 +894,27 @@ test("命令中心的玻璃搜索可查操作、会话正文和项目文件，�
       { flag: "wx" },
     );
     await enableGlass(page);
+    const projectLists = new Set<string>();
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname !== "/api/code-ui/rpc") return;
+      const { service, method, args } = request.postDataJSON();
+      if (
+        service === "zcode-task" &&
+        args[0]?.projectId === project.id &&
+        [
+          "listTasks",
+          "listArchivedTasks",
+          "listPinnedTasks",
+          "listDeletedTaskIds",
+        ].includes(method)
+      ) {
+        projectLists.add(method);
+      }
+    });
     await page.reload();
     const host = await expandSidebar(page);
     await host.getByTestId(`task-item-${session.sessionId}`).click();
+    expect([...projectLists]).toEqual(["listTasks"]);
     const trigger = host.getByRole("button", { name: /^搜索\s/ });
     const dialog = page.getByRole("dialog");
     const field = dialog.getByPlaceholder("搜索操作、任务或文件");

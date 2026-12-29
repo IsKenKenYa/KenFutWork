@@ -34,7 +34,7 @@ import {
 import { shouldRefetchTaskListMembershipForWorkspaceEvent } from "@zui/lib/taskListRefreshPolicy.js";
 import { syncTaskUnreadFromStatusWorkspaceEvent } from "@zui/lib/taskStatusUnreadSync.js";
 import type { ZCodeTaskMeta } from "@zcode/shared";
-import { fetchTaskListMembershipSetsForEndpointsCached } from "@zui/lib/taskListMembershipSets.js";
+import { fetchWorkspaceTaskRowsCached } from "@zui/lib/taskListMembershipSets.js";
 import { buildTaskListResult } from "@zui/v4/buildTaskListResultFromSessions.js";
 import {
   bumpTaskListMembershipVersionForWorkspaceEvent,
@@ -107,18 +107,10 @@ async function buildWorkspaceGroupsFromSessions(params: {
   /** 差量更新：membership 只随 membershipVersion 变化，按版本缓存避免每次内容帧都重拉。 */
   membershipCacheKey: string;
 }): Promise<Map<string, WorkspaceTaskListGroupResult>> {
-  const {
-    taskIndexItems,
-    pinnedIds,
-    archivedIds,
-    deletedIds,
-    unreadAtByTaskId,
-    terminalStatusByTaskId,
-    titleOverrideByTaskId,
-    cronAutomationIdByTaskId,
-  } = await fetchTaskListMembershipSetsForEndpointsCached({
+  const taskIndexItems = await fetchWorkspaceTaskRowsCached({
     cacheKey: params.membershipCacheKey,
-    endpoints: [{ service: params.service, scopes: params.scopes }],
+    service: params.service,
+    scopes: params.scopes,
   });
   const map = new Map<string, WorkspaceTaskListGroupResult>();
   for (const scope of params.scopes) {
@@ -129,18 +121,9 @@ async function buildWorkspaceGroupsFromSessions(params: {
     const scopeTaskIndexItems = taskIndexItems.filter(
       (task) => buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity) === scopeKey,
     );
-    // "workspace" 视图规则 = !pinned && !archived，与 "timeline" 同（matchesTaskMembership）。
     const result = buildTaskListResult({
       taskIndexItems: scopeTaskIndexItems,
       sessions: scopeSessions,
-      kind: "timeline",
-      pinnedIds,
-      archivedIds,
-      deletedIds,
-      unreadAtByTaskId,
-      terminalStatusByTaskId,
-      titleOverrideByTaskId,
-      cronAutomationIdByTaskId,
       sortBy: params.sortBy,
     });
     map.set(scopeKey, {
@@ -537,9 +520,12 @@ export function useWorkspaceTaskLists(params: {
               scopes: shardConfigs.map((config) => config.scope),
               sessions: sessionsForRequest,
               sortBy: params.sortBy,
-              membershipCacheKey: `${membershipVersion}::workspace::${shard.shardKey}::${shardConfigs
-                .map((config) => `${config.workspaceKey}@${taskListVersionSignature}`)
-                .join("|")}`,
+              membershipCacheKey: JSON.stringify([
+                membershipVersion,
+                shard.shardKey,
+                taskListVersionSignature,
+                shardConfigs.map((config) => config.workspaceKey),
+              ]),
             });
 
             return shardConfigs.map((config) => {
