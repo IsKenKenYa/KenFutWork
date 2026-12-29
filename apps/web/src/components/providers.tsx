@@ -18,6 +18,8 @@ export function Providers({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const normalizedPath = pathname ? pathname.replace(/\/+$/, "") || "/" : "";
   const isStandalonePreview = STANDALONE_PREVIEW_ROUTES.has(normalizedPath);
+  // 组件预览使用页内主题，切换时不读取或写入本机实例。
+  if (normalizedPath === "/design-system") return children;
 
   return (
     <ThemeProvider
