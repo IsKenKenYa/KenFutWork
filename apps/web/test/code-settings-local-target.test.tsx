@@ -11,6 +11,7 @@ import { PlatformProvider } from "@zui/hooks/usePlatform";
 import { ServiceProvider } from "@zui/hooks/useServices";
 import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider";
 import { resolveModelProviderConnectivityWorkspacePath } from "@zui/lib/modelProviderConnectivityTarget";
+import { shouldEnableWorkspaceRpc } from "@zui/lib/workspaceRpcAvailability";
 import {
   getPluginWorkspaceKey,
   isPluginScopeWorkspaceConnected,
@@ -67,8 +68,28 @@ it.each(["/code", "C:\\code", "\\\\server\\share\\code"])(
     ).toBe(path);
     expect(isPluginScopeWorkspaceConnected(tab)).toBe(true);
     expect(getPluginWorkspaceKey(tab)).toBe(tab.workspaceIdentity);
+    expect(shouldEnableWorkspaceRpc(tab)).toBe(true);
   },
 );
+
+it("本机项目能读取 Git 与子智能体，断开的远端和不匹配的目录保持隔离", () => {
+  const local = localTab();
+  const remote = { ...local, workspaceIdentity: "ssh:example" };
+  expect(shouldEnableWorkspaceRpc({ workspacePath: "/code" })).toBe(true);
+  expect(shouldEnableWorkspaceRpc({ ...local, workspacePath: "/other" })).toBe(
+    false,
+  );
+  expect(
+    shouldEnableWorkspaceRpc({ ...local, remoteTarget: { kind: "ssh" } }),
+  ).toBe(false);
+  expect(shouldEnableWorkspaceRpc(remote)).toBe(false);
+  expect(shouldEnableWorkspaceRpc({ ...remote, remoteSessionId: " " })).toBe(
+    false,
+  );
+  expect(
+    shouldEnableWorkspaceRpc({ ...remote, remoteSessionId: "connected" }),
+  ).toBe(true);
+});
 
 it.each([
   { workspaceIdentity: "remote:project" },

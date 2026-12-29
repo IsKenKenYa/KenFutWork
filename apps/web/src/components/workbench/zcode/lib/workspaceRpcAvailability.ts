@@ -1,15 +1,5 @@
-interface WorkspaceRpcAvailabilityTarget {
-  workspaceIdentity?: string | null;
-  remoteSessionId?: string | null;
-  remoteTarget?: unknown;
-}
+import { isLocalWorkspaceTarget } from "@zcode/shared";
 
-function isRemoteWorkspaceRpcTarget(target: WorkspaceRpcAvailabilityTarget): boolean {
-  return Boolean(
-    target.workspaceIdentity?.trim() || target.remoteSessionId?.trim() || target.remoteTarget,
-  );
-}
-
-export function shouldEnableWorkspaceRpc(target: WorkspaceRpcAvailabilityTarget): boolean {
-  return !isRemoteWorkspaceRpcTarget(target) || Boolean(target.remoteSessionId?.trim());
+export function shouldEnableWorkspaceRpc(target: Parameters<typeof isLocalWorkspaceTarget>[0]): boolean {
+  return isLocalWorkspaceTarget(target) || Boolean(target.remoteSessionId?.trim());
 }
