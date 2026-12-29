@@ -21,6 +21,31 @@ export interface TaskObservationRecord {
   lastUnreadAt?: number;
 }
 
+function sameStringArray(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+) {
+  if (left === right) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  return left.every((value, index) => value === right[index]);
+}
+
+function sameWorkspace(left: CodeUiWorkspace, right: CodeUiWorkspace) {
+  return (
+    left.projectId === right.projectId &&
+    left.kind === right.kind &&
+    left.name === right.name &&
+    left.path === right.path &&
+    sameStringArray(left.enabledModes, right.enabledModes) &&
+    left.additionalDirectories.length === right.additionalDirectories.length &&
+    left.additionalDirectories.every(
+      (directory, index) =>
+        directory.path === right.additionalDirectories[index]?.path &&
+        directory.access === right.additionalDirectories[index]?.access,
+    )
+  );
+}
+
 /** Project 默认与 Task 固定目录分别记录；目录更新不能改写既有 Task 的身份。 */
 export class TaskWorkspaceRegistry {
   private readonly projects = new Map<string, CodeUiWorkspace>();
@@ -43,16 +68,32 @@ export class TaskWorkspaceRegistry {
   }
 
   registerProjects(workspaces: CodeUiWorkspace[]) {
+    let changed = false;
     for (const workspace of workspaces) {
+      const previous = this.projects.get(workspace.projectId);
+      if (!previous || !sameWorkspace(previous, workspace)) changed = true;
       this.projects.set(workspace.projectId, workspace);
       // 旧路径只作为已知项目定位，不成为新 Task 的目录默认。
       this.recordWorkspace(workspace.projectId, workspace.path);
     }
-    this.notify();
+    if (changed) this.notify();
   }
   replaceProjects(workspaces: CodeUiWorkspace[]) {
+    const current = [...this.projects.values()];
+    if (
+      current.length === workspaces.length &&
+      current.every((project, index) => {
+        const next = workspaces[index];
+        return next !== undefined && sameWorkspace(project, next);
+      })
+    )
+      return;
     this.projects.clear();
-    this.registerProjects(workspaces);
+    for (const workspace of workspaces) {
+      this.projects.set(workspace.projectId, workspace);
+      this.recordWorkspace(workspace.projectId, workspace.path);
+    }
+    this.notify();
   }
 
   private recordWorkspace(projectId: string, rootDirectory: string) {

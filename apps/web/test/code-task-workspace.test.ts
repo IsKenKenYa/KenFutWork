@@ -1,7 +1,33 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TaskWorkspaceRegistry } from "../src/components/workbench/zcode/host/taskWorkspaceRegistry";
 
 describe("Project默认与Task固定目录", () => {
+  it("重复同步相同Project DTO不通知订阅者，项目内容变化才通知", () => {
+    const registry = new TaskWorkspaceRegistry();
+    const workspace = {
+      projectId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      name: "项目",
+      path: "/project",
+      additionalDirectories: [
+        { path: "/shared", access: "read-only" as const },
+      ],
+    };
+    const listener = vi.fn();
+    registry.subscribe(listener);
+
+    registry.replaceProjects([workspace]);
+    registry.replaceProjects([
+      {
+        ...workspace,
+        additionalDirectories: [{ path: "/shared", access: "read-only" }],
+      },
+    ]);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    registry.replaceProjects([{ ...workspace, name: "新项目" }]);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
   it("默认A改B后旧Task仍A，创建新Task解析到B；重复注册不重绑旧Task", () => {
     const registry = new TaskWorkspaceRegistry();
     const project = {
