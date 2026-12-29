@@ -58,7 +58,7 @@ export function TerminalShellMenu({
   const currentLabel =
     response.shells.find((shell) => shell.id === current)?.label ?? "Shell";
   return (
-    <DropdownMenu glassBehavior="grow">
+    <DropdownMenu presentation="grow">
       <DropdownMenuTrigger asChild>
         <Button
           type="button"

@@ -1,5 +1,6 @@
+import { OptionSelect } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { OpenDesignHit } from "./openDesignRuntime";
 
 /** 保存出去的编辑意图：源文本上的改动由调用方落笔（面板持有正文）。 */
@@ -33,6 +34,7 @@ export function OpenDesignEditInspector({
   onSave: (draft: OpenDesignEditDraft) => void;
 }) {
   const [html, setHtml] = useState(hit.html);
+  const alignId = useId();
   const [color, setColor] = useState("");
   const [backgroundColor, setBackgroundColor] = useState("");
   const [fontSize, setFontSize] = useState("");
@@ -116,19 +118,21 @@ export function OpenDesignEditInspector({
             placeholder={hit.fontWeight}
             onChange={setFontWeight}
           />
-          <label className="flex flex-col gap-1">
+          <label htmlFor={alignId} className="flex flex-col gap-1">
             <span className="text-ui-caption text-foreground-subtle">对齐</span>
-            <select
+            <OptionSelect
+              id={alignId}
               aria-label="对齐"
               value={textAlign}
-              onChange={(event) => setTextAlign(event.target.value)}
+              onValueChange={setTextAlign}
+              options={[
+                { value: "", label: "不变" },
+                { value: "left", label: "左对齐" },
+                { value: "center", label: "居中" },
+                { value: "right", label: "右对齐" },
+              ]}
               className="h-7 rounded-md border border-border bg-surface px-2 text-ui-caption"
-            >
-              <option value="">不变</option>
-              <option value="left">左对齐</option>
-              <option value="center">居中</option>
-              <option value="right">右对齐</option>
-            </select>
+            />
           </label>
           <StyleTextField
             label="圆角"

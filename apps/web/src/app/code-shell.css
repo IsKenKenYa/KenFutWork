@@ -939,8 +939,9 @@
     box-shadow: var(--kf-shadow-sm);
   }
 
+  :root [data-glass-content-card],
   :root[data-kf-pack="liquid-glass"] :is(
-    [data-slot="card"], [data-slot="surface"],
+    [data-slot="surface"],
     [data-slot="dialog-content"], [data-slot="popover-content"],
     [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"],
     [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"],

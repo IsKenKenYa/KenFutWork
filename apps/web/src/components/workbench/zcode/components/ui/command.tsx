@@ -1,4 +1,5 @@
 import * as React from "react";
+import { type ThemeComponents, useThemeComponents } from "@kenfutwork/ui";
 import { Command as CommandPrimitive } from "cmdk";
 
 import { cn } from "../lib/utils";
@@ -30,13 +31,41 @@ function CommandDialog({
   children,
   className,
   showCloseButton = false,
+  search,
+  history,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
   title?: string;
   description?: string;
   className?: string;
   showCloseButton?: boolean;
+  search?: () => React.ComponentProps<NonNullable<ThemeComponents["Search"]>>;
+  history?: React.ReactNode;
 }) {
+  const { Search } = useThemeComponents();
+  if (Search && search) {
+    if (!props.open) return null;
+    const input = search();
+    const idle = !input.query && !input.layer;
+    return (
+      <Dialog {...props}>
+        <DialogContent
+          frameless
+          showCloseButton={false}
+          aria-describedby={undefined}
+          overlayClassName="bg-transparent"
+          onEscapeKeyDown={(event) => {
+            if (!idle) event.preventDefault();
+          }}
+          className="top-[14vh] w-full max-w-xl translate-y-0 animate-none gap-2 overflow-visible border-0 bg-transparent p-0 shadow-none ring-0 duration-0 data-open:animate-none data-closed:animate-none sm:max-w-xl platform-linux-desktop:top-[14vh]"
+        >
+          <DialogTitle className="sr-only">{title}</DialogTitle>
+          <Search {...input} className="w-full max-w-none" />
+          {idle && history && <div className="rounded-2xl bg-popover/90 backdrop-blur-xl">{history}</div>}
+        </DialogContent>
+      </Dialog>
+    );
+  }
   return (
     <Dialog {...props}>
       <DialogContent

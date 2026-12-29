@@ -1,5 +1,5 @@
 import * as React from "react";
-import { GlassDecoration } from "@kenfutwork/ui";
+import { SurfaceDecoration } from "@kenfutwork/ui";
 import type { VariantProps } from "class-variance-authority";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import { cn } from "../lib/utils";
@@ -53,7 +53,7 @@ function AlertDialogContent({
       >
         {props.asChild ? props.children : (
           <>
-            <GlassDecoration kind="panel" />
+            <SurfaceDecoration kind="panel" />
             {props.children}
           </>
         )}

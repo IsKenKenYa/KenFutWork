@@ -1,4 +1,4 @@
-import { useGlassInput } from "@kenfutwork/ui";
+import { useThemeComponents, useThemedInput } from "@kenfutwork/ui";
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
@@ -32,13 +32,13 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
   { className, htmlSize, size = "default", type, ...props },
   ref,
 ) {
-  const GlassInput = useGlassInput(type);
-  if (GlassInput) {
+  const ThemeInput = useThemedInput(type);
+  if (ThemeInput) {
     return (
-      <GlassInput
+      <ThemeInput
         ref={ref}
         type={type}
-        htmlSize={htmlSize}
+        {...(htmlSize !== undefined ? { htmlSize } : {})}
         size={size}
         data-slot="input"
         className={cn("w-full min-w-0", className)}
@@ -59,3 +59,38 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
 });
 
 export { Input, inputVariants, type InputProps };
+
+export function ComposerSurface({
+  className, children, ...props
+}: React.ComponentProps<"div">) {
+  const { composer } = useThemeComponents();
+  return (
+    <div
+      {...composer?.surface}
+      {...props}
+      className={cn(
+        "relative flex flex-col gap-3 rounded-2xl border border-input-border bg-input p-3 transition-colors hover:border-input-border-hover focus-within:bg-input-focused",
+        composer?.surface.className ?? "overflow-hidden focus-within:!border-input-border-focused",
+        className,
+      )}
+    >
+      {composer?.decoration}
+      {children}
+    </div>
+  );
+}
+
+export function ComposerGroup({
+  hasHeader, className, ...props
+}: React.ComponentProps<"div"> & { hasHeader: boolean }) {
+  const { composer } = useThemeComponents();
+  return (
+    <div
+      {...props}
+      className={cn(
+        hasHeader && (composer?.headerClassName ?? "rounded-2xl bg-surface shadow-xl/5"),
+        className,
+      )}
+    />
+  );
+}

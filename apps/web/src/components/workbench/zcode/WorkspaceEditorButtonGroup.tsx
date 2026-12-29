@@ -1,7 +1,10 @@
-import { useGlass } from "@kenfutwork/ui";
 import { createOpenInEditorRemoteTarget, type EditorInfo, type RemoteTarget } from "@zcode/shared";
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "@zui/components/ui/button.js";
+import {
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
+} from "@zui/components/ui/button-group.js";
 import { ChevronDown } from "lucide-react";
 import {
   DropdownMenu,
@@ -35,10 +38,6 @@ export function WorkspaceEditorButtonGroup({
   onSelectedEditorChange?: (editor: EditorInfo | null) => void;
 }) {
   const { intl } = useZCodeIntl();
-  const glass = useGlass();
-  const Group = glass?.GlassButtonGroup ?? "div";
-  const Item = glass?.GlassButtonGroupItem ?? Button;
-  const itemProps = glass ? {} : { variant: "ghost" as const, size: "icon-md" as const };
   const platform = usePlatform();
   const isOfficeMode = useIsOfficeMode();
 
@@ -134,16 +133,16 @@ export function WorkspaceEditorButtonGroup({
   }
 
   return (
-    <DropdownMenu glassBehavior="stretch">
-      <Group
-        {...(glass ? { size: "sm" as const } : {})}
+    <DropdownMenu presentation="stretch">
+      <ButtonGroup
         aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
-        className={glass ? undefined : "flex items-center h-7 rounded-lg border border-border bg-input overflow-hidden p-0 hover:border-border-hover"}
+        classicClassName="flex items-center h-7 rounded-lg border border-border bg-input overflow-hidden p-0 hover:border-border-hover"
       >
-        <Item
+        <ButtonGroupItem
           type="button"
-          {...itemProps}
-          className={glass ? "px-0!" : "size-7 rounded-none border-0"}
+          size="icon-md"
+          className="px-0!"
+          classicClassName="size-7 rounded-none border-0"
           disabled={Boolean(disabledReason)}
           onClick={() => handleOpenEditor(selectedEditor)}
           aria-label={intl.formatMessage(
@@ -160,22 +159,22 @@ export function WorkspaceEditorButtonGroup({
             alt={selectedEditor.name}
             className={editorIconClassName}
           />
-        </Item>
+        </ButtonGroupItem>
 
-        {glass && <glass.GlassButtonGroupSeparator />}
+        <ButtonGroupSeparator themeOnly />
         <DropdownMenuTrigger asChild>
-          <Item
+          <ButtonGroupItem
             type="button"
-            {...itemProps}
-            className={glass ? "min-w-5! px-1! text-foreground-subtlest" : "rounded-none border-0 text-foreground-subtlest !w-5"}
+            size="icon-md"
+            classicClassName="rounded-none border-0 text-foreground-subtlest !w-5"
             disabled={Boolean(disabledReason)}
             aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
             title={disabledReason ?? intl.formatMessage({ id: "appHeader.selectOpenApp" })}
           >
             <ChevronDown className="size-3.5" />
-          </Item>
+          </ButtonGroupItem>
         </DropdownMenuTrigger>
-      </Group>
+      </ButtonGroup>
 
       <DropdownMenuContent align="end" className="w-40">
         <DropdownMenuRadioGroup

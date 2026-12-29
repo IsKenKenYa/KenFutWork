@@ -1,7 +1,5 @@
 /* eslint-disable max-lines -- 聚合命令、任务、文件三类搜索结果，后续可按 result section 拆分。 */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useGlass } from "@kenfutwork/ui";
-import { Dialog, DialogContent, DialogTitle } from "@zui/components/ui/dialog.js";
 import { unpackWorkspaceFileEntries } from "@zcode/shared/workspaceFileEntriesCodec";
 import { fetchWorkspaceFileEntriesPacked } from "@zui/workspace-file-search/fetchWorkspaceFileEntries.js";
 import { Command as CommandPrimitive } from "cmdk";
@@ -431,8 +429,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
 }) {
   const { fileService } = useServices();
   const { intl } = useZCodeIntl();
-  const glass = useGlass();
-  const glassInput = useRef<HTMLInputElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
   const [rawQuery, setRawQuery] = useState("");
   const [manualScope, setManualScope] = useState<CommandCenterSearchScope>("all");
@@ -988,7 +985,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
         const prefix = scopeToPrefix(entry.scope);
         setManualScope(entry.scope);
         setRawQuery(prefix ? `${prefix}${entry.query}` : entry.query);
-        glassInput.current?.focus();
+        searchInput.current?.focus();
       }}
       onClear={() => {
         clearCommandCenterSearchHistory(workspaceKey);
@@ -1001,8 +998,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
     />
   ) : null;
 
-  if (glass) {
-    if (!open) return null;
+  const search: NonNullable<React.ComponentProps<typeof CommandDialog>["search"]> = () => {
     const untitled = intl.formatMessage({ id: "taskList.untitled" });
     const layers = [
       {
@@ -1064,48 +1060,27 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
             }),
       },
     ];
-    const idle = !rawQuery && activeScope === "all";
-    return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent
-          disableGlass
-          showCloseButton={false}
-          aria-describedby={undefined}
-          overlayClassName="bg-transparent"
-          onEscapeKeyDown={(event) => {
-            if (!idle) event.preventDefault();
-          }}
-          className="top-[14vh] w-full max-w-xl translate-y-0 animate-none gap-2 overflow-visible border-0 bg-transparent p-0 shadow-none ring-0 duration-0 data-open:animate-none data-closed:animate-none sm:max-w-xl platform-linux-desktop:top-[14vh]"
-        >
-          <DialogTitle className="sr-only">
-            {intl.formatMessage({ id: "quickPick.title" })}
-          </DialogTitle>
-          <glass.GlassSearch
-            arrive
-            tempo="quick"
-            inputRef={glassInput}
-            label={intl.formatMessage({ id: "quickPick.title" })}
-            placeholder={intl.formatMessage({ id: "commandCenter.placeholder" })}
-            empty={intl.formatMessage({ id: "commandCenter.noResults" })}
-            layers={layers}
-            filtered
-            loading={(searchConversations && taskList.loading) || (searchFiles && workspaceFilesLoading)}
-            error={searchFiles ? workspaceFilesError : null}
-            limit={COMMAND_CENTER_FILE_RESULT_LIMIT + COMMAND_CENTER_TASK_RESULT_LIMIT + commandOptions.length}
-            query={rawQuery}
-            onQueryChange={setRawQuery}
-            layer={activeScope === "all" ? null : activeScope}
-            onLayerChange={(next) => setScope(layers.find((item) => item.value === next)?.value ?? "all")}
-            className="w-full max-w-none"
-          />
-          {idle && history && <div className="rounded-2xl bg-popover/90 backdrop-blur-xl">{history}</div>}
-        </DialogContent>
-      </Dialog>
-    );
-  }
+    return {
+      inputRef: searchInput,
+      label: intl.formatMessage({ id: "quickPick.title" }),
+      placeholder: intl.formatMessage({ id: "commandCenter.placeholder" }),
+      empty: intl.formatMessage({ id: "commandCenter.noResults" }),
+      layers,
+      filtered: true,
+      loading: (searchConversations && taskList.loading) || (searchFiles && workspaceFilesLoading),
+      error: searchFiles ? workspaceFilesError : null,
+      limit: COMMAND_CENTER_FILE_RESULT_LIMIT + COMMAND_CENTER_TASK_RESULT_LIMIT + commandOptions.length,
+      query: rawQuery,
+      onQueryChange: setRawQuery,
+      layer: activeScope === "all" ? null : activeScope,
+      onLayerChange: (next) => setScope(layers.find((item) => item.value === next)?.value ?? "all"),
+    };
+  };
 
   return (
     <CommandDialog
+      search={search}
+      history={history}
       open={open}
       onOpenChange={onOpenChange}
       title={intl.formatMessage({ id: "quickPick.title" })}
@@ -1117,6 +1092,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
           <div className="flex h-8 items-center gap-2 rounded-full border border-input-border bg-input px-2.5 transition-colors hover:border-input-border-hover focus-within:border-input-border-focused focus-within:bg-input-focused">
             <SearchIcon className="size-4 shrink-0 text-foreground-subtlest" />
             <CommandPrimitive.Input
+              ref={searchInput}
               value={rawQuery}
               onValueChange={setRawQuery}
               placeholder={intl.formatMessage({ id: "commandCenter.placeholder" })}

@@ -8,12 +8,8 @@ import {
 import {
   AppearanceProvider,
   applyAppearanceToDocument,
-  findThemeById,
-  GlassContext,
-  type GlassLayers,
   readCachedAppearance,
   resolveColorScheme,
-  useAppearance,
   useOptionalAppearance,
   writeCachedAppearance,
 } from "@kenfutwork/ui";
@@ -47,56 +43,8 @@ export function AppearanceBridge({ children }: { children: ReactNode }) {
         : undefined;
   return (
     <AppearanceProvider overrideScheme={overrideScheme}>
-      <GlassAppearance>{children}</GlassAppearance>
-    </AppearanceProvider>
-  );
-}
-
-function GlassAppearance({ children }: { children: ReactNode }) {
-  const { activeThemeId, settings } = useAppearance();
-  const active = findThemeById(activeThemeId, settings.customThemes);
-  const enabled =
-    active?.kind === "builtin"
-      ? active.pack.id === "liquid-glass"
-      : active?.theme.surface === "liquid" ||
-        (active?.theme.basePack === "liquid-glass" && !active.theme.surface);
-  const [layers, setLayers] = useState<GlassLayers | null>(null);
-
-  useEffect(() => {
-    if (!enabled) {
-      setLayers(null);
-      return;
-    }
-    const forcedColors = window.matchMedia("(forced-colors: active)");
-    let frame = 0;
-    let cancelled = false;
-    const sync = () => {
-      cancelAnimationFrame(frame);
-      if (forcedColors.matches) {
-        setLayers(null);
-        return;
-      }
-      // 主题色与原控件先显示一帧，再按需加载 WebGL2。
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(async () => {
-          const { glassLayers } = await import("@kenfutwork/ui/liquid-glass");
-          if (!cancelled && !forcedColors.matches) setLayers(glassLayers);
-        });
-      });
-    };
-    sync();
-    forcedColors.addEventListener("change", sync);
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-      forcedColors.removeEventListener("change", sync);
-    };
-  }, [enabled]);
-
-  return (
-    <GlassContext.Provider value={enabled ? layers : null}>
       {children}
-    </GlassContext.Provider>
+    </AppearanceProvider>
   );
 }
 

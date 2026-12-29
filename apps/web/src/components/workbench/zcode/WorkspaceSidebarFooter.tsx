@@ -1,5 +1,4 @@
 /* oxlint-disable eslint(max-lines) -- footer 聚合账户、主题、模式和快捷键菜单。 */
-import { useGlass } from "@kenfutwork/ui";
 import type { Locale, UserInfo } from "@zcode/shared";
 import { memo, useCallback, useEffect, useState } from "react";
 import {
@@ -13,7 +12,19 @@ import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { Avatar, AvatarFallback, AvatarImage } from "@zui/components/ui/avatar.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
-import { standardMenu } from "@zui/components/ui/dropdown-menu.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@zui/components/ui/dropdown-menu.js";
 import {
   Globe,
   Loader2,
@@ -114,19 +125,6 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   className?: string;
 }) {
   const { intl } = useZCodeIntl();
-  const glass = useGlass();
-  const {
-    Root: DropdownMenu,
-    Content: DropdownMenuContent,
-    Item: DropdownMenuItem,
-    RadioGroup: DropdownMenuRadioGroup,
-    RadioItem: DropdownMenuRadioItem,
-    Separator: DropdownMenuSeparator,
-    Shortcut: DropdownMenuShortcut,
-    Sub: DropdownMenuSub,
-    SubContent: DropdownMenuSubContent,
-    SubTrigger: DropdownMenuSubTrigger,
-  } = glass?.Menu ?? standardMenu;
   const platform = usePlatform();
   const supportsCloudAccounts = platform.supportsCloudAccounts !== false;
   const zoomInShortcutLabel = useShortcutCommandLabel("zoomIn");
@@ -219,33 +217,22 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
     // footer 被 Settings 复用，页面专属边距由调用方传入，避免修改共享默认样式。
     <footer className={cn("flex shrink-0 flex-col gap-2.5 px-4 pt-2 pb-4", className)}>
       <div className="flex min-w-0 gap-2">
-        <DropdownMenu open={profileMenuOpen} onOpenChange={setProfileMenuOpen}>
-          {glass ? (
-            <glass.Menu.Trigger
+        <DropdownMenu presentation="grow" open={profileMenuOpen} onOpenChange={setProfileMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="lg"
+              className="min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-tl-2xl rounded-bl-2xl border-0 pl-0"
               data-testid={TID_LOGIN_TRIGGER}
               aria-label={profileBadge}
-              className="h-8! min-w-0 flex-1 justify-start! gap-2 px-1! [&>span]:min-w-0 [&>span]:items-center"
             >
               {profileContent}
-            </glass.Menu.Trigger>
-          ) : (
-            <standardMenu.Trigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="lg"
-                className="min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-tl-2xl rounded-bl-2xl border-0 pl-0"
-                data-testid={TID_LOGIN_TRIGGER}
-                aria-label={profileBadge}
-              >
-                {profileContent}
-              </Button>
-            </standardMenu.Trigger>
-          )}
+            </Button>
+          </DropdownMenuTrigger>
           <DropdownMenuContent
             align="start"
             className="w-max min-w-50"
-            {...(!glass && { forceMount: true as const })}
           >
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>

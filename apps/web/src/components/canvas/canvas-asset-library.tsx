@@ -8,6 +8,7 @@ import {
   type KenFutCanvasHostAdapter,
   type NodeOutputItem,
 } from "@kenfut/canvas";
+import { OptionSelect } from "@kenfutwork/ui";
 import {
   Crosshair,
   Film,
@@ -578,24 +579,22 @@ function CanvasAssetLibraryPanel(props: Omit<CanvasAssetLibraryProps, "open">) {
                         <span className="text-[11px] text-muted-foreground">
                           分类
                         </span>
-                        <select
+                        <OptionSelect
                           value={item.category}
-                          onChange={(event) =>
+                          onValueChange={(value) =>
                             handleCategoryChange(
                               item.nodeId as string,
-                              event.target.value as CanvasAssetCategory,
+                              value as CanvasAssetCategory,
                             )
                           }
                           aria-label={`设置 ${item.label} 分类`}
                           data-testid={`asset-category-select-${item.nodeId}`}
+                          options={CATEGORY_ORDER.map((cat) => ({
+                            value: cat,
+                            label: ASSET_CATEGORY_LABELS[cat],
+                          }))}
                           className="h-6 rounded-md border border-input bg-background px-1.5 text-[11px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
-                        >
-                          {CATEGORY_ORDER.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {ASSET_CATEGORY_LABELS[cat]}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </div>
                     )}
                     <div className="flex flex-wrap items-center gap-1 pt-0.5">

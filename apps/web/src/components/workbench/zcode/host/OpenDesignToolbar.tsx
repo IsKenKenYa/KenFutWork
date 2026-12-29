@@ -261,7 +261,7 @@ export function OpenDesignToolbar({
       >
         <FolderInput className="size-3" />
       </ToolbarIconButton>
-      <DropdownMenu glassBehavior="stretch" modal={false}>
+      <DropdownMenu presentation="stretch" modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
@@ -305,7 +305,7 @@ export function OpenDesignToolbar({
       </DropdownMenu>
       {/* 下载与分享合并成一个菜单（用户口径） */}
       <DropdownMenu
-        glassBehavior="stretch"
+        presentation="stretch"
         modal={false}
         open={shareMenuOpen}
         onOpenChange={onShare}
@@ -373,7 +373,7 @@ export function OpenDesignToolbar({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <DropdownMenu glassBehavior="stretch" modal={false}>
+      <DropdownMenu presentation="stretch" modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
@@ -440,7 +440,7 @@ export function OpenDesignToolbar({
             <House className="size-3" />
           </ToolbarIconButton>
         ) : null}
-        <DropdownMenu glassBehavior="stretch" modal={false}>
+        <DropdownMenu presentation="stretch" modal={false}>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
@@ -526,7 +526,7 @@ export function OpenDesignToolbar({
         </div>
         {markdownMode ? null : (
           <>
-            <DropdownMenu glassBehavior="stretch" modal={false}>
+            <DropdownMenu presentation="stretch" modal={false}>
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"

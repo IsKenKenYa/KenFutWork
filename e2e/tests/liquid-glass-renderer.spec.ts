@@ -7,6 +7,12 @@ const source = new URL("../../packages/ui/src/", import.meta.url);
 async function loadRenderer(page: Page, contents: string) {
   const { outputFiles } = await build({
     stdin: { resolveDir: fileURLToPath(source), contents, loader: "tsx" },
+    tsconfig: fileURLToPath(
+      new URL(
+        "../../apps/web/src/components/workbench/zcode/tsconfig.vendor.json",
+        import.meta.url,
+      ),
+    ),
     bundle: true,
     write: false,
     jsx: "automatic",
@@ -51,12 +57,12 @@ test("分组选择框使用玻璃拉伸动画，键盘跳过禁用项并可选�
     `
     import { useState } from "react";
     import { createRoot } from "react-dom/client";
-    import { glassLayers } from "./liquid-glass";
-    import { GlassContext } from "./theme/glass-decoration";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
     import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem, SelectGroup, SelectLabel } from "./primitives/navigation";
     function Selector() {
       const [value, setValue] = useState("");
-      return <GlassContext.Provider value={glassLayers}>
+      return <ThemeComponentsContext.Provider value={liquidGlassComponents}>
         <Select value={value} onValueChange={setValue}>
           <SelectTrigger aria-label="语言" style={{ margin: 60, width: 180, height: 34 }}><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -69,7 +75,7 @@ test("分组选择框使用玻璃拉伸动画，键盘跳过禁用项并可选�
           </SelectContent>
         </Select>
         <output>{value || "自动"}</output>
-      </GlassContext.Provider>;
+      </ThemeComponentsContext.Provider>;
     }
     createRoot(document.getElementById("root")).render(<Selector />);
   `,
@@ -108,32 +114,37 @@ test("玻璃输入框保留焦点、表单值、重置和原生特殊类型", as
     `
     import { useRef, useState } from "react";
     import { createRoot } from "react-dom/client";
-    import { glassLayers } from "./liquid-glass";
-    import { GlassContext } from "./theme/glass-decoration";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
     import { Input } from "./primitives/fields";
     import { Badge } from "./primitives/display";
     function Fields() {
       const ref = useRef(null);
       const [query, setQuery] = useState("");
-      return <GlassContext.Provider value={glassLayers}>
+      return <ThemeComponentsContext.Provider value={liquidGlassComponents}>
         <form>
           <Input aria-label="名称" name="label" defaultValue="示例" ref={ref} />
           <Input aria-label="搜索" name="query" type="search" value={query} onChange={e => setQuery(e.target.value)} />
           <Input aria-label="地址" name="address" disabled value="本机" />
-          <Input aria-label="数量" name="count" type="number" defaultValue={2} />
+          <Input aria-label="数量" name="count" type="number" min={1} max={4} defaultValue={2} />
+          <Input aria-label="选择附件" type="file" />
           <button type="button" onClick={() => ref.current.select()}>选择名称</button>
           <button type="reset">还原</button>
           <Badge aria-label="字数">{query.length}</Badge>
         </form>
-      </GlassContext.Provider>;
+      </ThemeComponentsContext.Provider>;
     }
     createRoot(document.getElementById("root")).render(<Fields />);
   `,
   );
   const label = page.getByRole("textbox", { name: "名称" });
   const query = page.getByRole("searchbox");
-  await expect(page.locator("[data-glass-host] > input")).toHaveCount(3);
-  await expect(page.getByRole("spinbutton")).toHaveValue("2");
+  await expect(page.locator("[data-glass-host] > input")).toHaveCount(4);
+  const count = page.getByRole("spinbutton");
+  await expect(count).toHaveValue("2");
+  await expect(page.locator('form > input[type="file"]')).toHaveCount(1);
+  await count.press("ArrowUp");
+  await expect(count).toHaveValue("3");
   await expect(page.getByLabel("地址")).toBeDisabled();
   await page.getByText("选择名称").click();
   await expect(label).toBeFocused();
@@ -148,9 +159,10 @@ test("玻璃输入框保留焦点、表单值、重置和原生特殊类型", as
       .evaluate((form) =>
         Object.fromEntries(new FormData(form as HTMLFormElement)),
       ),
-  ).toEqual({ label: "A", query: "修改", count: "2" });
+  ).toEqual({ label: "A", query: "修改", count: "3" });
   await page.getByText("还原").click();
   await expect(label).toHaveValue("示例");
+  await expect(count).toHaveValue("2");
   expect(errors).toEqual([]);
 });
 
@@ -167,14 +179,14 @@ test("开关沿拖动方向切换一次，取消手势保留原选择，复选�
     `
     import { useState } from "react";
     import { createRoot } from "react-dom/client";
-    import { glassLayers } from "./liquid-glass";
-    import { GlassContext } from "./theme/glass-decoration";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
     import { Checkbox, Switch } from "./primitives/fields";
     function Options() {
       const [enabled, setEnabled] = useState(false);
       const [changes, setChanges] = useState(0);
       const [disabled, setDisabled] = useState(false);
-      return <GlassContext.Provider value={glassLayers}>
+      return <ThemeComponentsContext.Provider value={liquidGlassComponents}>
         <form style={{ margin: 80, display: "flex", gap: 24 }}>
           <label htmlFor="sync">更新项目</label>
           <Switch id="sync" name="sync" value="yes" checked={enabled} disabled={disabled}
@@ -186,7 +198,7 @@ test("开关沿拖动方向切换一次，取消手势保留原选择，复选�
           <button type="reset">重置</button>
           <button type="button" onClick={() => setDisabled(true)}>锁定</button>
         </form>
-      </GlassContext.Provider>;
+      </ThemeComponentsContext.Provider>;
     }
     createRoot(document.body).render(<Options />);
   `,
@@ -275,18 +287,18 @@ test("剪辑滑块保留小数步长和零长度区间", async ({ page }) => {
     `
     import { useState } from "react";
     import { createRoot } from "react-dom/client";
-    import { glassLayers } from "./liquid-glass";
-    import { GlassContext } from "./theme/glass-decoration";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
     import { RangeInput } from "./primitives/fields";
     function Trim() {
       const [value, setValue] = useState(0.35);
-      return <GlassContext.Provider value={glassLayers}>
+      return <ThemeComponentsContext.Provider value={liquidGlassComponents}>
         <div style={{width: 260, padding: 30}}>
           <RangeInput aria-label="片段出点" min={0.25} max={2.25} step={0.05} value={value} onValueChange={setValue} />
           <RangeInput aria-label="播放进度" min={0} max={0} step={0.05} value={0} onValueChange={setValue} />
           <output>{value}</output>
         </div>
-      </GlassContext.Provider>
+      </ThemeComponentsContext.Provider>
     }
     createRoot(document.body).render(<Trim />);
   `,
@@ -304,6 +316,78 @@ test("剪辑滑块保留小数步长和零长度区间", async ({ page }) => {
   await expect(page.locator("output")).toHaveText("0.25");
 });
 
+test("仅替换菜单时经典按钮保留外观，玻璃菜单可见并能反复选择", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setContent('<div id="root"></div>');
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { ThemeComponentsContext } from "@kenfutwork/ui";
+    import { liquidGlassComponents } from "@kenfutwork/ui/liquid-glass";
+    import { Button } from "../../../apps/web/src/components/workbench/zcode/components/ui/button";
+    import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../../apps/web/src/components/workbench/zcode/components/ui/dropdown-menu";
+    const { Menu, DropdownMenu: Stretch } = liquidGlassComponents;
+    function Actions() {
+      const [count, setCount] = useState(0);
+      return <ThemeComponentsContext.Provider value={{ Menu, DropdownMenu: Stretch }}>
+        <Button onClick={() => setCount(n => n + 1)}>普通按钮</Button>
+        {["grow", "stretch"].map(presentation =>
+          <DropdownMenu key={presentation} presentation={presentation}>
+            <DropdownMenuTrigger asChild>
+              <Button style={{margin: 50, width: 120, height: 36, background: "rgb(16, 80, 160)"}}>{presentation}</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent style={{width: 200, borderRadius: 16, padding: 12}}>
+              <DropdownMenuItem onSelect={() => setCount(n => n + 10)}>切换视图</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        <output>{count}</output>
+      </ThemeComponentsContext.Provider>;
+    }
+    createRoot(document.getElementById("root")).render(<Actions />);
+  `,
+  );
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/motion.css", source)),
+  });
+  const menu = page.getByRole("menu");
+  const output = page.getByRole("status");
+  for (const [name, total] of [
+    ["grow", "10"],
+    ["stretch", "20"],
+  ] as const) {
+    const trigger = page.getByRole("button", { name });
+    await trigger.click();
+    await expect(menu.locator(":scope > canvas")).toBeVisible();
+    await expect(menu.locator("[data-glass-list]")).toHaveCSS("opacity", "1");
+    const item = menu.getByRole("menuitem", { name: "切换视图" });
+    await expect(item).toHaveCSS("opacity", "1");
+    await item.click();
+    await expect(output).toHaveText(total);
+    await expect(menu).toHaveCount(0);
+    await trigger.press("Enter");
+    await expect(item).toHaveCSS("opacity", "1");
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveCSS("background-color", "rgb(16, 80, 160)");
+    await expect(trigger.locator("canvas")).toHaveCount(0);
+  }
+  const ordinary = page.getByRole("button", { name: "普通按钮" });
+  await expect(ordinary.locator("canvas")).toHaveCount(0);
+  await ordinary.click();
+  await expect(output).toHaveText("21");
+  expect(errors).toEqual([]);
+});
+
 test("工作台多选和单选菜单只响应所选项，支持再次选中和取消", async ({
   page,
 }) => {
@@ -318,8 +402,8 @@ test("工作台多选和单选菜单只响应所选项，支持再次选中和�
     `
     import { useState } from "react";
     import { createRoot } from "react-dom/client";
-    import { GlassContext } from "@kenfutwork/ui";
-    import { glassLayers } from "@kenfutwork/ui/liquid-glass";
+    import { ThemeComponentsContext } from "@kenfutwork/ui";
+    import { liquidGlassComponents } from "@kenfutwork/ui/liquid-glass";
     import { Button } from "../../../apps/web/src/components/workbench/zcode/components/ui/button";
     import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuCheckboxItem } from "../../../apps/web/src/components/workbench/zcode/components/ui/dropdown-menu";
     function Choices() {
@@ -327,8 +411,8 @@ test("工作台多选和单选菜单只响应所选项，支持再次选中和�
       const [checked, setChecked] = useState(false);
       const [events, setEvents] = useState([]);
       const record = (v) => setEvents(log => [...log, v]);
-      return <GlassContext.Provider value={glassLayers}>
-        <DropdownMenu glassBehavior="grow">
+      return <ThemeComponentsContext.Provider value={liquidGlassComponents}>
+        <DropdownMenu presentation="grow">
           <Button variant="ghost">移出项目</Button>
           <DropdownMenuTrigger asChild><Button style={{margin: 50, width: 120, height: 36}}>选项</Button></DropdownMenuTrigger>
           <DropdownMenuContent style={{width: 240, borderRadius: 16, padding: 12}}>
@@ -341,7 +425,7 @@ test("工作台多选和单选菜单只响应所选项，支持再次选中和�
           </DropdownMenuContent>
         </DropdownMenu>
         <output>{events.join(" ")}</output>
-      </GlassContext.Provider>;
+      </ThemeComponentsContext.Provider>;
     }
     createRoot(document.getElementById("root")).render(<Choices />);
   `,
@@ -389,26 +473,26 @@ test("编辑器按钮组共用一块玻璃，方向键移到箭头，菜单关�
     `
     import { useState } from "react";
     import { createRoot } from "react-dom/client";
-    import { GlassContext } from "@kenfutwork/ui";
-    import { glassLayers as glass } from "@kenfutwork/ui/liquid-glass";
+    import { ThemeComponentsContext } from "@kenfutwork/ui";
+    import { liquidGlassComponents as glass } from "@kenfutwork/ui/liquid-glass";
     import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "../../../apps/web/src/components/workbench/zcode/components/ui/dropdown-menu";
     function Actions() {
       const [count, setCount] = useState(0);
-      return <GlassContext.Provider value={glass}>
-        <DropdownMenu glassBehavior="stretch">
-          <glass.GlassButtonGroup size="sm" aria-label="文件" style={{display: "flex", margin: 50, width: 120, height: 32}}>
-            <glass.GlassButtonGroupItem onClick={() => setCount(n => n + 1)}>打开</glass.GlassButtonGroupItem>
-            <glass.GlassButtonGroupSeparator />
+      return <ThemeComponentsContext.Provider value={glass}>
+        <DropdownMenu presentation="stretch">
+          <glass.ButtonGroup.Root size="sm" aria-label="文件" style={{display: "flex", margin: 50, width: 120, height: 32}}>
+            <glass.ButtonGroup.Item onClick={() => setCount(n => n + 1)}>打开</glass.ButtonGroup.Item>
+            <glass.ButtonGroup.Separator />
             <DropdownMenuTrigger asChild>
-              <glass.GlassButtonGroupItem aria-label="选择编辑器">⌄</glass.GlassButtonGroupItem>
+              <glass.ButtonGroup.Item aria-label="选择编辑器">⌄</glass.ButtonGroup.Item>
             </DropdownMenuTrigger>
-          </glass.GlassButtonGroup>
+          </glass.ButtonGroup.Root>
           <DropdownMenuContent style={{width: 180, borderRadius: 16, padding: 12}}>
             <DropdownMenuItem onSelect={() => setCount(n => n + 10)}>文本编辑</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <output>{count}</output>
-      </GlassContext.Provider>;
+      </ThemeComponentsContext.Provider>;
     }
     createRoot(document.getElementById("root")).render(<Actions />);
   `,
@@ -439,14 +523,14 @@ test("浮层复用自身玻璃并保留表单与分段选择操作", async ({ pa
     `
     import { useState } from "react";
     import { createRoot } from "react-dom/client";
-    import { glassLayers } from "./liquid-glass";
-    import { GlassContext } from "./theme/glass-decoration";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
     import { Popover, PopoverTrigger, PopoverContent } from "./primitives/overlays";
     import { Input } from "./primitives/fields";
     import { SegmentedControl } from "./primitives/actions";
     function Form() {
       const [kind, setKind] = useState("image");
-      return <GlassContext.Provider value={glassLayers}>
+      return <ThemeComponentsContext.Provider value={liquidGlassComponents}>
         <Input aria-label="名称" />
         <Popover>
           <PopoverTrigger>筛选</PopoverTrigger>
@@ -455,7 +539,7 @@ test("浮层复用自身玻璃并保留表单与分段选择操作", async ({ pa
             <SegmentedControl ariaLabel="类型" value={kind} onValueChange={setKind} options={[{value:"image",label:"图像"},{value:"video",label:"视频"}]} />
           </PopoverContent>
         </Popover>
-      </GlassContext.Provider>;
+      </ThemeComponentsContext.Provider>;
     }
     createRoot(document.getElementById("root")).render(<Form />);
     `,
@@ -494,8 +578,8 @@ test("已在浮层内及带裁切样式的选择框使用原版动画，弹出�
     page,
     `
     import { createRoot } from "react-dom/client";
-    import { glassLayers } from "./liquid-glass";
-    import { GlassContext } from "./theme/glass-decoration";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
     import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./primitives/navigation";
     import { Popover, PopoverTrigger, PopoverContent } from "./primitives/overlays";
     function Selector({label, className}) {
@@ -507,7 +591,7 @@ test("已在浮层内及带裁切样式的选择框使用原版动画，弹出�
       </Select>;
     }
     createRoot(document.getElementById("root")).render(
-      <GlassContext.Provider value={glassLayers}>
+      <ThemeComponentsContext.Provider value={liquidGlassComponents}>
         <Selector label="裁切" className="overflow-hidden"/>
         <Selector label="透明" className="bg-transparent"/>
         <Popover>
@@ -516,7 +600,7 @@ test("已在浮层内及带裁切样式的选择框使用原版动画，弹出�
             <Selector label="嵌套"/>
           </PopoverContent>
         </Popover>
-      </GlassContext.Provider>
+      </ThemeComponentsContext.Provider>
     );
     `,
   );
@@ -571,14 +655,14 @@ test("按钮组和小按钮共用底色，正常按钮和展示卡片保留独�
     page,
     `
     import {createRoot} from "react-dom/client";
-    import {glassLayers} from "./liquid-glass";
-    import {GlassContext} from "./theme/glass-decoration";
+    import {liquidGlassComponents} from "./liquid-glass";
+    import {ThemeComponentsContext} from "./theme/components";
     import {Button} from "./primitives/actions";
     import {Surface} from "./primitives/display";
-    const {GlassGroup}=glassLayers;
+    const {Group}=liquidGlassComponents;
     createRoot(document.getElementById("root")).render(
-      <GlassContext.Provider value={glassLayers}>
-        <GlassGroup aria-label="页面"><Button>上一页</Button><Button variant="secondary">下一页</Button></GlassGroup>
+      <ThemeComponentsContext.Provider value={liquidGlassComponents}>
+        <Group aria-label="页面"><Button>上一页</Button><Button variant="secondary">下一页</Button></Group>
         <Button size="xs">标记</Button>
         <Button size="icon-xs">移除</Button>
         <Button variant="ghost">隐藏</Button>
@@ -587,7 +671,7 @@ test("按钮组和小按钮共用底色，正常按钮和展示卡片保留独�
         <Surface>内容</Surface>
         <Surface variant="glass" className="overflow-hidden">裁切</Surface>
         <Surface variant="glass" style={{width:210,height:92}}>展示</Surface>
-      </GlassContext.Provider>
+      </ThemeComponentsContext.Provider>
     );`,
   );
   const group = page.getByRole("group", { name: "页面" });
@@ -626,19 +710,19 @@ test("滑块跟随键盘与拖动更新，禁用后保持数值", async ({ page 
     `
     import { useState } from "react";
     import { createRoot } from "react-dom/client";
-    import { glassLayers } from "./liquid-glass";
-    import { GlassContext } from "./theme/glass-decoration";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
     import { RangeInput } from "./primitives/fields";
     function Progress() {
       const [value, setValue] = useState(3);
       const [disabled, setDisabled] = useState(false);
-      return <GlassContext.Provider value={glassLayers}>
+      return <ThemeComponentsContext.Provider value={liquidGlassComponents}>
         <div style={{ display: "flex", width: 320, padding: 40 }}>
           <RangeInput min={2} max={18} value={value} disabled={disabled}
             aria-label="画笔宽度" onValueChange={setValue} />
         </div>
         <button onClick={() => setDisabled(true)}>锁定</button>
-      </GlassContext.Provider>;
+      </ThemeComponentsContext.Provider>;
     }
     createRoot(document.body).render(<Progress />);
   `,
@@ -685,12 +769,12 @@ test("减少动态效果时背景变色直接显示新反光", async ({ page }) 
     page,
     `
     import { createRoot } from "react-dom/client";
-    import { glassLayers } from "./liquid-glass";
+    import { liquidGlassComponents } from "./liquid-glass";
     createRoot(document.body).render(
       <section style={{ padding: 90, background: "#062edd" }}>
-        <glassLayers.Button data-variant="outline" style={{ width: 140, height: 40, borderRadius: 16 }}>
+        <liquidGlassComponents.Button data-variant="outline" style={{ width: 140, height: 40, borderRadius: 16 }}>
           切换颜色
-        </glassLayers.Button>
+        </liquidGlassComponents.Button>
       </section>
     );
   `,

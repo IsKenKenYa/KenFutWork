@@ -10,6 +10,7 @@ import {
   type DatabaseEngine,
   type DatabaseEnvironment,
 } from "@kenfutwork/shared";
+import { OptionSelect } from "@kenfutwork/ui";
 import {
   AlertCircle,
   CheckCircle2,
@@ -758,21 +759,23 @@ export function ConnectionFormDialog({
                   >
                     人大金仓兼容模式
                   </label>
-                  <select
+                  <OptionSelect
                     id="kb-mode"
                     value={kingbaseMode}
-                    onChange={(e) =>
+                    onValueChange={(value) =>
                       setKingbaseMode(
-                        e.target.value as "auto" | "pg" | "oracle" | "mysql",
+                        value as "auto" | "pg" | "oracle" | "mysql",
                       )
                     }
+                    aria-label="人大金仓兼容模式"
+                    options={[
+                      { value: "auto", label: "自动探测" },
+                      { value: "pg", label: "PG 模式" },
+                      { value: "oracle", label: "Oracle 兼容" },
+                      { value: "mysql", label: "MySQL 兼容" },
+                    ]}
                     className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
-                  >
-                    <option value="auto">自动探测</option>
-                    <option value="pg">PG 模式</option>
-                    <option value="oracle">Oracle 兼容</option>
-                    <option value="mysql">MySQL 兼容</option>
-                  </select>
+                  />
                 </div>
                 <div className="flex items-end text-xs text-muted-foreground">
                   普通连接内置 · 国密请切换 JDBC 桥接并选择 kingbase8.jar
@@ -805,20 +808,22 @@ export function ConnectionFormDialog({
                   >
                     标识符大小写敏感
                   </label>
-                  <select
+                  <OptionSelect
                     id="dm-case"
                     value={damengCaseSensitive}
-                    onChange={(e) =>
+                    onValueChange={(value) =>
                       setDamengCaseSensitive(
-                        e.target.value as "auto" | "sensitive" | "insensitive",
+                        value as "auto" | "sensitive" | "insensitive",
                       )
                     }
+                    aria-label="标识符大小写敏感"
+                    options={[
+                      { value: "auto", label: "自动探测" },
+                      { value: "sensitive", label: "区分大小写" },
+                      { value: "insensitive", label: "不区分大小写" },
+                    ]}
                     className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
-                  >
-                    <option value="auto">自动探测</option>
-                    <option value="sensitive">区分大小写</option>
-                    <option value="insensitive">不区分大小写</option>
-                  </select>
+                  />
                 </div>
               </div>
             ) : null}
@@ -1016,18 +1021,18 @@ export function ConnectionFormDialog({
                           placeholder="SSH 用户名"
                           className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
                         />
-                        <select
+                        <OptionSelect
                           value={sshAuthType}
-                          onChange={(e) =>
-                            setSshAuthType(
-                              e.target.value as "password" | "privateKey",
-                            )
+                          onValueChange={(value) =>
+                            setSshAuthType(value as "password" | "privateKey")
                           }
+                          aria-label="SSH 认证方式"
+                          options={[
+                            { value: "password", label: "密码认证" },
+                            { value: "privateKey", label: "私钥认证" },
+                          ]}
                           className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
-                        >
-                          <option value="password">密码认证</option>
-                          <option value="privateKey">私钥认证</option>
-                        </select>
+                        />
                         {sshAuthType === "password" ? (
                           <input
                             type="password"

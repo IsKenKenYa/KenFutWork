@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useGlass } from "@kenfutwork/ui";
+import { useThemeComponents } from "@kenfutwork/ui";
 import { Switch as SwitchPrimitive } from "radix-ui";
 
 import { cn } from "../lib/utils";
@@ -11,7 +11,7 @@ function Switch({
 }: React.ComponentProps<typeof SwitchPrimitive.Root> & {
   size?: "sm" | "default";
 }) {
-  const Control = useGlass()?.Switch ?? SwitchPrimitive;
+  const Control = useThemeComponents().Switch ?? SwitchPrimitive;
   return (
     <Control.Root
       data-slot="switch"

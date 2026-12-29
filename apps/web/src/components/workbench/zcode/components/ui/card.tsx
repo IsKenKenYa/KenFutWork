@@ -1,21 +1,83 @@
 import * as React from "react";
-import { useGlass } from "@kenfutwork/ui";
+import { useThemeComponents } from "@kenfutwork/ui";
 
 import { cn } from "../lib/utils";
+
+export function FloatingCard({
+  variant,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"div"> & { variant: "suggestions" | "preferences" }) {
+  const { FloatingCard: Panel } = useThemeComponents();
+  if (Panel) {
+    return variant === "preferences" ? (
+      <div {...props} className={className}>
+        <Panel className="w-full">{children}</Panel>
+      </div>
+    ) : (
+      <Panel className={className} {...props}>{children}</Panel>
+    );
+  }
+  return (
+    <div
+      {...props}
+      className={cn(
+        className,
+        variant === "preferences"
+          ? "rounded-xl border-[0.5px] border-border bg-card p-1 shadow-card"
+          : "overflow-hidden rounded-2xl border border-border bg-menu shadow-xs",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function FloatingCardTabs<const T extends string>({
+  options, value, onValueChange,
+}: {
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onValueChange: (value: T) => void;
+}) {
+  const { floatingTabs } = useThemeComponents();
+  return (
+    <div className={cn("flex p-0.5", floatingTabs?.list ?? "rounded-lg bg-muted")}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          onClick={() => onValueChange(option.value)}
+          className={cn(
+            "flex-1 text-xs font-medium transition-colors",
+            floatingTabs?.item ?? "rounded-md px-3 py-1.5",
+            value === option.value
+              ? (floatingTabs?.active ?? "bg-background text-foreground shadow-sm")
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function Card({
   className,
   size = "default",
   ...props
 }: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
-  const glass = useGlass();
+  const theme = useThemeComponents();
+  const CardSurface = theme.Card ?? "div";
   return (
-    <div
+    <CardSurface
       data-slot="card"
       data-size={size}
       className={cn(
         "group/card flex flex-col gap-4 rounded-xl border border-card-border bg-card py-4 text-ui-base/relaxed text-foreground has-[>img:first-child]:pt-0 data-[size=sm]:gap-3 data-[size=sm]:py-3 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
-        glass ? "overflow-clip" : "overflow-hidden",
+        theme.Card ? "overflow-clip" : "overflow-hidden",
         className,
       )}
       {...props}

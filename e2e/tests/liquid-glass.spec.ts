@@ -41,10 +41,12 @@ async function restore(
 function observeCompilation() {
   if (!window.WebGL2RenderingContext) return;
   const contexts = new Set<WebGL2RenderingContext>();
+  const gather = new Set<WebGL2RenderingContext>();
   const completion = new WeakMap<WebGL2RenderingContext, number>();
   const finished = new WeakSet<WebGLProgram>();
   const stats = {
     contexts: 0,
+    gatherContexts: 0,
     earlyLinkChecks: 0,
     programs: 0,
     polls: 0,
@@ -70,6 +72,15 @@ function observeCompilation() {
     return read.call(this, x, y, width, height, options);
   };
   const gl = WebGL2RenderingContext.prototype;
+  // 原版 Toast 在页面空闲后才预热聚拢动画，单独核对它是否复用上下文。
+  const source = gl.shaderSource;
+  gl.shaderSource = function (shader, text) {
+    if (text.includes("uniform float uGather;")) {
+      gather.add(this);
+      stats.gatherContexts = gather.size;
+    }
+    source.call(this, shader, text);
+  };
   const check = gl.checkFramebufferStatus;
   gl.checkFramebufferStatus = function (target) {
     stats.framebufferChecks++;
@@ -86,7 +97,7 @@ function observeCompilation() {
     return result;
   };
   gl.linkProgram = function (program) {
-    contexts.add(this);
+    if (!gather.has(this)) contexts.add(this);
     stats.contexts = contexts.size;
     stats.programs++;
     finished.delete(program);
@@ -114,6 +125,7 @@ function readStats() {
     window as Window & {
       glassStats?: {
         contexts: number;
+        gatherContexts: number;
         earlyLinkChecks: number;
         programs: number;
         polls: number;
@@ -208,6 +220,9 @@ test("外观菜单按需开启玻璃，保存后重开，切回经典时卸载�
     await toggle.focus();
     await page.keyboard.press("Space");
     expect(await toggle.isChecked()).toBe(initial);
+    await expect
+      .poll(async () => (await page.evaluate(readStats))?.gatherContexts)
+      .toBe(1);
     const after = await page.evaluate(readStats);
     expect(after?.contexts).toBe(2);
     expect(after?.backdropReads).toBe(before?.backdropReads);
@@ -239,7 +254,9 @@ test("外观菜单按需开启玻璃，保存后重开，切回经典时卸载�
       "data-glass-ready",
       "",
     );
-    expect((await page.evaluate(readStats))?.contexts).toBe(cached?.contexts);
+    const reactivated = await page.evaluate(readStats);
+    expect(reactivated?.gatherContexts).toBeLessThanOrEqual(1);
+    expect(reactivated?.contexts).toBe(cached?.contexts);
     await choose(page, "主题选择", "ZCode 经典");
     await expect(page.locator("[data-glass-ready]")).toHaveCount(0);
     await expect.poll(appearance).toMatchObject({
@@ -972,7 +989,7 @@ async function openGlassCanvas(page: Page) {
 test("画布顶栏按原尺寸分组，窄屏换行后工具和列表仍可操作", async ({ page }) => {
   const saved = await settings();
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => errors.push(error.stack ?? error.message));
   try {
     await page.setViewportSize({ width: 1960, height: 1000 });
     const doc = await openGlassCanvas(page);
@@ -1095,6 +1112,26 @@ test("液态玻璃的四个外观选择框从按钮展开，代码配色可滚�
     await expect(
       page.getByRole("combobox", { name: "主题选择" }),
     ).toHaveAttribute("data-glass-ready", "");
+    for (const label of ["界面字号", "代码字号"]) {
+      const row = settingsRow(page, label);
+      const size = row.getByRole("spinbutton", { name: label });
+      await size.scrollIntoViewIfNeeded();
+      const inputGroup = row.locator("[data-glass-host]:has(> input)");
+      await expect(inputGroup).toHaveAttribute("data-glass-ready", "");
+      const savedSize = await size.inputValue();
+      await size.fill(savedSize === "12" ? "13" : "12");
+      await size.press("Escape");
+      await expect(size).toHaveValue(savedSize);
+      const textRight = await size.evaluate(
+        (field) =>
+          field.getBoundingClientRect().right -
+          Number.parseFloat(getComputedStyle(field).paddingRight),
+      );
+      const suffixLeft = await row
+        .getByText("px", { exact: true })
+        .evaluate((node) => node.getBoundingClientRect().left);
+      expect(textRight).toBeLessThanOrEqual(suffixLeft);
+    }
     const popup = page
       .locator("[data-glass-popup]:visible")
       .filter({ has: page.locator('[role="listbox"]') });
@@ -1228,6 +1265,274 @@ test("导入液态玻璃主题包后复用选择框动画，重新打开仍保�
   }
 });
 
+test("只替换选择框的主题包跨设置工作台和画布生效", async ({ page }) => {
+  const saved = await settings();
+  const file = await readFile(
+    new URL("../../docs/视觉设计/原型/经典玻璃选择框.json", import.meta.url),
+  );
+  const pack = JSON.parse(file.toString("utf8"));
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openWorkbench(page, "/workbench?mode=code");
+    const workbench = await expandSidebar(page);
+    await expect(workbench.getByTestId("project-add")).toBeVisible();
+    const code = workbench.getByRole("radio", { name: "Code", exact: true });
+    await code.click();
+    await expect(code).toBeChecked();
+    const project = await createProject(
+      page,
+      `选择框-${randomUUID().slice(0, 8)}`,
+    );
+    const session = await createConversation(project, "检查窗口比例");
+    await expect(
+      workbench
+        .getByTestId("workspace-list")
+        .getByText(project.name, { exact: true })
+        .first(),
+    ).toBeVisible();
+    await openSettingsSection(page, "外观");
+    await choose(page, "主题选择", "ZCode 经典");
+    const manager = page.getByRole("button", { name: "管理主题" });
+    const lineNumbers = settingsRow(page, "显示行号").getByRole("switch");
+    const unchangedStyles = () =>
+      Promise.all(
+        [manager, lineNumbers].map((field) =>
+          field.evaluate((element) => {
+            const css = getComputedStyle(element);
+            return [
+              css.width,
+              css.height,
+              css.padding,
+              css.borderRadius,
+              css.color,
+              css.backgroundColor,
+              css.fontSize,
+            ];
+          }),
+        ),
+      );
+    await manager.focus();
+    const classic = await unchangedStyles();
+    await manager.click();
+    await page.getByLabel("选择主题文件").setInputFiles({
+      name: "select-only.json",
+      mimeType: "application/json",
+      buffer: file,
+    });
+    await expect.poll(appearance).toMatchObject({
+      lightThemeId: pack.id,
+      darkThemeId: pack.id,
+      customThemes: expect.arrayContaining([
+        expect.objectContaining({
+          id: pack.id,
+          basePack: pack.basePack,
+          components: pack.components,
+        }),
+      ]),
+    });
+    await page
+      .getByRole("dialog", { name: "管理主题" })
+      .getByRole("button", { name: "关闭", exact: true })
+      .click();
+
+    const root = page.locator("html");
+    const settingsSelect = page.getByRole("combobox", { name: "主题选择" });
+    await expect(root).toHaveAttribute("data-kf-pack", "zcode-classic");
+    await expect(settingsSelect).toContainText(pack.name);
+    await expect(settingsSelect).toHaveAttribute("data-glass-anchor", "");
+    await expect(settingsSelect).toHaveAttribute("data-glass-ready", "");
+
+    await manager.focus();
+    await expect.poll(unchangedStyles).toEqual(classic);
+    await expect(manager.locator("canvas")).toHaveCount(0);
+    await expect(manager).not.toHaveAttribute("data-glass-ready", "");
+    await expect(lineNumbers.locator("canvas")).toHaveCount(0);
+    await expect(lineNumbers).not.toHaveAttribute("data-glass-ready", "");
+
+    await settingsSelect.focus();
+    await page.keyboard.press("Enter");
+    const settingsPopup = page
+      .locator("[data-glass-popup]:visible")
+      .filter({ has: page.getByRole("listbox") });
+    await expect(settingsPopup.locator(":scope > canvas")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(settingsSelect).toBeFocused();
+
+    await page.getByTestId("settings-back-button").click();
+    await expect(workbench).toBeVisible();
+    await page.reload();
+    const task = workbench.getByTestId(`task-item-${session.sessionId}`);
+    await expect(task).toBeVisible();
+    await task.click();
+    const openPane = workbench.getByTestId("side-pane-toggle");
+    await expect(openPane).toBeVisible();
+    await openPane.click();
+    const browserTab = workbench.locator(
+      '[data-side-pane-open-tab-item="browser"]',
+    );
+    await expect(browserTab).toBeVisible();
+    await browserTab.click();
+    await workbench
+      .getByRole("button", { name: "自由尺寸", exact: true })
+      .click();
+    const workbenchSelect = workbench.getByRole("combobox", {
+      name: "窗口比例",
+    });
+    await expect(workbenchSelect).toBeVisible();
+    await expect(workbenchSelect).toHaveAttribute("data-glass-anchor", "");
+    await expect(workbenchSelect).toHaveAttribute("data-glass-ready", "");
+    await workbenchSelect.press("Enter");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(workbenchSelect).toBeFocused();
+
+    await page.getByRole("radio", { name: "Design", exact: true }).click();
+    await expect(
+      page.getByRole("region", { name: "画布工作区" }),
+    ).toBeVisible();
+    await createProject(page, `组件主题-${randomUUID().slice(0, 8)}`);
+    const document = page.locator(
+      '[data-testid="inline-canvas-document"]:not([inert])',
+    );
+    await expect(document.getByTestId("kenfut-canvas-host")).toBeVisible();
+    // 仅更换选择框时保留主线画布的普通按钮、边框和尺寸。
+    for (const name of ["图层", "素材"]) {
+      const button = document.getByRole("button", { name, exact: true });
+      await expect(button).toHaveCSS("width", "28px");
+      await expect(button).toHaveCSS("height", "28px");
+      await expect(button).toHaveCSS("border-top-width", "0px");
+      await expect(button).toHaveCSS("font-weight", "400");
+    }
+    const title = document.locator("button.cursor-text[title]");
+    await expect(title).toHaveCSS("border-top-width", "0px");
+    await title.click();
+    const canvasName = document.getByRole("textbox", { name: "画布名称" });
+    await expect(canvasName).toBeFocused();
+    // 主线内嵌画布使用工作台的聚焦样式，独立画布由画布主题显示焦点环。
+    await expect(canvasName).toHaveCSS("box-shadow", "none");
+    await expect(canvasName).toHaveCSS(
+      "border-top-color",
+      await document
+        .getByRole("button", { name: /品牌套件/ })
+        .evaluate((button) => getComputedStyle(button).borderTopColor),
+    );
+    await canvasName.press("Escape");
+    const brand = document.getByRole("button", { name: /品牌套件/ });
+    await expect(brand).toHaveCSS("height", "32px");
+    const brandColor = await brand.evaluate(
+      (button) => getComputedStyle(button).color,
+    );
+    await brand.press("Enter");
+    const brandMenu = document
+      .getByRole("menu")
+      .filter({ hasText: "管理品牌套件" });
+    await expect(brandMenu).toBeVisible();
+    await expect(brandMenu).toHaveCSS("color", brandColor);
+    await page.keyboard.press("Escape");
+    await expect(brand).toBeFocused();
+    await page.setViewportSize({ width: 1960, height: 1000 });
+    await brand.click();
+    await expect(brandMenu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(brandMenu).toBeHidden();
+    const canvasId = await document
+      .locator("[data-canvas-id]")
+      .getAttribute("data-canvas-id");
+    const canvasSaved = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" &&
+        new URL(response.url()).pathname === `/api/canvases/${canvasId}`,
+    );
+    await document
+      .getByTestId("kfc-empty-quickbar")
+      .getByRole("button", { name: "文本", exact: true })
+      .click();
+    const textNode = document.locator('[data-node-type="text"]').first();
+    await expect(textNode).toHaveAttribute("data-expanded", "true");
+    const canvasSelect = textNode.getByRole("combobox", { name: "文本类型" });
+    await expect(canvasSelect).toHaveAttribute("data-glass-anchor", "");
+    await expect(canvasSelect).toHaveAttribute("data-glass-ready", "");
+    await canvasSelect.press("Enter");
+    const canvasPopup = page
+      .locator("[data-glass-popup]:visible")
+      .filter({ has: page.getByRole("listbox") });
+    await expect(canvasPopup.locator(":scope > canvas")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(canvasSelect).toBeFocused();
+    expect((await canvasSaved).ok()).toBe(true);
+
+    await page.reload();
+    await expect(root).toHaveAttribute("data-kf-pack", "zcode-classic");
+    await openSettingsSection(page, "外观");
+    const restored = page.getByRole("combobox", { name: "主题选择" });
+    await expect(restored).toContainText(pack.name);
+    await expect(restored).toHaveAttribute("data-glass-anchor", "");
+    await expect(restored).toHaveAttribute("data-glass-ready", "");
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("复制经典主题后可只改选择框，重开后仍可恢复继承", async ({ page }) => {
+  const saved = await settings();
+  const manager = page.getByRole("button", { name: "管理主题", exact: true });
+  const dialog = page.getByRole("dialog", { name: "管理主题" });
+  const select = dialog.getByRole("combobox", { name: "选择框", exact: true });
+  const theme = page.getByRole("combobox", { name: "主题选择" });
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "主题选择", "ZCode 经典");
+    await manager.click();
+    await dialog
+      .getByRole("button", { name: "复制主题 ZCode 经典", exact: true })
+      .click();
+    await dialog
+      .getByRole("button", { name: /^ZCode 经典 副本/ })
+      .last()
+      .click();
+    await expect(select).toContainText("继承主题");
+    await choose(page, "选择框", "液态玻璃");
+    await expect(select).toHaveAttribute("data-glass-anchor", "");
+    await expect(select).toContainText("液态玻璃");
+    await expect.poll(appearance).toMatchObject({
+      customThemes: expect.arrayContaining([
+        expect.objectContaining({
+          basePack: "zcode-classic",
+          components: { Select: "liquid-glass" },
+        }),
+      ]),
+    });
+    await select.press("Enter");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("listbox")).toBeHidden();
+    await expect(select).toBeFocused();
+    await expect(select).toContainText("液态玻璃");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await page.reload();
+    await openSettingsSection(page, "外观");
+    await expect(theme).toContainText("ZCode 经典 副本");
+    await expect(theme).toHaveAttribute("data-glass-ready", "");
+    await expect(manager.locator("canvas")).toHaveCount(0);
+    await manager.click();
+    await expect(select).toContainText("液态玻璃");
+    await choose(page, "选择框", "继承主题");
+    await expect(select).toContainText("继承主题");
+    await expect(select).not.toHaveAttribute("data-glass-anchor", "");
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(theme).not.toHaveAttribute("data-glass-anchor", "");
+    await expect(page.locator("[data-glass-host]")).toHaveCount(0);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({ page }) => {
   const saved = await settings();
   const errors: string[] = [];
@@ -1326,14 +1631,25 @@ test("深浅主题重用画布，减少动态效果和强制颜色遵循系统�
     await expect(trigger).toHaveAttribute("data-glass-ready", "");
     const canvas = trigger.locator(":scope > canvas");
     await expect(canvas).toHaveCSS("animation-name", "none");
-    const contexts = (await page.evaluate(readStats))?.contexts;
+    // 选择框和交互控件分开初始化，两个渲染器都完成首次绘制后再统计切换次数。
+    const toggle = settingsRow(page, "显示行号").getByRole("switch");
+    await toggle.scrollIntoViewIfNeeded();
+    await expect(toggle.locator("canvas")).toHaveAttribute(
+      "data-glass-ready",
+      "",
+    );
+    const contexts = await page.evaluate(readStats);
+    expect(contexts).toMatchObject({ contexts: 2, gatherContexts: 0 });
     await choose(page, "界面主题", "深色");
     await expect(page.locator("html")).toHaveClass(/\bdark\b/);
     await expect(trigger).toHaveText("液态玻璃");
     await choose(page, "界面主题", "浅色");
     await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
     await expect(trigger).toHaveAttribute("data-glass-ready", "");
-    expect((await page.evaluate(readStats))?.contexts).toBe(contexts);
+    expect(await page.evaluate(readStats)).toMatchObject({
+      contexts: 2,
+      gatherContexts: 0,
+    });
     if (browserName === "chromium") {
       await page.emulateMedia({ forcedColors: "active" });
       await expect(

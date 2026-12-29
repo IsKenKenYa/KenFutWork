@@ -1,4 +1,8 @@
-import { useGlass } from "@kenfutwork/ui";
+import {
+  COMPONENT_GROUP_LABELS,
+  COMPONENT_THEMES,
+  type ThemeComponentGroup,
+} from "@kenfutwork/ui";
 import { Badge } from "@zui/components/ui/badge.js";
 import { ZCODE_AGENT_PROVIDER } from "@zcode/shared";
 import type { CreateTaskRequest } from "@zui/app-shell/types.js";
@@ -13,6 +17,13 @@ import {
   DialogTitle,
 } from "@zui/components/ui/dialog.js";
 import { toast } from "@zui/components/ui/toast.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@zui/components/ui/select.js";
 import { SETTINGS_LARGE_DIALOG_CLASSNAME } from "@zui/settings/SettingsPageParts.js";
 import { SettingsSearchInput } from "@zui/settings/SettingsSearchInput.js";
 import { Copy, Download, Trash2, Upload, WandSparkles, X } from "lucide-react";
@@ -23,7 +34,11 @@ import {
   extractThemeJsonFilesFromZip,
   triggerBrowserDownload,
 } from "../lib/themeZip";
-import { parseUiThemePackJson, type UiThemeDefinition } from "../lib/uiThemes";
+import {
+  parseUiThemePackJson,
+  serializeThemePackJson,
+  type UiThemeDefinition,
+} from "../lib/uiThemes";
 
 const CONTROL_ADD_BUTTON =
   "bg-black text-white hover:bg-black/85 hover:text-white";
@@ -38,26 +53,11 @@ const SOURCE_LABELS: Record<
   plugin: "插件",
 };
 
-/** 序列化单个主题为标准 JSON 文本（内置主题导出自动带 `-copy` 避免导入冲突）。 */
-export function serializeThemePackJson(theme: UiThemeDefinition): string {
-  return JSON.stringify(
-    {
-      schemaVersion: 1,
-      id: theme.source === "builtin" ? `${theme.id}-copy` : theme.id,
-      name: theme.source === "builtin" ? `${theme.name} 副本` : theme.name,
-      tagline: theme.tagline,
-      ...(theme.basePack ? { basePack: theme.basePack } : {}),
-      ...(theme.surface ? { surface: theme.surface } : {}),
-      ...(theme.author ? { author: theme.author } : {}),
-      ...(theme.version ? { version: theme.version } : {}),
-      swatches: theme.swatches,
-      ...(theme.tokens ? { tokens: theme.tokens } : {}),
-      ...(theme.zones ? { zones: theme.zones } : {}),
-    },
-    null,
-    2,
-  );
-}
+const COMPONENT_INHERIT_VALUE = "__kfw_component_inherit__";
+
+const COMPONENT_GROUPS = Object.keys(
+  COMPONENT_GROUP_LABELS,
+) as ThemeComponentGroup[];
 
 function buildDuplicateIdAndName(
   source: UiThemeDefinition,
@@ -127,6 +127,7 @@ export interface ThemeManagerDialogProps {
     nextId: string,
     nextName: string,
   ) => void;
+  onUpdateTheme?: (theme: UiThemeDefinition) => void;
   onImportThemes: (packs: ReturnType<typeof parseUiThemePackJson>[]) => void;
   onDeleteTheme: (id: string) => void;
   onCreateTask?: ((request?: CreateTaskRequest) => void) | undefined;
@@ -145,11 +146,11 @@ export function ThemeManagerDialog({
   activeThemeId,
   onSelectTheme,
   onDuplicateTheme,
+  onUpdateTheme,
   onImportThemes,
   onDeleteTheme,
   onCreateTask,
 }: ThemeManagerDialogProps) {
-  const glass = useGlass();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -273,8 +274,9 @@ export function ThemeManagerDialog({
       if (imported.length === 0) {
         throw new Error("未找到可导入的主题文件");
       }
-      onImportThemes(imported);
-      toast(`已导入 ${imported.length} 个主题`, { variant: "default" });
+      const unique = [...new Map(imported.map((pack) => [pack.id, pack])).values()];
+      onImportThemes(unique);
+      toast(`已导入 ${unique.length} 个主题`, { variant: "default" });
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "导入失败");
     }
@@ -289,6 +291,23 @@ export function ThemeManagerDialog({
   };
 
   const activeTheme = themes.find((item) => item.id === activeThemeId);
+  const updateComponentTheme = (
+    group: ThemeComponentGroup,
+    value: string,
+  ) => {
+    if (!activeTheme || activeTheme.source !== "custom" || !onUpdateTheme) {
+      return;
+    }
+    const nextComponents = { ...activeTheme.components };
+    if (value) nextComponents[group] = value;
+    else delete nextComponents[group];
+    onUpdateTheme({
+      ...activeTheme,
+      ...(Object.keys(nextComponents).length > 0
+        ? { components: nextComponents }
+        : { components: undefined }),
+    });
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -439,12 +458,13 @@ export function ThemeManagerDialog({
                         <span className="truncate text-ui-base font-medium text-foreground">
                           {item.name}
                         </span>
-                        {isCurrent && glass ? (
-                          <Badge variant="secondary">当前</Badge>
-                        ) : isCurrent ? (
-                          <span className="shrink-0 rounded bg-selected px-1.5 py-0.5 text-ui-xs text-foreground">
+                        {isCurrent ? (
+                          <Badge
+                            variant="plain"
+                            className="shrink-0 rounded bg-selected px-1.5 py-0.5 text-ui-xs text-foreground"
+                          >
                             当前
-                          </span>
+                          </Badge>
                         ) : null}
                       </button>
                       <span className="text-center text-ui-sm text-foreground-subtle">
@@ -516,6 +536,57 @@ export function ThemeManagerDialog({
                 })
               )}
             </div>
+            {activeTheme?.source === "custom" && onUpdateTheme ? (
+              <div className="mt-3 rounded-xl border border-border bg-card p-4">
+                <div className="mb-3 text-ui-sm font-medium text-foreground">
+                  组件样式
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {COMPONENT_GROUPS.map((group) => {
+                    const value = activeTheme.components?.[group];
+                    return (
+                      <div
+                        key={group}
+                        className="grid grid-cols-[minmax(0,1fr)_minmax(140px,0.9fr)] items-center gap-3"
+                      >
+                        <span className="text-ui-sm text-foreground-subtle">
+                          {COMPONENT_GROUP_LABELS[group]}
+                        </span>
+                        <Select
+                          value={value || COMPONENT_INHERIT_VALUE}
+                          onValueChange={(next) =>
+                            updateComponentTheme(
+                              group,
+                              next === COMPONENT_INHERIT_VALUE ? "" : next,
+                            )
+                          }
+                        >
+                          <SelectTrigger
+                            size="sm"
+                            aria-label={COMPONENT_GROUP_LABELS[group]}
+                            className="w-full justify-between"
+                          >
+                            <SelectValue placeholder="继承主题" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={COMPONENT_INHERIT_VALUE}>
+                              继承主题
+                            </SelectItem>
+                            {COMPONENT_THEMES.filter(({ groups }) =>
+                              groups.includes(group),
+                            ).map(({ id, name }) => (
+                              <SelectItem key={id} value={id}>
+                                {name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       </DialogContent>

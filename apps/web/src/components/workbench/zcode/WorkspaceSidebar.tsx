@@ -1,6 +1,5 @@
 /* eslint-disable max-lines -- 归档视图开关沿用现有 sidebar 结构，先保持同文件收口。 */
 
-import { useGlass } from "@kenfutwork/ui";
 import {
   closestCenter,
   DndContext,
@@ -38,8 +37,8 @@ import type { CreateTaskRequest } from "@zui/app-shell/types.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
-import { standardMenu } from "@zui/components/ui/dropdown-menu.js";
-import { Tabs, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
+import { Menu } from "@zui/components/ui/dropdown-menu.js";
+import { SlidingTabsList, TabSidebar, Tabs, TabsTrigger, TabToolbar } from "@zui/components/ui/tabs.js";
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import type { RemoteConnectionLogEntry } from "@zui/hooks/useRemoteConnectionLogs.js";
 import { useWorkspaceTaskLists } from "@zui/hooks/useWorkspaceTaskLists.js";
@@ -127,7 +126,6 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -527,22 +525,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       return next;
     });
   }, []);
-  const glass = useGlass();
-  const Menu = glass?.Menu ?? standardMenu;
-  const primaryTaskTabsListRef = useRef<HTMLDivElement | null>(null);
-  const primaryTaskTabTriggerRefs = useRef<
-    Record<PrimaryTaskMode, HTMLButtonElement | null>
-  >({
-    workspace: null,
-    canvas: null,
-    grouped: null,
-  });
-  const [primaryTaskIndicatorStyle, setPrimaryTaskIndicatorStyle] =
-    useState<CSSProperties>({
-      opacity: 0,
-      transform: "translateX(0px)",
-      width: 0,
-    });
   const lastStableTaskGroupTogglePresentationRef =
     useRef<SidebarTaskGroupTogglePresentation | null>(null);
 
@@ -930,70 +912,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     workspacePaths,
   ]);
 
-  useLayoutEffect(() => {
-    const listNode = primaryTaskTabsListRef.current;
-    if (glass || !listNode) {
-      return;
-    }
-
-    const updateIndicator = () => {
-      const activeTrigger =
-        primaryTaskTabTriggerRefs.current[activePrimaryTaskMode];
-      if (!activeTrigger) {
-        return;
-      }
-
-      const nextTransform = `translateX(${activeTrigger.offsetLeft}px)`;
-      const nextWidth = activeTrigger.offsetWidth;
-      setPrimaryTaskIndicatorStyle((current) =>
-        current.opacity === 1 &&
-        current.transform === nextTransform &&
-        current.width === nextWidth
-          ? current
-          : {
-              opacity: 1,
-              transform: nextTransform,
-              width: nextWidth,
-            },
-      );
-    };
-
-    let animationFrameId: number | null = null;
-    const scheduleUpdate = () => {
-      if (animationFrameId !== null) {
-        return;
-      }
-      animationFrameId = requestAnimationFrame(() => {
-        animationFrameId = null;
-        updateIndicator();
-      });
-    };
-
-    updateIndicator();
-
-    const resizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(scheduleUpdate);
-    resizeObserver?.observe(listNode);
-    for (const triggerNode of Object.values(
-      primaryTaskTabTriggerRefs.current,
-    )) {
-      if (triggerNode) {
-        resizeObserver?.observe(triggerNode);
-      }
-    }
-    window.addEventListener("resize", scheduleUpdate);
-
-    return () => {
-      if (animationFrameId !== null) {
-        cancelAnimationFrame(animationFrameId);
-      }
-      resizeObserver?.disconnect();
-      window.removeEventListener("resize", scheduleUpdate);
-    };
-  }, [activePrimaryTaskMode, glass]);
-
   const archivedTasksActionLabel = intl.formatMessage({
     // 归档视图打开后按钮图标会切换为 X，之前 tooltip 仍固定显示“归档”，
     // 图标语义与文案不一致。打开态统一改成 Close，同时同步 aria-label。
@@ -1005,7 +923,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   // 这里把 render prop 稳定在真正影响工具栏展示的状态上，避免消息流更新污染侧栏任务区。
   const workspaceTaskToolbar = useCallback(
     () => (
-      <div className={cn("pl-2.5 pr-3", glass && "pt-2 pb-1")}>
+      <TabToolbar className="pl-2.5 pr-3">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 shrink-0 items-center gap-1">
             <Tabs
@@ -1016,25 +934,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                 id: "workspaceSidebar.organize",
               })}
             >
-              {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。 */}
-              <TabsList
-                ref={primaryTaskTabsListRef}
-                className={cn(
-                  "relative h-7 w-fit rounded-full p-0.5 group-data-horizontal/tabs:h-7",
-                  glass ? "gap-0.5 overflow-visible" : "overflow-hidden bg-surface",
-                )}
-              >
-                {!glass && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
-                    style={primaryTaskIndicatorStyle}
-                  />
-                )}
+              <SlidingTabsList value={activePrimaryTaskMode}>
                 <TabsTrigger
-                  ref={(node) => {
-                    primaryTaskTabTriggerRefs.current.workspace = node;
-                  }}
                   value="workspace"
                   className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
@@ -1046,9 +947,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                   </span>
                 </TabsTrigger>
                 <TabsTrigger
-                  ref={(node) => {
-                    primaryTaskTabTriggerRefs.current.grouped = node;
-                  }}
                   value="grouped"
                   className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                 >
@@ -1061,9 +959,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                 </TabsTrigger>
                 {workbenchMode === "design" ? (
                   <TabsTrigger
-                    ref={(node) => {
-                      primaryTaskTabTriggerRefs.current.canvas = node;
-                    }}
                     value="canvas"
                     className="relative z-10 h-6 flex-none gap-1 rounded-full border-transparent bg-transparent py-0 pl-1.5 pr-2 text-ui-sm font-medium text-foreground-subtle transition-colors data-active:border-transparent data-active:bg-transparent data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-transparent"
                   >
@@ -1075,7 +970,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     </span>
                   </TabsTrigger>
                 ) : null}
-              </TabsList>
+              </SlidingTabsList>
             </Tabs>
             {toggleAllTaskGroupsPresentation ? (
               <ControlHintTooltip
@@ -1105,27 +1000,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {showTaskViewFilter ? (
-              <Menu.Root>
-                {glass ? (
-                  <Menu.Trigger aria-label={taskViewLabel} title={taskViewLabel} className="size-7! px-0!">
-                    <ListFilter className="size-3.5" />
-                  </Menu.Trigger>
-                ) : (
-                  <ControlHintTooltip title={taskViewLabel}>
-                    <Menu.Trigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={taskViewLabel}
-                        className="shrink-0 text-foreground-subtle hover:text-foreground"
-                      >
-                        <ListFilter className="size-3.5" />
-                      </Button>
-                    </Menu.Trigger>
-                  </ControlHintTooltip>
-                )}
-                <Menu.Content align="end" className="z-50 w-48 min-w-48">
+              <Menu.Root presentation="grow">
+                <Menu.IconTrigger label={taskViewLabel}>
+                  <ListFilter className="size-3.5" />
+                </Menu.IconTrigger>
+                <Menu.Content align="end" className="z-[60] w-48 min-w-48">
                   {showWorkspaceViewOptions ? (
                     <Menu.Group>
                       <Menu.Label>
@@ -1197,18 +1076,15 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
             </ControlHintTooltip>
           </div>
         </div>
-      </div>
+      </TabToolbar>
     ),
     [
       activePrimaryTaskMode,
       archivedTasksActionLabel,
-      Menu,
-      glass,
       handlePrimaryTaskModeChange,
       handleToggleAllTaskGroups,
       handleWorkspaceTaskViewChange,
       intl,
-      primaryTaskIndicatorStyle,
       showArchivedTasks,
       showTaskSortOptions,
       showTaskViewFilter,
@@ -1324,24 +1200,17 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     !isSidebarVisible && !isDesktop && !isMacDesktop && !isWindowsDesktop;
   if (railMode) {
     return (
-      <aside
-        data-testid={TID_SIDEBAR}
-        className={cn("flex h-full flex-col", glass ? "overflow-visible" : "overflow-hidden")}
-      >
+      <TabSidebar data-testid={TID_SIDEBAR}>
         <HostSidebarRail
           onExpand={() => onToggleSidebar?.()}
           actions={railNavigation}
         />
-      </aside>
+      </TabSidebar>
     );
   }
 
   return (
-    <aside
-      data-testid={TID_SIDEBAR}
-      // 这里用设计系统的结构面 token 固定侧栏层级，避免不同合成器把左侧容器混成异常灰块。
-      className={cn("flex h-full flex-col", glass ? "overflow-visible" : "overflow-hidden")}
-    >
+    <TabSidebar data-testid={TID_SIDEBAR}>
       {/* 顶部空白拖拽条已按用户口径去掉（品牌行自带拖拽区、贴窗口顶）；
           仅 Mac 桌面 chrome 保留：红绿灯安全区与顶部浮层按钮仍需要这块空间。 */}
       {isMacDesktop ? <div className="h-12 [app-region:drag]"></div> : null}
@@ -1838,6 +1707,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
         activeTaskId={activeTaskId}
         isDesktop={isDesktop}
       />
-    </aside>
+    </TabSidebar>
   );
 });

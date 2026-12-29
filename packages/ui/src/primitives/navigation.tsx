@@ -9,17 +9,44 @@ import {
 import * as React from "react";
 import { cn } from "../lib/cn.js";
 import {
-  GlassFloatingSurfaceContext,
-  useGlass,
-  withGlassPanel,
-} from "../theme/glass-decoration.js";
+  FloatingSurfaceContext,
+  useThemeComponents,
+  withPanelSurface,
+} from "../theme/components.js";
+
+type ThemeComponents = ReturnType<typeof useThemeComponents>;
+type ActiveMenu = NonNullable<ThemeComponents["Menu"]>;
+const ActiveMenu: React.Context<ActiveMenu | null> =
+  React.createContext<ActiveMenu | null>(null);
+
+export function useDropdownMenuTheme(): ActiveMenu | null {
+  return React.useContext(ActiveMenu);
+}
+
+const InMenuGroup = React.createContext(false);
+const MenuRadioGroup = React.createContext<{
+  value: string | undefined;
+  handlers: Map<string, (event: Event) => void>;
+} | null>(null);
+
+type DefinedProps<T extends object> = {
+  [Key in keyof T]?: Exclude<T[Key], undefined>;
+};
+
+function withoutUndefined<T extends object>(props: T): DefinedProps<T> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(props)) {
+    if (value !== undefined) result[key] = value;
+  }
+  return result as DefinedProps<T>;
+}
 
 /* ── 标签页（Tabs） ── */
 const TabsValue = React.createContext<{
   value: string | null;
   orientation: "horizontal" | "vertical";
 }>({ value: null, orientation: "horizontal" });
-const GlassTabsList = React.createContext(false);
+const ThemedTabsList = React.createContext(false);
 
 export function Tabs({
   className,
@@ -61,44 +88,44 @@ export function TabsList({
 }: React.ComponentProps<typeof TabsPrimitive.List> & {
   variant?: "segmented" | "underline" | "default" | "line";
 }) {
-  const glass = useGlass();
+  const { Tabs: tabs } = useThemeComponents();
   const track = React.useContext(TabsValue);
   const segmented = variant === "segmented" || variant === "default";
   // 终端和文档等平直标签栏允许滚动，只有胶囊形分段控件显示透镜。
-  const lens =
-    glass &&
+  const decorated =
+    tabs &&
     segmented &&
     !props.asChild &&
     !/\b(?:bg-transparent|rounded-none|overflow-(?:hidden|clip))\b/.test(
       className ?? "",
     );
   return (
-    <GlassTabsList.Provider value={!!lens}>
+    <ThemedTabsList.Provider value={!!decorated}>
       <TabsPrimitive.List
         data-slot="tabs-list"
         data-variant={variant}
-        data-glass-host={lens ? "" : undefined}
+        {...(decorated && tabs.list)}
         className={cn(
           "inline-flex items-center gap-1",
           segmented
             ? "w-fit rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5"
             : "border-b border-[var(--kf-border)]",
-          lens &&
-            "relative isolate rounded-full border-transparent bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70",
+          decorated && "border-transparent",
+          decorated && tabs.list.className,
           className,
         )}
         {...props}
       >
-        {lens ? (
+        {decorated ? (
           <>
-            <glass.GlassTrack {...track} />
+            <tabs.Track {...track} />
             {children}
           </>
         ) : (
           children
         )}
       </TabsPrimitive.List>
-    </GlassTabsList.Provider>
+    </ThemedTabsList.Provider>
   );
 }
 
@@ -107,23 +134,22 @@ export function TabsTrigger({
   children,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
-  const glass = useGlass();
+  const theme = useThemeComponents();
   const track = React.useContext(TabsValue);
-  const lens = React.useContext(GlassTabsList) && glass && !props.asChild;
+  const tabs = React.useContext(ThemedTabsList) && !props.asChild && theme.Tabs;
   return (
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
         "inline-flex min-h-[var(--kf-control-h-sm)] cursor-pointer items-center justify-center gap-1.5 rounded-[var(--kf-radius-sm)] px-3 text-xs font-medium text-[var(--kf-fg-muted)] whitespace-nowrap transition-[background-color,color] duration-[var(--kf-duration-fast)] select-none hover:text-[var(--kf-fg)] data-[state=active]:bg-[var(--kf-card)] data-[state=active]:text-[var(--kf-fg)] data-[state=active]:shadow-[var(--kf-shadow-xs)] disabled:pointer-events-none disabled:opacity-50",
         className,
-        lens &&
-          "relative rounded-full data-[state=active]:bg-transparent data-[state=active]:shadow-none data-active:bg-transparent dark:data-active:bg-transparent [[data-glass-moving]_&]:transition-none",
+        tabs && tabs.trigger,
       )}
       {...props}
     >
-      {lens ? (
+      {tabs ? (
         <>
-          {props.value === track.value && glass.highlight}
+          {props.value === track.value && tabs.highlight}
           <span className="relative z-20 inline-flex items-center gap-[inherit]">
             {children}
           </span>
@@ -194,7 +220,7 @@ export function Select({
   "aria-label": _ariaLabel,
   ...props
 }: SelectProps) {
-  const glass = useGlass();
+  const theme = useThemeComponents();
   const closeFocus =
     React.useRef<
       React.ComponentProps<typeof SelectPrimitive.Content>["onCloseAutoFocus"]
@@ -220,10 +246,10 @@ export function Select({
     [items, currentValue],
   );
 
-  if (glass) {
+  if (theme.Select) {
     return (
       <SelectContext.Provider value={contextValue}>
-        <glass.Select.Root
+        <theme.Select.Root
           {...props}
           {...(value !== undefined && { value })}
           {...(defaultValue !== undefined && { defaultValue })}
@@ -260,9 +286,9 @@ export function Select({
 export function SelectGroup(
   props: React.ComponentProps<typeof SelectPrimitive.Group>,
 ) {
-  const glass = useGlass();
-  return glass ? (
-    <glass.Select.Group {...props} />
+  const theme = useThemeComponents();
+  return theme.Select ? (
+    <theme.Select.Group {...props} />
   ) : (
     <SelectPrimitive.Group {...props} />
   );
@@ -278,10 +304,10 @@ export function SelectTrigger({
   hideChevron?: boolean;
   chevronClassName?: string;
 }) {
-  const glass = useGlass();
-  if (glass)
+  const theme = useThemeComponents();
+  if (theme.Select)
     return (
-      <glass.Select.Trigger
+      <theme.Select.Trigger
         {...props}
         className={cn(
           "h-auto min-h-[var(--kf-control-h-md)] w-fit gap-2 px-3 py-1.5 text-sm",
@@ -294,7 +320,7 @@ export function SelectTrigger({
         }
       >
         {children}
-      </glass.Select.Trigger>
+      </theme.Select.Trigger>
     );
   return (
     <SelectPrimitive.Trigger
@@ -331,7 +357,7 @@ export function SelectValue({
   className?: string;
 }) {
   const { items, currentValue } = React.useContext(SelectContext);
-  const glass = useGlass();
+  const theme = useThemeComponents();
   const resolvedLabel =
     children !== undefined
       ? children
@@ -339,15 +365,15 @@ export function SelectValue({
         ? items.find((item) => item.value === currentValue)?.label
         : undefined;
 
-  if (glass)
+  if (theme.Select)
     return (
-      <glass.Select.Value
+      <theme.Select.Value
         data-slot="select-value"
         className={className}
         {...props}
       >
         {resolvedLabel}
-      </glass.Select.Value>
+      </theme.Select.Value>
     );
   return (
     <span data-slot="select-value" className={className}>
@@ -366,15 +392,15 @@ export function SelectContent({
   position = "popper",
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
-  const glass = useGlass();
+  const theme = useThemeComponents();
   const { closeFocus } = React.useContext(SelectContext);
   const { onCloseAutoFocus, collisionPadding } = props;
   React.useLayoutEffect(() => {
-    if (glass && closeFocus) closeFocus.current = onCloseAutoFocus;
-  }, [glass, closeFocus, onCloseAutoFocus]);
-  if (glass)
+    if (theme.Select && closeFocus) closeFocus.current = onCloseAutoFocus;
+  }, [theme.Select, closeFocus, onCloseAutoFocus]);
+  if (theme.Select)
     return (
-      <glass.Select.Content
+      <theme.Select.Content
         align={align}
         alignOffset={alignOffset}
         side={side}
@@ -386,10 +412,10 @@ export function SelectContent({
           className,
         )}
       >
-        <GlassFloatingSurfaceContext.Provider value={true}>
-          <glass.Select.List>{children}</glass.Select.List>
-        </GlassFloatingSurfaceContext.Provider>
-      </glass.Select.Content>
+        <FloatingSurfaceContext.Provider value={true}>
+          <theme.Select.List>{children}</theme.Select.List>
+        </FloatingSurfaceContext.Provider>
+      </theme.Select.Content>
     );
   return (
     <SelectPrimitive.Portal>
@@ -418,18 +444,18 @@ export function SelectItem({
   value,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Item>) {
-  const glass = useGlass();
-  if (glass) {
+  const theme = useThemeComponents();
+  if (theme.Select) {
     const { textValue, ...itemProps } = props;
     return (
-      <glass.Select.Item
+      <theme.Select.Item
         value={value}
         label={textValue}
         className={cn("gap-2", className)}
         {...itemProps}
       >
         {children}
-      </glass.Select.Item>
+      </theme.Select.Item>
     );
   }
   return (
@@ -456,8 +482,9 @@ export function SelectLabel({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Label>) {
-  const glass = useGlass();
-  if (glass) return <glass.Select.Label className={className} {...props} />;
+  const theme = useThemeComponents();
+  if (theme.Select)
+    return <theme.Select.Label className={className} {...props} />;
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
@@ -474,8 +501,9 @@ export function SelectSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Separator>) {
-  const glass = useGlass();
-  if (glass) return <glass.Select.Separator className={className} {...props} />;
+  const theme = useThemeComponents();
+  if (theme.Select)
+    return <theme.Select.Separator className={className} {...props} />;
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
@@ -489,15 +517,30 @@ export function SelectSeparator({
 }
 
 /* ── 下拉菜单（DropdownMenu） ── */
-export function DropdownMenu(
-  props: React.ComponentProps<typeof DropdownMenuPrimitive.Root>,
-) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
+export function DropdownMenu({
+  presentation,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Root> & {
+  presentation?: "grow" | "stretch";
+}) {
+  const theme = useThemeComponents();
+  const menu = presentation
+    ? presentation === "grow"
+      ? theme.Menu
+      : theme.DropdownMenu
+    : null;
+  const Root = menu?.Root ?? DropdownMenuPrimitive.Root;
+  return (
+    <ActiveMenu.Provider value={menu ?? null}>
+      <Root data-slot="dropdown-menu" {...props} />
+    </ActiveMenu.Provider>
+  );
 }
 
 export function DropdownMenuPortal(
   props: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>,
 ) {
+  if (React.useContext(ActiveMenu)) return <>{props.children}</>;
   return (
     <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />
   );
@@ -506,6 +549,33 @@ export function DropdownMenuPortal(
 export function DropdownMenuTrigger(
   props: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>,
 ) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) {
+    const { className, ...triggerProps } = props;
+    return (
+      <menu.TriggerSlot.Provider value={true}>
+        <menu.Trigger
+          {...withoutUndefined({
+            ...triggerProps,
+            ...(className !== undefined ? { className } : {}),
+            onPointerDownCapture: (
+              event: React.PointerEvent<HTMLButtonElement>,
+            ) => {
+              props.onPointerDownCapture?.(event);
+              // WebKit 鼠标点击按钮时保留原焦点，菜单关闭后会回到整个面板。
+              if (
+                !event.defaultPrevented &&
+                event.pointerType === "mouse" &&
+                event.button === 0
+              ) {
+                event.currentTarget.focus({ preventScroll: true });
+              }
+            },
+          })}
+        />
+      </menu.TriggerSlot.Provider>
+    );
+  }
   return (
     <DropdownMenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
@@ -516,35 +586,91 @@ export function DropdownMenuTrigger(
 
 export function DropdownMenuContent({
   align = "start",
-  alignOffset = 0,
-  side = "bottom",
-  sideOffset = 4,
+  alignOffset,
+  side,
+  sideOffset,
+  portalled = true,
   className,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Content> & {
+  portalled?: boolean;
+}) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) {
+    const {
+      onCloseAutoFocus,
+      collisionPadding,
+      avoidCollisions: _avoidCollisions,
+      ...content
+    } = props;
+    const finalFocus = onCloseAutoFocus
+      ? () => {
+          const event = new Event("closeAutoFocus", { cancelable: true });
+          onCloseAutoFocus(event);
+          return event.defaultPrevented &&
+            document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : undefined;
+        }
+      : undefined;
+    return (
+      <FloatingSurfaceContext.Provider value={true}>
+        <menu.Content
+          {...withoutUndefined({
+            ...content,
+            "data-slot": "dropdown-menu-content",
+            align,
+            alignOffset,
+            side,
+            sideOffset,
+            ...(typeof collisionPadding === "number"
+              ? { collisionPadding }
+              : {}),
+            className: cn("z-[60]", className),
+            ...(finalFocus ? { finalFocus } : {}),
+          })}
+        />
+      </FloatingSurfaceContext.Provider>
+    );
+  }
+  const Portal = portalled ? DropdownMenuPrimitive.Portal : React.Fragment;
   return (
-    <DropdownMenuPrimitive.Portal>
+    <Portal>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         align={align}
-        alignOffset={alignOffset}
-        side={side}
-        sideOffset={sideOffset}
+        alignOffset={alignOffset ?? 0}
+        side={side ?? "bottom"}
+        sideOffset={sideOffset ?? 4}
         className={cn(
           "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-36 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
         {...props}
       >
-        {withGlassPanel(props)}
+        {withPanelSurface(props)}
       </DropdownMenuPrimitive.Content>
-    </DropdownMenuPrimitive.Portal>
+    </Portal>
   );
 }
 
 export function DropdownMenuGroup(
   props: React.ComponentProps<typeof DropdownMenuPrimitive.Group>,
 ) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) {
+    const { className, ...groupProps } = props;
+    return (
+      <InMenuGroup.Provider value={true}>
+        <menu.Group
+          {...withoutUndefined({
+            ...groupProps,
+            ...(className !== undefined ? { className } : {}),
+          })}
+        />
+      </InMenuGroup.Provider>
+    );
+  }
   return (
     <DropdownMenuPrimitive.Group data-slot="dropdown-menu-group" {...props} />
   );
@@ -557,6 +683,22 @@ export function DropdownMenuLabel({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
   inset?: boolean;
 }) {
+  const menu = React.useContext(ActiveMenu);
+  const inGroup = React.useContext(InMenuGroup);
+  if (menu) {
+    const Label = inGroup ? menu.Label : "div";
+    return (
+      <Label
+        {...withoutUndefined({
+          ...props,
+          className: cn(
+            "px-3.5 py-1 text-xs font-medium opacity-60",
+            className,
+          ),
+        })}
+      />
+    );
+  }
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
@@ -582,6 +724,22 @@ export function DropdownMenuItem({
   variant?: "default" | "destructive";
   closeOnClick?: boolean;
 }) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) {
+    const { textValue, ...item } = props;
+    return (
+      <menu.Item
+        {...withoutUndefined({
+          ...item,
+          ...(textValue !== undefined ? { label: textValue } : {}),
+          destructive: variant === "destructive",
+          closeOnSelect: closeOnClick,
+          className: cn(inset && "pl-8", className),
+          ...(onSelect ? { onSelect } : {}),
+        })}
+      />
+    );
+  }
   return (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
@@ -603,6 +761,8 @@ export function DropdownMenuItem({
 export function DropdownMenuSub(
   props: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>,
 ) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) return <menu.Sub {...withoutUndefined(props)} />;
   return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />;
 }
 
@@ -614,6 +774,21 @@ export function DropdownMenuSubTrigger({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
   inset?: boolean;
 }) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) {
+    const { style, ...triggerProps } = props;
+    return (
+      <menu.SubTrigger
+        {...withoutUndefined({
+          ...triggerProps,
+          ...(style !== undefined ? { style } : {}),
+          className: cn(inset && "pl-8", className),
+        })}
+      >
+        {children}
+      </menu.SubTrigger>
+    );
+  }
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
@@ -631,11 +806,26 @@ export function DropdownMenuSubTrigger({
 }
 
 export function DropdownMenuSubContent({
-  alignOffset = -3,
-  sideOffset = 4,
+  alignOffset,
+  sideOffset,
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) {
+    const { collisionPadding, ...content } = props;
+    return (
+      <menu.SubContent
+        {...withoutUndefined({
+          ...content,
+          alignOffset,
+          sideOffset,
+          ...(typeof collisionPadding === "number" ? { collisionPadding } : {}),
+          className: cn("z-[61]", className),
+        })}
+      />
+    );
+  }
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
@@ -643,8 +833,8 @@ export function DropdownMenuSubContent({
         "z-50 w-auto min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
         className,
       )}
-      alignOffset={alignOffset}
-      sideOffset={sideOffset}
+      alignOffset={alignOffset ?? -3}
+      sideOffset={sideOffset ?? 4}
       {...props}
     />
   );
@@ -659,6 +849,31 @@ export function DropdownMenuCheckboxItem({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem> & {
   inset?: boolean;
 }) {
+  const menu = React.useContext(ActiveMenu);
+  const id = React.useId();
+  if (menu) {
+    const { onSelect, onCheckedChange, textValue, ...item } = props;
+    return (
+      <menu.CheckboxItem
+        {...withoutUndefined({
+          ...item,
+          className: cn(inset && "pl-8", className),
+          ...(textValue !== undefined ? { label: textValue } : {}),
+          ...(checked !== undefined ? { checked: checked === true } : {}),
+          closeOnSelect: true,
+          onCheckedChange: (next: boolean, details: { cancel: () => void }) => {
+            const event = new Event("select", { cancelable: true });
+            onSelect?.(event);
+            if (event.defaultPrevented) details.cancel();
+            else onCheckedChange?.(next);
+          },
+        })}
+        value={textValue ?? id}
+      >
+        {children}
+      </menu.CheckboxItem>
+    );
+  }
   return (
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
@@ -683,6 +898,30 @@ export function DropdownMenuCheckboxItem({
 export function DropdownMenuRadioGroup(
   props: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>,
 ) {
+  const menu = React.useContext(ActiveMenu);
+  const handlers = React.useRef(
+    new Map<string, (event: Event) => void>(),
+  ).current;
+  if (menu) {
+    const { value, onValueChange, defaultValue, ...group } = props;
+    return (
+      <MenuRadioGroup.Provider value={{ value, handlers }}>
+        <menu.RadioGroup
+          {...withoutUndefined({
+            ...group,
+            ...(typeof defaultValue === "string" ? { defaultValue } : {}),
+            ...(value !== undefined ? { value } : {}),
+            onValueChange: (next: string, details: { cancel: () => void }) => {
+              const event = new Event("select", { cancelable: true });
+              handlers.get(next)?.(event);
+              if (event.defaultPrevented) details.cancel();
+              else onValueChange?.(next);
+            },
+          })}
+        />
+      </MenuRadioGroup.Provider>
+    );
+  }
   return (
     <DropdownMenuPrimitive.RadioGroup
       data-slot="dropdown-menu-radio-group"
@@ -699,6 +938,39 @@ export function DropdownMenuRadioItem({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
   inset?: boolean;
 }) {
+  const menu = React.useContext(ActiveMenu);
+  const group = React.useContext(MenuRadioGroup);
+  const handlers = group?.handlers;
+  const { onSelect, value } = props;
+  React.useEffect(() => {
+    if (!handlers || !onSelect) return;
+    handlers.set(value, onSelect);
+    return () => {
+      handlers.delete(value);
+    };
+  }, [handlers, value, onSelect]);
+  if (menu) {
+    const { onSelect: _select, textValue, onClick, ...item } = props;
+    return (
+      <menu.RadioItem
+        {...withoutUndefined({
+          ...item,
+          ...(textValue !== undefined ? { label: textValue } : {}),
+          className: cn(inset && "pl-8", className),
+          closeOnSelect: true,
+          onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+            onClick?.(event);
+            // 再次选择当前项时，UI SDK 不发送值变更事件。
+            if (!item.disabled && value === group?.value)
+              onSelect?.(event.nativeEvent);
+          },
+        })}
+        value={value}
+      >
+        {children}
+      </menu.RadioItem>
+    );
+  }
   return (
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
@@ -723,6 +995,16 @@ export function DropdownMenuSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu)
+    return (
+      <menu.Separator
+        {...withoutUndefined({
+          ...props,
+          ...(className !== undefined ? { className } : {}),
+        })}
+      />
+    );
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
@@ -736,6 +1018,16 @@ export function DropdownMenuShortcut({
   className,
   ...props
 }: React.ComponentProps<"span">) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu)
+    return (
+      <menu.Shortcut
+        {...withoutUndefined({
+          ...props,
+          ...(className !== undefined ? { className } : {}),
+        })}
+      />
+    );
   return (
     <span
       data-slot="dropdown-menu-shortcut"

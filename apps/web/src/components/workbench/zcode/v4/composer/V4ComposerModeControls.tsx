@@ -1,7 +1,6 @@
 // 已修改（KenFutWork）：切换权限档时同步会话/草稿的审批模式，并在初始化与退出规划时与当前权限档保持一致；
 // 本机智能体插件启用时，在同一面板右侧并列展示第三列「智能体」，不再在输入工具条单独占位。
 import type { RegisteredHarnessProviderSummary } from "@kenfutwork/shared";
-import { useGlass } from "@kenfutwork/ui";
 import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_V4_COMPOSER_INPUT,
@@ -96,7 +95,6 @@ function V4ComposerModeSwitchImpl({
   onRequestNewChatWithAgent?: ((agentRef: string) => void) | undefined;
 }) {
   const { intl } = useZCodeIntl();
-  const glass = useGlass();
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
   const { tier, save } = usePermissionTier();
   const [tierSaving, setTierSaving] = useState(false);
@@ -328,19 +326,16 @@ function V4ComposerModeSwitchImpl({
   const currentMode = (modes ?? []).find((entry) => entry.id === executionMode);
   const ModeIcon = currentMode
     ? (executionModeIcons[currentMode.id] ?? WorkflowIcon)
-    : WorkflowIcon;
-  const itemSize = glass
-    ? "min-h-9 h-9! gap-1.5! px-2.5! text-sm! [&>span:last-child]:pl-2!"
-    : "min-h-9 pl-2 pr-7";
+    : null;
   return (
     <div className="flex min-w-0 items-center gap-1">
       <DropdownMenu
-        glassBehavior="grow"
+        presentation="grow"
         open={activeConfigPicker === "mode"}
         onOpenChange={(open) => onConfigPickerOpenChange("mode", open)}
       >
         <ControlHintTooltip
-          title={currentMode ? `${currentMode.label} · ${selectedLabel}` : selectedLabel}
+          title={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
           shortcut={modeShortcutLabel}
           open={activeConfigPicker === "mode" ? false : undefined}
         >
@@ -355,29 +350,29 @@ function V4ComposerModeSwitchImpl({
               data-agent-ref={effectiveAgentRef}
               aria-label={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
               className={cn(
-                "group/mode h-7 gap-1 rounded-lg px-2 text-ui-base data-[composer-compact=true]:size-7 data-[composer-compact=true]:justify-center data-[composer-compact=true]:gap-0 data-[composer-compact=true]:px-0",
+                "group/mode h-7 gap-1 rounded-lg px-2 text-ui-base",
                 tier === "full-access" &&
                   "text-warning hover:text-warning aria-expanded:text-warning",
               )}
             >
-              <span className="flex min-w-0 items-center gap-1 group-data-[composer-compact=true]/mode:gap-0">
-                <ModeIcon className="size-3.5 shrink-0" />
+              <span className="flex min-w-0 items-center gap-1">
+                {ModeIcon ? <ModeIcon className="size-3.5 shrink-0" /> : null}
                 {currentMode ? (
                   <>
-                    <span className="whitespace-nowrap group-data-[composer-compact=true]/mode:hidden">{currentMode.label}</span>
-                    <span className="group-data-[composer-compact=true]/mode:hidden">·</span>
+                    <span>{currentMode.label}</span>
+                    <span>·</span>
                   </>
                 ) : null}
-                <span className="min-w-0 truncate group-data-[composer-compact=true]/mode:hidden">{selectedLabel}</span>
+                <span className="min-w-0 truncate">{selectedLabel}</span>
               </span>
-              <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle group-data-[composer-compact=true]/mode:hidden" />
+              <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle" />
             </Button>
           </DropdownMenuTrigger>
         </ControlHintTooltip>
         <DropdownMenuContent
           side="top"
           sideOffset={4}
-          className={glass ? "w-auto max-w-[min(42rem,calc(100vw-2rem))]" : "w-auto max-w-[min(32rem,calc(100vw-2rem))]"}
+          className="w-auto max-w-[min(32rem,calc(100vw-2rem))]"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!isCoarseTouchDevice())
@@ -390,7 +385,7 @@ function V4ComposerModeSwitchImpl({
         >
           {/* 并列面板：左列执行方式、中列权限，智能体团队插件启用时右侧并列第三列智能体（超出时独立滚动）。 */}
           <div className="flex items-stretch gap-1 overflow-x-auto p-1">
-            <div className={glass ? "w-36 shrink-0" : "w-28 shrink-0"}>
+            <div className="w-28 shrink-0">
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 执行方式
               </div>
@@ -406,7 +401,7 @@ function V4ComposerModeSwitchImpl({
                       key={mode.id}
                       value={mode.id}
                       disabled={disabled}
-                      className={itemSize}
+                      compact
                     >
                       <ModeIcon className="size-4 shrink-0" />
                       <span className="truncate">{mode.label}</span>
@@ -419,7 +414,7 @@ function V4ComposerModeSwitchImpl({
               className="my-1 w-px self-stretch bg-border"
               aria-hidden="true"
             />
-            <div className={glass ? "w-44 shrink-0" : "w-36 shrink-0"}>
+            <div className="w-36 shrink-0">
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 权限
               </div>
@@ -437,7 +432,8 @@ function V4ComposerModeSwitchImpl({
                       key={entry.value}
                       value={entry.value}
                       disabled={disabled || tierSaving}
-                      className={cn("items-center", itemSize)}
+                      compact
+                      className="items-center"
                     >
                       <TierIcon className="size-4 shrink-0" />
                       <span className="truncate">{entry.label}</span>
@@ -452,7 +448,7 @@ function V4ComposerModeSwitchImpl({
                   className="my-1 w-px self-stretch bg-border"
                   aria-hidden="true"
                 />
-                <div className={glass ? "flex w-56 shrink-0 flex-col" : "flex w-48 shrink-0 flex-col"}>
+                <div className="flex w-48 shrink-0 flex-col">
                   <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                     智能体
                   </div>
@@ -473,7 +469,7 @@ function V4ComposerModeSwitchImpl({
                             key={ref}
                             value={ref}
                             disabled={disabled || agentSaving}
-                            className={itemSize}
+                            compact
                             onSelect={(event) => {
                               if (hasMessages && ref !== effectiveAgentRef) {
                                 event.preventDefault();

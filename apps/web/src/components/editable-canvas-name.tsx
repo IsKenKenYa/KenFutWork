@@ -1,8 +1,8 @@
 "use client";
 
 import type { CanvasDetail } from "@kenfutwork/shared";
-import { useGlass } from "@kenfutwork/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Input } from "@/components/ui";
 import { renameCanvas } from "@/lib/server-api";
 
 interface EditableCanvasNameProps {
@@ -25,7 +25,6 @@ export function EditableCanvasName({
   onRenamed,
 }: EditableCanvasNameProps) {
   const [editing, setEditing] = useState(false);
-  const glass = useGlass();
   const [name, setName] = useState(canvas.name);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -70,7 +69,8 @@ export function EditableCanvasName({
   if (editing) {
     return (
       <div className="flex flex-col">
-        <input
+        <Input
+          unstyled
           ref={inputRef}
           value={name}
           disabled={saving}
@@ -93,11 +93,8 @@ export function EditableCanvasName({
               setEditing(false);
             }
           }}
-          className={
-            glass
-              ? "relative z-10 h-7 min-w-0 max-w-[160px] rounded-full border border-border/70 bg-background/80 px-2.5 text-xs font-medium text-foreground outline-none focus:border-[var(--kf-focus-ring)]"
-              : "h-8 rounded-[var(--kfc-radius-sm)] bg-card border-[length:var(--kfc-border-width,1px)] border-border px-2.5 text-sm font-medium text-foreground outline-none focus:ring-1 focus:ring-ring/20 max-w-[200px]"
-          }
+          size="sm"
+          className="h-8 rounded-[var(--kfc-radius-sm)] bg-card border-[length:var(--kfc-border-width,1px)] border-border px-2.5 text-sm font-medium text-foreground outline-none focus:ring-1 focus:ring-ring/20 max-w-[200px]"
         />
         {error ? (
           <p role="alert" className="text-xs text-destructive">
@@ -109,17 +106,15 @@ export function EditableCanvasName({
   }
 
   return (
-    <button
+    <Button
+      unstyled
       type="button"
+      variant="ghost"
       onClick={startEditing}
-      className={
-        glass
-          ? "relative z-10 h-7 min-w-0 max-w-[150px] cursor-text truncate rounded-full bg-transparent px-2 text-xs font-medium text-foreground transition-colors hover:bg-[var(--kf-surface-hover)]"
-          : "h-8 rounded-[var(--kfc-radius-sm)] bg-transparent hover:bg-muted px-2.5 text-sm font-medium text-foreground transition-colors truncate max-w-[200px] cursor-text"
-      }
+      className="h-8 rounded-[var(--kfc-radius-sm)] bg-transparent hover:bg-muted px-2.5 text-sm font-medium text-foreground transition-colors truncate max-w-[200px] cursor-text"
       title={canvas.name}
     >
       {canvas.name}
-    </button>
+    </Button>
   );
 }

@@ -27,6 +27,17 @@ export {
 } from "./agent/agent-kit.js";
 export { cn } from "./lib/cn.js";
 export {
+  CanvasInspectorAction,
+  CanvasInspectorBar,
+  CanvasToolButton,
+  CanvasToolbarAction,
+  CanvasToolbarTitle,
+  CanvasTopBar,
+  CanvasViewTools,
+  ToolbarMenuContent,
+  ToolbarMenuTrigger,
+} from "./patterns/canvas-toolbar.js";
+export {
   FilterBar,
   type FilterBarProps,
   type FilterChipOption,
@@ -116,7 +127,9 @@ export {
   TabsContent,
   TabsList,
   TabsTrigger,
+  useDropdownMenuTheme,
 } from "./primitives/navigation.js";
+export { OptionSelect } from "./primitives/option-select.js";
 export {
   ConfirmDialog,
   Dialog,
@@ -157,6 +170,25 @@ export {
   useOptionalAppearance,
 } from "./theme/appearance-context.js";
 export {
+  COMPONENT_GROUP_LABELS,
+  COMPONENT_THEMES,
+  type ComponentTheme,
+  inheritsThemeColors,
+  type ThemeComponentGroup,
+  type ThemeComponents,
+  validateComponentChoices,
+  WORKBENCH_THEMES,
+} from "./theme/component-themes.js";
+export {
+  FloatingSurfaceContext,
+  SurfaceDecoration,
+  ThemeComponentsContext,
+  useThemeComponents,
+  useThemeControl,
+  useThemedInput,
+  withPanelSurface,
+} from "./theme/components.js";
+export {
   type ContrastCheckItem,
   evaluatePaletteContrast,
   getContrastRatio,
@@ -187,16 +219,6 @@ export {
   sanitizeFontFamily,
   writeCachedAppearance,
 } from "./theme/engine.js";
-export {
-  GlassContext,
-  GlassDecoration,
-  GlassFloatingSurfaceContext,
-  type GlassLayers,
-  useGlass,
-  useGlassControl,
-  useGlassInput,
-  withGlassPanel,
-} from "./theme/glass-decoration.js";
 export {
   BUILTIN_STYLE_PACKS,
   buildTokensFromSwatches,

@@ -9,6 +9,12 @@ import {
   normalizeAppearanceHexColor,
   parseAppearanceSettings,
 } from "@kenfutwork/shared";
+import {
+  COMPONENT_THEMES,
+  componentThemePreset,
+  inheritsThemeColors,
+  validateComponentChoices,
+} from "./component-themes.js";
 import { pickReadableInk } from "./contrast.js";
 import {
   type BUILTIN_STYLE_PACKS,
@@ -25,6 +31,10 @@ export interface PluginThemeDefinition extends AppearanceCustomTheme {
 }
 
 const pluginThemes = new Map<string, PluginThemeDefinition>();
+// 组件包可以复用现有配色，主题选择和重开仍按组件包自己的 ID 解析。
+const componentPalettes = COMPONENT_THEMES.filter(
+  (pack) => !getBuiltinStylePack(pack.id),
+).map((pack) => appearanceCustomThemeSchema.parse(componentThemePreset(pack)));
 let appliedDynamicKeys: string[] = [];
 let lastAppliedFontSize: string | null = null;
 
@@ -104,6 +114,8 @@ export function findThemeById(
   | undefined {
   const builtin = getBuiltinStylePack(themeId);
   if (builtin) return { kind: "builtin", pack: builtin };
+  const palette = componentPalettes.find((pack) => pack.id === themeId);
+  if (palette) return { kind: "custom", theme: palette };
   const custom = customThemes.find((item) => item.id === themeId);
   if (custom) return { kind: "custom", theme: custom };
   const plugin = pluginThemes.get(themeId);
@@ -186,11 +198,14 @@ export function applyAppearanceToDocument(
 
   const dynamicTokens: Record<string, string> = {};
   if (resolved && resolved.kind !== "builtin") {
-    Object.assign(
-      dynamicTokens,
-      buildTokensFromSwatches(resolved.theme.swatches[scheme], scheme),
-      resolved.theme.tokens?.[scheme] ?? {},
-    );
+    const { swatches, tokens } = resolved.theme;
+    if (!inheritsThemeColors(basePackId, swatches, scheme)) {
+      Object.assign(
+        dynamicTokens,
+        buildTokensFromSwatches(swatches[scheme], scheme),
+      );
+    }
+    Object.assign(dynamicTokens, tokens?.[scheme]);
   }
 
   if (settings.accentOverride) {
@@ -470,5 +485,7 @@ export function importThemePackJson(rawJson: string): AppearanceCustomTheme {
   } catch {
     throw new Error("主题 JSON 格式无效，请检查内容后重试。");
   }
-  return appearanceCustomThemeSchema.parse(parsed);
+  const theme = appearanceCustomThemeSchema.parse(parsed);
+  validateComponentChoices(theme.components);
+  return theme;
 }

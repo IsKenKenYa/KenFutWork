@@ -1,5 +1,10 @@
 import * as React from "react";
-import { Tabs as SharedTabs, TabsList as GlassTabsList, TabsTrigger as GlassTabsTrigger, useGlass } from "@kenfutwork/ui";
+import {
+  Tabs as SharedTabs,
+  TabsList as ThemeTabsList,
+  TabsTrigger as ThemeTabsTrigger,
+  useThemeComponents,
+} from "@kenfutwork/ui";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Tabs as TabsPrimitive } from "radix-ui";
 
@@ -41,10 +46,10 @@ function TabsList({
   variant = "default",
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> & VariantProps<typeof tabsListVariants>) {
-  const glass = useGlass();
-  if (glass) {
+  const theme = useThemeComponents();
+  if (theme.Tabs) {
     return (
-      <GlassTabsList
+      <ThemeTabsList
         variant={variant ?? "default"}
         className={cn(
           "group/tabs-list justify-center border-0 group-data-horizontal/tabs:h-8 group-data-vertical/tabs:flex-col",
@@ -66,7 +71,8 @@ function TabsList({
 }
 
 function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
-  const Trigger = useGlass() ? GlassTabsTrigger : TabsPrimitive.Trigger;
+  const theme = useThemeComponents();
+  const Trigger = theme.Tabs ? ThemeTabsTrigger : TabsPrimitive.Trigger;
   return (
     <Trigger
       data-slot="tabs-trigger"
@@ -93,3 +99,122 @@ function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPr
 }
 
 export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListVariants };
+
+/** 同一组选项在展开时显示文字，在收起时显示图标。 */
+export function NavigationTabs<T extends string>({
+  options, value, onValueChange, collapsed, ...aria
+}: {
+  options: readonly { id: T; label: string; icon: React.ReactNode }[];
+  value: T;
+  onValueChange: (value: T) => void;
+  collapsed: boolean;
+  "aria-label": string;
+}) {
+  const { Tabs: tabs } = useThemeComponents();
+  const track = (
+    <div
+      role="radiogroup"
+      {...aria}
+      {...tabs?.list}
+      className={cn(
+        "flex",
+        collapsed ? "flex-col items-center gap-1" : "items-stretch",
+        tabs?.list.className,
+        tabs?.navigation ?? (!collapsed && "border-y border-foreground/20"),
+      )}
+    >
+      {tabs && <tabs.Track value={value} orientation={collapsed ? "vertical" : "horizontal"} />}
+      {options.map(({ id, icon, label }) => (
+        // biome-ignore lint/a11y/useSemanticElements: 保留两种布局的同一组单选按钮。
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={value === id}
+          title={collapsed ? label : undefined}
+          aria-label={collapsed ? label : undefined}
+          data-active={value === id}
+          onClick={() => onValueChange(id)}
+          className={cn(
+            collapsed
+              ? "p-2"
+              : "flex min-w-0 flex-1 items-center justify-center text-[13px] whitespace-nowrap text-foreground-subtle transition-colors hover:text-foreground",
+            tabs?.navigationItem ??
+              "rounded-md hover:bg-surface-hover data-[active=true]:bg-selected data-[active=true]:text-foreground",
+            collapsed && !tabs && "data-[active=false]:text-foreground-subtle",
+            !collapsed && (tabs ? "min-h-[32px] py-1 font-medium" : "min-h-[34px] py-1.5"),
+          )}
+        >
+          {value === id && tabs?.highlight}
+          {collapsed && !tabs ? icon : (
+            <span className={cn(tabs && "relative z-20", collapsed ? "flex" : "truncate")}>
+              {collapsed ? icon : label}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+  return collapsed ? track : <div className="px-2 pt-3 pb-1">{track}</div>;
+}
+
+export function TabSidebar({ className, ...props }: React.ComponentProps<"aside">) {
+  const { Tabs: tabs } = useThemeComponents();
+  return <aside className={cn("flex h-full flex-col", tabs?.sidebar ?? "overflow-hidden", className)} {...props} />;
+}
+
+export function TabToolbar({ className, ...props }: React.ComponentProps<"div">) {
+  const { Tabs: tabs } = useThemeComponents();
+  return <div className={cn(className, tabs?.toolbar)} {...props} />;
+}
+
+export function useDocumentTabClassName(dragPreview = false) {
+  const { Tabs: tabs } = useThemeComponents();
+  return dragPreview ? tabs?.dragPreview : (tabs?.document ?? "!rounded-lg data-active:!bg-selected data-active:text-foreground");
+}
+
+/** 经典标签栏的滑块跟随当前标签宽度，主题自带轨道时由主题负责移动。 */
+export function SlidingTabsList({ value, children }: { value: string; children: React.ReactNode }) {
+  const { Tabs: tabs } = useThemeComponents();
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [indicator, setIndicator] = React.useState<React.CSSProperties>({ opacity: 0, width: 0 });
+  React.useLayoutEffect(() => {
+    const list = ref.current;
+    if (!list || tabs) return;
+    const active = list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!active) return;
+    const update = () => {
+      const transform = `translateX(${active.offsetLeft}px)`;
+      const width = active.offsetWidth;
+      setIndicator((previous) => previous.transform === transform && previous.width === width
+        ? previous : { opacity: 1, transform, width });
+    };
+    update();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    observer?.observe(list);
+    for (const item of list.querySelectorAll('[role="tab"]')) observer?.observe(item);
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [value, tabs]);
+  return (
+    <TabsList
+      ref={ref}
+      className={cn(
+        "relative h-7 w-fit rounded-full p-0.5 group-data-horizontal/tabs:h-7",
+        tabs ? "gap-0.5 overflow-visible" : "overflow-hidden bg-surface",
+      )}
+    >
+      {!tabs && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0.5 left-0 rounded-full bg-background transition-[opacity,transform,width] duration-200 ease-out"
+          style={indicator}
+        />
+      )}
+      {children}
+    </TabsList>
+  );
+}

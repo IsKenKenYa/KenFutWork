@@ -2,10 +2,8 @@
 
 import * as React from "react";
 import {
-  Select as SharedSelect,
-  SelectContent as SharedSelectContent,
-  SelectItem as SharedSelectItem,
-  useGlass,
+  FloatingSurfaceContext,
+  useThemeComponents,
 } from "@kenfutwork/ui";
 import { Select as SelectPrimitive } from "radix-ui";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -48,13 +46,14 @@ const selectTriggerVariants = cva(
 );
 
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  if (useGlass()) return <SharedSelect {...props} />;
+  const theme = useThemeComponents();
+  if (theme.Select) return <theme.Select.Root {...props} />;
   return <SelectPrimitive.Root data-slot="select" {...props} />;
 }
 
 function SelectGroup({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Group>) {
-  const glass = useGlass();
-  if (glass) return <glass.Select.Group className={className} {...props} />;
+  const theme = useThemeComponents();
+  if (theme.Select) return <theme.Select.Group className={className} {...props} />;
   return (
     <SelectPrimitive.Group
       data-slot="select-group"
@@ -65,8 +64,8 @@ function SelectGroup({ className, ...props }: React.ComponentProps<typeof Select
 }
 
 function SelectValue({ ...props }: React.ComponentProps<typeof SelectPrimitive.Value>) {
-  const glass = useGlass();
-  if (glass) return <glass.Select.Value data-slot="select-value" {...props} />;
+  const theme = useThemeComponents();
+  if (theme.Select) return <theme.Select.Value data-slot="select-value" {...props} />;
   return <SelectPrimitive.Value data-slot="select-value" {...props} />;
 }
 
@@ -81,18 +80,18 @@ function SelectTrigger({
   VariantProps<typeof selectTriggerVariants> & {
     indicator?: React.ReactNode;
   }) {
-  const glass = useGlass();
-  if (glass) {
+  const theme = useThemeComponents();
+  if (theme.Select) {
     return (
-      <glass.Select.Trigger
+      <theme.Select.Trigger
         data-variant={variant}
         data-size={size}
-        className={cn(selectTriggerVariants({ size, variant }), "rounded-full", className)}
+        className={cn(selectTriggerVariants({ size, variant }), theme.Select.triggerClassName, className)}
         indicator={indicator}
         {...props}
       >
         {children}
-      </glass.Select.Trigger>
+      </theme.Select.Trigger>
     );
   }
   return (
@@ -125,11 +124,22 @@ function SelectContent({
   align = "center",
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
-  if (useGlass()) {
+  const theme = useThemeComponents();
+  if (theme.Select) {
     return (
-      <SharedSelectContent position={position} align={align} className={className} {...props}>
-        {children}
-      </SharedSelectContent>
+      <theme.Select.Content
+        align={align}
+        className={className}
+        alignOffset={props.alignOffset}
+        side={props.side}
+        style={props.style}
+        onKeyDown={props.onKeyDown}
+        {...(typeof props.collisionPadding === "number" && { collisionPadding: props.collisionPadding })}
+      >
+        <FloatingSurfaceContext.Provider value={true}>
+          <theme.Select.List>{children}</theme.Select.List>
+        </FloatingSurfaceContext.Provider>
+      </theme.Select.Content>
     );
   }
   return (
@@ -167,8 +177,8 @@ function SelectContent({
 }
 
 function SelectLabel({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Label>) {
-  const glass = useGlass();
-  if (glass) return <glass.Select.Label className={className} {...props} />;
+  const theme = useThemeComponents();
+  if (theme.Select) return <theme.Select.Label className={className} {...props} />;
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
@@ -184,12 +194,14 @@ type SelectItemProps = React.ComponentProps<typeof SelectPrimitive.Item> & {
 
 const SelectItem = React.forwardRef<React.ElementRef<typeof SelectPrimitive.Item>, SelectItemProps>(
   ({ className, children, trailing, ...props }, ref) => {
-    if (useGlass()) {
+    const theme = useThemeComponents();
+    if (theme.Select) {
+      const { textValue, ...itemProps } = props;
       return (
-        <SharedSelectItem ref={ref} className={className} {...props}>
+        <theme.Select.Item ref={ref} className={className} label={textValue} {...itemProps}>
           {children}
           {trailing ? <span className="ml-auto flex items-center">{trailing}</span> : null}
-        </SharedSelectItem>
+        </theme.Select.Item>
       );
     }
     return (
@@ -224,8 +236,8 @@ function SelectSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Separator>) {
-  const glass = useGlass();
-  if (glass) return <glass.Select.Separator className={className} {...props} />;
+  const theme = useThemeComponents();
+  if (theme.Select) return <theme.Select.Separator className={className} {...props} />;
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"

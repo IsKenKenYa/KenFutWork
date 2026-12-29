@@ -1,5 +1,5 @@
 import * as React from "react";
-import { GlassDecoration } from "@kenfutwork/ui";
+import { SurfaceDecoration } from "@kenfutwork/ui";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
 import { cn } from "../lib/utils";
@@ -46,13 +46,13 @@ function DialogContent({
   children,
   showCloseButton = true,
   showOverlay = true,
-  disableGlass = false,
+  frameless = false,
   overlayClassName,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
   showOverlay?: boolean;
-  disableGlass?: boolean;
+  frameless?: boolean;
   overlayClassName?: string;
 }) {
   return (
@@ -60,7 +60,7 @@ function DialogContent({
       {showOverlay ? <DialogOverlay className={overlayClassName} /> : null}
       <DialogPrimitive.Content
         data-slot="dialog-content"
-        data-glass-frameless={disableGlass ? "" : undefined}
+        data-glass-frameless={frameless ? "" : undefined}
         className={cn(
           // Electron 自绘标题栏下，弹窗可能会落进窗口顶部的 drag 区域。
           // 如果不把弹窗内容整体标成 no-drag，右上角关闭按钮这类交互会被窗口拖拽命中吞掉。
@@ -69,7 +69,7 @@ function DialogContent({
         )}
         {...props}
       >
-        {!disableGlass && <GlassDecoration kind="panel" />}
+        {!frameless && <SurfaceDecoration kind="panel" />}
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>

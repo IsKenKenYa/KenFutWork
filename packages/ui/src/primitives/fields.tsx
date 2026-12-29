@@ -9,8 +9,7 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
-import type { RangeInputProps } from "../liquid-glass/controls/lenses.js";
-import { useGlass, useGlassInput } from "../theme/glass-decoration.js";
+import { useThemeComponents, useThemedInput } from "../theme/components.js";
 
 const inputVariants = cva(
   "w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
@@ -29,18 +28,19 @@ const inputVariants = cva(
 );
 
 export type InputProps = Omit<React.ComponentProps<"input">, "size"> &
-  VariantProps<typeof inputVariants>;
+  VariantProps<typeof inputVariants> & { unstyled?: boolean };
 
 export function Input({
   className,
   size = "default",
+  unstyled = false,
   type,
   ...props
 }: InputProps) {
-  const GlassInput = useGlassInput(type);
-  if (GlassInput) {
+  const ThemeInput = useThemedInput(type);
+  if (ThemeInput) {
     return (
-      <GlassInput
+      <ThemeInput
         type={type}
         data-slot="input"
         size={size}
@@ -54,14 +54,27 @@ export function Input({
       type={type}
       data-slot="input"
       data-size={size}
-      className={cn(inputVariants({ size, className }))}
+      className={unstyled ? className : cn(inputVariants({ size, className }))}
       {...props}
     />
   );
 }
 
+export interface RangeInputProps {
+  value: number;
+  onValueChange: (value: number) => void;
+  min: number;
+  max: number;
+  step?: number;
+  disabled?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+  name?: string;
+  "aria-label": string;
+}
+
 export function RangeInput({ onValueChange, ...props }: RangeInputProps) {
-  const Slider = useGlass()?.Slider;
+  const Slider = useThemeComponents().Slider;
   if (Slider) return <Slider {...props} onValueChange={onValueChange} />;
   return (
     <input
@@ -174,7 +187,7 @@ export function Switch({
   className,
   ...props
 }: React.ComponentProps<typeof SwitchPrimitive.Root>) {
-  const Control = useGlass()?.Switch ?? SwitchPrimitive;
+  const Control = useThemeComponents().Switch ?? SwitchPrimitive;
   return (
     <Control.Root
       data-slot="switch"
@@ -196,7 +209,7 @@ export function Checkbox({
   className,
   ...props
 }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
-  const Control = useGlass()?.Checkbox ?? CheckboxPrimitive;
+  const Control = useThemeComponents().Checkbox ?? CheckboxPrimitive;
   return (
     <Control.Root
       data-slot="checkbox"

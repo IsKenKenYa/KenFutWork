@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "select-only",
+  "name": "经典 · 玻璃选择框",
+  "tagline": "经典配色与玻璃选择框",
+  "basePack": "zcode-classic",
+  "components": {
+    "Select": "liquid-glass"
+  },
+  "swatches": {
+    "light": ["#f8f8f8", "#f0f0f0", "#ffffff", "#0d0d0d"],
+    "dark": ["#161616", "#161616", "#2b2b2b", "#ffffff"]
+  }
+}

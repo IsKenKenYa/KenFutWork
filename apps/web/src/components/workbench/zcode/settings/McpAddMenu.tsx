@@ -25,7 +25,7 @@ export function McpAddMenu({
 }) {
   const { intl } = useZCodeIntl();
   return (
-    <DropdownMenu glassBehavior="stretch">
+    <DropdownMenu presentation="stretch">
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="default" data-testid="mcp-add-trigger">
           {intl.formatMessage({ id: "settings.mcp.add" })}

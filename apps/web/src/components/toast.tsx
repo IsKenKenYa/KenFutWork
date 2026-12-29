@@ -1,5 +1,6 @@
 "use client";
 
+import { useThemeComponents } from "@kenfutwork/ui";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import {
@@ -10,9 +11,7 @@ import {
   useState,
 } from "react";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+import { ToastContainer } from "./workbench/zcode/components/ui/toast";
 
 type ToastVariant = "success" | "error" | "info";
 
@@ -28,75 +27,72 @@ interface ToastContextValue {
   error: (message: string) => void;
 }
 
-// ---------------------------------------------------------------------------
-// Context
-// ---------------------------------------------------------------------------
-
 const ToastContext = createContext<ToastContextValue | null>(null);
-
-// ---------------------------------------------------------------------------
-// Provider
-// ---------------------------------------------------------------------------
-
 const TOAST_DURATION = 3000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const { Toast: notifications } = useThemeComponents();
 
   const remove = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((previous) => previous.filter((toast) => toast.id !== id));
   }, []);
 
   const add = useCallback(
     (message: string, variant: ToastVariant = "info") => {
-      // Use crypto.randomUUID() for collision-safe IDs across concurrent renders
+      if (notifications) {
+        notifications.toast[variant](message, { duration: TOAST_DURATION });
+        return;
+      }
+
       const id = crypto.randomUUID();
-      setToasts((prev) => [...prev, { id, message, variant }]);
+      setToasts((previous) => [...previous, { id, message, variant }]);
       setTimeout(() => remove(id), TOAST_DURATION);
     },
-    [remove],
+    [notifications, remove],
   );
 
-  const ctx = useMemo<ToastContextValue>(
+  const contextValue = useMemo<ToastContextValue>(
     () => ({
       toast: add,
-      success: (msg) => add(msg, "success"),
-      error: (msg) => add(msg, "error"),
+      success: (message) => add(message, "success"),
+      error: (message) => add(message, "error"),
     }),
     [add],
   );
 
   return (
-    <ToastContext.Provider value={ctx}>
-      {children}
-
-      {/* Toast container — fixed bottom-center */}
-      <div className="fixed bottom-6 left-1/2 z-[9999] flex -translate-x-1/2 flex-col items-center gap-2">
-        <AnimatePresence>
-          {toasts.map((t) => (
-            <ToastItem key={t.id} toast={t} onDismiss={() => remove(t.id)} />
-          ))}
-        </AnimatePresence>
+    <ToastContext.Provider value={contextValue}>
+      <div id="zcode-toast-host" data-toast-host="">
+        <ToastContainer />
       </div>
+      {children}
+      {notifications ? (
+        <notifications.Toaster side="bottom" align="center" />
+      ) : (
+        <div className="fixed bottom-6 left-1/2 z-[9999] flex -translate-x-1/2 flex-col items-center gap-2">
+          <AnimatePresence>
+            {toasts.map((toast) => (
+              <ToastItem
+                key={toast.id}
+                toast={toast}
+                onDismiss={() => remove(toast.id)}
+              />
+            ))}
+          </AnimatePresence>
+        </div>
+      )}
     </ToastContext.Provider>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Hook
-// ---------------------------------------------------------------------------
-
 export function useToast(): ToastContextValue {
-  const ctx = useContext(ToastContext);
-  if (!ctx) {
+  const context = useContext(ToastContext);
+  if (!context) {
     throw new Error("useToast must be used within a ToastProvider");
   }
-  return ctx;
+  return context;
 }
-
-// ---------------------------------------------------------------------------
-// Toast item
-// ---------------------------------------------------------------------------
 
 const variantStyles: Record<ToastVariant, { bg: string; icon: ReactNode }> = {
   success: {

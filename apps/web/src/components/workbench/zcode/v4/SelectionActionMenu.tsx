@@ -1,6 +1,11 @@
-import { useGlass } from "@kenfutwork/ui";
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import {
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
+  ButtonGroupText,
+} from "@zui/components/ui/button-group.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 
@@ -26,35 +31,29 @@ export function SelectionActionMenu({
   onAskInSideChat: () => void;
 }) {
   const { intl, locale } = useZCodeIntl();
-  const glass = useGlass();
-  const Item = glass?.GlassButtonGroupItem ?? "button";
   const content = singleLimit ? (
-    glass ? (
-      <glass.GlassButtonGroupText className="text-[var(--color-warning)] opacity-100">
-        {intl.formatMessage({ id: "chat.selections.limit.single" })}
-      </glass.GlassButtonGroupText>
-    ) : (
-      <div className="px-2.5 py-1.5 text-[var(--color-warning)]">
-        {intl.formatMessage({ id: "chat.selections.limit.single" })}
-      </div>
-    )
+    <ButtonGroupText classicClassName="px-2.5 py-1.5" className="text-[var(--color-warning)]">
+      {intl.formatMessage({ id: "chat.selections.limit.single" })}
+    </ButtonGroupText>
   ) : (
     <>
-      <Item
+      <ButtonGroupItem
         type="button"
+        variant={null}
         data-conversation-selection-action="add-to-task"
-        className={glass ? undefined : "min-w-0 px-2.5 py-1.5 hover:bg-menu-hover"}
+        classicClassName="min-w-0 px-2.5 py-1.5 hover:bg-menu-hover"
         onClick={onAddToCurrentTask}
       >
         {intl.formatMessage({ id: "chat.selections.addToTask" })}
-      </Item>
-      {glass ? <glass.GlassButtonGroupSeparator /> : <div className="w-px shrink-0 bg-border" />}
-      <Item
+      </ButtonGroupItem>
+      <ButtonGroupSeparator classicClassName="w-px shrink-0 bg-border" />
+      <ButtonGroupItem
         type="button"
+        variant={null}
         data-conversation-selection-action="ask-in-side-chat"
         disabled={sideActionDisabled}
         title={sideActionDisabled ? sideDisabledTitle : undefined}
-        className={glass ? undefined : cn(
+        classicClassName={cn(
           "min-w-0 px-2.5 py-1.5 hover:bg-menu-hover",
           sideActionDisabled && "cursor-not-allowed opacity-50 hover:bg-transparent",
         )}
@@ -63,7 +62,7 @@ export function SelectionActionMenu({
         }}
       >
         {intl.formatMessage({ id: "chat.selections.askInSideChat" })}
-      </Item>
+      </ButtonGroupItem>
     </>
   );
   const ref = useRef<HTMLDivElement>(null);
@@ -82,25 +81,24 @@ export function SelectionActionMenu({
     return () => observer?.disconnect();
   }, [center, top, bottom, singleLimit, locale]);
   return createPortal(
-    <div
+    <ButtonGroup
       ref={ref}
-      data-conversation-selection-tooltip="true"
       style={{
         width: "max-content",
         maxWidth: Math.min(576, window.innerWidth - 24),
         left: 12,
         top: 12,
       }}
-      className={cn("fixed z-50", !glass && "flex overflow-hidden rounded-lg border border-popover-border bg-menu text-ui-sm text-foreground shadow-md")}
+      data-conversation-selection-tooltip="true"
+      size="sm"
+      aria-label={intl.formatMessage({ id: "chat.selections.addToTask" })}
+      className="fixed z-50"
+      classicClassName="flex overflow-hidden rounded-lg border border-popover-border bg-menu text-ui-sm text-foreground shadow-md"
       onPointerDown={(event) => event.preventDefault()}
       onMouseDown={(event) => event.preventDefault()}
     >
-      {glass ? (
-        <glass.GlassButtonGroup size="sm" aria-label="选区操作">
-          {content}
-        </glass.GlassButtonGroup>
-      ) : content}
-    </div>,
+      {content}
+    </ButtonGroup>,
     document.body,
   );
 }

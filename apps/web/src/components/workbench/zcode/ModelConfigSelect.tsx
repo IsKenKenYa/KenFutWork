@@ -1,6 +1,5 @@
 /* eslint-disable max-lines -- 模型菜单同时维护触发器、模型项、provider family 连接方式子菜单和焦点恢复，拆开会增加受控 Dropdown 状态同步成本。 */
 
-import { useGlass } from "@kenfutwork/ui";
 import {
   TID_CHAT_MODEL_SELECT_GROUP,
   TID_CHAT_MODEL_SELECT_ITEM,
@@ -15,10 +14,12 @@ import { Button } from "@zui/components/ui/button.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuFooter,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuScrollArea,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -826,7 +827,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   triggerBadge,
   effort,
 }: ModelConfigSelectProps) {
-  const glass = useGlass();
+  // 自带动效的菜单需要保留外层绘制空间，经典菜单由面板本身滚动。
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const lastOpenRequestKeyRef = useRef(openRequestKey);
@@ -978,7 +979,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
           key={itemKey}
           {...commonProps}
           value={item.value}
-          className={cn("min-h-8 gap-2 text-ui-base", !glass && "pl-2 pr-8")}
+          className="min-h-8 gap-2 text-ui-base"
           onSelect={() => {
             handleModelValueChange(item.value);
             handlePopoverOpenChange(false);
@@ -991,7 +992,6 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
     [
       handleModelValueChange,
       handlePopoverOpenChange,
-      glass,
       isItemLocked,
       lockReasonMessage,
       normalizedValue,
@@ -1189,7 +1189,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   );
 
   return (
-    <DropdownMenu glassBehavior="grow" open={open} onOpenChange={handlePopoverOpenChange}>
+    <DropdownMenu presentation="grow" open={open} onOpenChange={handlePopoverOpenChange}>
       {tooltipTitle ? (
         <ControlHintTooltip
           title={
@@ -1209,13 +1209,14 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
       ) : (
         modelTrigger
       )}
-      {open || glass ? (
+      {open ? (
         <DropdownMenuContent
-          className={cn(
+          scrollable={!shouldShowProviderLevel}
+          className={
             shouldShowProviderLevel
               ? "w-max min-w-48 max-w-[calc(100vw-2rem)]"
-              : "w-48",
-          )}
+              : "w-48"
+          }
           align={contentAlign}
           side={contentSide}
           onCloseAutoFocus={(event) => {
@@ -1239,7 +1240,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
             input?.focus();
           }}
         >
-          <div className="min-h-0 max-h-72 overflow-y-auto">
+          <DropdownMenuScrollArea>
             {leadingItems !== undefined && leadingItems.length > 0 ? (
               <>
                 {renderModelItems(leadingItems)}
@@ -1312,15 +1313,16 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                               这一行重复打勾既挤又容易误读成「整个供应商被选中」。 */}
                         </DropdownMenuSubTrigger>
                         <DropdownMenuSubContent
-                          className={cn(
+                          scrollable
+                          className={
                             // 固定宽度会提前截断模型名；按内容扩展，并让可用空间优先于最小宽度。
                             providerSubmenuClassName ??
-                              "w-max min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width)",
-                          )}
+                              "w-max min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width)"
+                          }
                         >
-                          <div className="max-h-72 overflow-y-auto">
+                          <DropdownMenuScrollArea>
                             {renderModelItems(group.items)}
-                          </div>
+                          </DropdownMenuScrollArea>
                         </DropdownMenuSubContent>
                       </DropdownMenuSub>
                     </Fragment>
@@ -1329,12 +1331,12 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
               : hasSelectableModel
                 ? renderModelItems(modelGroups[0]?.items ?? [])
                 : null}
-          </div>
+          </DropdownMenuScrollArea>
           {renderedFooterActions.length > 0 ? (
-            <div className="shrink-0">
+            <DropdownMenuFooter>
               {hasSelectableModel ? (
                 <div
-                  className={glass ? "mx-3 my-1 h-px bg-current/15" : MENU_DIVIDER_CLASS}
+                  className={MENU_DIVIDER_CLASS}
                   aria-hidden="true"
                   style={{ marginLeft: 12, marginRight: 12 }}
                 />
@@ -1360,7 +1362,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                   ) : null}
                 </DropdownMenuItem>
               ))}
-            </div>
+            </DropdownMenuFooter>
           ) : null}
           {effort?.option && (effort.option.options?.length ?? 0) > 1 ? (
             <EffortSlider

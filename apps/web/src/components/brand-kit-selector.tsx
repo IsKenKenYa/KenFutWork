@@ -1,17 +1,16 @@
 "use client";
 
 import type { BrandKitSummary } from "@kenfutwork/shared";
-import { useGlass } from "@kenfutwork/ui";
+import { Check, ChevronDown, Settings2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@zui/components/ui/dropdown-menu.js";
-import { Check, ChevronDown, Settings2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+  ToolbarMenuContent,
+  ToolbarMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { fetchBrandKits } from "@/lib/brand-kit-api";
 import { updateProject } from "@/lib/server-api";
 
@@ -34,7 +33,6 @@ export function BrandKitSelector({
   const [kits, setKits] = useState<BrandKitSummary[]>([]);
   const [open, setOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
-  const glass = useGlass();
 
   // Use a ref for accessToken to prevent tab-switch reload cascades.
   const accessTokenRef = useRef(accessToken);
@@ -81,30 +79,23 @@ export function BrandKitSelector({
   );
 
   return (
-    <DropdownMenu glassBehavior="grow" open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
+    <DropdownMenu presentation="grow" open={open} onOpenChange={setOpen}>
+      <ToolbarMenuTrigger
         disabled={updating}
-        className={
-          glass
-            ? "h-9! shrink-0 gap-1.5 px-3! text-xs! font-medium"
-            : "flex h-8 items-center gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-3 text-sm text-foreground shadow-[var(--kfc-shadow-float)] transition-colors hover:bg-accent disabled:opacity-50"
-        }
+        className="flex h-8 items-center gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-3 text-sm text-foreground shadow-[var(--kfc-shadow-float)] transition-colors hover:bg-accent disabled:opacity-50"
       >
-        <span
-          className={
-            glass ? "max-w-[112px] truncate" : "max-w-[120px] truncate"
-          }
-        >
-          {label}
-        </span>
+        <span className="max-w-[120px] truncate">{label}</span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        sideOffset={glass ? 8 : 6}
+      </ToolbarMenuTrigger>
+      <ToolbarMenuContent
+        portalled={false}
         className="min-w-[180px]"
+        surfaceClassName="min-w-[180px] rounded-[var(--kfc-radius)] border-[length:var(--kfc-border-width,1px)] border-border bg-popover p-1.5 text-popover-foreground shadow-[var(--kfc-shadow-float)] outline-ring/50!"
       >
-        <DropdownMenuItem onSelect={() => void handleSelect(null)}>
+        <DropdownMenuItem
+          className="rounded-[var(--kfc-radius-sm)] px-3 py-2 text-center text-sm"
+          onSelect={() => void handleSelect(null)}
+        >
           <span className="size-4 shrink-0">
             {currentBrandKitId === null && <Check className="size-4" />}
           </span>
@@ -113,6 +104,7 @@ export function BrandKitSelector({
         {kits.map((kit) => (
           <DropdownMenuItem
             key={kit.id}
+            className="rounded-[var(--kfc-radius-sm)] px-3 py-2 text-center text-sm"
             onSelect={() => void handleSelect(kit.id)}
           >
             <span className="size-4 shrink-0">
@@ -122,10 +114,13 @@ export function BrandKitSelector({
           </DropdownMenuItem>
         ))}
         {kits.length === 0 && (
-          <DropdownMenuLabel>暂无品牌套件</DropdownMenuLabel>
+          <DropdownMenuLabel className="px-3 py-2 text-sm font-normal text-muted-foreground">
+            暂无品牌套件
+          </DropdownMenuLabel>
         )}
-        <DropdownMenuSeparator />
+        <DropdownMenuSeparator className="mx-0 bg-border" />
         <DropdownMenuItem
+          className="rounded-[var(--kfc-radius-sm)] px-3 py-2 text-center text-sm"
           onSelect={() => {
             if (onManage) onManage();
             else window.location.assign("/brand-kit");
@@ -134,7 +129,7 @@ export function BrandKitSelector({
           <Settings2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <span>管理品牌套件…</span>
         </DropdownMenuItem>
-      </DropdownMenuContent>
+      </ToolbarMenuContent>
     </DropdownMenu>
   );
 }

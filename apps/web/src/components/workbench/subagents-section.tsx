@@ -1,6 +1,7 @@
 "use client";
 
 import type { ModelInfo } from "@kenfutwork/shared";
+import { OptionSelect } from "@kenfutwork/ui";
 import { Bot, ExternalLink } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -178,43 +179,43 @@ export function SubagentsSection({
                   {entry.configurable ? (
                     <div className="flex shrink-0 items-center gap-2">
                       {modelOptions.length > 0 ? (
-                        <select
+                        <OptionSelect
                           aria-label={`${entry.label}模型`}
                           value={currentModel}
                           disabled={disabled}
-                          onChange={(event) =>
+                          onValueChange={(value) =>
                             void saveRolePatch(entry.name, {
-                              model: event.target.value,
+                              model: value,
                             })
                           }
+                          options={[
+                            { value: "", label: "继承当前模型" },
+                            ...modelOptions.map((option) => ({
+                              value: option.value,
+                              label: option.label,
+                            })),
+                          ]}
                           className={`${SETTINGS_CONTROL_WIDTH} rounded-md border bg-background px-2 py-1 text-xs outline-none`}
-                        >
-                          <option value="">继承当前模型</option>
-                          {modelOptions.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       ) : null}
-                      <select
+                      <OptionSelect
                         aria-label={`${entry.label}思考档位`}
                         value={currentReasoning}
                         disabled={disabled}
-                        onChange={(event) =>
+                        onValueChange={(value) =>
                           void saveRolePatch(entry.name, {
-                            reasoningLevel: event.target.value,
+                            reasoningLevel: value,
                           })
                         }
+                        options={[
+                          { value: "", label: "继承默认档位" },
+                          ...reasoningOptions.map((option) => ({
+                            value: option.value,
+                            label: option.label,
+                          })),
+                        ]}
                         className="w-28 rounded-md border bg-background px-2 py-1 text-xs outline-none"
-                      >
-                        <option value="">继承默认档位</option>
-                        {reasoningOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </div>
                   ) : null}
                 </li>

@@ -5,6 +5,7 @@ import type {
   DatabaseRedisKeyDetailResponse,
   DatabaseRedisKeyEntry,
 } from "@kenfutwork/shared";
+import { OptionSelect } from "@kenfutwork/ui";
 import {
   ChevronDown,
   ChevronRight,
@@ -738,26 +739,23 @@ export function RedisBrowserPanel({
                   className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
                 />
                 <div className="grid grid-cols-2 gap-2">
-                  <select
+                  <OptionSelect
                     value={newKeyType}
-                    onChange={(e) =>
+                    onValueChange={(value) =>
                       setNewKeyType(
-                        e.target.value as
-                          | "string"
-                          | "hash"
-                          | "list"
-                          | "set"
-                          | "zset",
+                        value as "string" | "hash" | "list" | "set" | "zset",
                       )
                     }
+                    aria-label="Redis Key 类型"
+                    options={[
+                      { value: "string", label: "string" },
+                      { value: "hash", label: "hash (JSON 对象)" },
+                      { value: "list", label: "list (JSON 数组)" },
+                      { value: "set", label: "set (JSON 数组)" },
+                      { value: "zset", label: "zset (member/score 数组)" },
+                    ]}
                     className="rounded border border-border bg-background px-2 py-1.5"
-                  >
-                    <option value="string">string</option>
-                    <option value="hash">hash (JSON 对象)</option>
-                    <option value="list">list (JSON 数组)</option>
-                    <option value="set">set (JSON 数组)</option>
-                    <option value="zset">zset (member/score 数组)</option>
-                  </select>
+                  />
                   <input
                     type="number"
                     value={newKeyTtl}

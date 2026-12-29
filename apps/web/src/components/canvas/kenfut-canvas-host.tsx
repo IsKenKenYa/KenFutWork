@@ -12,7 +12,7 @@ import {
   registerBuiltinNodes,
 } from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
-import { useGlass } from "@kenfutwork/ui";
+import { OptionSelect } from "@kenfutwork/ui";
 import {
   Clapperboard,
   Film,
@@ -30,15 +30,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import { useStore } from "zustand";
+import { Badge, type SegmentedControlOption, Surface } from "@/components/ui";
 import {
-  Badge,
-  Button,
-  SegmentedControl,
-  type SegmentedControlOption,
-  Surface,
-} from "@/components/ui";
+  CanvasToolButton,
+  CanvasViewTools,
+} from "@/components/ui/canvas-toolbar";
 import { useCanvasGenerationJobs } from "../../hooks/use-canvas-generation-jobs";
 import type { WebSocketHandle } from "../../hooks/use-websocket";
 import type { CanvasSelectedElement } from "../../lib/canvas-editor-bridge";
@@ -157,7 +154,6 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     brandKitId,
     toolbarContainer,
   } = props;
-  const glass = useGlass();
 
   const containerRef = useRef<HTMLElement>(null);
   const [canvasTheme, setCanvasTheme, followWorkbench] = useKenFutCanvasTheme();
@@ -579,70 +575,44 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     [],
   );
 
-  const views = (
-    <SegmentedControl<CanvasViewMode>
+  const toolbar = (
+    <CanvasViewTools<CanvasViewMode>
+      container={toolbarContainer}
       ariaLabel="工作区视图切换"
       value={viewMode}
       onValueChange={setViewMode}
       options={VIEW_MODE_OPTIONS}
-      {...(glass
-        ? { size: "sm" as const, className: "shrink-0" }
-        : {
-            className:
-              "border-0 bg-transparent p-0 shadow-none backdrop-blur-none [&_[data-slot=segmented-control-item]]:rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]",
-          })}
-    />
-  );
-  const toolClass = glass
-    ? "h-7 shrink-0 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--kf-primary)] aria-pressed:text-[var(--kf-primary-fg)]"
-    : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium aria-[pressed=false]:text-muted-foreground aria-[pressed=false]:hover:bg-accent aria-[pressed=false]:hover:text-foreground";
-  const tools = (
-    <>
-      <Button
+    >
+      <CanvasToolButton
         type="button"
-        size="sm"
-        variant={assetLibraryOpen ? "default" : "ghost"}
         aria-pressed={assetLibraryOpen}
         data-testid="toggle-asset-library"
         onClick={() => setPanel(assetLibraryOpen ? null : "assets")}
-        className={toolClass}
       >
         <Library className="h-3.5 w-3.5" />
         <span>资产库</span>
         <Badge
           variant={assetLibraryOpen ? "outline" : "secondary"}
           size="sm"
-          className={
-            glass
-              ? "rounded-full"
-              : "rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
-          }
+          className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
         >
           {mediaAssetCount}
         </Badge>
-      </Button>
-      {glass && <glass.GlassButtonGroupSeparator />}
-      <Button
+      </CanvasToolButton>
+      <CanvasToolButton
         type="button"
-        size="sm"
-        variant={storyboardOpen ? "default" : "ghost"}
         aria-pressed={storyboardOpen}
         data-testid="toggle-storyboard-studio"
         onClick={() => setPanel(storyboardOpen ? null : "storyboard")}
-        className={toolClass}
       >
         <Clapperboard className="h-3.5 w-3.5" />
         <span>分镜工坊</span>
-      </Button>
-      {glass && <glass.GlassButtonGroupSeparator />}
-      <Button
+      </CanvasToolButton>
+      <CanvasToolButton
         type="button"
-        size="sm"
-        variant={styleLockOpen ? "default" : "ghost"}
         aria-pressed={styleLockOpen}
         data-testid="toggle-style-lock"
         onClick={() => setPanel(styleLockOpen ? null : "style")}
-        className={toolClass}
       >
         <Palette className="h-3.5 w-3.5" />
         <span>画风</span>
@@ -656,30 +626,8 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
             <span className="sr-only">已锁定</span>
           </>
         )}
-      </Button>
-    </>
-  );
-  const toolbar = glass ? (
-    <>
-      {views}
-      <glass.GlassButtonGroup
-        size="sm"
-        aria-label="画布工具面板"
-        className="h-9 shrink-0"
-      >
-        {tools}
-      </glass.GlassButtonGroup>
-    </>
-  ) : (
-    <Surface
-      variant="glass"
-      padding="none"
-      className="absolute top-2.5 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
-    >
-      {views}
-      <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border/70" />
-      {tools}
-    </Surface>
+      </CanvasToolButton>
+    </CanvasViewTools>
   );
 
   return (
@@ -698,15 +646,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         void handleDrop(event);
       }}
     >
-      {toolbarContainer ? (
-        createPortal(toolbar, toolbarContainer)
-      ) : toolbarContainer === null ? null : glass ? (
-        <div className="absolute top-2.5 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2">
-          {toolbar}
-        </div>
-      ) : (
-        toolbar
-      )}
+      {toolbar}
 
       <CanvasAssetLibrary
         store={store}
@@ -749,6 +689,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           store={store}
           registry={registry}
           adapter={adapter}
+          selectComponent={OptionSelect}
           theme={canvasTheme}
           onThemeChange={setCanvasTheme}
           onAddNode={(type, position) => void addCanvasNode(type, position)}

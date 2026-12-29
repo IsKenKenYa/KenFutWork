@@ -58,7 +58,8 @@
 // Without WebGL2 the surface is a plain frosted panel and the anchor keeps its CSS look.
 // COPY VERBATIM. MIT — https://github.com/bilalgursen/liquid-glass
 
-import { Children, createContext, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
+import { DismissableLayer } from '@radix-ui/react-dismissable-layer'
+import { Children, createContext, useEffect, useMemo, useRef, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
 
 import { drawAround, drawDom, isSame, noting } from './dom-snapshot.js'
 import { GLOW, GLOW_SMALL, GOOEY, HANDED_ON, MENU, MORPH, MORPH_GLOW, MORPH_GLOW_SMALL, QUICK, SPRINGS, TEMPO_CSS, clamp, getGlassEngine, lerp, mixRgb, rgbCss, smooth, stepSpring, surfaceColorOf, tempoOf, type GlassEngine, type GlassTempo, type GlassLens, type GlassView, type Rgb, type Spring } from './engine.js'
@@ -248,6 +249,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
   const way = from === 'bottom' ? -1 : 1
   let engine: GlassEngine | null = null
   let host: HTMLElement | null = null
+  let classicTrigger: HTMLElement | null = null
   let content: HTMLElement | null = null
   let holdEl: HTMLElement | null = null
   let triggerView: GlassView | null = null
@@ -571,17 +573,18 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
 
   /** Everything both canvases need, in viewport px. */
   const measure = () => {
-    if (!host) return null
+    const anchor = host ?? classicTrigger
+    if (!anchor) return null
     // The control itself is scaled while it swells: measure it unscaled. Its canvas undoes that
     // scale (see the trigger's lens), so both canvases draw in the page's own space.
     // A pull moves the control (its box comes with it) and stretches it: the stretch is undone on
     // the canvas with the swell, and drawn here instead, so the glass is still a pill, as long
     // and as thin as the pull makes it, bending what really lies behind it.
-    const r = host.getBoundingClientRect()
+    const r = anchor.getBoundingClientRect()
     const sc = Math.max(0.5, Number(swScale.x.toFixed(4)))
     const stretch = { x: triggerView?.pulled?.sx ?? 1, y: triggerView?.pulled?.sy ?? 1 }
-    const w = host.offsetWidth
-    const h = host.offsetHeight
+    const w = anchor.offsetWidth
+    const h = anchor.offsetHeight
     // A control that measures a px or more off its own size (less is `offsetWidth`'s rounding) is
     // scaled by what it stands in: a panel on its way in. The canvas is scaled with it, so the
     // glass is drawn at the control's own size, as GlassLayer's is. Drawn at the size it measures,
@@ -770,7 +773,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     // Borders and the page's scroll, read here with the rest: after this, a frame only writes.
     // (Even a scroll is answered only once the page is laid out: asked for as each canvas was
     // painted, it had the page laid out again for what had been written since.)
-    const edge = { hostLeft: host.clientLeft, hostTop: host.clientTop, left: content?.clientLeft ?? 0, top: content?.clientTop ?? 0 }
+    const edge = { hostLeft: anchor.clientLeft, hostTop: anchor.clientTop, left: content?.clientLeft ?? 0, top: content?.clientTop ?? 0 }
     const scrolled = { x: scrollX, y: scrollY }
     // Once the surface's canvas has drawn, it carries the whole body: the control's own canvas rests.
     const onPanel = !!morph && panelDrawn && (t >= 0.004 || isOpen())
@@ -1072,8 +1075,9 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       : null
 
   const readColours = () => {
-    if (!host || !engine) return
-    const s = engine.resolveColor(surfaceColorOf(host.parentElement))
+    const anchor = host ?? classicTrigger
+    if (!anchor || !engine) return
+    const s = engine.resolveColor(surfaceColorOf(anchor.parentElement))
     surface = [s[0], s[1], s[2]]
     let light = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2] > 0.5
     tint = light ? [1, 1, 1] : [0, 0, 0]
@@ -1081,7 +1085,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     const dark = kind === 'liquid' ? PANEL_DARK.liquid : PANEL_DARK.controls
     cardCover = light ? CARD.tint : dark.tint
     cardTint = light ? [1, 1, 1] : dark.rgb
-    if ('glassFill' in host.dataset) {
+    if (host && 'glassFill' in host.dataset) {
       // A control painted in its own CSS background (`data-glass-fill`, as a tinted
       // GlassButtonGroup is): the glass takes that colour whole, and the surface follows it.
       // Read with the glass briefly lifted, as GlassLayer does.
@@ -1099,27 +1103,18 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     }
     lightTone = light
     const tone = light ? 'light' : 'dark'
-    if (host.dataset.glassTone !== tone) host.dataset.glassTone = tone
+    if (host && host.dataset.glassTone !== tone) host.dataset.glassTone = tone
     if (content) {
       if (content.dataset.glassTone !== tone) content.dataset.glassTone = tone
       panelRadius = parseFloat(getComputedStyle(content).borderTopLeftRadius) || 24
       // The layout width, not --anchor-width: the surface is exactly as wide as its anchor.
-      const width = `${host.offsetWidth}px`
+      const width = `${anchor.offsetWidth}px`
       if (matchWidth && content.style.width !== width) content.style.width = width
     }
   }
 
-  const setTrigger = (canvas: HTMLCanvasElement | null) => {
-    const el = canvas?.parentElement
-    const ctx = canvas?.getContext('2d')
-    engine = getGlassEngine()
-    if (!canvas || !el || !ctx || !engine) return () => {}
-    const e = engine
-    host = el
-    el.dataset.glassAnchor = ''
-    if (tempo) el.dataset.glassTempo = tempo
-    const page = newPage()
-    const pages = [page]
+  // 玻璃按钮负责推进动画。经典按钮只提供位置，由菜单自身推进同一段动画。
+  const createStep = (pages: Page[]) => {
     const advance = (dt: number, still: boolean): boolean => {
       const goal = isOpen() ? 1 : 0
       if (still) {
@@ -1331,6 +1326,27 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       }
       return moving
     }
+    return (dt: number, still: boolean) => {
+      const now = isOpen()
+      // 页面接手切换动画后，关闭的菜单立即退场，避免每帧重新测量背景。
+      const snap = still || (now !== wasOpen && byKey) || (!now && !!content && document.documentElement.hasAttribute('data-sweep'))
+      wasOpen = now
+      const morphing = advance(dt, snap)
+      return (triggerView && stepSwell(dt, snap)) || morphing
+    }
+  }
+
+  const setTrigger = (canvas: HTMLCanvasElement | null) => {
+    const el = canvas?.parentElement
+    const ctx = canvas?.getContext('2d')
+    engine = getGlassEngine()
+    if (!canvas || !el || !ctx || !engine) return () => {}
+    const e = engine
+    host = el
+    el.dataset.glassAnchor = ''
+    if (tempo) el.dataset.glassTempo = tempo
+    const page = newPage()
+    const pages = [page]
     const view: GlassView = {
       canvas,
       ctx,
@@ -1341,17 +1357,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       // Shut, the control is a button, pulled after the pointer that holds it (see stepSwell).
       pull: true,
       grow: 1,
-      // The one place the springs advance; the popup's view reports the same answer.
-      step: (dt, still) => {
-        // Turned by a key: this one frame takes the still path, which puts everything where it ends.
-        const now = isOpen()
-        // 页面接手切换动画后，关闭的菜单立即退场，避免每帧重新测量背景。
-        const snap = still || (now !== wasOpen && byKey) || (!now && !!content && document.documentElement.hasAttribute('data-sweep'))
-        wasOpen = now
-        // The popup first: the control's swell reads where it has got to.
-        const morphing = advance(dt, snap)
-        return stepSwell(dt, snap) || morphing
-      },
+      step: createStep(pages),
       lens: (refresh) => {
         if (refresh) readColours()
         const s = shape()
@@ -1600,6 +1606,10 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     engine = e
     content = el
     holdEl = hold
+    // UI SDK 用 aria-labelledby 关联当前菜单和触发它的按钮。经典按钮不挂载玻璃画布。
+    const triggerId = !host && el.getAttribute('aria-labelledby')
+    classicTrigger = triggerId ? el.ownerDocument.getElementById(triggerId) : null
+    const stepPanel = createStep([])
     const page = (panelPage = newPage())
     const view: GlassView = {
       canvas,
@@ -1610,7 +1620,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       visible: isOpen(),
       // The light around a choice is the engine's on a growing surface; the others bring their own (see `light`).
       choices: grows,
-      step: () => moving,
+      step: (dt, still) => triggerView ? moving : stepPanel(dt, still),
       lens: (refresh) => {
         if (refresh) readColours()
         const s = shape()
@@ -1618,6 +1628,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
           panelDrawn = false
           return null
         }
+        if (!triggerView) carry(s)
         const { a, c } = s
         const L = Math.floor(Math.min(a.left, c.left) - PAD)
         // A morphing surface is carried MORPH.drop px off its place on the way out: its canvas leaves room for that.
@@ -1749,6 +1760,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       panelPage = null
       panelDrawn = false
       content = null
+      classicTrigger = null
       holdEl = null
       dirty()
     }
@@ -1809,6 +1821,16 @@ export const GlassPopupContext = createContext<GlassPopup | null>(null)
 
 const canvasStyle = { position: 'absolute', zIndex: -1, maxWidth: 'none', pointerEvents: 'none', width: 0, height: 0 } as const
 
+// UI SDK 会保留收起后的列表。仅展开时登记 Radix 层级，让本次 Escape 交给最上层的控件。
+export function renderPopupLayer({ children, ...props }: ComponentProps<'div'>, { open }: { open: boolean }) {
+  return (
+    <div {...props}>
+      {children}
+      {open && <DismissableLayer hidden />}
+    </div>
+  )
+}
+
 /** The surface's share of the glass: the first child of the popup's content. */
 export function GlassPopupSurface({ popup: morph }: { popup: GlassPopup }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -1817,6 +1839,9 @@ export function GlassPopupSurface({ popup: morph }: { popup: GlassPopup }) {
   useEffect(() => morph.setPanel(canvasRef.current, holdRef.current, shadowRef.current), [morph])
   return (
     <>
+      <style href="liquid-glass-popup" precedence="default">
+        {CSS}
+      </style>
       <canvas ref={canvasRef} aria-hidden style={canvasStyle} />
       <span ref={holdRef} aria-hidden data-glass-hold="" />
       <span ref={shadowRef} aria-hidden data-glass-card-shadow="" />

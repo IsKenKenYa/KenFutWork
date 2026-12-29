@@ -6,6 +6,7 @@ import type {
   CanvasStoreApi,
   NodeRegistry,
 } from "@kenfut/canvas";
+import { OptionSelect } from "@kenfutwork/ui";
 import {
   Box,
   Clapperboard,
@@ -404,16 +405,17 @@ export function CanvasListView(props: CanvasListViewProps) {
                 className="h-8 pr-2.5 pl-8 text-xs"
               />
             </div>
-            <select
+            <OptionSelect
               value={sortMode}
-              onChange={(event) => setSortMode(event.target.value as SortMode)}
+              onValueChange={(value) => setSortMode(value as SortMode)}
               aria-label="排序方式"
+              options={[
+                { value: "default", label: "默认顺序" },
+                { value: "name", label: "名称" },
+                { value: "type", label: "类型" },
+              ]}
               className="h-8 rounded-lg border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <option value="default">默认顺序</option>
-              <option value="name">名称</option>
-              <option value="type">类型</option>
-            </select>
+            />
             <Surface
               variant="muted"
               padding="none"

@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
-import { useGlass, useGlassControl } from "../theme/glass-decoration.js";
+import { useThemeComponents, useThemeControl } from "../theme/components.js";
 
 /**
  * 全站唯一 Button 原语：
@@ -57,6 +57,7 @@ export const buttonVariants = cva(
 export type ButtonProps = React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
+    unstyled?: boolean;
   };
 
 export function Button({
@@ -64,18 +65,21 @@ export function Button({
   variant = "default",
   size = "default",
   asChild = false,
+  unstyled = false,
   type,
   ...props
 }: ButtonProps) {
-  const glass = useGlass();
-  const Comp = asChild ? Slot.Root : (glass?.Button ?? "button");
+  const theme = useThemeComponents();
+  const Comp = asChild ? Slot.Root : (theme.Button ?? "button");
   return (
     <Comp
       data-slot="button"
       data-variant={variant}
       data-size={size}
       {...(!asChild ? { type: type ?? "button" } : {})}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={
+        unstyled ? className : cn(buttonVariants({ variant, size, className }))
+      }
       {...props}
     />
   );
@@ -156,10 +160,10 @@ export function SegmentedControl<T extends string = string>({
   size = "default",
   className,
 }: SegmentedControlProps<T>) {
-  const glass = useGlassControl();
-  if (glass)
+  const theme = useThemeControl();
+  if (theme.SegmentedControl)
     return (
-      <glass.GlassTabs
+      <theme.SegmentedControl
         aria-label={ariaLabel}
         size={size === "sm" ? "sm" : "md"}
         className={className ?? ""}

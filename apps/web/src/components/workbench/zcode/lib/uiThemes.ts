@@ -2,15 +2,13 @@
 
 import {
   type AppearanceCustomTheme,
-  type AppearanceThemeSurface,
-  type AppearanceThemeZones,
   appearanceCustomThemeSchema,
   appearanceThemeSurfaceSchema,
   appearanceThemeZonesSchema,
   type StylePackId,
   stylePackIdSchema,
 } from "@kenfutwork/shared";
-import { resolveBuiltinStylePack } from "@kenfutwork/ui";
+import { inheritsThemeColors, validateComponentChoices, WORKBENCH_THEMES } from "@kenfutwork/ui";
 
 export interface UiThemeSwatches {
   /** [background, sidebar, card, accent] 四色缩略预览。 */
@@ -26,39 +24,19 @@ export interface UiLayoutPreferences {
   density: UiDensity;
 }
 
-export interface UiThemeDefinition {
-  id: string;
-  name: string;
-  tagline: string;
+export type UiThemeDefinition = Omit<
+  AppearanceCustomTheme,
+  "schemaVersion" | "basePack" | "swatches"
+> & {
   basePack?: StylePackId;
-  surface?: AppearanceThemeSurface;
-  zones?: AppearanceThemeZones;
-  author?: string;
-  version?: string;
   swatches: UiThemeSwatches;
-  /** 插件或用户自定义主题提供的明暗 CSS 变量覆盖（键必须以 `--` 开头）。 */
-  tokens?: {
-    light?: Record<string, string> | undefined;
-    dark?: Record<string, string> | undefined;
-  };
   source?: "builtin" | "plugin" | "custom";
-}
+};
 
-export interface CustomThemeInput {
+export type CustomThemeInput = Omit<UiThemeDefinition, "id" | "tagline" | "source"> & {
   id?: string;
-  name: string;
   tagline?: string;
-  basePack?: StylePackId;
-  surface?: AppearanceThemeSurface;
-  zones?: AppearanceThemeZones;
-  author?: string;
-  version?: string;
-  swatches: UiThemeSwatches;
-  tokens?: {
-    light?: Record<string, string> | undefined;
-    dark?: Record<string, string> | undefined;
-  };
-}
+};
 
 export interface UiFontPreferences {
   textFontFamily: string;
@@ -94,30 +72,13 @@ const GENERIC_FAMILIES = new Set([
   "blinkmacsystemfont",
 ]);
 
-const glass = resolveBuiltinStylePack("liquid-glass");
-
-/** 内置视觉皮肤（默认 zcode 保持零覆盖，与主干原视觉完全一致）。 */
-export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze([
-  {
-    id: "zcode",
-    name: "ZCode 经典",
-    tagline: "默认黑白中性工作台",
-    swatches: {
-      light: ["#f8f8f8", "#f0f0f0", "#ffffff", "#0d0d0d"],
-      dark: ["#161616", "#161616", "#2b2b2b", "#ffffff"],
-    },
-    source: "builtin",
-  },
-  {
-    id: glass.id,
-    name: glass.name,
-    tagline: glass.tagline,
-    basePack: glass.id,
-    surface: "liquid",
-    swatches: glass.swatches,
-    source: "builtin",
-  },
-]);
+/** 内置视觉皮肤由公共组件主题登记表提供，页面只消费统一主题定义。 */
+export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze(
+  WORKBENCH_THEMES.map((theme) => ({
+    ...theme,
+    source: "builtin" as const,
+  })),
+);
 
 const BUILTIN_IDS = new Set(BUILTIN_UI_THEMES.map((item) => item.id));
 const pluginThemes = new Map<string, UiThemeDefinition>();
@@ -309,6 +270,19 @@ function sanitizeSwatches(
   };
 }
 
+function resolveThemeTokens(
+  input: Pick<CustomThemeInput, "tokens" | "basePack">,
+  swatches: UiThemeSwatches,
+) {
+  const colors = (scheme: "light" | "dark") => {
+    const overrides = input.tokens?.[scheme];
+    if (overrides) return sanitizeTokenMap(overrides);
+    if (inheritsThemeColors(input.basePack ?? "zcode-classic", swatches, scheme)) return {};
+    return buildTokensFromSwatches(swatches[scheme], scheme);
+  };
+  return { light: colors("light"), dark: colors("dark") };
+}
+
 export function readCustomUiThemes(): UiThemeDefinition[] {
   if (typeof window === "undefined") return [];
   try {
@@ -329,12 +303,7 @@ export function readCustomUiThemes(): UiThemeDefinition[] {
       }
       const swatches = sanitizeSwatches(candidate.swatches);
       try {
-        const lightTokens = candidate.tokens?.light
-          ? sanitizeTokenMap(candidate.tokens.light)
-          : buildTokensFromSwatches(swatches.light, "light");
-        const darkTokens = candidate.tokens?.dark
-          ? sanitizeTokenMap(candidate.tokens.dark)
-          : buildTokensFromSwatches(swatches.dark, "dark");
+        const components = validateComponentChoices(candidate.components);
         const parsedBasePack = stylePackIdSchema.safeParse(candidate.basePack);
         const parsedSurface = appearanceThemeSurfaceSchema.safeParse(
           candidate.surface,
@@ -353,6 +322,7 @@ export function readCustomUiThemes(): UiThemeDefinition[] {
               ? candidate.tagline.trim().slice(0, 48)
               : "自定义皮肤",
           ...(parsedBasePack.success ? { basePack: parsedBasePack.data } : {}),
+          ...(components ? { components } : {}),
           ...(parsedSurface.success ? { surface: parsedSurface.data } : {}),
           ...(parsedZones?.success ? { zones: parsedZones.data } : {}),
           ...(typeof candidate.author === "string" && candidate.author.trim()
@@ -362,7 +332,7 @@ export function readCustomUiThemes(): UiThemeDefinition[] {
             ? { version: candidate.version.trim().slice(0, 24) }
             : {}),
           swatches,
-          tokens: { light: lightTokens, dark: darkTokens },
+          tokens: resolveThemeTokens(candidate, swatches),
           source: "custom",
         });
       } catch {
@@ -407,14 +377,7 @@ export function saveCustomUiTheme(
     throw new Error(`禁止覆盖内置主题：${id}`);
   }
   const swatches = sanitizeSwatches(input.swatches);
-  const tokens = {
-    light: input.tokens?.light
-      ? sanitizeTokenMap(input.tokens.light)
-      : buildTokensFromSwatches(swatches.light, "light"),
-    dark: input.tokens?.dark
-      ? sanitizeTokenMap(input.tokens.dark)
-      : buildTokensFromSwatches(swatches.dark, "dark"),
-  };
+  const tokens = resolveThemeTokens(input, swatches);
   const basePack = input.basePack
     ? stylePackIdSchema.parse(input.basePack)
     : undefined;
@@ -424,11 +387,13 @@ export function saveCustomUiTheme(
   const zones = input.zones
     ? appearanceThemeZonesSchema.parse(input.zones)
     : undefined;
+  const components = validateComponentChoices(input.components);
   const nextItem: UiThemeDefinition = {
     id,
     name,
     tagline: input.tagline?.trim().slice(0, 48) || "自定义皮肤",
     ...(basePack ? { basePack } : {}),
+    ...(components ? { components } : {}),
     ...(surface ? { surface } : {}),
     ...(zones ? { zones } : {}),
     ...(input.author?.trim()
@@ -472,6 +437,11 @@ export function exportUiThemeJson(id: string): string {
   if (!theme) {
     throw new Error(`未找到主题：${id}`);
   }
+  return serializeThemePackJson(theme);
+}
+
+/** JSON 与 ZIP 共用同一份主题内容，内置主题导出为可编辑的副本。 */
+export function serializeThemePackJson(theme: UiThemeDefinition): string {
   return JSON.stringify(
     {
       schemaVersion: 1,
@@ -479,6 +449,7 @@ export function exportUiThemeJson(id: string): string {
       name: theme.source === "builtin" ? `${theme.name} 副本` : theme.name,
       tagline: theme.tagline,
       ...(theme.basePack ? { basePack: theme.basePack } : {}),
+      ...(theme.components ? { components: theme.components } : {}),
       ...(theme.surface ? { surface: theme.surface } : {}),
       ...(theme.author ? { author: theme.author } : {}),
       ...(theme.version ? { version: theme.version } : {}),
@@ -495,12 +466,14 @@ export function exportUiThemeJson(id: string): string {
 export function toAppearanceCustomTheme(
   theme: UiThemeDefinition,
 ): AppearanceCustomTheme {
+  const components = validateComponentChoices(theme.components);
   return appearanceCustomThemeSchema.parse({
     schemaVersion: 1,
     id: theme.id,
     name: theme.name,
     tagline: theme.tagline,
     basePack: theme.basePack ?? "zcode-classic",
+    ...(components ? { components } : {}),
     ...(theme.surface ? { surface: theme.surface } : {}),
     ...(theme.author ? { author: theme.author } : {}),
     ...(theme.version ? { version: theme.version } : {}),
@@ -546,7 +519,9 @@ export function parseUiThemePackJson(rawJson: string): AppearanceCustomTheme {
     swatches:
       data.swatches !== undefined ? data.swatches : sanitizeSwatches(undefined),
   };
-  return appearanceCustomThemeSchema.parse(candidate);
+  const pack = appearanceCustomThemeSchema.parse(candidate);
+  const components = validateComponentChoices(pack.components);
+  return components ? { ...pack, components } : pack;
 }
 
 export function importUiThemeJson(rawJson: string): UiThemeDefinition {
@@ -556,6 +531,7 @@ export function importUiThemeJson(rawJson: string): UiThemeDefinition {
     name: pack.name,
     tagline: pack.tagline,
     basePack: pack.basePack,
+    ...(pack.components ? { components: pack.components } : {}),
     ...(pack.surface ? { surface: pack.surface } : {}),
     ...(pack.zones ? { zones: pack.zones } : {}),
     ...(pack.author ? { author: pack.author } : {}),
@@ -592,11 +568,13 @@ export function registerUiTheme(definition: UiThemeDefinition): () => void {
   if (BUILTIN_IDS.has(definition.id)) {
     throw new Error(`禁止覆盖内置主题：${definition.id}`);
   }
+  const components = validateComponentChoices(definition.components);
   const normalized: UiThemeDefinition = {
     id: definition.id,
     name: definition.name.trim() || definition.id,
     tagline: definition.tagline.trim() || "插件主题",
     ...(definition.basePack ? { basePack: definition.basePack } : {}),
+    ...(components ? { components } : {}),
     ...(definition.surface ? { surface: definition.surface } : {}),
     ...(definition.zones ? { zones: definition.zones } : {}),
     ...(definition.author ? { author: definition.author } : {}),

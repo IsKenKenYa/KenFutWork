@@ -1,6 +1,6 @@
 "use client";
 
-import { Switch, useGlass } from "@kenfutwork/ui";
+import { Switch } from "@kenfutwork/ui";
 import { useId } from "react";
 import { SETTINGS_ROW_MIN_HEIGHT } from "@/lib/settings-layout";
 
@@ -24,7 +24,6 @@ export function SettingsToggle({
   onChange?: (next: boolean) => void;
   disabled?: boolean;
 }) {
-  const glass = useGlass();
   const id = useId();
   return (
     <label
@@ -39,34 +38,13 @@ export function SettingsToggle({
           </span>
         ) : null}
       </span>
-      {glass ? (
-        <Switch
-          id={id}
-          aria-label={label}
-          disabled={disabled}
-          checked={checked}
-          onCheckedChange={(next) => onChange?.(next)}
-        />
-      ) : (
-        <button
-          id={id}
-          type="button"
-          role="switch"
-          aria-checked={checked}
-          aria-label={label}
-          disabled={disabled}
-          onClick={() => onChange?.(!checked)}
-          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-            checked ? "bg-primary" : "bg-muted-foreground/30"
-          } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
-        >
-          <span
-            className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-background transition-transform ${
-              checked ? "translate-x-4" : ""
-            }`}
-          />
-        </button>
-      )}
+      <Switch
+        id={id}
+        aria-label={label}
+        disabled={disabled}
+        checked={checked}
+        onCheckedChange={(next) => onChange?.(next)}
+      />
     </label>
   );
 }

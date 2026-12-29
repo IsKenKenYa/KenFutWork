@@ -2,7 +2,6 @@ import type { AppearanceCustomTheme } from "@kenfutwork/shared";
 import {
   getBuiltinStylePack,
   resolveActiveThemeId,
-  useGlass,
   useOptionalAppearance,
 } from "@kenfutwork/ui";
 import type { CreateTaskRequest } from "@zui/app-shell/types.js";
@@ -127,7 +126,6 @@ export function AppearanceSectionContent({
 }) {
   const { intl } = useZCodeIntl();
   const appearanceCtx = useOptionalAppearance();
-  const glass = useGlass();
   const normalizedTheme = normalizeThemePreference(theme);
   const [systemSchemeTick, setSystemSchemeTick] = useState(0);
   useEffect(() => {
@@ -148,45 +146,21 @@ export function AppearanceSectionContent({
   );
   const [managerOpen, setManagerOpen] = useState(false);
 
+  const currentId = appearanceCtx
+    ? resolveActiveThemeId(appearanceCtx.settings, activePreviewMode)
+    : activeUiThemeId;
+  const selectedThemeId = currentId === DEFAULT_THEME_PACK_ID ? DEFAULT_UI_THEME_ID : currentId;
   const uiThemes = useMemo<UiThemeDefinition[]>(() => {
-    const serverCustomThemes = appearanceCtx?.settings.customThemes ?? [];
-    if (serverCustomThemes.length === 0) return localUiThemes;
-    const merged = [...localUiThemes];
-    const existingIds = new Set(merged.map((item) => item.id));
-    for (const pack of serverCustomThemes) {
-      if (existingIds.has(pack.id)) continue;
-      merged.push({
-        id: pack.id,
-        name: pack.name,
-        tagline: pack.tagline,
-        basePack: pack.basePack,
-        ...(pack.surface ? { surface: pack.surface } : {}),
-        ...(pack.zones ? { zones: pack.zones } : {}),
-        ...(pack.author ? { author: pack.author } : {}),
-        ...(pack.version ? { version: pack.version } : {}),
-        swatches: pack.swatches,
-        ...(pack.tokens ? { tokens: pack.tokens } : {}),
-        source: "custom",
-      });
+    const themes = new Map(localUiThemes.map((item) => [item.id, item]));
+    for (const pack of appearanceCtx?.settings.customThemes ?? []) {
+      themes.set(pack.id, { ...pack, source: "custom" });
     }
-    return merged;
-  }, [appearanceCtx?.settings.customThemes, localUiThemes]);
-
-  const selectedThemeId = useMemo(() => {
-    if (!appearanceCtx) {
-      return uiThemes.some((item) => item.id === activeUiThemeId)
-        ? activeUiThemeId
-        : DEFAULT_UI_THEME_ID;
+    const current = getBuiltinStylePack(selectedThemeId);
+    if (current && !themes.has(current.id)) {
+      themes.set(current.id, { ...current, basePack: current.id, source: "builtin" });
     }
-    const rawId = resolveActiveThemeId(
-      appearanceCtx.settings,
-      activePreviewMode,
-    );
-    if (rawId === DEFAULT_THEME_PACK_ID) return DEFAULT_UI_THEME_ID;
-    return uiThemes.some((item) => item.id === rawId)
-      ? rawId
-      : DEFAULT_UI_THEME_ID;
-  }, [activePreviewMode, activeUiThemeId, appearanceCtx, uiThemes]);
+    return [...themes.values()];
+  }, [appearanceCtx?.settings.customThemes, localUiThemes, selectedThemeId]);
 
   const applyThemeChoice = useCallback(
     (item: UiThemeDefinition) => {
@@ -214,11 +188,13 @@ export function AppearanceSectionContent({
             neutralPalette: "auto",
           });
         } else {
-          const packId = item.basePack ?? DEFAULT_THEME_PACK_ID;
+          const themeId =
+            item.id === DEFAULT_UI_THEME_ID ? DEFAULT_THEME_PACK_ID : item.id;
+          const packId = item.basePack ?? themeId;
           const builtinPack = getBuiltinStylePack(packId);
           appearanceCtx.updateAppearance({
-            lightThemeId: packId,
-            darkThemeId: packId,
+            lightThemeId: themeId,
+            darkThemeId: themeId,
             accentOverride: null,
             neutralPalette: "auto",
             ...(builtinPack
@@ -238,96 +214,14 @@ export function AppearanceSectionContent({
     [appearanceCtx],
   );
 
-  useEffect(() => {
-    if (!appearanceCtx) return;
-    const rawId = resolveActiveThemeId(
-      appearanceCtx.settings,
-      activePreviewMode,
-    );
-    if (rawId === DEFAULT_THEME_PACK_ID) return;
-    if (uiThemes.some((item) => item.id === rawId)) return;
-    const fallback = uiThemes.find((item) => item.id === DEFAULT_UI_THEME_ID);
-    if (fallback) {
-      applyThemeChoice(fallback);
-    }
-  }, [activePreviewMode, appearanceCtx, applyThemeChoice, uiThemes]);
-
-  const handleDuplicateTheme = (
-    source: UiThemeDefinition,
-    nextId: string,
-    nextName: string,
-  ) => {
-    const saved = saveCustomUiTheme(
-      {
-        id: nextId,
-        name: nextName,
-        tagline: source.tagline,
-        ...(source.basePack ? { basePack: source.basePack } : {}),
-        ...(source.surface ? { surface: source.surface } : {}),
-        ...(source.zones ? { zones: source.zones } : {}),
-        ...(source.author ? { author: source.author } : {}),
-        ...(source.version ? { version: source.version } : {}),
-        swatches: {
-          light: [...source.swatches.light],
-          dark: [...source.swatches.dark],
-        },
-        ...(source.tokens ? { tokens: source.tokens } : {}),
-      },
-      { activate: false },
-    );
-    if (appearanceCtx) {
-      const pack = toAppearanceCustomTheme(saved);
-      appearanceCtx.updateAppearance({
-        customThemes: [
-          ...appearanceCtx.settings.customThemes.filter(
-            (entry) => entry.id !== pack.id,
-          ),
-          pack,
-        ],
-      });
-    }
-    setLocalUiThemes(listUiThemes());
-  };
-
-  const handleImportThemes = (packs: AppearanceCustomTheme[]) => {
-    const savedList: UiThemeDefinition[] = [];
-    for (const pack of packs) {
-      savedList.push(
-        saveCustomUiTheme(
-          {
-            id: pack.id,
-            name: pack.name,
-            tagline: pack.tagline,
-            basePack: pack.basePack,
-            ...(pack.surface ? { surface: pack.surface } : {}),
-            ...(pack.zones ? { zones: pack.zones } : {}),
-            ...(pack.author ? { author: pack.author } : {}),
-            ...(pack.version ? { version: pack.version } : {}),
-            swatches: pack.swatches,
-            ...(pack.tokens ? { tokens: pack.tokens } : {}),
-          },
-          { activate: false },
-        ),
-      );
-    }
-    if (appearanceCtx && savedList.length > 0) {
-      const importedPacks = savedList.map((item) =>
-        toAppearanceCustomTheme(item),
-      );
-      const importedIds = new Set(importedPacks.map((item) => item.id));
-      appearanceCtx.updateAppearance({
-        customThemes: [
-          ...appearanceCtx.settings.customThemes.filter(
-            (entry) => !importedIds.has(entry.id),
-          ),
-          ...importedPacks,
-        ],
-      });
-    }
-    setLocalUiThemes(listUiThemes());
-    // 单个导入后直接应用，多主题批量导入只收录到列表不打断当前界面。
-    if (savedList.length === 1 && savedList[0]) {
-      applyThemeChoice(savedList[0]);
+  const saveThemes = (themes: UiThemeDefinition[], activate = false) => {
+    const saved = themes.map((item) => saveCustomUiTheme(item, { activate: false }));
+    if (activate && saved.length === 1 && saved[0]) {
+      applyThemeChoice(saved[0]);
+    } else if (appearanceCtx) {
+      const merged = new Map(appearanceCtx.settings.customThemes.map((pack) => [pack.id, pack]));
+      for (const item of saved) merged.set(item.id, toAppearanceCustomTheme(item));
+      appearanceCtx.updateAppearance({ customThemes: [...merged.values()] });
     }
   };
 
@@ -441,7 +335,7 @@ export function AppearanceSectionContent({
               control={
                 <Button
                   type="button"
-                  variant={glass ? "default" : "ghost"}
+                  variant="ghost"
                   size="lg"
                   onClick={() => setManagerOpen(true)}
                   className="w-24 shrink-0 bg-black text-white hover:bg-black/85 hover:text-white"
@@ -481,8 +375,9 @@ export function AppearanceSectionContent({
         themes={uiThemes}
         activeThemeId={selectedThemeId}
         onSelectTheme={applyThemeChoice}
-        onDuplicateTheme={handleDuplicateTheme}
-        onImportThemes={handleImportThemes}
+        onDuplicateTheme={(source, id, name) => saveThemes([{ ...source, id, name }])}
+        onUpdateTheme={(item) => saveThemes([item])}
+        onImportThemes={(packs: AppearanceCustomTheme[]) => saveThemes(packs, true)}
         onDeleteTheme={handleDeleteTheme}
         onCreateTask={onCreateTask}
       />
@@ -503,6 +398,7 @@ export function AppearanceSectionContent({
                   <ThemeSelect
                     label={intl.formatMessage({ id: "settings.lightTheme" })}
                     options={CODE_PREVIEW_THEME_OPTIONS}
+                    width="compact"
                     value={codePreviewSettings.lightTheme}
                     onValueChange={(value) =>
                       setCodePreviewSettings({ lightTheme: value })
@@ -519,6 +415,7 @@ export function AppearanceSectionContent({
                   <ThemeSelect
                     label={intl.formatMessage({ id: "settings.darkTheme" })}
                     options={CODE_PREVIEW_THEME_OPTIONS}
+                    width="compact"
                     value={codePreviewSettings.darkTheme}
                     onValueChange={(value) =>
                       setCodePreviewSettings({ darkTheme: value })

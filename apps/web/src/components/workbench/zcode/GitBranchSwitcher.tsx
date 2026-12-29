@@ -1,4 +1,3 @@
-import { useGlass } from "@kenfutwork/ui";
 import type { GitRepositorySummary } from "@zcode/shared";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
@@ -78,7 +77,6 @@ export function GitBranchSwitcher({
   showFooterActions = true,
 }: GitBranchSwitcherProps) {
   const { intl, locale } = useZCodeIntl();
-  const glass = useGlass();
   const numberFormatter = new Intl.NumberFormat(locale);
   const commandListRef = useRef<HTMLDivElement | null>(null);
   const [gitGraphDialogOpen, setGitGraphDialogOpen] = useState(false);
@@ -205,8 +203,8 @@ export function GitBranchSwitcher({
         className={cn("flex items-center px-1 pt-2", className)}
       >
         <Popover
-          glassBehavior="morph"
-          glassFrom={popoverSide === "top" ? "bottom" : "top"}
+          presentation="morph"
+          from={popoverSide === "top" ? "bottom" : "top"}
           open={open}
           onOpenChange={setOpen}
         >
@@ -251,7 +249,10 @@ export function GitBranchSwitcher({
             align="start"
             side={popoverSide}
             avoidCollisions={avoidPopoverCollisions}
-            className={cn(glass ? "w-80! gap-0 p-1.5!" : "w-80 gap-0 bg-menu p-0", popoverClassName)}
+            className={cn(
+              "w-80 gap-0 bg-menu p-0",
+              popoverClassName,
+            )}
             initialFocus={isCoarseTouchDevice() ? "none" : '[data-slot="command-input"]'}
             finalFocus={shouldRestoreChatInputFocusAfterPickerClose({ isCoarseTouchDevice: isCoarseTouchDevice() }) ? '[data-testid="chat-input"]' : "none"}
             onOpenAutoFocus={(event) => {

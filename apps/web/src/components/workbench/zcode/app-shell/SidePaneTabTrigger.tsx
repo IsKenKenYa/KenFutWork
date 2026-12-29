@@ -1,5 +1,4 @@
 /* oxlint-disable eslint(max-lines) -- 侧栏 Tab trigger 集中维护拖拽、上下文菜单与各类图标；本次只增加 Browser 驻留态测试属性，不为行数拆散既有交互。 */
-import { useGlass } from "@kenfutwork/ui";
 import { useRef, type CSSProperties } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -30,7 +29,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@zui/components/ui/context-menu.js";
-import { TabsTrigger } from "@zui/components/ui/tabs.js";
+import { TabsTrigger, useDocumentTabClassName } from "@zui/components/ui/tabs.js";
 import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@zui/lib/fileDisplay.js";
 import type { WorkspaceSidePaneTab } from "@zui/lib/workspaceSidePane.js";
 import { Button } from "@zui/components/ui/button.js";
@@ -71,7 +70,7 @@ export function SortableSidePaneTabTrigger({
   canCloseOtherTabs: boolean;
 }) {
   const wasDraggingRef = useRef(false);
-  const glass = useGlass();
+  const tabClassName = useDocumentTabClassName();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: tab.id,
   });
@@ -144,14 +143,11 @@ export function SortableSidePaneTabTrigger({
           "group relative inline-flex items-center gap-1",
           "flex-[1_1_9.75rem] !h-7 min-w-15 max-w-39 justify-start overflow-hidden rounded-md border px-1.5 pr-2 text-ui-base font-medium whitespace-nowrap transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring",
           "!border-transparent !bg-transparent text-foreground-subtle",
-          glass ? "!rounded-full px-2.5" : "!rounded-lg",
           "hover:text-foreground",
           !isActive && "hover:!bg-hover",
           // TabsTrigger asChild 经过 ContextMenuTrigger 再包一层后，Radix 的 active 标记不会稳定落到真实 tab div。
           // 这里用受控的 isActive 同步补齐 data-active / data-state，保证 Tailwind 的 active variant 能命中。
-          glass
-            ? "data-active:!bg-white/80 data-active:text-foreground data-active:shadow-[inset_0_1px_0_rgba(255,255,255,0.72),0_1px_3px_rgba(15,23,42,0.08)] data-active:backdrop-blur-md dark:data-active:!bg-white/14 dark:data-active:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_1px_4px_rgba(0,0,0,0.32)]"
-            : "data-active:!bg-selected data-active:text-foreground",
+          tabClassName,
           "cursor-default",
           isDragging && "cursor-grabbing shadow-md",
         )}
@@ -213,12 +209,12 @@ export function SidePaneTabDragOverlay({
   title: string;
   diffBadgeLabel: string;
 }) {
-  const glass = useGlass();
+  const tabClassName = useDocumentTabClassName(true);
   return (
     <div
       className={cn(
         "inline-flex !h-7 w-39 min-w-15 max-w-39 items-center justify-start gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-selected px-1.5 pr-1 text-ui-base font-medium text-foreground shadow-md",
-        glass && "rounded-full px-2.5",
+        tabClassName,
         "cursor-grabbing",
       )}
     >

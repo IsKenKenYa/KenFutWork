@@ -1,27 +1,27 @@
 "use client";
 
 import * as React from "react";
-import { GlassFloatingSurfaceContext, useGlass, withGlassPanel } from "@kenfutwork/ui";
+import { FloatingSurfaceContext, useThemeComponents, withPanelSurface } from "@kenfutwork/ui";
 import { Popover as PopoverPrimitive } from "radix-ui";
 
 import { cn } from "../lib/utils";
 
-type GlassPopover = NonNullable<ReturnType<typeof useGlass>>["Popover"];
-const ActivePopover = React.createContext<GlassPopover | null>(null);
+type ThemePopover = NonNullable<ReturnType<typeof useThemeComponents>["Popover"]>;
+const ActivePopover = React.createContext<ThemePopover | null>(null);
 const triggerLayout = /^(?:\[app-region:no-drag\]|shrink(?:-\d+)?|grow(?:-\d+)?|flex(?:-\S+)?|gap-\S+|justify-\S+|self-\S+|-?m[xytrbl]?-\S+|min-w-\S+|max-w-\S+)$/;
 
 function Popover({
-  glassBehavior, glassFrom, ...props
+  presentation, from, ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Root> & {
-  glassBehavior?: "morph";
-  glassFrom?: "top" | "bottom";
+  presentation?: "morph";
+  from?: "top" | "bottom";
 }) {
-  const glass = useGlass();
-  const popover = glassBehavior === "morph" ? glass?.Popover : null;
+  const theme = useThemeComponents();
+  const popover = presentation === "morph" ? theme.Popover : null;
   return (
     <ActivePopover.Provider value={popover ?? null}>
       {popover ? (
-        <popover.Root from={glassFrom} {...props} />
+        <popover.Root from={from} {...props} />
       ) : (
         <PopoverPrimitive.Root data-slot="popover" {...props} />
       )}
@@ -73,19 +73,18 @@ function PopoverContent({
       collisionPadding, avoidCollisions: _avoidCollisions, ...content
     } = props;
     return (
-      <GlassFloatingSurfaceContext.Provider value={true}>
+      <FloatingSurfaceContext.Provider value={true}>
         <popover.Content
           {...content}
           over="edge"
           collisionPadding={typeof collisionPadding === "number" ? collisionPadding : undefined}
           align={align}
           side={side === "top" ? "top" : "bottom"}
-          sideOffset={sideOffset}
           className={cn("z-[60]", className)}
           initialFocus={initialFocus}
           finalFocus={finalFocus}
         />
-      </GlassFloatingSurfaceContext.Provider>
+      </FloatingSurfaceContext.Provider>
     );
   }
   return (
@@ -101,7 +100,7 @@ function PopoverContent({
         )}
         {...props}
       >
-        {withGlassPanel(props)}
+        {withPanelSurface(props)}
       </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   );

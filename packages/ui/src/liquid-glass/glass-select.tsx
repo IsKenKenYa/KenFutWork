@@ -36,13 +36,13 @@ import { useContext, useMemo, useState, type ComponentProps, type CSSProperties,
 import { twMerge } from 'tailwind-merge'
 
 import type { GlassTempo } from './engine.js'
-import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, useGlassPopup } from './glass-popup.js'
+import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, renderPopupLayer, useGlassPopup } from './glass-popup.js'
 import type { GlassSurface } from './glass-surface.js'
 
 export type GlassSelectOption = {
   value: string
   label: ReactNode
-  disabled?: boolean
+  disabled?: boolean | undefined
   /** The heading it stands under. Options of one group stand next to each other. */
   group?: string
 }
@@ -66,7 +66,7 @@ export type GlassSelectProps = {
   tempo?: GlassTempo
   /** Which glass the control is made of: `hybrid`, the kit's own `liquid` or the milky `frosted` (see glass-surface.tsx). Default: the nearest GlassSurfaceProvider's, else `hybrid`. */
   surface?: GlassSurface
-  className?: string
+  className?: string | undefined
 }
 
 /** Where `query` is in `text`, as UI SDK's own filter finds it: case and accents by the rules of the browser's language. */
@@ -112,6 +112,7 @@ function Content({ children, className, ...props }: ComponentProps<'div'> & Pick
   const popup = useContext(GlassPopupContext)
   return (
     <SelectContent
+      render={renderPopupLayer}
       data-glass-popup=""
       data-glass-skip=""
       sideOffset={12}

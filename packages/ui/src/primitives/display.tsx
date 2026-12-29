@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Separator as SeparatorPrimitive, Slot } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
-import { useGlass } from "../theme/glass-decoration.js";
+import { useThemeComponents } from "../theme/components.js";
 
 export const surfaceVariants = cva(
   "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-card)] text-[var(--kf-fg)]",
@@ -41,11 +41,11 @@ export function Surface({
   VariantProps<typeof surfaceVariants> & {
     asChild?: boolean;
   }) {
-  const glass = useGlass();
+  const theme = useThemeComponents();
   const optical =
     variant === "glass" &&
     !/\boverflow-(?:hidden|clip)\b/.test(className ?? "");
-  const Comp = asChild ? Slot.Root : glass && optical ? glass.GlassCard : "div";
+  const Comp = asChild ? Slot.Root : theme.Card && optical ? theme.Card : "div";
   return (
     <Comp
       data-slot="surface"
@@ -95,7 +95,7 @@ export function Badge({
   size = "default",
   ...props
 }: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
-  const Comp = useGlass()?.StatusBadge ?? "span";
+  const Comp = useThemeComponents().StatusBadge ?? "span";
   return (
     <Comp
       data-slot="badge"

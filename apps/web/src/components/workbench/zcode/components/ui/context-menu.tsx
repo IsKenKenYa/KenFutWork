@@ -1,5 +1,5 @@
 import * as React from "react";
-import { withGlassPanel } from "@kenfutwork/ui";
+import { withPanelSurface } from "@kenfutwork/ui";
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import { ChevronRightIcon } from "lucide-react";
 
@@ -31,7 +31,7 @@ function ContextMenuContent({
         )}
         {...props}
       >
-        {withGlassPanel(props)}
+        {withPanelSurface(props)}
       </ContextMenuPrimitive.Content>
     </ContextMenuPrimitive.Portal>
   );

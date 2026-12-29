@@ -1,10 +1,13 @@
 "use client";
 
 import type { CanvasNode, CanvasStoreApi } from "@kenfut/canvas";
-import { useGlass } from "@kenfutwork/ui";
+import { ButtonGroupSeparator } from "@zui/components/ui/button-group.js";
 import { Eye, EyeOff, FolderOpen, Layers, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import {
+  CanvasInspectorAction,
+  CanvasInspectorBar,
+} from "@/components/ui/canvas-toolbar";
 import {
   CanvasFilesPanel,
   type CanvasFilesPanelProps,
@@ -117,7 +120,6 @@ export function CanvasInspector({
 }: Omit<CanvasFilesPanelProps, "active"> & {
   triggerContainer?: HTMLElement | null | undefined;
 }) {
-  const glass = useGlass();
   const [tab, setTab] = useState<"layers" | "files" | null>(null);
   // 首次点开前不挂载隐藏的图层与素材面板，减少画布初始渲染开销；打开后保持挂载避免切换抖动。
   const [hasOpened, setHasOpened] = useState(false);
@@ -125,70 +127,40 @@ export function CanvasInspector({
     setHasOpened(true);
     setTab((current) => (current === next ? null : next));
   };
-  const Item = glass?.GlassButtonGroupItem ?? "button";
-  const itemClass = glass
-    ? "h-7 min-w-7 text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--kf-selected)] aria-pressed:text-foreground"
-    : "rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground";
-  const controls = (
-    <>
-      <Item
-        type="button"
-        aria-label="图层"
-        {...(glass && { reveal: "图层" })}
-        aria-pressed={tab === "layers"}
-        aria-controls="canvas-inspector"
-        className={itemClass}
-        onClick={() => toggleTab("layers")}
-      >
-        <Layers className="size-4" />
-      </Item>
-      <Item
-        type="button"
-        aria-label="素材"
-        {...(glass && { reveal: "素材" })}
-        aria-pressed={tab === "files"}
-        aria-controls="canvas-inspector"
-        className={itemClass}
-        onClick={() => toggleTab("files")}
-      >
-        <FolderOpen className="size-4" />
-      </Item>
-      {tab && (
-        <>
-          {glass && <glass.GlassButtonGroupSeparator />}
-          <Item
-            type="button"
-            aria-label="收起"
-            {...(glass && { reveal: "收起" })}
-            className={itemClass}
-            onClick={() => setTab(null)}
-          >
-            <X className="size-4" />
-          </Item>
-        </>
-      )}
-    </>
-  );
-  const bar = glass ? (
-    <glass.GlassButtonGroup
-      size="sm"
-      aria-label="画布检查器"
-      className="h-9 shrink-0"
-    >
-      {controls}
-    </glass.GlassButtonGroup>
-  ) : (
-    <div className="flex gap-1 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-1 text-foreground shadow-[var(--kfc-shadow-float)]">
-      {controls}
-    </div>
-  );
   return (
     <>
-      {triggerContainer
-        ? createPortal(bar, triggerContainer)
-        : triggerContainer === undefined && (
-            <div className="absolute top-3 right-3 z-20">{bar}</div>
-          )}
+      <CanvasInspectorBar container={triggerContainer}>
+        <CanvasInspectorAction
+          type="button"
+          aria-label="图层"
+          aria-pressed={tab === "layers"}
+          aria-controls="canvas-inspector"
+          onClick={() => toggleTab("layers")}
+        >
+          <Layers className="size-4" />
+        </CanvasInspectorAction>
+        <CanvasInspectorAction
+          type="button"
+          aria-label="素材"
+          aria-pressed={tab === "files"}
+          aria-controls="canvas-inspector"
+          onClick={() => toggleTab("files")}
+        >
+          <FolderOpen className="size-4" />
+        </CanvasInspectorAction>
+        {tab && (
+          <>
+            <ButtonGroupSeparator themeOnly />
+            <CanvasInspectorAction
+              type="button"
+              aria-label="收起"
+              onClick={() => setTab(null)}
+            >
+              <X className="size-4" />
+            </CanvasInspectorAction>
+          </>
+        )}
+      </CanvasInspectorBar>
       {hasOpened ? (
         <aside
           id="canvas-inspector"

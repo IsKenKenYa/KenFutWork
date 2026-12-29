@@ -999,7 +999,7 @@ export function BrowserPane({
         >
           <MousePointerSquareDashed className="h-3.5 w-3.5" />
         </button>
-        <DropdownMenu glassBehavior="stretch">
+        <DropdownMenu presentation="stretch">
           <DropdownMenuTrigger asChild>
             <Button
               type="button"

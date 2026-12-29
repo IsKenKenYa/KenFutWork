@@ -11,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { BrowserSettingsSection } from "@zui/settings/BrowserSettingsSection.js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { withAppProviders } from "./test-providers";
 
 /**
  * ZCode 设置 → 浏览器分区（KenFutWork 口径）。
@@ -103,7 +104,7 @@ function stubApi({
 }
 
 function renderSection() {
-  render(<BrowserSettingsSection isDesktop={false} />);
+  render(withAppProviders(<BrowserSettingsSection isDesktop={false} />));
   return userEvent.setup();
 }
 

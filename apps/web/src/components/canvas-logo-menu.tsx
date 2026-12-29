@@ -15,12 +15,12 @@ import { useCallback, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
 import {
   DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
-  DropdownMenuTrigger,
+  ToolbarMenuContent,
+  ToolbarMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { exportCanvasAssets, restoreCanvasAssets } from "@/lib/server-api";
 import type { KenFutCanvasHostActions } from "./canvas/kenfut-canvas-host";
@@ -127,21 +127,23 @@ export function CanvasLogoMenu({
   return (
     <>
       <DropdownMenu
+        presentation="grow"
         open={menuOpen}
         onOpenChange={(open) => {
           setMenuOpen(open);
           if (!open) setConfirmingDelete(false);
         }}
       >
-        <DropdownMenuTrigger
+        <ToolbarMenuTrigger
+          iconOnly
           data-canvas-id={canvasId}
           className="flex size-8 cursor-pointer items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-foreground shadow-[var(--kfc-shadow-float)] outline-none transition-colors hover:bg-accent"
           aria-label="菜单"
         >
           <Menu className="size-4" />
-        </DropdownMenuTrigger>
+        </ToolbarMenuTrigger>
 
-        <DropdownMenuContent align="start" sideOffset={6} className="w-56">
+        <ToolbarMenuContent className="min-w-56" surfaceClassName="w-56">
           <DropdownMenuGroup>
             <DropdownMenuItem onSelect={onNewCanvas}>
               <Plus className="size-4" />
@@ -217,7 +219,7 @@ export function CanvasLogoMenu({
               显示画布所有元素
             </DropdownMenuItem>
           </DropdownMenuGroup>
-        </DropdownMenuContent>
+        </ToolbarMenuContent>
       </DropdownMenu>
 
       <input

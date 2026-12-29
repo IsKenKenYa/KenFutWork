@@ -3,13 +3,14 @@
 import {
   createContext,
   type ComponentProps,
+  lazy,
   type ReactNode,
   useContext,
 } from "react";
 import { twMerge } from "tailwind-merge";
 import { GlassSlider } from "./controls/lenses.js";
 import { GlassCheckbox, GlassSwitch } from "./controls/toggles.js";
-import { GlassBadge } from "./glass-badge.js";
+import { Accordion } from "./glass-accordion.js";
 import {
   Bar,
   GlassButtonGroup,
@@ -18,14 +19,6 @@ import {
   GlassButtonGroupText,
 } from "./glass-button-group.js";
 import { CARD_OPTICS, DARK, GlassCard } from "./glass-card.js";
-import {
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogDescription,
-  GlassDialogFooter,
-  GlassDialogTitle,
-} from "./glass-dialog.js";
 import {
   GlassDropdownMenu,
   GlassDropdownMenuContent,
@@ -63,9 +56,8 @@ import {
 } from "./glass-popup.js";
 import { GlassSearch } from "./glass-search.js";
 import * as Select from "./glass-select.js";
-import { GlassSlideToConfirm } from "./glass-slide-to-confirm.js";
 import { PANEL_DARK } from "./glass-surface.js";
-import { GlassTabBar } from "./glass-tab-bar.js";
+import { Toast } from "./glass-toast.js";
 import { GlassTabs } from "./glass-tabs.js";
 
 const panelOptics = { ...CARD_OPTICS, pointerLight: false, dark: DARK };
@@ -121,11 +113,16 @@ function GlassGroup({ className, children, ...props }: ComponentProps<"div">) {
 // 工作台和设置各有独立背景。浮层在 body 中，需读取浮层下面的页面。
 const backdrop = "[data-desktop-window-frame], .kenfutwork-code-shell";
 
-function WorkbenchCard(props: ComponentProps<"div">) {
+function WorkbenchCard(
+  props: ComponentProps<"div"> & { "data-slot"?: string },
+) {
+  // 设置列表共用页面的磨砂背景，独立展示卡片才绘制折射层。
+  if (props["data-slot"] === "card")
+    return <div {...props} data-glass-content-card="" />;
   return <GlassCard {...props} surface="frosted" adaptive={false} />;
 }
 
-// 数字、图标和状态保留原字形，只有短提示使用 GlassBadge 的滚动文字。
+// 数字、图标和状态保留原字形。
 function StatusBadge({ children, ...props }: ComponentProps<"span">) {
   if (useContext(Bar)) return <span {...props}>{children}</span>;
   return (
@@ -161,6 +158,11 @@ function WorkbenchInput({
       htmlSize={htmlSize}
       data-size={size}
       className={className}
+      inputClassName={
+        props.type === "number"
+          ? "[text-align:inherit] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          : undefined
+      }
       start={start}
       value={value === undefined ? undefined : String(value)}
       defaultValue={
@@ -259,6 +261,12 @@ function WorkbenchButton(
 }
 
 const menuParts = {
+  toolbar: {
+    icon: "size-9! px-0!",
+    button: "h-9! shrink-0 gap-1.5! px-3! text-xs! font-medium",
+    offset: 8,
+  },
+  compactItem: "h-9! gap-1.5! px-2.5! text-sm! [&>span:last-child]:pl-2!",
   Group: GlassMenuGroup,
   Label: GlassMenuLabel,
   CheckboxItem: GlassMenuCheckboxItem,
@@ -272,38 +280,77 @@ const menuParts = {
   TriggerSlot,
 };
 
-export const glassLayers = {
-  composer: (
-    <GlassLayer surface="frosted" floating swell={false} optics={trackOptics} />
-  ),
+function WorkbenchSearch(props: ComponentProps<typeof GlassSearch>) {
+  return <GlassSearch {...props} arrive tempo="quick" />;
+}
+
+function WorkbenchAccordion(props: ComponentProps<typeof Accordion.Root>) {
+  return <Accordion.Root {...props} variant="tiles" />;
+}
+
+export const liquidGlassComponents = {
+  Preview: lazy(() => import("./preview.js")),
+  Accordion: {
+    Root: WorkbenchAccordion,
+    Item: Accordion.Item,
+    Trigger: Accordion.Trigger,
+    Content: Accordion.Content,
+  },
+  Toast,
+  composer: {
+    surface: {
+      "data-glass-host": "",
+      className:
+        "isolate overflow-visible rounded-[24px] focus-within:border-input-border-focused",
+    },
+    decoration: (
+      <GlassLayer surface="frosted" floating swell={false} optics={trackOptics} />
+    ),
+    headerClassName:
+      "rounded-[26px] border border-black/[0.08] bg-white/45 p-0.5 dark:border-white/[0.12] dark:bg-[#141923]/55",
+  },
   FloatingCard,
+  floatingTabs: {
+    list: "rounded-full bg-current/8",
+    item: "rounded-full py-1",
+    active: "bg-white/80 text-neutral-900 shadow-xs dark:bg-white/20 dark:text-white",
+  },
   Button: WorkbenchButton,
   Input: WorkbenchInput,
-  GlassBadge,
   StatusBadge,
-  GlassCard: WorkbenchCard,
-  GlassGroup,
-  GlassButtonGroup,
-  GlassButtonGroupItem,
-  GlassButtonGroupSeparator,
-  GlassButtonGroupText,
-  GlassTrack,
-  highlight: (
-    <span
-      aria-hidden="true"
-      data-glass-highlight=""
-      className="pointer-events-none absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34] [[data-glass-moving]_&]:opacity-0"
-    />
-  ),
-  Dialog: {
-    Root: GlassDialog,
-    Content: GlassDialogContent,
-    Title: GlassDialogTitle,
-    Description: GlassDialogDescription,
-    Footer: GlassDialogFooter,
-    Close: GlassDialogClose,
+  Card: WorkbenchCard,
+  Group: GlassGroup,
+  ButtonGroup: {
+    Root: GlassButtonGroup,
+    Item: GlassButtonGroupItem,
+    Separator: GlassButtonGroupSeparator,
+    Text: GlassButtonGroupText,
   },
-  GlassSlideToConfirm,
+  Tabs: {
+    Track: GlassTrack,
+    highlight: (
+      <span
+        aria-hidden="true"
+        data-glass-highlight=""
+        className="pointer-events-none absolute inset-0 rounded-full bg-black/[0.075] dark:bg-black/[0.34] [[data-glass-moving]_&]:opacity-0"
+      />
+    ),
+    list: {
+      "data-glass-host": "",
+      className:
+        "relative isolate rounded-full bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70",
+    },
+    trigger:
+      "relative rounded-full data-[state=active]:bg-transparent data-[state=active]:shadow-none data-active:bg-transparent dark:data-active:bg-transparent [[data-glass-moving]_&]:transition-none",
+    navigation: "gap-1",
+    navigationItem:
+      "relative rounded-full text-foreground-subtle data-[active=true]:text-foreground [[data-glass-moving]_&]:transition-none",
+    document:
+      "!rounded-full px-2.5 data-active:!bg-white/80 data-active:text-foreground data-active:shadow-[inset_0_1px_0_rgba(255,255,255,0.72),0_1px_3px_rgba(15,23,42,0.08)] data-active:backdrop-blur-md dark:data-active:!bg-white/14 dark:data-active:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_1px_4px_rgba(0,0,0,0.32)]",
+    dragPreview: "rounded-full px-2.5",
+    sidebar: "overflow-visible",
+    toolbar: "pt-2 pb-1",
+  },
   Menu: {
     ...menuParts,
     Root: GlassMenu,
@@ -323,12 +370,20 @@ export const glassLayers = {
     Trigger: GlassPopoverTrigger,
     Content: GlassPopoverContent,
   },
-  GlassSearch,
-  GlassSelect: Select.GlassSelect,
-  Select,
-  GlassLayer,
-  GlassTabBar,
-  GlassTabs,
+  Search: WorkbenchSearch,
+  Select: {
+    triggerClassName: "rounded-full",
+    Root: Select.Root,
+    Trigger: Select.Trigger,
+    Content: Select.Content,
+    List: Select.List,
+    Value: Select.Value,
+    Item: Select.Item,
+    Group: Select.Group,
+    Label: Select.Label,
+    Separator: Select.Separator,
+  },
+  SegmentedControl: GlassTabs,
   panel: (
     <GlassLayer
       backdrop={backdrop}

@@ -1,8 +1,9 @@
-import { useGlass } from "@kenfutwork/ui";
+import { useThemeComponents } from "@kenfutwork/ui";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 
 import { cn } from "../lib/utils";
+import { Button } from "./button";
 import { Separator } from "./separator";
 
 const buttonGroupVariants = cva(
@@ -22,17 +23,38 @@ const buttonGroupVariants = cva(
   },
 );
 
+export function InlineButtonGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  const { Group } = useThemeComponents();
+  if (!Group) return <>{children}</>;
+  return (
+    <Group
+      aria-label={label}
+      className="h-9 gap-0.5 px-1 [app-region:no-drag] [&_button]:size-7 [&_button]:rounded-full"
+    >
+      {children}
+    </Group>
+  );
+}
+
 function ButtonGroup({
   className,
+  classicClassName,
   orientation,
+  size = "sm",
   ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof buttonGroupVariants>) {
-  const glass = useGlass();
-  if (glass) return (
-    <glass.GlassButtonGroup
+}: React.ComponentProps<"div"> &
+  VariantProps<typeof buttonGroupVariants> & {
+    size?: "sm" | "md" | "lg";
+    /** 仅经典主题使用的外壳样式，主题组件不会接收这组类名。 */
+    classicClassName?: string;
+  }) {
+  const theme = useThemeComponents();
+  const Root = theme.ButtonGroup?.Root;
+  if (Root) return (
+    <Root
       data-slot="button-group"
       orientation={orientation ?? "horizontal"}
-      size="sm"
+      size={size}
       className={className}
       {...props}
     />
@@ -42,7 +64,43 @@ function ButtonGroup({
       role="group"
       data-slot="button-group"
       data-orientation={orientation}
-      className={cn(buttonGroupVariants({ orientation }), className)}
+      className={cn(classicClassName ?? buttonGroupVariants({ orientation }), className)}
+      {...props}
+    />
+  );
+}
+
+function ButtonGroupItem({
+  className,
+  asChild = false,
+  variant = "ghost",
+  size = "sm",
+  reveal,
+  classicClassName,
+  ...props
+}: React.ComponentProps<typeof Button> & {
+  reveal?: string;
+  classicClassName?: string;
+}) {
+  const theme = useThemeComponents();
+  const Item = theme.ButtonGroup?.Item;
+  if (Item) {
+    return (
+      <Item
+        asChild={asChild}
+        {...(reveal === undefined ? {} : { reveal })}
+        className={className}
+        {...props}
+      />
+    );
+  }
+  if (variant === null) return <button className={cn(className, classicClassName)} {...props} />;
+  return (
+    <Button
+      asChild={asChild}
+      variant={variant}
+      size={size}
+      className={cn(className, classicClassName)}
       {...props}
     />
   );
@@ -50,21 +108,24 @@ function ButtonGroup({
 
 function ButtonGroupText({
   className,
+  classicClassName,
   asChild = false,
   ...props
 }: React.ComponentProps<"div"> & {
   asChild?: boolean;
+  classicClassName?: string;
 }) {
-  const glass = useGlass();
-  if (glass && !asChild) {
-    return <glass.GlassButtonGroupText className={className} {...props} />;
+  const theme = useThemeComponents();
+  const Text = theme.ButtonGroup?.Text;
+  if (Text && !asChild) {
+    return <Text className={className} {...props} />;
   }
   const Comp = asChild ? Slot.Root : "div";
 
   return (
     <Comp
       className={cn(
-        "flex items-center gap-2 rounded-md border bg-muted px-2.5 text-ui-base/relaxed font-medium [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
+        classicClassName ?? "flex items-center gap-2 rounded-md border bg-muted px-2.5 text-ui-base/relaxed font-medium [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -74,11 +135,16 @@ function ButtonGroupText({
 
 function ButtonGroupSeparator({
   className,
+  classicClassName,
   orientation = "vertical",
+  themeOnly = false,
   ...props
-}: React.ComponentProps<typeof Separator>) {
-  const glass = useGlass();
-  if (glass) return <glass.GlassButtonGroupSeparator className={className} />;
+}: React.ComponentProps<typeof Separator> & { themeOnly?: boolean; classicClassName?: string }) {
+  const theme = useThemeComponents();
+  const GroupSeparator = theme.ButtonGroup?.Separator;
+  if (GroupSeparator) return <GroupSeparator className={className} />;
+  if (themeOnly) return null;
+  if (classicClassName) return <div className={cn(className, classicClassName)} />;
   return (
     <Separator
       data-slot="button-group-separator"
@@ -92,4 +158,10 @@ function ButtonGroupSeparator({
   );
 }
 
-export { ButtonGroup, ButtonGroupSeparator, ButtonGroupText, buttonGroupVariants };
+export {
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
+  ButtonGroupText,
+  buttonGroupVariants,
+};

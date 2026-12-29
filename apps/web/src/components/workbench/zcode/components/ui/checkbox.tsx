@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useGlass } from "@kenfutwork/ui";
+import { useThemeComponents } from "@kenfutwork/ui";
 import { Check, Minus } from "lucide-react";
 import { Checkbox as CheckboxPrimitive } from "radix-ui";
 import { cn } from "../lib/utils";
@@ -9,7 +9,7 @@ type CheckboxProps = React.ComponentProps<typeof CheckboxPrimitive.Root> & {
 };
 
 function Checkbox({ className, checkIconStrokeWidth, ...props }: CheckboxProps) {
-  const Control = useGlass()?.Checkbox ?? CheckboxPrimitive;
+  const Control = useThemeComponents().Checkbox ?? CheckboxPrimitive;
   return (
     <Control.Root
       data-slot="checkbox"

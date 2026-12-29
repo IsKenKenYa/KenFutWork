@@ -24,7 +24,8 @@
 //
 // 表单继续使用工作台现有错误提示，仅保留上游输入和清空交互。
 import { Input, InputGroup, createInputController } from '@ui-sdk/react/input'
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { twMerge } from 'tailwind-merge'
 
 import { GlassLayer, type GlassMaterial, type GlassOptics } from './glass-layer.js'
 import { DEFAULT_SURFACE, useGlassSurface, type GlassSurface } from './glass-surface.js'
@@ -217,8 +218,8 @@ export function GlassInput({
     <InputGroup
       ref={host}
       data-glass-host=""
-      style={{ height: s.h, paddingLeft: s.pad, paddingRight: s.pad }}
-      className={`group/glass relative inline-flex shrink-0 cursor-text items-center gap-2 rounded-full has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-40 ${s.text} ${s.icon} ${width} ${fallback[material]} ${className}`}
+      style={{ height: s.h, '--glass-input-padding': `${s.pad}px` } as CSSProperties}
+      className={twMerge(`group/glass relative inline-flex shrink-0 cursor-text items-center gap-2 rounded-full px-[var(--glass-input-padding)] has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-40 ${s.text} ${s.icon} ${width} ${fallback[material]}`, className)}
     >
       {/* The glass layer must be the host's first child. Still under the pointer, as a field is. */}
       <GlassLayer material={material} surface={made} tint={tint} blur={blur} swell={false} droplet={clearable ? (out ? 'apart' : 'merged') : 'none'} optics={glass} />

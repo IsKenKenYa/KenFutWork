@@ -1,8 +1,11 @@
-import { useGlass } from "@kenfutwork/ui";
 import type { EditorInfo } from "@zcode/shared";
 import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
-import { Button } from "@zui/components/ui/button.js";
+import {
+  ButtonGroup,
+  ButtonGroupItem,
+  ButtonGroupSeparator,
+} from "@zui/components/ui/button-group.js";
 import { toast } from "@zui/components/ui/toast.js";
 import type { MessageFileLinkTarget } from "@zui/components/ai-elements/message.js";
 import {
@@ -56,9 +59,6 @@ export function OpenSplitButton({
 }: OpenSplitButtonProps) {
   const { intl } = useZCodeIntl();
   const platform = usePlatform();
-  const glass = useGlass();
-  const Group = glass?.GlassButtonGroup ?? "div";
-  const Item = glass?.GlassButtonGroupItem ?? Button;
   const fileActions = useFileContextActions();
   const previewSource = target.type === "file" ? target.previewSource : undefined;
   const matchedOpenContext = useWorkspaceOpenInEditorTarget({
@@ -197,17 +197,20 @@ export function OpenSplitButton({
   };
 
   const actions = (
-    <Group
-      {...(glass ? { size: "sm" as const } : {})}
+    <ButtonGroup
       aria-label={intl.formatMessage({ id: "common.open" })}
-      className={glass ? undefined : "flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"}
+      classicClassName="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
       onClick={stopEventPropagation}
       onPointerDown={stopEventPropagation}
     >
-      <Item
+      <ButtonGroupItem
         type="button"
-        {...(!glass && { variant: "ghost" as const })}
-        className={glass ? undefined : hideOpenWithMenu ? "h-7 rounded-none border-0 gap-1 px-2" : "h-7 rounded-none border-0 gap-1 pr-1.5"}
+        size="default"
+        classicClassName={
+          hideOpenWithMenu
+            ? "h-7 rounded-none border-0 gap-1 px-2"
+            : "h-7 rounded-none border-0 gap-1 pr-1.5"
+        }
         disabled={!canPreview}
         onClick={(event) => {
           stopEventPropagation(event);
@@ -215,26 +218,26 @@ export function OpenSplitButton({
         }}
       >
         {intl.formatMessage({ id: "common.open" })}
-      </Item>
-      {!hideOpenWithMenu && glass && <glass.GlassButtonGroupSeparator />}
+      </ButtonGroupItem>
+      {!hideOpenWithMenu && <ButtonGroupSeparator themeOnly />}
       {!hideOpenWithMenu && <DropdownMenuTrigger asChild>
-        <Item
+        <ButtonGroupItem
           type="button"
-          {...(!glass && { variant: "ghost" as const, size: "icon-md" as const })}
-          className={glass ? "min-w-5! px-1! text-foreground-subtlest" : "!w-5 rounded-none border-0 text-foreground-subtlest"}
+          size="icon-md"
+          classicClassName="!w-5 rounded-none border-0 text-foreground-subtlest"
           aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
           title={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
           onClick={stopEventPropagation}
         >
           <ChevronDownIcon className="size-3.5" />
-        </Item>
+        </ButtonGroupItem>
       </DropdownMenuTrigger>}
-    </Group>
+    </ButtonGroup>
   );
   if (hideOpenWithMenu) return actions;
 
   return (
-    <DropdownMenu glassBehavior="stretch" onOpenChange={(open) => open && void loadEditors()}>
+    <DropdownMenu presentation="stretch" onOpenChange={(open) => open && void loadEditors()}>
       {actions}
       <DropdownMenuContent align="end" side="top" className="w-44" onClick={stopEventPropagation}>
         {target.type === "website" ? (

@@ -1,4 +1,11 @@
-import { AppearanceProvider, readCachedAppearance } from "@kenfutwork/ui";
+import { Blob as NodeBlob, resolveObjectURL } from "node:buffer";
+import { URL as NodeURL } from "node:url";
+import { parseAppearanceSettings } from "@kenfutwork/shared";
+import {
+  AppearanceProvider,
+  COMPONENT_THEMES,
+  readCachedAppearance,
+} from "@kenfutwork/ui";
 import {
   cleanup,
   fireEvent,
@@ -66,9 +73,71 @@ afterEach(() => {
 });
 
 describe("简化主题系统", () => {
+  function openWithTheme(id: string, customThemes: unknown[] = []) {
+    const settings = parseAppearanceSettings({
+      lightThemeId: id,
+      darkThemeId: id,
+      customThemes,
+    });
+    render(
+      <AppearanceProvider initialSettings={settings} overrideScheme="dark">
+        <ZCodeIntlProvider initialLocale="zh-CN">
+          <AppearanceSectionContent
+            codePreviewSettings={DEFAULT_CODE_PREVIEW_SETTINGS}
+            setCodePreviewSettings={() => {}}
+            theme="zai-dark"
+            setTheme={() => {}}
+            uiFontSizePx={14}
+            setUiFontSizePx={() => {}}
+          />
+        </ZCodeIntlProvider>
+      </AppearanceProvider>,
+    );
+  }
+
+  it("查看设置保留已启用的内置配色", () => {
+    openWithTheme("warm-paper");
+    expect(document.documentElement.dataset.kfPack).toBe("warm-paper");
+    expect(readCachedAppearance(window.localStorage)).toBeNull();
+  });
+
+  it("同时存在同名的本机旧主题和实例主题时读取实例版本", () => {
+    const old = saveCustomUiTheme({
+      id: "mixed",
+      name: "旧主题",
+      swatches: CUSTOM_SWATCHES,
+    });
+    openWithTheme(old.id, [
+      {
+        ...toAppearanceCustomTheme(old),
+        name: "实例主题",
+        components: { Select: "liquid-glass" },
+      },
+    ]);
+    expect(
+      screen.getByRole("combobox", { name: "主题选择" }).textContent,
+    ).toContain("实例主题");
+  });
+
+  it("复制经典主题并更换一个组件时不为其他组件生成颜色覆盖", () => {
+    const classic = getUiTheme("zcode");
+    if (!classic) throw new Error("未登记 ZCode 经典");
+    const saved = saveCustomUiTheme({
+      ...classic,
+      id: "only-select",
+      components: { Select: "liquid-glass" },
+    });
+    expect(saved.tokens?.dark?.["--color-primary"]).toBeUndefined();
+    const restored = parseUiThemePackJson(exportUiThemeJson(saved.id));
+    expect(restored.components).toEqual({ Select: "liquid-glass" });
+    expect(restored.tokens?.light?.["--color-primary"]).toBeUndefined();
+  });
   it("默认使用 ZCode 经典，液态玻璃沿用主题管理入口", () => {
     expect(getActiveUiThemeId()).toBe("zcode");
-    const ids = ["zcode", "liquid-glass"];
+    const ids = COMPONENT_THEMES.map(({ id }) =>
+      id === "zcode-classic" ? "zcode" : id,
+    );
+    expect(ids).toEqual(expect.arrayContaining(["zcode", "liquid-glass"]));
     expect(BUILTIN_UI_THEMES.map((item) => item.id)).toEqual(ids);
     expect(listUiThemes().map((item) => item.id)).toEqual(ids);
     expect(getUiTheme("liquid-glass")).toMatchObject({
@@ -79,6 +148,26 @@ describe("简化主题系统", () => {
     expect(getUiTheme("deepseek-harness")).toBeUndefined();
     expect(getUiTheme("warm-paper")).toBeUndefined();
     expect(getUiTheme("nordic-slate")).toBeUndefined();
+  });
+
+  it("组件包沿用内置配色时复制与导入都能保留独立组件", () => {
+    for (const theme of COMPONENT_THEMES) {
+      const id = theme.id === "zcode-classic" ? "zcode" : theme.id;
+      const registered = getUiTheme(id);
+      if (!registered) throw new Error(`未登记主题 ${id}`);
+      const copy = saveCustomUiTheme({
+        ...registered,
+        id: "duplicate-for-export",
+      });
+      const restored = importUiThemeJson(exportUiThemeJson(id));
+      expect(restored.basePack).toBe(theme.basePack);
+      expect(restored.components).toEqual(copy.components);
+      if (theme.id !== theme.basePack) {
+        expect(restored.components).toEqual(
+          Object.fromEntries(theme.groups.map((group) => [group, theme.id])),
+        );
+      }
+    }
   });
 
   it("支持插件注册主题并在切换后安全回退", () => {
@@ -339,17 +428,18 @@ describe("简化主题系统", () => {
   });
 
   it("主题管理弹窗支持勾选单主题导出 JSON 与多主题导出 ZIP", async () => {
-    const downloads: string[] = [];
-    vi.stubGlobal("URL", {
-      ...URL,
-      createObjectURL: vi.fn(() => "blob:theme"),
-      revokeObjectURL: vi.fn(),
-    });
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-      function captureDownload(this: HTMLAnchorElement) {
-        downloads.push(this.download);
-      },
-    );
+    const downloads: { name: string; file: NodeBlob | undefined }[] = [];
+    vi.stubGlobal("URL", NodeURL);
+    vi.stubGlobal("Blob", NodeBlob);
+    const collect = (event: MouseEvent) => {
+      if (!(event.target instanceof HTMLAnchorElement)) return;
+      event.preventDefault();
+      downloads.push({
+        name: event.target.download,
+        file: resolveObjectURL(event.target.href),
+      });
+    };
+    document.addEventListener("click", collect);
     saveCustomUiTheme(
       { id: "sea-salt", name: "海盐青", swatches: CUSTOM_SWATCHES },
       { activate: false },
@@ -371,7 +461,8 @@ describe("简化主题系统", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "导出主题 ZCode 经典" }),
     );
-    expect(downloads.at(-1)).toBe("zcode.json");
+    expect(downloads.at(-1)?.name).toBe("zcode.json");
+    expect(await downloads.at(-1)?.file?.text()).toContain("zcode-copy");
 
     await userEvent.click(
       screen.getByRole("checkbox", { name: "选择主题 ZCode 经典" }),
@@ -382,7 +473,9 @@ describe("简化主题系统", () => {
     const exportSelected = screen.getByRole("button", { name: "导出 (2)" });
     expect(exportSelected).toBeTruthy();
     await userEvent.click(exportSelected);
-    expect(downloads.at(-1)).toBe("kenfutwork-themes.zip");
+    document.removeEventListener("click", collect);
+    expect(downloads.at(-1)?.name).toBe("kenfutwork-themes.zip");
+    expect(downloads.at(-1)?.file?.type).toBe("application/zip");
   });
 
   it("主题管理弹窗通过 Agent 创建与修改主题，并支持复制与删除", async () => {

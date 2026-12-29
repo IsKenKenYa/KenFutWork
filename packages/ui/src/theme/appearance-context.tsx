@@ -8,6 +8,7 @@ import {
   parseAppearanceSettings,
 } from "@kenfutwork/shared";
 import * as React from "react";
+import { ComponentThemeProvider } from "./components.js";
 import {
   applyAppearanceToDocument,
   readCachedAppearance,
@@ -197,7 +198,12 @@ export function AppearanceProvider({
 
   return (
     <AppearanceContext.Provider value={value}>
-      {children}
+      <ComponentThemeProvider
+        activeThemeId={activeThemeId}
+        customThemes={settings.customThemes}
+      >
+        {children}
+      </ComponentThemeProvider>
     </AppearanceContext.Provider>
   );
 }

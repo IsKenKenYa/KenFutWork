@@ -63,7 +63,7 @@ import { Children, useContext, type ComponentProps, type ReactElement, type Reac
 
 import { GlassCard } from './glass-card.js'
 import type { GlassTempo } from './engine.js'
-import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, surfaceCard, useGlassPopup } from './glass-popup.js'
+import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, renderPopupLayer, surfaceCard, useGlassPopup } from './glass-popup.js'
 import { usePanelDark, type GlassSurface } from './glass-surface.js'
 
 export type GlassMenuProps = MenuProps & {
@@ -131,7 +131,7 @@ export function GlassMenuTrigger({ children, asChild = false, className = '', ..
 export function GlassMenuContent({ children, className = '', side = 'bottom', align = 'start', sideOffset = 8, ...rest }: GlassMenuContentProps) {
   const popup = useContext(GlassPopupContext)
   return (
-    <MenuContent data-glass-popup="" data-glass-skip="" side={side} align={align} sideOffset={sideOffset} className={`group/glass ${SURFACE} ${className}`} {...rest}>
+    <MenuContent render={renderPopupLayer} data-glass-popup="" data-glass-skip="" side={side} align={align} sideOffset={sideOffset} className={`group/glass ${SURFACE} ${className}`} {...rest}>
       {popup && <GlassPopupSurface popup={popup} />}
       {/* A submenu inside is a surface of its own, not this menu's. */}
       <GlassPopupContext.Provider value={null}>

@@ -5,6 +5,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostInstanceAutoCompactSetting } from "../src/components/workbench/zcode/host/InstanceAutoCompactSetting";
+import { withAppProviders } from "./test-providers";
 
 /**
  * ZCode 设置 → 通用：上下文自动压缩（宿主件，T4）。
@@ -66,7 +67,7 @@ afterEach(() => {
 describe("通用分区：上下文自动压缩（服务端实例设置缝）", () => {
   it("读服务端真值呈现；点开关 PATCH 只送这一个字段", async () => {
     const requests = stubInstanceSettings({ autoCompactEnabled: true });
-    render(<HostInstanceAutoCompactSetting />);
+    render(withAppProviders(<HostInstanceAutoCompactSetting />));
     const user = userEvent.setup();
 
     const toggle = await screen.findByRole("switch", {
@@ -88,7 +89,7 @@ describe("通用分区：上下文自动压缩（服务端实例设置缝）", (
 
   it("写入失败回滚开关，服务端原因原样透出", async () => {
     stubInstanceSettings({ autoCompactEnabled: true, patchError: "写入失败" });
-    render(<HostInstanceAutoCompactSetting />);
+    render(withAppProviders(<HostInstanceAutoCompactSetting />));
     const user = userEvent.setup();
 
     const toggle = await screen.findByRole("switch", {
@@ -104,7 +105,7 @@ describe("通用分区：上下文自动压缩（服务端实例设置缝）", (
 
   it("读取期间开关禁用（不摆可点的假开关）", async () => {
     stubInstanceSettings();
-    render(<HostInstanceAutoCompactSetting />);
+    render(withAppProviders(<HostInstanceAutoCompactSetting />));
     expect(
       screen.getByRole("switch", { name: "上下文自动压缩" }),
     ).toBeDisabled();

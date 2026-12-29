@@ -6,6 +6,7 @@ import type {
   DatabaseStagedRowChange,
   DatabaseTableFilter,
 } from "@kenfutwork/shared";
+import { OptionSelect } from "@kenfutwork/ui";
 import {
   type ColumnDef,
   getCoreRowModel,
@@ -1376,20 +1377,21 @@ export function DataGridPanel({
             {canEdit ? " · 双击编辑" : ""}
           </div>
           <div className="flex items-center gap-2">
-            <select
+            <OptionSelect
               aria-label="每页行数"
-              value={pageSize}
-              onChange={(e) => {
+              value={String(pageSize)}
+              onValueChange={(value) => {
                 setPage(1);
-                setPageSize(Number(e.target.value));
+                setPageSize(Number(value));
               }}
+              options={[
+                { value: "25", label: "25 行/页" },
+                { value: "50", label: "50 行/页" },
+                { value: "100", label: "100 行/页" },
+                { value: "200", label: "200 行/页" },
+              ]}
               className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground"
-            >
-              <option value={25}>25 行/页</option>
-              <option value={50}>50 行/页</option>
-              <option value={100}>100 行/页</option>
-              <option value={200}>200 行/页</option>
-            </select>
+            />
             <button
               type="button"
               disabled={page <= 1 || isLoading}

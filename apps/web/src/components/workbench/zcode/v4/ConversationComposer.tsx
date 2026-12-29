@@ -42,7 +42,7 @@ import {
 } from "@zui/components/ai-elements/attachments.js";
 import { ImagePreviewDialog } from "@zui/components/ai-elements/image-preview-dialog.js";
 import { cn } from "@zui/components/lib/utils.js";
-import { useGlass } from "@kenfutwork/ui";
+import { ComposerGroup } from "@zui/components/ui/input.js";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -2740,7 +2740,6 @@ function ConversationComposerImpl({
     ],
   );
   const isBlockedByInteraction = blockingRequestId !== null;
-  const glass = useGlass();
 
   // v4 pendingInteractions 是 bottom dock 阻塞态；composer 必须保留挂载，
   // 只在视觉和可访问树中隐藏，避免权限/问答卡片出现时丢失草稿和编辑器内部状态。
@@ -2784,13 +2783,10 @@ function ConversationComposerImpl({
           />
         </div>
       ) : null}
-      <div
+      <ComposerGroup
+        hasHeader={Boolean(contextHeader)}
         className={cn(
           "chat-composer-input-surface w-full transition-[min-height]",
-          contextHeader &&
-            (glass
-              ? "rounded-[26px] border border-black/[0.08] bg-white/45 p-0.5 dark:border-white/[0.12] dark:bg-[#141923]/55"
-              : "rounded-2xl bg-surface shadow-xl/5"),
           // 录音时输入区顶上去（参考视频：占位变「开始说话」、输入区加高）
           voice?.recording && "min-h-32",
         )}
@@ -2904,7 +2900,7 @@ function ConversationComposerImpl({
         ) : null}
         {/* 录音中只有图标变化：麦克风高亮脉动，不出状态文字 */}
         {voice?.status}
-      </div>
+      </ComposerGroup>
       <ImagePreviewDialog
         initialIndex={attachmentPreviewIndex}
         items={composerMediaPreviewItems}

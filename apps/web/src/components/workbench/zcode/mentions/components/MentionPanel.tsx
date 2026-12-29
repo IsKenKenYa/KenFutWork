@@ -1,5 +1,5 @@
 /* oxlint-disable eslint(max-lines) -- 提示面板集中承载虚拟列表和 E2E 定位属性，暂不为少量测试属性拆组件。 */
-import { useGlass } from "@kenfutwork/ui";
+import { FloatingCard } from "@zui/components/ui/card.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -250,11 +250,10 @@ export function MentionPanel({
     };
   }, [totalVirtualSize, updateScrollMaskState, virtualRows.length]);
 
-  const glass = useGlass();
-  const Panel = glass?.FloatingCard ?? "div";
   return (
-    <Panel
-      className={glass ? "mb-1" : "mb-1 overflow-hidden rounded-2xl border border-border bg-menu shadow-xs"}
+    <FloatingCard
+      variant="suggestions"
+      className="mb-1"
       data-testid={TID_PROMPT_SUGGESTION_PANEL}
       data-trigger={trigger}
     >
@@ -320,7 +319,7 @@ export function MentionPanel({
           <span>{description}</span>
         </div>
       ) : null}
-    </Panel>
+    </FloatingCard>
   );
 }
 

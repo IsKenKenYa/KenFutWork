@@ -10,6 +10,7 @@ import {
   type KenFutCanvasHostAdapter,
   type NodeOutputItem,
 } from "@kenfut/canvas";
+import { OptionSelect } from "@kenfutwork/ui";
 import {
   ArrowDown,
   ArrowUp,
@@ -791,50 +792,52 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
                     </div>
 
                     <div className="grid grid-cols-3 gap-1.5">
-                      <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                      <label
+                        htmlFor={`storyboard-shot-size-${shot.id}`}
+                        className="flex flex-col gap-1 text-[11px] text-muted-foreground"
+                      >
                         <span>景别</span>
-                        <select
+                        <OptionSelect
+                          id={`storyboard-shot-size-${shot.id}`}
                           value={shot.shotSize}
-                          onChange={(event) =>
+                          onValueChange={(value) =>
                             updateShot(shot.id, (prev) => ({
                               ...prev,
-                              shotSize: event.target
-                                .value as StoryboardShotSize,
+                              shotSize: value as StoryboardShotSize,
                             }))
                           }
                           aria-label={`镜头 #${index + 1} 景别`}
                           data-testid={`storyboard-shot-size-${index}`}
+                          options={SHOT_SIZE_OPTIONS.map((option) => ({
+                            value: option,
+                            label: option,
+                          }))}
                           className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
-                        >
-                          {SHOT_SIZE_OPTIONS.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </label>
 
-                      <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                      <label
+                        htmlFor={`storyboard-shot-move-${shot.id}`}
+                        className="flex flex-col gap-1 text-[11px] text-muted-foreground"
+                      >
                         <span>运镜</span>
-                        <select
+                        <OptionSelect
+                          id={`storyboard-shot-move-${shot.id}`}
                           value={shot.cameraMove}
-                          onChange={(event) =>
+                          onValueChange={(value) =>
                             updateShot(shot.id, (prev) => ({
                               ...prev,
-                              cameraMove: event.target
-                                .value as StoryboardCameraMove,
+                              cameraMove: value as StoryboardCameraMove,
                             }))
                           }
                           aria-label={`镜头 #${index + 1} 运镜`}
                           data-testid={`storyboard-shot-move-${index}`}
+                          options={CAMERA_MOVE_OPTIONS.map((option) => ({
+                            value: option,
+                            label: option,
+                          }))}
                           className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
-                        >
-                          {CAMERA_MOVE_OPTIONS.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </label>
 
                       <div className="flex flex-col gap-1 text-[11px] text-muted-foreground">

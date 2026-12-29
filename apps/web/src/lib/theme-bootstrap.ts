@@ -1,4 +1,4 @@
-import { BUILTIN_STYLE_PACKS } from "@kenfutwork/ui";
+import { BUILTIN_STYLE_PACKS, COMPONENT_THEMES } from "@kenfutwork/ui";
 import {
   DEFAULT_UI_FONT_SIZE_PX,
   MAX_UI_FONT_SIZE_PX,
@@ -59,10 +59,18 @@ const PACK_BOOT_BACKGROUND: Record<
   ]),
 );
 
-/** 兼容历史皮肤键的首帧底色表。 */
-const LEGACY_SKIN_BOOT_BACKGROUND: Record<string, Record<BootTheme, string>> = {
-  ...PACK_BOOT_BACKGROUND,
-};
+const COMPONENT_BOOT_THEMES = Object.fromEntries(
+  COMPONENT_THEMES.map(({ id, basePack, swatches }) => [
+    id,
+    {
+      basePack,
+      ...(PACK_BOOT_BACKGROUND[id] ?? {
+        light: swatches.light[0],
+        dark: swatches.dark[0],
+      }),
+    },
+  ]),
+);
 
 /**
  * 内联首帧同步脚本：同时恢复新版 KenFut DesignSystem 五维属性与历史键回退。
@@ -80,12 +88,14 @@ var mode=dark?"dark":"light";
 r.classList.toggle("dark",dark);
 r.style.colorScheme=mode;
 r.setAttribute("data-kf-root","true");
-var pb=${JSON.stringify(LEGACY_SKIN_BOOT_BACKGROUND)};
+var pb=${JSON.stringify(PACK_BOOT_BACKGROUND)};
+var ui=${JSON.stringify(COMPONENT_BOOT_THEMES)};
 var pack="zcode-classic";
 var bg=dark?pb["zcode-classic"].dark:pb["zcode-classic"].light;
 if(ap&&typeof ap==="object"){
 var tid=dark?ap.darkThemeId:ap.lightThemeId;
-if(tid==="zcode-classic"||tid==="liquid-glass"){pack=tid;bg=pb[tid][mode];}
+if(Object.hasOwn(ui,tid)){pack=ui[tid].basePack;bg=ui[tid][mode];}
+else if(Object.hasOwn(pb,tid)){pack=tid;bg=pb[tid][mode];}
 else if(typeof tid==="string"&&Array.isArray(ap.customThemes)){
 for(var i=0;i<ap.customThemes.length;i++){var ct=ap.customThemes[i];if(ct&&ct.id===tid){pack=ct.basePack||"zcode-classic";if(ct.swatches&&ct.swatches[mode]&&ct.swatches[mode][0])bg=ct.swatches[mode][0];break;}}
 }

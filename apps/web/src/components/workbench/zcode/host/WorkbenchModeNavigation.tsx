@@ -1,7 +1,6 @@
-import { useGlass } from "@kenfutwork/ui";
 import type { HostWorkbenchMode, HostWorkbenchNavigation } from "@zcode/shared";
 import appLogoUrl from "@zui/assets/kenfutwork-mark.png";
-import { cn } from "@zui/components/lib/utils.js";
+import { NavigationTabs } from "@zui/components/ui/tabs.js";
 
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import {
@@ -50,70 +49,18 @@ export function WorkbenchModeNavigation({
   onModeChange: (mode: HostWorkbenchMode) => void;
   collapsed?: boolean;
 }) {
-  const glass = useGlass();
   const modeItems = MODE_ORDER.filter((id) => availableModes.includes(id)).map(
     (id) => ({ id, label: MODE_LABELS[id], icon: MODE_ICONS[id] }),
   );
-  const track = (
-    <div
-      role="radiogroup"
+  return (
+    <NavigationTabs
       aria-label="模式切换"
-      data-glass-host={glass ? "" : undefined}
-      className={cn(
-        "flex",
-        collapsed ? "flex-col items-center gap-1" : "items-stretch",
-        glass
-          ? "relative isolate gap-1 rounded-full bg-white/70 p-1 backdrop-blur-md dark:bg-neutral-800/70"
-          : !collapsed && "border-y border-foreground/20",
-      )}
-    >
-      {glass && (
-        <glass.GlassTrack
-          value={mode}
-          orientation={collapsed ? "vertical" : "horizontal"}
-        />
-      )}
-      {modeItems.map(({ id, icon, label }) => (
-        // biome-ignore lint/a11y/useSemanticElements: 展开与收起共用单选语义与透镜。
-        <button
-          key={id}
-          type="button"
-          role="radio"
-          aria-checked={mode === id}
-          title={collapsed ? label : undefined}
-          aria-label={collapsed ? label : undefined}
-          data-active={mode === id}
-          onClick={() => onModeChange(id)}
-          className={cn(
-            "text-foreground-subtle data-[active=true]:text-foreground",
-            collapsed
-              ? "p-2"
-              : "flex min-w-0 flex-1 items-center justify-center text-[13px] whitespace-nowrap transition-colors hover:text-foreground",
-            glass
-              ? "relative rounded-full [[data-glass-moving]_&]:transition-none"
-              : "rounded-md hover:bg-surface-hover data-[active=true]:bg-selected",
-            !collapsed &&
-              (glass ? "min-h-[32px] py-1 font-medium" : "min-h-[34px] py-1.5"),
-          )}
-        >
-          {glass && mode === id && glass.highlight}
-          {collapsed && !glass ? (
-            icon
-          ) : (
-            <span
-              className={cn(
-                glass && "relative z-20",
-                collapsed ? "flex" : "truncate",
-              )}
-            >
-              {collapsed ? icon : label}
-            </span>
-          )}
-        </button>
-      ))}
-    </div>
+      value={mode}
+      options={modeItems}
+      onValueChange={onModeChange}
+      collapsed={collapsed}
+    />
   );
-  return collapsed ? track : <div className="px-2 pt-3 pb-1">{track}</div>;
 }
 
 export function HostWorkbenchModeNavigation({

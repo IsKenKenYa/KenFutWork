@@ -6,6 +6,7 @@ import type {
   CanvasStyleLock,
   CanvasStyleLockAspectRatio,
 } from "@kenfut/canvas";
+import { OptionSelect } from "@kenfutwork/ui";
 import { Lock, Palette, Unlock, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
@@ -330,21 +331,21 @@ export function CanvasStyleLockPanel(props: CanvasStyleLockPanelProps) {
             >
               关联参考图
             </label>
-            <select
+            <OptionSelect
               id="canvas-style-lock-ref"
               value={referenceNodeId}
-              onChange={(event) => setReferenceNodeId(event.target.value)}
+              onValueChange={setReferenceNodeId}
               aria-label="关联参考图节点"
               data-testid="style-lock-ref-select"
+              options={[
+                { value: "", label: "未关联参考图" },
+                ...referenceNodes.map((node) => ({
+                  value: node.id,
+                  label: getNodeDisplayLabel(node),
+                })),
+              ]}
               className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
-            >
-              <option value="">未关联参考图</option>
-              {referenceNodes.map((node) => (
-                <option key={node.id} value={node.id}>
-                  {getNodeDisplayLabel(node)}
-                </option>
-              ))}
-            </select>
+            />
           </div>
         </div>
 

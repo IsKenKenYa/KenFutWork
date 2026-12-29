@@ -154,5 +154,12 @@ describe("HostWorkbenchModeNavigation 四模式", () => {
     expect(
       group.querySelectorAll<HTMLButtonElement>("[role='radio']"),
     ).toHaveLength(4);
+    expect(group.classList.contains("flex-col")).toBe(true);
+    const selected = screen.getByRole("radio", { name: "Code" });
+    expect(selected.className).toContain(
+      "data-[active=false]:text-foreground-subtle",
+    );
+    expect(selected.className).toContain("data-[active=true]:bg-selected");
+    expect(selected.firstElementChild?.tagName).toBe("svg");
   });
 });

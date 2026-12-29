@@ -1,28 +1,28 @@
 /**
  * 轻量 toast 提示
  *
- * 不引入第三方库，用 React portal 渲染到 body，3 秒自动消失。
+ * 由页面 Provider 直接挂载到现有 React 树；非锚点提示复用主题 Toast SDK，锚点提示保留经典 renderer。
  * 调用方式：`import { toast } from "@zui/components/ui/toast.js"; toast("message");`
  */
-import { createRoot } from "react-dom/client";
-import { useEffect, useState } from "react";
+import { useThemeComponents, type ThemeComponents } from "@kenfutwork/ui";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Info, TriangleAlert, X } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
 
 export type ToastPosition = "top-center" | "top-right" | "bottom-left" | "bottom-center";
-type ToastVariant = "default" | "update" | "info" | "warning";
+export type ToastVariant = "default" | "update" | "info" | "warning" | "success" | "error";
 
 export interface ToastOptions {
-  durationMs?: number;
-  position?: ToastPosition;
-  variant?: ToastVariant;
-  actionLabel?: string;
-  onAction?: () => void;
-  dismissible?: boolean;
-  dismissLabel?: string;
-  anchorId?: string;
+  durationMs?: number | undefined;
+  position?: ToastPosition | undefined;
+  variant?: ToastVariant | undefined;
+  actionLabel?: string | undefined;
+  onAction?: (() => void) | undefined;
+  dismissible?: boolean | undefined;
+  dismissLabel?: string | undefined;
+  anchorId?: string | undefined;
   /** 同一业务目标与动作的稳定键；新结果替换旧结果并移到栈底。 */
-  dedupeKey?: string;
+  dedupeKey?: string | undefined;
 }
 
 export interface ToastItem {
@@ -30,18 +30,27 @@ export interface ToastItem {
   message: string;
   durationMs: number;
   position: ToastPosition;
-  variant?: ToastVariant;
-  actionLabel?: string;
-  onAction?: () => void;
-  dismissible?: boolean;
-  dismissLabel?: string;
-  anchorId?: string;
-  dedupeKey?: string;
+  variant?: ToastVariant | undefined;
+  actionLabel?: string | undefined;
+  onAction?: (() => void) | undefined;
+  dismissible?: boolean | undefined;
+  dismissLabel?: string | undefined;
+  anchorId?: string | undefined;
+  dedupeKey?: string | undefined;
 }
 
 export function upsertToastItem(items: readonly ToastItem[], item: ToastItem): ToastItem[] {
-  if (!item.dedupeKey) return [...items, item];
-  return [...items.filter((current) => current.dedupeKey !== item.dedupeKey), item];
+  if (!item.dedupeKey) {
+    const existingIndex = items.findIndex((current) => current.id === item.id);
+    if (existingIndex === -1) return [...items, item];
+    return items.map((current, index) => (index === existingIndex ? item : current));
+  }
+  return [
+    ...items.filter(
+      (current) => current.id !== item.id && current.dedupeKey !== item.dedupeKey,
+    ),
+    item,
+  ];
 }
 
 export function resolveToastStackClassName(position: ToastPosition): string {
@@ -64,46 +73,75 @@ let nextId = 0;
 let addToast: ((item: ToastItem) => void) | null = null;
 let removeToast: ((id: number) => void) | null = null;
 let updateToastItem: ((id: number, patch: ToastUpdate) => void) | null = null;
-const pendingToastIds = new Set<number>();
-const pendingToastUpdates = new Map<number, ToastUpdate>();
-const dismissedBeforeMountToastIds = new Set<number>();
 const DEFAULT_TOAST_DURATION_MS = 3000;
 const TOAST_TRANSITION_DURATION_MS = 200;
+type ThemeToastApi = NonNullable<ThemeComponents["Toast"]>["toast"];
 
-function ensureHost() {
-  if (addToast) {
-    return;
-  }
-
-  const host = document.createElement("div");
-  host.id = "zcode-toast-host";
-  document.body.appendChild(host);
-  const root = createRoot(host);
-  root.render(<ToastContainer />);
-}
-
-function ToastContainer() {
+export function ToastContainer() {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const itemsRef = useRef<ToastItem[]>([]);
+  const theme = useThemeComponents();
+  const notify = theme.Toast?.toast;
 
-  useEffect(() => {
-    addToast = (item: ToastItem) => {
-      pendingToastIds.delete(item.id);
-      const pendingUpdate = pendingToastUpdates.get(item.id);
-      pendingToastUpdates.delete(item.id);
-      if (dismissedBeforeMountToastIds.has(item.id)) {
-        dismissedBeforeMountToastIds.delete(item.id);
-        return;
+  useLayoutEffect(() => {
+    const removeState = (id: number) => {
+      const next = itemsRef.current.filter((item) => item.id !== id);
+      itemsRef.current = next;
+      setItems(next);
+    };
+    const dispatchToast = (item: ToastItem, toastApi: ThemeToastApi) => {
+      const lines = item.message.split("\n");
+      const title = lines[0] ?? item.message;
+      const description = lines.length > 1 ? lines.slice(1).join("\n") : undefined;
+      const options = {
+        id: String(item.id),
+        ...(description ? { description } : {}),
+        duration:
+          !Number.isFinite(item.durationMs) || item.durationMs <= 0
+            ? Number.POSITIVE_INFINITY
+            : item.durationMs,
+        ...(item.dismissible !== undefined ? { dismissible: item.dismissible } : {}),
+        ...(item.actionLabel && item.onAction
+          ? { action: { label: item.actionLabel, onAction: item.onAction } }
+          : {}),
+        onDismiss: () => removeState(item.id),
+      };
+      if (item.variant === "success") {
+        toastApi.success(title, options);
+      } else if (item.variant === "error") {
+        toastApi.error(title, options);
+      } else if (item.variant === "info") {
+        toastApi.info(title, options);
+      } else if (item.variant === "warning") {
+        toastApi.warning(title, options);
+      } else {
+        toastApi(title, options);
       }
-      // 挂载前的进度更新和既有去重必须同时生效，不能合入分享提示后又堆叠同一操作。
-      setItems((prev) =>
-        upsertToastItem(prev, pendingUpdate ? { ...item, ...pendingUpdate } : item),
-      );
+    };
+
+    addToast = (item: ToastItem) => {
+      const previous = item.dedupeKey
+        ? itemsRef.current.find((current) => current.dedupeKey === item.dedupeKey)
+        : undefined;
+      if (previous && previous.id !== item.id && !previous.anchorId) {
+        notify?.dismiss(String(previous.id));
+      }
+      if (notify && !item.anchorId) {
+        dispatchToast(item, notify);
+      }
+      const next = upsertToastItem(itemsRef.current, item);
+      itemsRef.current = next;
+      setItems(next);
     };
     removeToast = (id: number) => {
-      setItems((prev) => prev.filter((item) => item.id !== id));
+      const item = itemsRef.current.find((current) => current.id === id);
+      if (item && !item.anchorId) notify?.dismiss(String(id));
+      removeState(id);
     };
     updateToastItem = (id: number, patch: ToastUpdate) => {
-      setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+      const item = itemsRef.current.find((current) => current.id === id);
+      if (!item) return;
+      addToast?.({ ...item, ...patch });
     };
 
     return () => {
@@ -111,18 +149,17 @@ function ToastContainer() {
       removeToast = null;
       updateToastItem = null;
     };
-  }, []);
+  }, [notify]);
 
-  const handleRemove = (id: number) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
-  };
+  const handleRemove = useCallback((id: number) => removeToast?.(id), []);
+  const visibleItems = notify ? items.filter((item) => item.anchorId) : items;
 
-  const topCenterItems = items.filter((item) => item.position === "top-center" && !item.anchorId);
-  const topRightItems = items.filter((item) => item.position === "top-right");
-  const bottomLeftItems = items.filter((item) => item.position === "bottom-left");
-  const bottomCenterItems = items.filter((item) => item.position === "bottom-center");
+  const topCenterItems = visibleItems.filter((item) => item.position === "top-center" && !item.anchorId);
+  const topRightItems = visibleItems.filter((item) => item.position === "top-right");
+  const bottomLeftItems = visibleItems.filter((item) => item.position === "bottom-left");
+  const bottomCenterItems = visibleItems.filter((item) => item.position === "bottom-center");
   const anchoredTopCenterItems = new Map<string, ToastItem[]>();
-  for (const item of items) {
+  for (const item of visibleItems) {
     if (item.position !== "top-center" || !item.anchorId) continue;
     const anchorItems = anchoredTopCenterItems.get(item.anchorId) ?? [];
     anchorItems.push(item);
@@ -295,11 +332,11 @@ export function ToastMessageView({
 }: {
   item: ToastItem;
   visible: boolean;
-  isBottom?: boolean;
-  title?: string;
-  body?: string;
-  onAction?: () => void;
-  onDismiss?: () => void;
+    isBottom?: boolean | undefined;
+  title?: string | undefined;
+  body?: string | undefined;
+  onAction?: (() => void) | undefined;
+  onDismiss?: (() => void) | undefined;
 }) {
   const isUpdate = item.variant === "update";
   const isNotice = item.variant === "info" || item.variant === "warning";
@@ -403,64 +440,28 @@ export function ToastMessageView({
 }
 
 export function toast(message: string, options?: ToastOptions): number {
-  ensureHost();
-  // ensureHost 是同步的，但 addToast 在下一帧 React 渲染后才可用
-  // 用 requestAnimationFrame 保证 container 已挂载
   const id = nextId++;
-  pendingToastIds.add(id);
-  const durationMs = options?.durationMs ?? DEFAULT_TOAST_DURATION_MS;
-  const position = options?.position ?? "top-center";
-  const variant = options?.variant ?? "default";
-  const actionLabel = options?.actionLabel;
-  const onAction = options?.onAction;
-  const dismissible = options?.dismissible;
-  const dismissLabel = options?.dismissLabel;
-  const anchorId = options?.anchorId;
-  const dedupeKey = options?.dedupeKey;
-  const tryAdd = () => {
-    if (addToast) {
-      const item: ToastItem = {
-        id,
-        message,
-        durationMs,
-        position,
-        variant,
-        actionLabel,
-        onAction,
-        dismissible,
-        dismissLabel,
-        anchorId,
-        dedupeKey,
-      };
-      const pendingUpdate = pendingToastUpdates.get(id);
-      pendingToastUpdates.delete(id);
-      addToast(pendingUpdate ? { ...item, ...pendingUpdate } : item);
-    } else {
-      requestAnimationFrame(tryAdd);
-    }
-  };
-
-  tryAdd();
+  addToast?.({
+    id,
+    message,
+    durationMs: options?.durationMs ?? DEFAULT_TOAST_DURATION_MS,
+    position: options?.position ?? "top-center",
+    variant: options?.variant ?? "default",
+    actionLabel: options?.actionLabel,
+    onAction: options?.onAction,
+    dismissible: options?.dismissible,
+    dismissLabel: options?.dismissLabel,
+    anchorId: options?.anchorId,
+    dedupeKey: options?.dedupeKey,
+  });
   return id;
 }
 
 /** 更新已有 Toast，适合把同一长耗时操作的阶段变化收敛到一个提示中。 */
 export function updateToast(id: number, patch: ToastUpdate): void {
-  if (pendingToastIds.has(id)) {
-    pendingToastUpdates.set(id, {
-      ...(pendingToastUpdates.get(id) ?? {}),
-      ...patch,
-    });
-    return;
-  }
   updateToastItem?.(id, patch);
 }
 
 export function dismissToast(id: number): void {
-  if (pendingToastIds.has(id)) {
-    pendingToastUpdates.delete(id);
-    dismissedBeforeMountToastIds.add(id);
-    return;
-  }
   removeToast?.(id);
 }

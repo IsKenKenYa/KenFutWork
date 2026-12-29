@@ -64,7 +64,7 @@ export function WorkspaceHelpMenuButton({
   };
 
   return (
-    <DropdownMenu glassBehavior="stretch">
+    <DropdownMenu presentation="stretch">
       <ControlHintTooltip title={helpMenuLabel} side="bottom">
         <DropdownMenuTrigger asChild>
           <Button

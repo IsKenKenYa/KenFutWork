@@ -38,7 +38,7 @@ export function SkillAddMenu({
 }) {
   const { intl } = useZCodeIntl();
   return (
-    <DropdownMenu glassBehavior="stretch">
+    <DropdownMenu presentation="stretch">
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="default" data-testid="skill-add-trigger">
           {intl.formatMessage({ id: "settings.skills.add" })}

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useGlass } from "@kenfutwork/ui";
+import { useThemeComponents } from "@kenfutwork/ui";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 
@@ -55,8 +55,8 @@ function Button({
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
   }) {
-  const glass = useGlass();
-  const Comp = asChild ? Slot.Root : (glass?.Button ?? "button");
+  const theme = useThemeComponents();
+  const Comp = asChild ? Slot.Root : (theme.Button ?? "button");
 
   return (
     <Comp
