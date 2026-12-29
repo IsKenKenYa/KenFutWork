@@ -45,9 +45,9 @@
 | 义务履行 | 这 9 个文件是我们自己按注册表约定编写的封装（**不在** ZCode 移植目录内），本轮为每个文件补一行来源注释头；运行时依赖的许可由 B 段 Base UI 条目承接 |
 | 说明 | shadcn 模板本身是可直接复制的 MIT 代码片段，改写与封装不改变其 attribution 要求 |
 
-### A5. 图标库 lucide-react（ISC）
+### A5. 图标库 lucide-react（ISC 和 MIT）
 
-npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/package.json`、`apps/landing/package.json`、`packages/kenfut-canvas/package.json`、`packages/kenfut-canvas-previs3d/package.json`）。上游 [lucide-icons/lucide](https://github.com/lucide-icons/lucide)，许可 ISC。义务按 B 段随依赖清单一并履行。
+[lucide-react 1.47.0](https://github.com/lucide-icons/lucide) 由 Web、网站和画布通过 npm 使用。离线原型保留页面中渲染出的 SVG。Lucide Icons and Contributors 的图标使用 ISC，源自 Cole Bemis 的 Feather 图标使用 MIT。版权、对应图标清单与许可全文见 [Lucide 与 Feather 声明](../docs/视觉设计/原型/许可/Lucide-ISC-Feather-MIT.txt)。两种许可均可用于商业版，分发时保留声明。
 
 ### A6. Loomic（MIT，项目前身）
 
@@ -142,6 +142,21 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | 许可状态 | **待核**：该仓库的 LICENSE 未在本次核对中确认（`marketplace.json` 自身是插件目录数据，不含代码）。只作测试数据使用，未经核实前不用于商业版分发；若上游许可不允许再分发，改为测试时按需拉取 |
 | 数据内容 | 第三方厂商的插件名、描述、作者与仓库地址（这些是各厂商的商标与文案，仅作互操作目录展示） |
 
+### A14. 工作台离线原型
+
+[`docs/视觉设计/原型/`](../docs/视觉设计/原型/index.html) 保存 KenFutWork `7f2df021e` 的界面。页面经过节选、去除本机资料和业务代码、调整资源路径及增加离线导航。目录内的 [许可文本](../docs/视觉设计/原型/许可/) 随原型一起分发。以下开源素材可按各自许可用于商业版，需保留相应版权与许可声明。字体见 E1，图标另见 A5 和 D，原型中的品牌标志与第三方市场资料仅供识别，许可不授予商标权。
+
+| 来源及版权人 | 原型中的内容 | 许可文本 |
+| --- | --- | --- |
+| [ZCode](https://github.com/zai-org/ZCode) 与贡献者，版本见 A1 | 经过本项目修改的工作台布局和控件 | `ZCode-Apache-2.0.txt`、`ZCode-NOTICE.txt` |
+| [Material Extensions](https://github.com/material-extensions/vscode-material-icon-theme)，版本见 A3 | 文件夹、JSON 与 Markdown 图标 | `MaterialIconTheme-MIT.txt` |
+| [Tailwind Labs, Inc.](https://github.com/tailwindlabs/tailwindcss) 4.3.3 | 页面样式 | `TailwindCSS-MIT.txt` |
+| [React Flow](https://github.com/xyflow/xyflow) 12.12.0，webkid GmbH | 设计画布节点、连线与样式 | `ReactFlow-MIT.txt` |
+| [dsh-context](https://github.com/bowenliang123/dsh-context)，bowenliang123 与 DeepSeek，版本见 A9 | 上下文分析界面、图标和组件样式 | `dsh-context-Apache-2.0.txt`、`DeepSeek-MIT.txt` |
+| [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0，xterm.js authors、SourceLair、Christopher Jeffrey | 终端样式 | `xterm-MIT.txt` |
+| `flow/` 子模块 `794d274`，future73807 | 工作流界面 | `Flow-MIT.txt` |
+| [Semi Design](https://github.com/DouyinFE/semi-design) 2.102.0，DouyinFE 和 [FlowGram](https://github.com/bytedance/flowgram.ai) 1.0.12，Bytedance Ltd. 及关联公司 | 工作流界面、图标及节点编辑器样式 | `Semi-MIT.txt`、`FlowGram-MIT.txt` |
+
 ## B. 运行时与构建期开源依赖
 
 以下按 `package.json` 与 `pnpm-lock.yaml` 的真实依赖核对，未凭记忆填写。完整传递依赖清单以 lockfile 为准（数百个包，逐包许可文本见「分发义务」§G2 的待办）。
@@ -152,7 +167,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | [Next.js](https://github.com/vercel/next.js) / [React](https://github.com/facebook/react) | MIT | 前端框架（App Router + React 19） |
 | [Radix UI](https://github.com/radix-ui/primitives) | MIT | 无头组件原语 |
 | [@ui-sdk/core](https://github.com/vercel-labs/ui) / `@ui-sdk/react` `0.1.0-beta.13` | Apache-2.0 | 可选液态玻璃组件子包（`@kenfutwork/ui/liquid-glass`）的无障碍交互状态机原语；许可全文保存于 `licenses/ui-sdk-Apache-2.0.txt` 并随 `scripts/package-legal.mjs` 打包进 `legal/upstream/ui-sdk-Apache-2.0.txt` |
-| [lucide-react](https://github.com/lucide-icons/lucide) | ISC | 图标（A5） |
+| [lucide-react](https://github.com/lucide-icons/lucide) | ISC、MIT | 图标（A5） |
 | class-variance-authority | MIT | 组件变体样式 |
 | [Fastify](https://github.com/fastify/fastify) | MIT | 后端 HTTP 框架 |
 | [Excalidraw](https://github.com/excalidraw/excalidraw) | MIT | Design 模式无限画布 |
@@ -208,7 +223,8 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 
 | 素材 | 许可 | 状态 |
 | --- | --- | --- |
-| Momo Trust Display（字标在用） | SIL Open Font License 1.1 | 合规：随产物分发于 `apps/web/public/fonts/` 与 `apps/landing/public/fonts/`，同目录带 `LICENSE.txt`（OFL 全文）；无保留字体名（Reserved Font Name） |
+| [Momo Trust Display](https://fonts.google.com/specimen/Momo+Trust+Display)，The Momo Trust Display Project Authors | SIL Open Font License 1.1 | Web 与网站的 `public/fonts/` 带 `LICENSE.txt`，原型字标复用相同的字体子集。可商用，原型随附 `许可/MomoTrustDisplay-OFL.txt` |
+| [Geist](https://github.com/vercel/geist-font)，The Geist Project Authors | SIL Open Font License 1.1 | 原型的 `资源/geist-*.woff2` 来自本项目 Web 字体文件，字形未经修改。可商用，原型随附 `许可/Geist-OFL.txt` |
 | CaveatBrush、ChakraPetch、GochiHand、K2D、Pacifico、PermanentMarker | SIL OFL 1.1 | 仅作为 `docs/视觉设计/logo/字体/` 的候选样张存在，未打进产物 |
 | Inter、Liberation Serif、霞鹜文楷 轻便版（LXGW WenKai Lite）、思源黑体/宋体（Noto Sans/Serif CJK SC）、得意黑（Smiley Sans）、悠哉字体（Yozai）、朱雀仿宋（Zhuque Fangsong）、霞鹜漫黑（LXGW Marker Gothic）、马善政（Ma Shan Zheng）、站酷快乐体（ZCOOL KuaiLe）、JetBrains Mono、抖音美好体（Douyin Sans，字节跳动）、更纱黑体 SC（Sarasa Gothic，Belleve Invis） | SIL OFL 1.1 | 随产物分发于 `apps/server/assets/work-fonts/`（Work 编辑器的内置字体库），同目录带 `OFL-*.txt` 全文（清单见同目录 `README.md`，Work 引擎页列表名后标注出品方或许可类型）；字体文件未改名、未修改字形；来源见各 `OFL-*.txt` 首行版权行。得意黑含 Reserved Font Name（Smiley / 得意黑），按 OFL 保留名称条款原样分发。未打包小米 MiSans、OPPO Sans、阿里巴巴普惠体等「免费商用但许可不可转让」的字体：MiSans 协议允许把字体用作嵌入式字体（并要求在软件中特别注明使用了 MiSans），但授予是**不可转让、可撤销**的版权许可，随 GPL 产物再分发会让下游拿不到小米的授权；用户可在「字体 → 上传」放入自己从官方页下载的 MiSans 供本机实例使用（属用户资产，授权由用户持有） |
 | WordCraft 与 DeckCraft 中文自建包内嵌的 Noto Sans CJK SC Regular | SIL OFL 1.1 | 来源：`storytold/craft-fonts` 的 `fonts/noto-sans-cjk-sc/`，上游源为 `notofonts/noto-cjk@f8d1575`；版权人：The Noto Project Authors（Adobe、Google）。`scripts/build-work-editor-zh.mjs` 将字形编进 WASM，并把 `OFL-noto-sans-cjk-sc.txt` 许可全文放进各自产物目录；字体未改名、未修改字形 |

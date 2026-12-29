@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN" class="aN_Ytq_variable" data-kf-root="true" data-kf-pack="zcode-classic" data-kf-radius="compact" data-kf-sidebar="list" data-kf-chat="document" data-kf-chrome="hairline">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; font-src 'self' file: data:; img-src 'self' file: data:; base-uri 'none'">
+    <title>ZCode 经典 · 样式规范</title>
+    <link rel="stylesheet" href="样式/字体.css">
+    <link rel="stylesheet" href="样式/工作台.css">
+    <link rel="stylesheet" href="样式/字标.css">
+    <script src="目录.js"></script>
+    <script src="样式规范.js" defer></script>
+    <style>
+      body { background: var(--kf-panel); color: var(--kf-fg); font: 14px/1.5 var(--kf-font-sans); }
+      main { max-width: 1120px; padding: clamp(18px, 4vw, 56px); margin: auto; }
+      header, .type, .color, .number { display: flex; align-items: center; gap: 14px; }
+      header, .type, .number { justify-content: space-between; }
+      h1 { font-size: 26px; font-weight: 550; letter-spacing: -.03em; }
+      h2 { margin-top: 38px; padding-bottom: 10px; border-bottom: 1px solid var(--kf-border); font-size: 17px; font-weight: 600; }
+      p, code, small, th, .value { color: var(--kf-fg-muted); }
+      p { margin-top: 10px; }
+      header a { background: var(--kf-surface-hover); padding: 6px 14px; border-radius: 10px; white-space: nowrap; }
+      .type { padding: 12px 0; }
+      .type small, code, .value { font: 12px/1.5 var(--kf-font-mono); font-variant-numeric: tabular-nums; }
+      .type small { text-align: right; }
+      .color div, .number div { min-width: 0; }
+      .color code, .number code { display: block; overflow-wrap: anywhere; }
+      .samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); column-gap: 24px; }
+      .color, .number, .type { min-height: 64px; border-bottom: 1px solid var(--kf-border); }
+      .color i { width: 38px; height: 38px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--kf-border); flex: none; }
+      .value { margin-left: auto; text-align: right; overflow-wrap: anywhere; }
+      .number .value { max-width: 48%; }
+      .sizes { overflow-x: auto; }
+      table { width: 100%; text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      th, td { padding: 10px 16px 10px 0; font-weight: 400; border-bottom: 1px solid var(--kf-border); }
+      kbd { font: 13px var(--kf-font-mono); padding: 2px 6px; border: 1px solid var(--kf-border); border-radius: 4px; }
+      footer { margin-top: 40px; font-size: 12px; color: var(--kf-fg-muted); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header><h1>ZCode 经典</h1><a id="mode"></a></header>
+      <p>KenFutWork · 7f2df021e · 1440 × 900 · 100% 缩放</p>
+      <h2>文字</h2>
+      <div class="type"><span class="font-wordmark" style="font-size:36px;line-height:1.2;font-weight:500">Code with KenFutWork</span><small>36 / 43.2 · 500</small></div>
+      <div class="type"><span style="font-size:30px;line-height:36px;font-weight:600">外观</span><small>30 / 36 · 600</small></div>
+      <div class="type"><span class="font-wordmark" style="font-size:20px;line-height:20px;letter-spacing:-.025em">KenFutWork</span><small>20 / 20 · 400</small></div>
+      <div class="type"><span style="font-size:16px">设置导航</span><small>16 / 24 · 400</small></div>
+      <div class="type"><span style="line-height:20px">输入消息</span><small>14 / 20 · 400</small></div>
+      <div class="type"><span style="font-size:13px">Code　 Design　 Flow</span><small>13 / 19.5 · 400</small></div>
+      <div class="type"><span style="font-size:12px;line-height:16px;font-weight:500">资产库　 分镜工坊　 画风</span><small>12 / 16 · 500</small></div>
+      <p>字号与行高用 CSS 像素表示，末列为字重。字标使用 Momo Trust Display，正文使用 Geist，中文由系统字体显示。</p>
+      <h2>布局与控件</h2>
+      <div class="sizes">
+        <table>
+          <thead><tr><th>位置</th><th>宽 × 高</th><th>圆角</th><th>字号</th></tr></thead>
+          <tbody>
+            <tr><td>代码侧栏</td><td>240 × 900</td><td>0</td><td>—</td></tr>
+            <tr><td>Code / Design 切换</td><td>112 × 34</td><td>8</td><td>13</td></tr>
+            <tr><td>新任务输入区</td><td>646 × 40</td><td>0</td><td>14</td></tr>
+            <tr><td>发送按钮</td><td>28 × 28</td><td>10</td><td>14</td></tr>
+            <tr><td>设置侧栏</td><td>268 × 900</td><td>0</td><td>—</td></tr>
+            <tr><td>设置导航项</td><td>252 × 32</td><td>14</td><td>16</td></tr>
+            <tr><td>主题选择</td><td>260 × 32</td><td>10</td><td>14</td></tr>
+            <tr><td>管理主题</td><td>1160 × 774</td><td>18</td><td>14</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>以上为基准窗口中的实际读数。启用 Flow 后，三个模式平分同一行。</p>
+      <h2>界面颜色</h2>
+      <div class="samples" id="colors"></div>
+      <h2>共用尺寸、间距与动效</h2>
+      <div class="samples" id="numbers"></div>
+      <h2>阴影</h2>
+      <div class="samples" id="shadows"></div>
+      <footer>
+        <p>在目录选择页面，按 <kbd>←</kbd> <kbd>→</kbd> 浏览，按 <kbd>D</kbd> 切换明暗。原尺寸打开后按 <kbd>?</kbd> 回到目录。</p>
+        <p>样式取自本目录的工作台样式表。界面以独立测试实例为样本，保留页面切换和本地输入，关闭页面后清除输入。来源与许可保存在「许可」目录。</p>
+      </footer>
+    </main>
+  </body>
+</html>

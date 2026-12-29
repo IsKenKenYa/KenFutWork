@@ -1,0 +1,3 @@
+/* KenFutWork · 7f2df021e · 浏览器样式表。许可见 ../许可/。 */
+[data-radix-select-viewport] { scrollbar-width: none; }
+[data-radix-select-viewport]::-webkit-scrollbar { display: none; }

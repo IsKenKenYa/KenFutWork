@@ -1,0 +1,27 @@
+/* KenFutWork · 7f2df021e · 浏览器样式表。许可见 ../许可/。 */
+.eajZHf { display: flex; height: 100%; min-height: 0px; flex-direction: column; padding: 34px 40px 0px; }
+@media (max-width: 720px) {
+  .eajZHf { height: auto; padding: 24px 16px 0px; }
+}
+.esFYNy { padding-bottom: 24px; }
+@media (max-width: 720px) {
+  .esFYNy { padding-bottom: 32px; }
+}
+.dKhKor { display: flex; -webkit-box-align: center; align-items: center; min-height: 48px; border-bottom: 1px solid var(--ff-border); }
+.MgYvg { display: flex; min-width: 0px; -webkit-box-align: center; align-items: center; gap: 26px; }
+.gNwpXL { position: relative; height: 48px; padding: 0px 2px; border: 0px; background: none; color: var(--ff-primary); cursor: pointer; font-size: 15px; font-weight: 600; white-space: nowrap; transition: color 120ms; }
+.gNwpXL::after { position: absolute; right: 0px; bottom: -1px; left: 0px; height: 2px; border-radius: 2px; background: var(--ff-primary); content: ""; }
+.gNwpXL:hover { color: var(--ff-primary); }
+.jXWfDB { position: relative; height: 48px; padding: 0px 2px; border: 0px; background: none; color: var(--ff-text-secondary); cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; transition: color 120ms; }
+.jXWfDB::after { position: absolute; right: 0px; bottom: -1px; left: 0px; height: 2px; border-radius: 2px; background: none; content: ""; }
+.jXWfDB:hover { color: var(--ff-primary); }
+.enxyLx { display: flex; flex: 1 1 auto; min-height: 0px; flex-direction: column; overflow: hidden; border: 1px solid var(--ff-border); border-radius: var(--ff-radius-lg); background: var(--ff-surface); box-shadow: var(--ff-shadow-sm); }
+.iuVwYJ { flex: 1 1 auto; min-height: 0px; overflow: auto; }
+.cxiifp { display: flex; -webkit-box-align: center; align-items: center; -webkit-box-pack: start; justify-content: flex-start; }
+.dLKEmq { position: sticky; top: 0px; z-index: 2; display: grid; -webkit-box-align: center; align-items: center; height: 44px; grid-template-columns: 36px minmax(38%, 1fr) 130px 170px 90px; padding: 0px 18px; border-bottom: 1px solid var(--ff-border); background: var(--ff-surface-muted); color: var(--ff-muted); font-size: 12px; font-weight: 600; text-align: center; }
+.dLKEmq > span:first-child { text-align: left; }
+@media (max-width: 720px) {
+  .dLKEmq { grid-template-columns: 28px minmax(0px, 1fr) 100px 120px 72px; padding: 0px 14px; }
+}
+.hOmTVA { display: grid; min-height: 240px; place-items: center; padding: 24px; border-top: 1px solid var(--ff-border); }
+.dmHRlK { display: grid; min-height: 160px; place-items: center; padding: 24px; }

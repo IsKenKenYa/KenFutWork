@@ -1,0 +1,108 @@
+/* KenFutWork · 7f2df021e · 浏览器样式表。许可见 ../许可/。 */
+@property --beam-x-_r_3s_ { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --beam-w-_r_3s_ { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --beam-h-_r_3s_ { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --beam-spike-_r_3s_ { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --beam-spike2-_r_3s_ { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --beam-edge-_r_3s_ { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --beam-opacity-_r_3s_ { syntax: "<number>"; inherits: true; initial-value: 0; }
+[data-beam="_r_3s_"] { position: relative; border-radius: 8px; overflow: hidden; }
+[data-beam="_r_3s_"][data-active] { animation: 1.96s linear 0s infinite normal none running beam-travel-_r_3s_, 1.96s linear 0s infinite normal none running beam-edge-fade-_r_3s_, 2.5s ease-in-out 0s infinite normal none running beam-breathe-_r_3s_, 2.6s ease-in-out 0s infinite normal none running beam-spike-_r_3s_, 3.3s ease-in-out 0s infinite normal none running beam-spike2-_r_3s_, 0.6s ease 0s 1 normal forwards running beam-fade-in-_r_3s_; }
+[data-beam="_r_3s_"][data-fading] { animation: 1.96s linear 0s infinite normal none running beam-travel-_r_3s_, 1.96s linear 0s infinite normal none running beam-edge-fade-_r_3s_, 2.5s ease-in-out 0s infinite normal none running beam-breathe-_r_3s_, 2.6s ease-in-out 0s infinite normal none running beam-spike-_r_3s_, 3.3s ease-in-out 0s infinite normal none running beam-spike2-_r_3s_, 0.5s ease 0s 1 normal forwards running beam-fade-out-_r_3s_; }
+[data-beam="_r_3s_"][data-active]::after, [data-beam="_r_3s_"][data-fading]::after { content: ""; position: absolute; inset: 0px; border-radius: 7px; padding: 1px; clip-path: inset(0px round 8px); background: radial-gradient(
+        ellipse calc(24px * var(--beam-w-_r_3s_)) calc(28px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100%) calc(100% + 2px),
+        rgba(255, 255, 255, 0.38) 0%,
+        rgba(255, 255, 255, 0.12) 30%,
+        transparent 65%
+      ), radial-gradient(ellipse calc(36px * var(--beam-w-_r_3s_)) calc(36px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100%) calc(100% + 2px), rgb(255, 50, 100), transparent),
+       radial-gradient(ellipse calc(30px * var(--beam-w-_r_3s_)) calc(32px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% + 39px) calc(100%), rgb(40, 180, 220), transparent),
+       radial-gradient(ellipse calc(33px * var(--beam-w-_r_3s_)) calc(28px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% - 36px) calc(100% + 2px), rgb(50, 200, 80), transparent),
+       radial-gradient(ellipse calc(29px * var(--beam-w-_r_3s_)) calc(34px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% - 54px) calc(100%), rgb(180, 40, 240), transparent),
+       radial-gradient(ellipse calc(27px * var(--beam-w-_r_3s_)) calc(30px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% + 51px) calc(100% - 1px), rgb(255, 160, 30), transparent),
+       radial-gradient(ellipse calc(36px * var(--beam-w-_r_3s_)) calc(24px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% + 21px) calc(100% + 1px), rgb(100, 70, 255), transparent),
+       radial-gradient(ellipse calc(30px * var(--beam-w-_r_3s_)) calc(22px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% - 21px) calc(100%), rgb(40, 140, 255), transparent),
+       radial-gradient(ellipse calc(25px * var(--beam-w-_r_3s_)) calc(28px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% + 66px) calc(100% + 1px), rgb(240, 50, 180), transparent),
+       radial-gradient(ellipse calc(23px * var(--beam-w-_r_3s_)) calc(30px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% - 66px) calc(100% - 1px), rgb(30, 185, 170), transparent); mask-image: ; -webkit-mask-position-x: ; -webkit-mask-position-y: ; mask-size: ; mask-repeat: ; mask-origin: ; mask-clip: ; mask-mode: ; mask-composite: intersect, exclude; pointer-events: none; z-index: 2; opacity: calc(var(--beam-opacity-_r_3s_) * var(--beam-edge-_r_3s_) * 1.14 * var(--beam-stroke-opacity, 1) * var(--beam-strength, 1)); animation: 12s ease-in-out 0s infinite normal none running beam-hue-shift-_r_3s_; }
+[data-beam="_r_3s_"][data-active]::before, [data-beam="_r_3s_"][data-fading]::before { content: ""; position: absolute; inset: 0px; border-radius: 8px; background: radial-gradient(ellipse calc(33px * var(--beam-w-_r_3s_)) calc(30px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100%) calc(100%), rgba(255, 50, 100, 0.48), transparent),
+    radial-gradient(ellipse calc(24px * var(--beam-w-_r_3s_)) calc(26px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% + 39px) calc(100% - 3px), rgba(40, 180, 220, 0.42), transparent),
+    radial-gradient(ellipse calc(27px * var(--beam-w-_r_3s_)) calc(24px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% - 36px) calc(100%), rgba(50, 200, 80, 0.48), transparent),
+    radial-gradient(ellipse calc(23px * var(--beam-w-_r_3s_)) calc(28px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% - 54px) calc(100% - 2px), rgba(180, 40, 240, 0.42), transparent),
+    radial-gradient(ellipse calc(24px * var(--beam-w-_r_3s_)) calc(24px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% + 51px) calc(100% - 1px), rgba(255, 160, 30, 0.50), transparent),
+    radial-gradient(ellipse calc(30px * var(--beam-w-_r_3s_)) calc(20px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% + 21px) calc(100%), rgba(100, 70, 255, 0.45), transparent),
+    radial-gradient(ellipse calc(25px * var(--beam-w-_r_3s_)) calc(18px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% - 21px) calc(100% - 2px), rgba(40, 140, 255, 0.40), transparent),
+    radial-gradient(ellipse calc(21px * var(--beam-w-_r_3s_)) calc(24px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% + 66px) calc(100%), rgba(240, 50, 180, 0.45), transparent),
+    radial-gradient(ellipse calc(18px * var(--beam-w-_r_3s_)) calc(26px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100% - 66px) calc(100% - 1px), rgba(30, 185, 170, 0.52), transparent); box-shadow: rgba(255, 255, 255, 0.1) 0px 0px 9px 1px inset; mask-image: radial-gradient(
+      ellipse calc(78px * var(--beam-w-_r_3s_)) calc(60px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100%) 100%,
+      white 0%, rgba(255, 255, 255, 0.5) 45%, transparent 100%
+    ),
+    linear-gradient(white, transparent 28px, transparent calc(100% - 28px), white),
+    linear-gradient(to right, white, transparent 28px, transparent calc(100% - 28px), white); mask-composite: intersect, add; pointer-events: none; z-index: 1; opacity: calc(var(--beam-opacity-_r_3s_) * var(--beam-edge-_r_3s_) * 0.70 * var(--beam-inner-opacity, 1) * var(--beam-strength, 1)); clip-path: inset(0px round 8px); animation: 12s ease-in-out 0s infinite normal none running beam-hue-shift-_r_3s_; }
+[data-beam="_r_3s_"] [data-beam-bloom] { display: none; position: absolute; inset: 0px; border-radius: 7px; clip-path: inset(0px round 8px); padding: 0px; mask-image: ; -webkit-mask-position-x: ; -webkit-mask-position-y: ; mask-size: ; mask-repeat: ; mask-origin: ; mask-clip: ; mask-mode: ; mask-composite: add; background: radial-gradient(ellipse calc(0.8px * var(--beam-spike-_r_3s_) * var(--beam-spike-mul, 1)) calc(92px * var(--beam-h-_r_3s_) * var(--beam-spike-mul, 1)) at 8% calc(100% - 2px), rgb(255, 60, 80), rgb(255, 60, 80) 30%, transparent 88%),
+       radial-gradient(ellipse calc(10px * var(--beam-spike2-_r_3s_) * var(--beam-spike-mul, 1)) calc(35px * var(--beam-h-_r_3s_) * var(--beam-spike-mul, 1)) at 22% calc(100% - 4px), rgba(40, 190, 180, 0.98), rgba(40, 190, 180, 0.49) 50%, transparent 95%),
+       radial-gradient(ellipse calc(2px * (2 - var(--beam-spike-_r_3s_)) * var(--beam-spike-mul, 1)) calc(72px * var(--beam-h-_r_3s_) * var(--beam-spike-mul, 1)) at 36% calc(100% - 3px), rgb(100, 70, 255), rgba(100, 70, 255, 1) 40%, transparent 90%),
+       radial-gradient(ellipse calc(14px * var(--beam-spike2-_r_3s_) * var(--beam-spike-mul, 1)) calc(28px * var(--beam-h-_r_3s_) * var(--beam-spike-mul, 1)) at 50% calc(100% - 2px), rgba(255, 170, 40, 0.59), rgba(255, 170, 40, 0.29) 55%, transparent 96%),
+       radial-gradient(ellipse calc(1.2px * (2 - var(--beam-spike2-_r_3s_)) * var(--beam-spike-mul, 1)) calc(85px * var(--beam-h-_r_3s_) * var(--beam-spike-mul, 1)) at 64% calc(100% - 4px), rgb(50, 200, 100), rgba(50, 200, 100, 1) 35%, transparent 89%),
+       radial-gradient(ellipse calc(7px * var(--beam-spike-_r_3s_) * var(--beam-spike-mul, 1)) calc(45px * var(--beam-h-_r_3s_) * var(--beam-spike-mul, 1)) at 78% calc(100% - 2px), rgba(200, 50, 240, 0.91), rgba(200, 50, 240, 0.45) 48%, transparent 94%),
+       radial-gradient(ellipse calc(0.6px * (2 - var(--beam-spike-_r_3s_)) * var(--beam-spike-mul, 1)) calc(60px * var(--beam-h-_r_3s_) * var(--beam-spike-mul, 1)) at 92% calc(100% - 3px), rgb(40, 140, 255), rgba(40, 140, 255, 1) 42%, transparent 91%),
+       radial-gradient(ellipse calc(21px * var(--beam-spike-_r_3s_)) calc(15px * var(--beam-spike2-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100%) calc(100% + 1px), rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.9) 20%, rgba(255, 255, 255, 0.5) 50%, transparent 100%),
+       radial-gradient(ellipse calc(42px * var(--beam-w-_r_3s_)) calc(40px * var(--beam-h-_r_3s_)) at calc(var(--beam-x-_r_3s_) * 100%) 100%, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.12) 25%, rgba(255, 255, 255, 0.03) 55%, transparent 80%); pointer-events: none; z-index: 3; opacity: 0; }
+[data-beam="_r_3s_"][data-active] [data-beam-bloom], [data-beam="_r_3s_"][data-fading] [data-beam-bloom] { display: block; opacity: calc(var(--beam-opacity-_r_3s_) * var(--beam-edge-_r_3s_) * 0.80 * var(--beam-bloom-opacity, 1) * var(--beam-strength, 1)); animation: 8s ease-in-out 0s infinite normal none running beam-hue-shift-bloom-_r_3s_; }
+@keyframes beam-travel-_r_3s_ {
+  0% { --beam-x-_r_3s_: 0.06; --beam-w-_r_3s_: 0.5; }
+  10% { --beam-x-_r_3s_: 0.15; --beam-w-_r_3s_: 0.8; }
+  20% { --beam-x-_r_3s_: 0.25; --beam-w-_r_3s_: 1.1; }
+  30% { --beam-x-_r_3s_: 0.35; --beam-w-_r_3s_: 1.3; }
+  40% { --beam-x-_r_3s_: 0.44; --beam-w-_r_3s_: 1.45; }
+  50% { --beam-x-_r_3s_: 0.5; --beam-w-_r_3s_: 1.5; }
+  60% { --beam-x-_r_3s_: 0.56; --beam-w-_r_3s_: 1.45; }
+  70% { --beam-x-_r_3s_: 0.65; --beam-w-_r_3s_: 1.3; }
+  80% { --beam-x-_r_3s_: 0.75; --beam-w-_r_3s_: 1.1; }
+  90% { --beam-x-_r_3s_: 0.85; --beam-w-_r_3s_: 0.8; }
+  100% { --beam-x-_r_3s_: 0.94; --beam-w-_r_3s_: 0.5; }
+}
+@keyframes beam-edge-fade-_r_3s_ {
+  0% { --beam-edge-_r_3s_: 0; }
+  12.5% { --beam-edge-_r_3s_: 0; }
+  32.5% { --beam-edge-_r_3s_: 1; }
+  67.5% { --beam-edge-_r_3s_: 1; }
+  87.5% { --beam-edge-_r_3s_: 0; }
+  100% { --beam-edge-_r_3s_: 0; }
+}
+@keyframes beam-breathe-_r_3s_ {
+  0%, 100% { --beam-h-_r_3s_: 0.8; }
+  25% { --beam-h-_r_3s_: 1.25; }
+  55% { --beam-h-_r_3s_: 0.85; }
+  80% { --beam-h-_r_3s_: 1.3; }
+}
+@keyframes beam-spike-_r_3s_ {
+  0% { --beam-spike-_r_3s_: 0.8; }
+  25% { --beam-spike-_r_3s_: 1.3; }
+  50% { --beam-spike-_r_3s_: 0.9; }
+  75% { --beam-spike-_r_3s_: 1.4; }
+  100% { --beam-spike-_r_3s_: 0.8; }
+}
+@keyframes beam-spike2-_r_3s_ {
+  0% { --beam-spike2-_r_3s_: 1.2; }
+  25% { --beam-spike2-_r_3s_: 0.7; }
+  50% { --beam-spike2-_r_3s_: 1.4; }
+  75% { --beam-spike2-_r_3s_: 0.8; }
+  100% { --beam-spike2-_r_3s_: 1.2; }
+}
+@keyframes beam-fade-in-_r_3s_ {
+  100% { --beam-opacity-_r_3s_: 1; }
+}
+@keyframes beam-fade-out-_r_3s_ {
+  0% { --beam-opacity-_r_3s_: 1; }
+  100% { --beam-opacity-_r_3s_: 0; }
+}
+@keyframes beam-hue-shift-_r_3s_ {
+  0% { filter: hue-rotate(calc(var(--beam-hue-base, 0deg) - 13deg)) brightness(1.30) saturate(1.20); }
+  50% { filter: hue-rotate(calc(var(--beam-hue-base, 0deg) + 13deg)) brightness(1.30) saturate(1.20); }
+  100% { filter: hue-rotate(calc(var(--beam-hue-base, 0deg) - 13deg)) brightness(1.30) saturate(1.20); }
+}
+@keyframes beam-hue-shift-bloom-_r_3s_ {
+  0% { filter: blur(8px) hue-rotate(calc(var(--beam-hue-base, 0deg) - 23deg)) brightness(1.30) saturate(1.20); }
+  50% { filter: blur(8px) hue-rotate(calc(var(--beam-hue-base, 0deg) + 23deg)) brightness(1.30) saturate(1.20); }
+  100% { filter: blur(8px) hue-rotate(calc(var(--beam-hue-base, 0deg) - 23deg)) brightness(1.30) saturate(1.20); }
+}
+[data-beam="_r_3s_"][data-paused], [data-beam="_r_3s_"][data-paused]::after, [data-beam="_r_3s_"][data-paused]::before, [data-beam="_r_3s_"][data-paused] [data-beam-bloom] { animation-play-state: paused !important; }

@@ -1,0 +1,10 @@
+/* KenFutWork · 7f2df021e · 浏览器样式表。许可见 ../许可/。 */
+@keyframes flowide-fade {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@-webkit-keyframes flowide-fade {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.flowide-highlight { background-color: rgba(238, 245, 40, 0.5); animation: 2s ease 0s 1 normal forwards running flowide-fade; }

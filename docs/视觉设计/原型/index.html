@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:; img-src 'self' file:; frame-src 'self' file:; form-action 'none'; base-uri 'none'">
+    <title>KenFutWork · 界面原型</title>
+    <link rel="stylesheet" href="样式/字体.css">
+    <link rel="stylesheet" href="样式/字标.css">
+    <link rel="stylesheet" href="样式/目录.css">
+    <script defer src="目录.js"></script>
+    <script defer src="预览.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="资源/kenfutwork-mark.png" width="22" height="20" alt=""><span class="font-wordmark">KenFutWork</span></div>
+      <button id="browse" aria-controls="catalog" aria-expanded="false">目录</button>
+      <div class="tabs">
+        <a id="pages" href="#代码工作台">界面原型</a>
+        <a id="rules" href="#样式规范">样式规范</a>
+      </div>
+      <button id="scheme" title="切换明暗 (D)">深色</button>
+      <a id="open" target="_blank" rel="noopener">原尺寸打开<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 12.5l9-9m-8 0h8v8"/></svg></a>
+    </header>
+    <aside id="catalog">
+      <input id="search" type="search" aria-label="搜索页面" placeholder="搜索页面" autocomplete="off">
+      <nav aria-label="原型目录"></nav>
+      <p id="empty" hidden>没有匹配的页面</p>
+      <footer>ZCode 经典 <span>7f2df021e</span></footer>
+    </aside>
+    <main>
+      <div class="location"><h1></h1><span id="position"></span></div>
+      <div id="stage">
+        <div id="sheet"><iframe title="原型预览" id="preview" width="1440" height="900"></iframe></div>
+      </div>
+      <footer>
+        <span id="size"></span>
+        <span class="note">离线浏览 · 不提交数据</span>
+        <div class="paging">
+          <button aria-label="上一页" title="上一页 (←)" id="previous">←</button>
+          <button aria-label="下一页" title="下一页 (→)" id="next">→</button>
+        </div>
+      </footer>
+    </main>
+  </body>
+</html>

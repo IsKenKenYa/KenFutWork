@@ -1,0 +1,6 @@
+/* KenFutWork · 7f2df021e · 浏览器样式表。许可见 ../许可/。 */
+@font-face { font-family: "Momo Trust Display"; font-style: normal; font-weight: 400; font-display: swap; src: url("../资源/momo-trust-display.woff2") format("woff2"); }
+.font-wordmark { font-family: "Momo Trust Display", var(--font-sans); }
+:root { --wordmark-gradient: linear-gradient(90deg, #1c2f74 0%, #2c4fcb 45%, #5c82ec 100%); }
+.dark { --wordmark-gradient: linear-gradient(90deg, #7f96ea 0%, #9db3f7 45%, #bccfff 100%); }
+[data-testid="task-new-button"] { padding-left: 11px; }

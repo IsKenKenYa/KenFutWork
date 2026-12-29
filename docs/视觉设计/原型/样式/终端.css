@@ -1,0 +1,36 @@
+/* KenFutWork · 7f2df021e · 浏览器样式表。许可见 ../许可/。 */
+.xterm { cursor: text; user-select: none; position: relative; }
+.xterm.focus, .xterm:focus { outline: none; }
+.xterm .xterm-helpers { z-index: 5; position: absolute; top: 0px; }
+.xterm .xterm-helper-textarea { opacity: 0; z-index: -5; white-space: nowrap; resize: none; border: 0px; width: 0px; height: 0px; margin: 0px; padding: 0px; position: absolute; top: 0px; left: -9999em; overflow: hidden; }
+.xterm .composition-view { color: rgb(255, 255, 255); white-space: nowrap; z-index: 1; background: rgb(0, 0, 0); display: none; position: absolute; }
+.xterm .composition-view.active { display: block; }
+.xterm .xterm-viewport { cursor: default; background-color: rgb(0, 0, 0); position: absolute; inset: 0px; overflow-y: scroll; }
+.xterm .xterm-screen { position: relative; }
+.xterm .xterm-screen canvas { position: absolute; top: 0px; left: 0px; }
+.xterm .xterm-scroll-area { visibility: hidden; }
+.xterm-char-measure-element { visibility: hidden; line-height: normal; display: inline-block; position: absolute; top: 0px; left: -9999em; }
+.xterm.enable-mouse-events { cursor: default; }
+.xterm.xterm-cursor-pointer, .xterm .xterm-cursor-pointer { cursor: pointer; }
+.xterm.column-select.focus { cursor: crosshair; }
+.xterm .xterm-accessibility:not(.debug), .xterm .xterm-message { z-index: 10; color: rgba(0, 0, 0, 0); pointer-events: none; position: absolute; inset: 0px; }
+.xterm .xterm-accessibility-tree:not(.debug) ::selection { color: rgba(0, 0, 0, 0); }
+.xterm .xterm-accessibility-tree { user-select: text; white-space: pre; }
+.xterm .live-region { width: 1px; height: 1px; position: absolute; left: -9999px; overflow: hidden; }
+.xterm-dim { opacity: 1 !important; }
+.xterm-underline-1 { text-decoration: underline; }
+.xterm-underline-2 { text-decoration: underline double; }
+.xterm-underline-3 { text-decoration: underline wavy; }
+.xterm-underline-4 { text-decoration: underline dotted; }
+.xterm-underline-5 { text-decoration: underline dashed; }
+.xterm-overline { text-decoration: overline; }
+.xterm-overline.xterm-underline-1 { text-decoration: underline overline; }
+.xterm-overline.xterm-underline-2 { }
+.xterm-overline.xterm-underline-3 { }
+.xterm-overline.xterm-underline-4 { }
+.xterm-overline.xterm-underline-5 { }
+.xterm-strikethrough { text-decoration: line-through; }
+.xterm-screen .xterm-decoration-container .xterm-decoration { z-index: 6; position: absolute; }
+.xterm-screen .xterm-decoration-container .xterm-decoration.xterm-decoration-top-layer { z-index: 7; }
+.xterm-decoration-overview-ruler { z-index: 8; pointer-events: none; position: absolute; top: 0px; right: 0px; }
+.xterm-decoration-top { z-index: 2; position: relative; }
