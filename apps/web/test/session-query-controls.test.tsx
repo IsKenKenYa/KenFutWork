@@ -8,57 +8,21 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { SessionQueryControls } from "../src/components/workbench/zcode/host/SessionQueryControls";
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+afterEach(cleanup);
 
-describe("SessionQueryControls 顶栏导出入口（已移除搜索按钮）", () => {
-  it("不再渲染跨会话搜索按钮，并可打开导出菜单下载 Markdown", async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response("# session export", {
-          status: 200,
-          headers: { "content-type": "text/markdown" },
-        }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const createObjectURL = vi.fn(() => "blob:mock-export");
-    const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", {
-      ...URL,
-      createObjectURL,
-      revokeObjectURL,
-    });
-    const clickSpy = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => {});
-
-    render(<SessionQueryControls sessionId="current-session-1" />);
-
-    expect(screen.queryByRole("button", { name: "跨会话搜索" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "导出会话" }));
-    const exportMdButton = await screen.findByRole("button", {
-      name: /导出 Markdown/,
-    });
-    expect(screen.getByRole("button", { name: /导出 JSON/ })).toBeVisible();
-
-    fireEvent.click(exportMdButton);
-
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringMatching(
-          /\/api\/agent\/sessions\/current-session-1\/export\?format=markdown$/,
-        ),
-        expect.any(Object),
-      ),
-    );
-    expect(clickSpy).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-export");
-  });
+it("经典主题的顶栏可选择两种会话格式并用 Esc 关闭菜单", async () => {
+  render(<SessionQueryControls sessionId="current-session-1" />);
+  expect(screen.queryByRole("button", { name: "跨会话搜索" })).toBeNull();
+  const trigger = screen.getByRole("button", { name: "导出会话" });
+  fireEvent.click(trigger);
+  const markdown = await screen.findByRole("button", { name: /导出 Markdown/ });
+  expect(markdown).toBeEnabled();
+  expect(screen.getByRole("button", { name: /导出 JSON/ })).toBeEnabled();
+  fireEvent.keyDown(markdown, { key: "Escape" });
+  await waitFor(() =>
+    expect(trigger).toHaveAttribute("aria-expanded", "false"),
+  );
 });

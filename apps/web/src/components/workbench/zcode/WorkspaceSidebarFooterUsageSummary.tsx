@@ -9,7 +9,8 @@ import {
   TID_SIDEBAR_CODING_PLAN_USAGE_BUTTON,
 } from "@zcode/shared";
 import { BarChart3Icon, RocketIcon } from "lucide-react";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@zui/components/ui/dropdown-menu.js";
+import { useGlass } from "@kenfutwork/ui";
+import { standardMenu } from "@zui/components/ui/dropdown-menu.js";
 import {
   resolveCodingPlanUsageRemainingState,
   type CodingPlanUsageAvailableProvider,
@@ -431,6 +432,7 @@ export function WorkspaceSidebarFooterUsageSummaryContent({
 }) {
   const { intl } = useZCodeIntl();
   const entryGate = useCodingPlanEntryGate();
+  const { Item: DropdownMenuItem, Separator: DropdownMenuSeparator } = useGlass()?.Menu ?? standardMenu;
   const { providerEntitlements, upgradeTargetProviderId } = state;
   const upgradeProviderSnapshot =
     providerEntitlements.find((item) => item.providerId === upgradeTargetProviderId)?.snapshot ??

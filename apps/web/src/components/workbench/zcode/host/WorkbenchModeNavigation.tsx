@@ -85,12 +85,18 @@ export function WorkbenchModeNavigation({
             aria-label={item.label}
             data-active={mode === item.id}
             onClick={() => onModeChange(item.id)}
-            className={glass
-              ? "relative isolate rounded-full p-2 text-foreground-subtle hover:bg-surface-hover data-[active=true]:text-foreground"
-              : "rounded-md p-2 hover:bg-surface-hover data-[active=true]:bg-selected data-[active=true]:text-foreground data-[active=false]:text-foreground-subtle"}
+            className={
+              glass
+                ? "relative isolate rounded-full p-2 text-foreground-subtle hover:bg-surface-hover data-[active=true]:text-foreground"
+                : "rounded-md p-2 hover:bg-surface-hover data-[active=true]:bg-selected data-[active=true]:text-foreground data-[active=false]:text-foreground-subtle"
+            }
           >
             {glass && mode === item.id && (
-              <span aria-hidden data-glass-highlight="" className="absolute inset-0 -z-10 rounded-full bg-selected" />
+              <span
+                aria-hidden
+                data-glass-highlight=""
+                className="absolute inset-0 -z-10 rounded-full bg-selected"
+              />
             )}
             {item.icon}
           </button>

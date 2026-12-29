@@ -15,9 +15,35 @@ import {
   GlassButtonGroupItem,
 } from "./glass-button-group.js";
 import { CARD_OPTICS, DARK, GlassCard } from "./glass-card.js";
+import {
+  GlassDropdownMenu,
+  GlassDropdownMenuContent,
+  GlassDropdownMenuItem,
+  GlassDropdownMenuTrigger,
+} from "./glass-dropdown-menu.js";
 import { GlassInput } from "./glass-input.js";
 import { GlassLayer } from "./glass-layer.js";
 import { GlassLens } from "./glass-lens.js";
+import {
+  GlassMenu,
+  GlassMenuContent,
+  GlassMenuGroup,
+  GlassMenuItem,
+  GlassMenuLabel,
+  GlassMenuRadioGroup,
+  GlassMenuRadioItem,
+  GlassMenuSeparator,
+  GlassMenuShortcut,
+  GlassMenuSub,
+  GlassMenuSubContent,
+  GlassMenuSubTrigger,
+  GlassMenuTrigger,
+} from "./glass-menu.js";
+import {
+  GlassPopover,
+  GlassPopoverContent,
+  GlassPopoverTrigger,
+} from "./glass-popover.js";
 import {
   GlassSelect,
   SelectAnchor,
@@ -127,6 +153,32 @@ export const glassLayers = {
   GlassCard: WorkbenchCard,
   GlassButtonGroup,
   GlassLens,
+  Menu: {
+    Root: GlassMenu,
+    Trigger: GlassMenuTrigger,
+    Content: GlassMenuContent,
+    Group: GlassMenuGroup,
+    Item: GlassMenuItem,
+    Label: GlassMenuLabel,
+    RadioGroup: GlassMenuRadioGroup,
+    RadioItem: GlassMenuRadioItem,
+    Separator: GlassMenuSeparator,
+    Shortcut: GlassMenuShortcut,
+    Sub: GlassMenuSub,
+    SubContent: GlassMenuSubContent,
+    SubTrigger: GlassMenuSubTrigger,
+  },
+  DropdownMenu: {
+    Root: GlassDropdownMenu,
+    Trigger: GlassDropdownMenuTrigger,
+    Content: GlassDropdownMenuContent,
+    Item: GlassDropdownMenuItem,
+  },
+  Popover: {
+    Root: GlassPopover,
+    Trigger: GlassPopoverTrigger,
+    Content: GlassPopoverContent,
+  },
   GlassSelect,
   SelectAnchor,
   SelectPanel,

@@ -38,16 +38,7 @@ import type { CreateTaskRequest } from "@zui/app-shell/types.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@zui/components/ui/dropdown-menu.js";
+import { standardMenu } from "@zui/components/ui/dropdown-menu.js";
 import { Tabs, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import type { RemoteConnectionLogEntry } from "@zui/hooks/useRemoteConnectionLogs.js";
@@ -545,6 +536,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     });
   }, []);
   const glass = useGlass();
+  const Menu = glass?.Menu ?? standardMenu;
   const primaryTaskTabsListRef = useRef<HTMLDivElement | null>(null);
   const primaryTaskTabTriggerRefs = useRef<
     Record<PrimaryTaskMode, HTMLButtonElement | null>
@@ -888,6 +880,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     taskOrganizeBy === "chronological" ? "chronological" : "project";
   const showTaskViewFilter =
     activePrimaryTaskMode === "workspace" || showArchivedTasks;
+  const taskViewLabel = intl.formatMessage({ id: "workspaceSidebar.taskViewOptions" });
   const showWorkspaceViewOptions =
     activePrimaryTaskMode === "workspace" && !showArchivedTasks;
   const showTaskSortOptions =
@@ -1123,88 +1116,69 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {showTaskViewFilter ? (
-              <DropdownMenu>
-                <ControlHintTooltip
-                  title={intl.formatMessage({
-                    id: "workspaceSidebar.taskViewOptions",
-                  })}
-                >
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="shrink-0 text-foreground-subtle hover:text-foreground"
-                      aria-label={intl.formatMessage({
-                        id: "workspaceSidebar.taskViewOptions",
-                      })}
-                    >
-                      <ListFilter className="size-3.5" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                </ControlHintTooltip>
-                <DropdownMenuContent align="end" className="w-48 min-w-48">
-                  {showWorkspaceViewOptions ? (
-                    <>
-                      <DropdownMenuLabel>
-                        {intl.formatMessage({
-                          id: "workspaceSidebar.organize",
-                        })}
-                      </DropdownMenuLabel>
-                      <DropdownMenuRadioGroup
-                        value={workspaceTaskViewValue}
-                        onValueChange={handleWorkspaceTaskViewChange}
+              <Menu.Root>
+                {glass ? (
+                  <Menu.Trigger aria-label={taskViewLabel} title={taskViewLabel} className="size-7! px-0!">
+                    <ListFilter className="size-3.5" />
+                  </Menu.Trigger>
+                ) : (
+                  <ControlHintTooltip title={taskViewLabel}>
+                    <Menu.Trigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={taskViewLabel}
+                        className="shrink-0 text-foreground-subtle hover:text-foreground"
                       >
-                        <DropdownMenuRadioItem value="project">
+                        <ListFilter className="size-3.5" />
+                      </Button>
+                    </Menu.Trigger>
+                  </ControlHintTooltip>
+                )}
+                <Menu.Content align="end" className="z-50 w-48 min-w-48">
+                  {showWorkspaceViewOptions ? (
+                    <Menu.Group>
+                      <Menu.Label>
+                        {intl.formatMessage({ id: "workspaceSidebar.organize" })}
+                      </Menu.Label>
+                      <Menu.RadioGroup value={workspaceTaskViewValue} onValueChange={handleWorkspaceTaskViewChange}>
+                        <Menu.RadioItem value="project">
                           <Folder className="size-4" />
-                          {intl.formatMessage({
-                            id: "workspaceSidebar.viewByWorkspace",
-                          })}
-                        </DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="chronological">
+                          {intl.formatMessage({ id: "workspaceSidebar.viewByWorkspace" })}
+                        </Menu.RadioItem>
+                        <Menu.RadioItem value="chronological">
                           <Clock3 className="size-4" />
-                          {intl.formatMessage({
-                            id: "workspaceSidebar.organizeChronologicalList",
-                          })}
-                        </DropdownMenuRadioItem>
-                      </DropdownMenuRadioGroup>
-                    </>
+                          {intl.formatMessage({ id: "workspaceSidebar.organizeChronologicalList" })}
+                        </Menu.RadioItem>
+                      </Menu.RadioGroup>
+                    </Menu.Group>
                   ) : null}
-                  {showWorkspaceViewOptions && showTaskSortOptions ? (
-                    <DropdownMenuSeparator />
-                  ) : null}
+                  {showWorkspaceViewOptions && showTaskSortOptions ? <Menu.Separator /> : null}
                   {showTaskSortOptions ? (
-                    <>
-                      <DropdownMenuLabel>
-                        {intl.formatMessage({
-                          id: "workspaceSidebar.sortBy",
-                        })}
-                      </DropdownMenuLabel>
-                      <DropdownMenuRadioGroup
+                    <Menu.Group>
+                      <Menu.Label>
+                        {intl.formatMessage({ id: "workspaceSidebar.sortBy" })}
+                      </Menu.Label>
+                      <Menu.RadioGroup
                         value={taskSortBy}
                         onValueChange={(value) => {
-                          if (value === "created" || value === "updated") {
-                            setTaskSortBy(value);
-                          }
+                          if (value === "created" || value === "updated") setTaskSortBy(value);
                         }}
                       >
-                        <DropdownMenuRadioItem value="updated">
+                        <Menu.RadioItem value="updated">
                           <MessageCircleCheck className="size-4" />
-                          {intl.formatMessage({
-                            id: "workspaceSidebar.sortByUpdated",
-                          })}
-                        </DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="created">
+                          {intl.formatMessage({ id: "workspaceSidebar.sortByUpdated" })}
+                        </Menu.RadioItem>
+                        <Menu.RadioItem value="created">
                           <MessageCirclePlus className="size-4" />
-                          {intl.formatMessage({
-                            id: "workspaceSidebar.sortByCreated",
-                          })}
-                        </DropdownMenuRadioItem>
-                      </DropdownMenuRadioGroup>
-                    </>
+                          {intl.formatMessage({ id: "workspaceSidebar.sortByCreated" })}
+                        </Menu.RadioItem>
+                      </Menu.RadioGroup>
+                    </Menu.Group>
                   ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                </Menu.Content>
+              </Menu.Root>
             ) : null}
             {showArchivedTasks ? (
               <div
@@ -1239,6 +1213,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     [
       activePrimaryTaskMode,
       archivedTasksActionLabel,
+      Menu,
       glass,
       handlePrimaryTaskModeChange,
       handleToggleAllTaskGroups,
@@ -1250,6 +1225,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       showTaskViewFilter,
       showWorkspaceViewOptions,
       taskSortBy,
+      taskViewLabel,
       taskViewMode,
       toggleAllTaskGroupsPresentation,
       workspaceTaskViewValue,

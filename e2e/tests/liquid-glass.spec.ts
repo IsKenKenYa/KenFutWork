@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { createConversation } from "../support/code-ui";
 import { openWorkbench, serverApi } from "../support/local-access";
 import { openSettingsSection, settingsRow } from "../support/settings";
 
@@ -290,6 +293,143 @@ test("主题选择展开玻璃列表，工作台导航可切换模式，工具�
   }
 });
 
+test("玻璃菜单可更改排序，查看对话分支并下载当前会话", async ({ page }) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await openWorkbench(page);
+    await page.getByTestId("project-add").click();
+    const create = page.getByRole("dialog");
+    const name = `玻璃菜单-${randomUUID().slice(0, 8)}`;
+    await create.locator("input").first().fill(name);
+    const created = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" && r.url().endsWith("/api/projects"),
+    );
+    await create.getByRole("button", { name: "创建", exact: true }).click();
+    const { project } = await (await created).json();
+    const session = await createConversation(project, "整理项目文件");
+    await expect(
+      page
+        .getByTestId("workspace-list")
+        .getByText(name, { exact: true })
+        .first(),
+    ).toBeVisible();
+    await enableGlass(page);
+    const filter = page.getByRole("button", { name: "筛选和排序" });
+    await expect(filter).toHaveAttribute("data-glass-ready", "");
+    for (const name of ["创建时间", "更新时间"]) {
+      await filter.click();
+      const menu = page.getByRole("menu");
+      await expect(menu).toHaveAttribute("data-glass-popup", "");
+      await menu.getByRole("menuitemradio", { name }).click();
+      await expect(filter).toHaveAttribute("aria-expanded", "false");
+      await expect(menu).toBeHidden();
+      await filter.press("Enter");
+      await expect(filter).toHaveAttribute("aria-expanded", "true");
+      await expect(menu.getByRole("menuitemradio", { name })).toBeChecked();
+      await expect(menu.locator(":focus")).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(filter).toBeFocused();
+    }
+    await page.reload();
+    const task = page.getByTestId(`task-item-${session.sessionId}`);
+    await expect(task).toBeVisible();
+    await task.click();
+    const branch = page.getByRole("button", { name: "对话分支", exact: true });
+    await expect(branch).toHaveAttribute("data-glass-ready", "");
+    await branch.click();
+    const panel = page
+      .locator("[data-glass-popup]")
+      .filter({ has: page.getByRole("button", { name: "刷新分支" }) });
+    await expect(panel).toBeVisible();
+    await panel.getByRole("button", { name: "刷新分支" }).click();
+    await page.keyboard.press("Escape");
+    await expect(branch).toBeFocused();
+    const download = page.getByRole("button", { name: "导出会话" });
+    await download.click();
+    const actions = page.getByRole("menu");
+    await expect(actions).toHaveAttribute("data-glass-popup", "");
+    await page.context().setOffline(true);
+    try {
+      await actions.getByRole("menuitem", { name: /导出 JSON/ }).click();
+      await expect(actions.getByRole("alert")).toHaveText(
+        "请检查连接后重新导出",
+      );
+    } finally {
+      await page.context().setOffline(false);
+    }
+    for (const [label, suffix] of [
+      ["导出 JSON", "json"],
+      ["导出 Markdown", "md"],
+    ] as const) {
+      if (suffix === "md") await download.click();
+      const ready = page.waitForEvent("download");
+      await actions.getByRole("menuitem", { name: label }).click();
+      const file = await ready;
+      expect(file.suggestedFilename()).toBe(
+        `session-${session.sessionId}.${suffix}`,
+      );
+      const body = await readFile(await file.path(), "utf8");
+      expect(body).toContain("整理项目文件");
+      if (suffix === "json")
+        expect(JSON.parse(body).projectId).toBe(project.id);
+      await expect(actions).toBeHidden();
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+async function enableGlass(page: Page) {
+  await openSettingsSection(page, "外观");
+  await choose(page, "主题选择", "液态玻璃");
+  await expect(
+    page.getByRole("combobox", { name: "主题选择" }),
+  ).toHaveAttribute("data-glass-ready", "");
+  await page.getByTestId("settings-back-button").click();
+}
+
+test("本地用户菜单可用键盘进入语言和主题子菜单，并能打开使用统计", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await openWorkbench(page);
+    await enableGlass(page);
+    const profile = page
+      .getByTestId("code-workbench-host")
+      .getByTestId("login-trigger");
+    await expect(profile).toHaveAttribute("data-glass-ready", "");
+    await profile.press("Enter");
+    const menu = page.locator('[data-glass-popup][role="menu"]');
+    for (const [label, choice] of [
+      ["界面语言", "中文简体"],
+      ["界面主题", "深色主题"],
+    ]) {
+      const item = menu.getByRole("menuitem", { name: label });
+      await item.press("ArrowRight");
+      const radio = page.getByRole("menuitemradio", { name: choice });
+      await expect(radio).toBeVisible();
+      await expect(
+        page.locator('[role="menu"][data-nested]').filter({ has: radio }),
+      ).toHaveAttribute("data-glass-ready", "");
+      await page.keyboard.press("ArrowLeft");
+      await expect(item).toBeFocused();
+    }
+    await menu.getByRole("menuitem", { name: "使用统计" }).click();
+    await expect(page.getByTestId("settings-back-button")).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({ page }) => {
   const saved = await settings();
   const errors: string[] = [];
@@ -311,8 +451,12 @@ test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({
     await expect(badge.locator("[data-glass-marquee]")).toBeAttached();
     await expect(input.locator("..")).toHaveAttribute("data-glass-ready", "");
     await input.fill("经典");
-    await expect(dialog.getByRole("checkbox", { name: "选择主题 液态玻璃" })).toHaveCount(0);
-    await expect(dialog.getByRole("checkbox", { name: "选择主题 ZCode 经典" })).toBeVisible();
+    await expect(
+      dialog.getByRole("checkbox", { name: "选择主题 液态玻璃" }),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByRole("checkbox", { name: "选择主题 ZCode 经典" }),
+    ).toBeVisible();
     await dialog.getByRole("button", { name: "清空搜索" }).click();
     await expect(input).toHaveValue("");
     await expect(input).toBeFocused();

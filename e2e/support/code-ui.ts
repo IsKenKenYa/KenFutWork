@@ -3,7 +3,10 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { dataDir, repoRoot, serverApi } from "./local-access";
+import { PgAgentEventStore } from "../../apps/server/src/agent/engine/event-store";
+import { ContentStorage } from "../../apps/server/src/agent/persistence/content-storage";
+import { createLocalFsBlobStore } from "../../apps/server/src/features/blob/providers/local-fs";
+import { dataDir, repoRoot, serverApi, serverUrl } from "./local-access";
 
 interface PgResult {
   rows: Record<string, unknown>[];
@@ -18,8 +21,11 @@ interface PgClient {
 const requireFromServer = createRequire(
   path.join(repoRoot, "apps/server/package.json"),
 );
-const { Client } = requireFromServer("pg") as {
+const { Client, Pool } = requireFromServer("pg") as {
   Client: new (config: Record<string, unknown>) => PgClient;
+  Pool: new (
+    config: Record<string, unknown>,
+  ) => ConstructorParameters<typeof PgAgentEventStore>[0];
 };
 
 export interface E2eProject {
@@ -34,17 +40,21 @@ export interface E2eSession {
   workspacePath: string;
 }
 
-async function withDb<T>(run: (client: PgClient) => Promise<T>): Promise<T> {
+async function databaseConfig() {
   const password = (
     await readFile(path.join(dataDir, "postgres-password"), "utf8")
   ).trim();
-  const client = new Client({
+  return {
     host: "127.0.0.1",
     port: 54330,
     user: "kenfutwork",
     database: "kenfutwork",
     password,
-  });
+  };
+}
+
+async function withDb<T>(run: (client: PgClient) => Promise<T>): Promise<T> {
+  const client = new Client(await databaseConfig());
   await client.connect();
   try {
     return await run(client);
@@ -113,6 +123,45 @@ export async function createCodeSession(
   const sessionId = ack.result?.sessionId;
   if (!sessionId) throw new Error("创建会话缺少任务身份");
   return { sessionId, projectId: project.id, workspacePath: entry.path };
+}
+
+/** 同时写入会话视图和引擎的用户消息，供分支、搜索和导出读取。 */
+export async function createConversation(project: E2eProject, text: string) {
+  const session = await createCodeSession(project);
+  const config = await databaseConfig();
+  const pool = new Pool(config);
+  const locks = new Pool(config);
+  try {
+    const {
+      rows: [owner],
+    } = await pool.query(
+      "select instance_id, thread_id from chat_sessions where id = $1 and project_id = $2",
+      [session.sessionId, project.id],
+    );
+    const blobs = createLocalFsBlobStore({
+      rootDir: path.join(dataDir, "conversation-blobs"),
+      publicBaseUrl: serverUrl,
+      signingSecret: randomUUID(),
+    });
+    const store = new PgAgentEventStore(
+      pool,
+      new ContentStorage(pool, blobs, locks),
+      owner.instance_id,
+    );
+    await store.append(owner.thread_id, {
+      type: "user_message",
+      payload: { role: "user", content: text },
+    });
+    const turnId = randomUUID();
+    await appendToolRow(session.sessionId, turnHeaderRow({ rowId: 1, turnId }));
+    await appendToolRow(
+      session.sessionId,
+      userInputRow({ rowId: 2, turnId, text }),
+    );
+    return session;
+  } finally {
+    await Promise.all([pool.end(), locks.end()]);
+  }
 }
 
 /**

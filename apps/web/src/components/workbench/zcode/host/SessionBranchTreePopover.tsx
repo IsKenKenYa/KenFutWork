@@ -1,3 +1,4 @@
+import { useGlass } from "@kenfutwork/ui";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
 import { Input } from "@zui/components/ui/input.js";
@@ -51,6 +52,9 @@ export function SessionBranchTreePopover({
   onBranchSwitched,
   className,
 }: SessionBranchTreePopoverProps) {
+  const popover = useGlass()?.Popover;
+  const Root = popover?.Root ?? Popover;
+  const Content = popover?.Content ?? PopoverContent;
   const [open, setOpen] = useState(false);
   const [tree, setTree] = useState<SessionBranchTree | null>(null);
   const [loading, setLoading] = useState(false);
@@ -175,49 +179,58 @@ export function SessionBranchTreePopover({
     ? activeRow.displayName
     : (syncedGitBranch ?? "main");
 
+  const trigger = {
+    "data-testid": "session-branch-tree-trigger",
+    "aria-label": "对话分支",
+    title: syncedGitBranch
+      ? `对话分支 · 同步 Git 分支 ${syncedGitBranch}`
+      : "对话分支",
+    className: cn(
+      "gap-1.5 font-normal text-foreground-subtle hover:bg-hover hover:text-foreground [app-region:no-drag]",
+      popover ? "h-7! px-2! text-ui-base!" : "h-7 rounded-lg px-2 text-ui-base",
+      open && "bg-selected text-foreground",
+      className,
+    ),
+  };
+  const label = (
+    <>
+      <GitBranchIcon
+        className="size-3.5 shrink-0 text-foreground-subtle"
+        aria-hidden="true"
+      />
+      <span className="max-w-28 truncate text-foreground">{triggerText}</span>
+      {rows.length > 1 ? (
+        <span className="rounded-full bg-surface px-1.5 text-[11px] leading-4 text-foreground-subtle tabular-nums">
+          {rows.length}
+        </span>
+      ) : null}
+      <ChevronDownIcon
+        className="size-3 shrink-0 opacity-60"
+        aria-hidden="true"
+      />
+    </>
+  );
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="session-branch-tree-trigger"
-          aria-label="对话分支"
-          title={
-            syncedGitBranch
-              ? `对话分支 · 同步 Git 分支 ${syncedGitBranch}`
-              : "对话分支"
-          }
-          className={cn(
-            "h-7 gap-1.5 rounded-lg px-2 text-ui-base font-normal text-foreground-subtle hover:bg-hover hover:text-foreground [app-region:no-drag]",
-            open && "bg-selected text-foreground",
-            className,
-          )}
-        >
-          <GitBranchIcon
-            className="size-3.5 shrink-0 text-foreground-subtle"
-            aria-hidden="true"
-          />
-          <span className="max-w-28 truncate text-foreground">
-            {triggerText}
-          </span>
-          {rows.length > 1 ? (
-            <span className="rounded-full bg-surface px-1.5 text-[11px] leading-4 text-foreground-subtle tabular-nums">
-              {rows.length}
-            </span>
-          ) : null}
-          <ChevronDownIcon
-            className="size-3 shrink-0 opacity-60"
-            aria-hidden="true"
-          />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
+    <Root open={open} onOpenChange={setOpen}>
+      {popover ? (
+        <popover.Trigger {...trigger}>{label}</popover.Trigger>
+      ) : (
+        <PopoverTrigger asChild>
+          <Button type="button" variant="ghost" size="sm" {...trigger}>
+            {label}
+          </Button>
+        </PopoverTrigger>
+      )}
+      <Content
+        aria-label="对话分支"
         align={align}
         side="bottom"
         sideOffset={6}
-        className="w-64 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
+        className={
+          popover
+            ? "z-50 w-64! p-2! text-ui-base!"
+            : "w-64 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
+        }
       >
         <div className="flex items-center justify-between gap-2 px-2 py-1">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -415,7 +428,7 @@ export function SessionBranchTreePopover({
             })}
           </ul>
         )}
-      </PopoverContent>
-    </Popover>
+      </Content>
+    </Root>
   );
 }

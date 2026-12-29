@@ -1,4 +1,5 @@
 /* oxlint-disable eslint(max-lines) -- footer 聚合账户、主题、模式和快捷键菜单。 */
+import { useGlass } from "@kenfutwork/ui";
 import type { Locale, UserInfo } from "@zcode/shared";
 import { memo, useCallback, useEffect, useState } from "react";
 import {
@@ -12,19 +13,7 @@ import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { Avatar, AvatarFallback, AvatarImage } from "@zui/components/ui/avatar.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@zui/components/ui/dropdown-menu.js";
+import { standardMenu } from "@zui/components/ui/dropdown-menu.js";
 import {
   Globe,
   Loader2,
@@ -125,6 +114,19 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   className?: string;
 }) {
   const { intl } = useZCodeIntl();
+  const glass = useGlass();
+  const {
+    Root: DropdownMenu,
+    Content: DropdownMenuContent,
+    Item: DropdownMenuItem,
+    RadioGroup: DropdownMenuRadioGroup,
+    RadioItem: DropdownMenuRadioItem,
+    Separator: DropdownMenuSeparator,
+    Shortcut: DropdownMenuShortcut,
+    Sub: DropdownMenuSub,
+    SubContent: DropdownMenuSubContent,
+    SubTrigger: DropdownMenuSubTrigger,
+  } = glass?.Menu ?? standardMenu;
   const platform = usePlatform();
   const supportsCloudAccounts = platform.supportsCloudAccounts !== false;
   const zoomInShortcutLabel = useShortcutCommandLabel("zoomIn");
@@ -218,24 +220,33 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
     <footer className={cn("flex shrink-0 flex-col gap-2.5 px-4 pt-2 pb-4", className)}>
       <div className="flex min-w-0 gap-2">
         <DropdownMenu open={profileMenuOpen} onOpenChange={setProfileMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            {/* 头像和 Login 之前直接绑定到登录动作，导致用户无法从这里打开偏好设置。
-              现在把这一块改成统一的设置菜单入口，登录/退出留在菜单项里，交互职责更清晰。 */}
-            <Button
-              type="button"
-              variant="ghost"
-              size={"lg"}
-              className="min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-tl-2xl rounded-bl-2xl border-0 pl-0"
+          {glass ? (
+            <glass.Menu.Trigger
               data-testid={TID_LOGIN_TRIGGER}
               aria-label={profileBadge}
+              className="h-8! min-w-0 flex-1 justify-start! gap-2 px-1! [&>span]:min-w-0 [&>span]:items-center"
             >
-              {/* Button 默认 shrink-0 且带 whitespace-nowrap，超长用户名会把 footer 撑出 sidebar。
-                这里让触发按钮和文本列都允许收缩，并只在用户名自身做单行截断。 */}
               {profileContent}
-            </Button>
-          </DropdownMenuTrigger>
-          {/* 菜单内容保持挂载，避免每次点击头像菜单都重建 footer 内部状态。*/}
-          <DropdownMenuContent align="start" className="w-max min-w-50" forceMount>
+            </glass.Menu.Trigger>
+          ) : (
+            <standardMenu.Trigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="lg"
+                className="min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-tl-2xl rounded-bl-2xl border-0 pl-0"
+                data-testid={TID_LOGIN_TRIGGER}
+                aria-label={profileBadge}
+              >
+                {profileContent}
+              </Button>
+            </standardMenu.Trigger>
+          )}
+          <DropdownMenuContent
+            align="start"
+            className="w-max min-w-50"
+            {...(!glass && { forceMount: true as const })}
+          >
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Globe className="size-4" />

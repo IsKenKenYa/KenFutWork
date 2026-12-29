@@ -10,7 +10,14 @@ export function useGlass() {
   return useContext(GlassContext);
 }
 
-const textInputs = new Set(["text", "search", "url", "email", "password", "tel"]);
+const textInputs = new Set([
+  "text",
+  "search",
+  "url",
+  "email",
+  "password",
+  "tel",
+]);
 
 export function useGlassInput(type: string | undefined) {
   const glass = useGlass();
