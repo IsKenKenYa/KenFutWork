@@ -207,10 +207,11 @@ function toFlowNode(
     ...(node.zIndex !== undefined ? { zIndex: node.zIndex } : {}),
     ...(node.hidden !== undefined ? { hidden: node.hidden } : {}),
     // 文档尺寸供首帧定位，内容节点的实际高度由浏览器测量。
-    measured: measuredDimensions[node.id] ?? node.size ?? {
-      width: fallbackWidth,
-      height: fallbackHeight,
-    },
+    measured: measuredDimensions[node.id] ??
+      node.size ?? {
+        width: fallbackWidth,
+        height: fallbackHeight,
+      },
     ...(node.type === "group"
       ? {
           width: fallbackWidth,
