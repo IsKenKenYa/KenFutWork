@@ -9,9 +9,12 @@ import {
 } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import { INTERRUPTED_RUN_MESSAGE } from "../agent-runs/reconcile.js";
+import { createLocalFsBlobStore } from "../blob/providers/local-fs.js";
 import { createScopeRepository } from "../execution/scope-repository.js";
 import { createExecutionScopes } from "../execution/scope-service.js";
 import { createGenerationTargets } from "../generation/file-targets.js";
+import { createProjectService } from "../projects/project-service.js";
+import { createProjectRepository } from "../projects/repository.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
 import { createCodeUiConversation } from "./conversation.js";
 import { createCodeUiTestInstance } from "./host-session.fixture.js";
@@ -101,6 +104,15 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
             localInstance: database.localInstance,
           }),
         });
+        const projects = createProjectService({
+          repository: createProjectRepository(database.persistence),
+          localInstance: database.localInstance,
+          blob: createLocalFsBlobStore({
+            rootDir: join(database.directory, "blobs"),
+            publicBaseUrl: "http://localhost/blob",
+            signingSecret: randomUUID(),
+          }),
+        });
         const runs: string[] = [];
         const eventSinks = new Map<
           string,
@@ -114,21 +126,7 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
               null,
               database.directory,
             ).localInstance,
-            projects: {
-              listProjects: async () => [
-                {
-                  id: scope.projectId,
-                  kind: "code",
-                  name: "Private",
-                  workDir: scope.rootDirectory,
-                  additionalDirectories: [],
-                },
-              ],
-              getProject: async () => ({
-                work_dir: scope.rootDirectory,
-                additional_directories: [],
-              }),
-            },
+            projects,
             modelProviders: {
               listInstances: async () => [provider],
               listProviderPresets: () => [],
@@ -214,6 +212,7 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
         }
         const old = host("owned-host");
         const rpc = await connect(old);
+        const { taskControl } = await old.getSnapshot(actor, scope.taskId);
         const commandIds = [randomUUID(), randomUUID()];
         for (const [index, commandId] of commandIds.entries()) {
           const admitted = await rpc("sendConversationCommandV4", {
@@ -222,6 +221,7 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
               clientId,
               commandId,
               sessionId: scope.taskId,
+              taskControl,
               type: "sendText",
               payload: {
                 text: index ? "queued" : "active",
@@ -230,6 +230,7 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
               issuedAt: Date.now(),
             },
           });
+          expect(admitted?.result).toMatchObject({ status: "accepted" });
           await admitted!.publish?.();
         }
         expect(
@@ -285,6 +286,7 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
               clientId,
               commandId: randomUUID(),
               sessionId: scope.taskId,
+              taskControl: snapshot.taskControl,
               type: "sendQueuedNow",
               payload: { queueItemId: queued.queueItemId },
               baseRevision: snapshot.revision,
@@ -305,6 +307,7 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
               clientId,
               commandId: reservedCommandId,
               sessionId: scope.taskId,
+              taskControl,
               type: "sendText",
               payload: {
                 text: "reserved",
@@ -332,6 +335,7 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
               clientId,
               commandId: randomUUID(),
               sessionId: scope.taskId,
+              taskControl,
               type: "stop",
               payload: { expectedForegroundExecutionId: originalRunId },
               issuedAt: Date.now(),
@@ -383,11 +387,14 @@ describe.skipIf(process.env.KENFUTWORK_CODE_INPUT_TEST_PG !== "1")(
             clientId,
             commandId: randomUUID(),
             sessionId: foreignTaskId,
+            taskControl: (await foreign.getSnapshot(actor, foreignTaskId))
+              .taskControl,
             type: "sendText",
             payload: { text: "other host", modelSelection: selection },
             issuedAt: Date.now(),
           },
         });
+        expect(foreignInput?.result).toMatchObject({ status: "accepted" });
         await foreignInput!.publish?.();
         const restarted = host("owned-host");
         const restartedRpc = await connect(restarted);
