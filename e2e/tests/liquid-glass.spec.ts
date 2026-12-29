@@ -430,6 +430,49 @@ test("本地用户菜单可用键盘进入语言和主题子菜单，并能打�
   }
 });
 
+test("排序菜单刚挂载就关闭时不残留动画，随后可再次打开", async ({ page }) => {
+  const saved = await settings();
+  try {
+    await openWorkbench(page);
+    await enableGlass(page);
+    const filter = page.getByRole("button", { name: "筛选和排序" });
+    await expect(filter).toHaveAttribute("data-glass-ready", "");
+    // 在浏览器绘制第一帧前再次激活同一按钮。
+    await filter.evaluate((button: HTMLButtonElement) => {
+      return new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (
+            !document.querySelector(
+              '[data-glass-popup][role="menu"][data-open]',
+            )
+          )
+            return;
+          observer.disconnect();
+          button.click();
+          resolve();
+        });
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+        });
+        button.click();
+      });
+    });
+    await expect(filter).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator('[data-glass-popup][role="menu"]')).toHaveCount(
+      0,
+    );
+    await filter.press("Enter");
+    await expect(page.getByRole("menuitemradio").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(filter).toBeFocused();
+    await expect(page.getByRole("menu")).toBeHidden();
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({ page }) => {
   const saved = await settings();
   const errors: string[] = [];
