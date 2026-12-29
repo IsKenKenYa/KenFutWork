@@ -2,7 +2,7 @@
 
 import { type RefObject, useEffect, useRef, useState } from 'react'
 
-import type { GlassViewHandle, GlassViewSpec } from './runtime.js'
+import { getGlassRuntime, type GlassViewHandle, type GlassViewSpec } from './runtime.js'
 
 /**
  * Registers a canvas with the shared glass renderer. The spec is read fresh every
@@ -20,17 +20,16 @@ export function useGlassCanvas(canvasRef: RefObject<HTMLCanvasElement | null>, s
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    let disposed = false
-    // The renderer loads lazily: it is the control's own chunk, fetched when one is on the page.
-    void import('./runtime.js').then(({ getGlassRuntime }) => {
-      if (disposed) return
-      const runtime = getGlassRuntime(specRef.current)
-      if (runtime) handle.current = runtime.createView(canvas, () => specRef.current, setFailed)
-      else setFailed(true)
-    })
+    // 渲染代码随玻璃主题加载，只有第一个控件挂载时才创建共享上下文。
+    const runtime = getGlassRuntime(specRef.current)
+    if (!runtime) {
+      setFailed(true)
+      return
+    }
+    const view = runtime.createView(canvas, () => specRef.current, setFailed)
+    handle.current = view
     return () => {
-      disposed = true
-      handle.current?.dispose()
+      view.dispose()
       handle.current = null
     }
   }, [canvasRef])

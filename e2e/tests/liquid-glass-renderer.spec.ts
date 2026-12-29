@@ -166,6 +166,22 @@ test("玻璃输入框保留焦点、表单值、重置和原生特殊类型", as
   expect(errors).toEqual([]);
 });
 
+test("开关、复选框和滑块首次绘制无需追加下载渲染代码", async () => {
+  // 允许分包，只统计控件自己的代码。额外的渲染脚本会排在工作台的目录请求之后。
+  const { outputFiles } = await build({
+    entryPoints: [
+      fileURLToPath(new URL("liquid-glass/controls/lenses.tsx", source)),
+    ],
+    bundle: true,
+    packages: "external",
+    splitting: true,
+    format: "esm",
+    outdir: "controls",
+    write: false,
+  });
+  expect(outputFiles.map((file) => file.path)).toHaveLength(1);
+});
+
 test("开关沿拖动方向切换一次，取消手势保留原选择，复选框能重置", async ({
   page,
   browserName,
