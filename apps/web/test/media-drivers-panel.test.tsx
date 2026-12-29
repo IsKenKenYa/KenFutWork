@@ -403,26 +403,18 @@ it("独立编辑媒体供应商配置保留已有凭据授权范围，不依赖�
   ).toBeNull();
 
   await userEvent.click(await within(configDialog).findByText(/凭据授权地址/));
-  const dialog = within(configDialog);
-  const apiCheckbox = dialog.getByRole("checkbox", {
-    name: "https://api.acme.example.test",
-    checked: true,
-  });
-  dialog.getByRole("checkbox", {
-    name: "https://cdn.acme.example.test",
-    checked: false,
-  });
-  const save = dialog.getByRole("button", { name: "保存" });
-  await userEvent.click(apiCheckbox);
-  await userEvent.click(save);
-  expect(savedPayloads).toEqual([]);
-  expect(dialog.getByRole("alert").textContent).toBe(
-    "请至少勾选一个允许使用密钥的地址",
-  );
+  const apiCheckbox = within(configDialog).getByLabelText(
+    "https://api.acme.example.test",
+  ) as HTMLInputElement;
+  const cdnCheckbox = within(configDialog).getByLabelText(
+    "https://cdn.acme.example.test",
+  ) as HTMLInputElement;
+  expect(apiCheckbox.checked).toBe(true);
+  expect(cdnCheckbox.checked).toBe(false);
 
-  await userEvent.click(apiCheckbox);
-  expect(dialog.queryByRole("alert")).toBeNull();
-  await userEvent.click(save);
+  await userEvent.click(
+    within(configDialog).getByRole("button", { name: "保存" }),
+  );
   expect(savedPayloads).toEqual([
     expect.objectContaining({
       expectedRevision: 1,

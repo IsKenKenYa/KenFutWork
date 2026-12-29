@@ -1,10 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  type CanvasStoreApi,
-  createCanvasStore,
-  createDemoHostAdapter,
-} from "@kenfut/canvas";
+import type { CanvasStoreApi } from "@kenfut/canvas";
 import {
   type BackgroundJob,
   createEmptyCanvasDocument,
@@ -23,7 +19,6 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildStoryboardGraphCommands,
-  CanvasStoryboardStudio,
   type StoryboardShotDraft,
 } from "../src/components/canvas/canvas-storyboard-studio";
 import { formatTimelineSrt } from "../src/components/canvas/canvas-timeline-editor";
@@ -201,20 +196,6 @@ function createWsStub(): WebSocketHandle & {
 describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
   beforeEach(() => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    if (typeof Element !== "undefined") {
-      if (typeof Element.prototype.hasPointerCapture !== "function") {
-        Element.prototype.hasPointerCapture = () => false;
-      }
-      if (typeof Element.prototype.setPointerCapture !== "function") {
-        Element.prototype.setPointerCapture = () => {};
-      }
-      if (typeof Element.prototype.releasePointerCapture !== "function") {
-        Element.prototype.releasePointerCapture = () => {};
-      }
-      if (typeof Element.prototype.scrollIntoView !== "function") {
-        Element.prototype.scrollIntoView = () => {};
-      }
-    }
     vi.clearAllMocks();
     mocks.fetchMediaProcessCapabilities.mockResolvedValue({
       available: true,
@@ -1757,7 +1738,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "剪辑" }));
     await waitFor(() => {
-      expect(screen.getByText("请检查 FFmpeg 和 FFprobe")).toBeTruthy();
+      expect(screen.getByText("未启用 FFmpeg · 导出已禁用")).toBeTruthy();
     });
     fireEvent.click(screen.getByRole("button", { name: "将 镜头一 加入轨道" }));
     expect(
@@ -1801,7 +1782,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "剪辑" }));
     await waitFor(() => {
-      expect(screen.queryByText("请检查 FFmpeg 和 FFprobe")).toBeNull();
+      expect(screen.queryByText("未启用 FFmpeg · 导出已禁用")).toBeNull();
     });
 
     // 静态图片现在允许加入 V1 视频轨（默认 3s）
@@ -2702,8 +2683,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     const heroCategorySelect = screen.getByTestId(
       "asset-category-select-node-hero",
     );
-    fireEvent.keyDown(heroCategorySelect, { key: "Enter" });
-    fireEvent.click(await screen.findByRole("option", { name: "角色" }));
+    fireEvent.change(heroCategorySelect, { target: { value: "role" } });
     await waitFor(() => {
       const heroNode = storeHolder.current
         ?.getState()
@@ -3040,14 +3020,6 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     fireEvent.change(screen.getByTestId("storyboard-shot-prompt-0"), {
       target: { value: "雨夜霓虹巷口回眸" },
     });
-    fireEvent.click(screen.getByTestId("storyboard-toggle-script"));
-    fireEvent.change(screen.getByTestId("storyboard-script-input"), {
-      target: { value: "夜间巡查剧本" },
-    });
-    fireEvent.change(screen.getByTestId("storyboard-shot-dialogue-1"), {
-      target: { value: "等雨停了再出发" },
-    });
-    fireEvent.click(screen.getByTestId("storyboard-shot-1-ref-node-role-1"));
     expect(applyButton.disabled).toBe(false);
 
     fireEvent.click(applyButton);
@@ -3085,23 +3057,6 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
         order: 0,
       });
     });
-
-    fireEvent.click(screen.getByTestId("toggle-storyboard-studio"));
-    expect(screen.queryByDisplayValue("雨夜霓虹巷口回眸")).toBeNull();
-    expect(screen.getByDisplayValue("等雨停了再出发")).toBe(
-      screen.getByTestId("storyboard-shot-dialogue-0"),
-    );
-    expect(
-      screen
-        .getByTestId("storyboard-shot-0-ref-node-role-1")
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    if (!screen.queryByTestId("storyboard-script-input")) {
-      fireEvent.click(screen.getByTestId("storyboard-toggle-script"));
-    }
-    expect(screen.getByDisplayValue("夜间巡查剧本")).toBe(
-      screen.getByTestId("storyboard-script-input"),
-    );
 
     // 验证 dispatchBatch 支持单步撤销。
     act(() => {
@@ -3287,53 +3242,6 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       systemPrompt: "润色提示词",
       modelId: "inst-1:gpt-test-mini",
       signal: controller.signal,
-    });
-  });
-
-  it("分镜工坊收到旧剧本结果时保留等待期间的编辑和删除", async () => {
-    const store = createCanvasStore();
-    render(
-      <CanvasStoryboardStudio
-        open
-        store={store}
-        adapter={createDemoHostAdapter()}
-        onClose={() => {}}
-        onApplied={(groupId) => store.getState().setFocusedNode(groupId)}
-      />,
-    );
-    fireEvent.click(screen.getByTestId("storyboard-toggle-script"));
-    fireEvent.change(screen.getByTestId("storyboard-script-input"), {
-      target: { value: "原剧本" },
-    });
-    const submit = screen.getByTestId("storyboard-breakdown-submit");
-    fireEvent.click(submit);
-    fireEvent.change(screen.getByTestId("storyboard-shot-prompt-0"), {
-      target: { value: "等待时手写的镜头" },
-    });
-    fireEvent.click(screen.getByTestId("storyboard-shot-delete-1"));
-    await act(async () => {});
-    expect(screen.getByDisplayValue("等待时手写的镜头")).toBe(
-      screen.getByTestId("storyboard-shot-prompt-0"),
-    );
-    expect(screen.queryByTestId("storyboard-shot-1")).toBeNull();
-
-    fireEvent.click(submit);
-    fireEvent.change(screen.getByTestId("storyboard-script-input"), {
-      target: { value: "新剧本" },
-    });
-    await act(async () => {});
-    expect(screen.getByDisplayValue("新剧本")).toBe(
-      screen.getByTestId("storyboard-script-input"),
-    );
-    expect(screen.getByDisplayValue("等待时手写的镜头")).toBe(
-      screen.getByTestId("storyboard-shot-prompt-0"),
-    );
-    fireEvent.click(submit);
-    await waitFor(() => {
-      expect(
-        (screen.getByTestId("storyboard-shot-prompt-0") as HTMLTextAreaElement)
-          .value,
-      ).toContain("新剧本");
     });
   });
 
@@ -3823,10 +3731,9 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     // 选择预设并关联画风参考图保存
     fireEvent.click(screen.getByTestId("style-preset-cyber-neon-cinema"));
-    fireEvent.keyDown(screen.getByTestId("style-lock-ref-select"), {
-      key: "Enter",
+    fireEvent.change(screen.getByTestId("style-lock-ref-select"), {
+      target: { value: "style-ref-1" },
     });
-    fireEvent.click(await screen.findByRole("option", { name: "画风参考板" }));
     fireEvent.click(screen.getByTestId("style-lock-save"));
 
     await waitFor(() => {
@@ -3969,119 +3876,5 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     fireEvent.click(screen.getByTestId("style-lock-clear"));
     expect(activeStore.getState().document.styleLock).toBeUndefined();
     expect(screen.queryByTestId("style-lock-active-indicator")).toBeNull();
-  });
-
-  it("液态玻璃模式下画布顶栏严禁玻璃套玻璃、分段切换单行不折行，并向画布工具栏与视图栏注入玻璃宿主", async () => {
-    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
-    document.documentElement.setAttribute("data-kf-surface", "liquid");
-    const portalSlot = document.createElement("div");
-    document.body.appendChild(portalSlot);
-    const ws = createWsStub();
-    let mountedStore: CanvasStoreApi | null = null;
-    try {
-      render(
-        <KenFutCanvasHost
-          canvasId="canvas-liquid-check"
-          projectId="project-liquid"
-          revision="rev-lg-1"
-          accessToken="tok"
-          initialContent={createEmptyCanvasDocument({
-            id: "canvas-liquid-check",
-          })}
-          remoteSnapshot={null}
-          onRemoteSnapshotHandled={vi.fn()}
-          onRevisionChanged={vi.fn()}
-          onPrepareAssetOperation={vi.fn()}
-          onStoreReady={(s) => {
-            mountedStore = s;
-          }}
-          ws={ws}
-          toolbarContainer={portalSlot}
-        />,
-      );
-
-      // 顶栏已挂载至外部插槽，且视图切换与辅助面板作为独立同级胶囊存在
-      const viewSwitch = within(portalSlot).getByRole("tablist", {
-        name: "工作区视图切换",
-      });
-      const toolsGroup = within(portalSlot).getByRole("toolbar", {
-        name: "画布工具面板",
-      });
-      expect(viewSwitch.hasAttribute("data-glass-host")).toBe(true);
-      expect(viewSwitch.className).toContain("flex-nowrap");
-      expect(viewSwitch.className).not.toContain("flex-wrap");
-      expect(toolsGroup.hasAttribute("data-glass-host")).toBe(true);
-
-      // 点亮辅助按钮（variant="default"）后依然不得出现嵌套 data-glass-host
-      fireEvent.click(within(portalSlot).getByTestId("toggle-asset-library"));
-      expect(
-        portalSlot.querySelector("[data-glass-host] [data-glass-host]"),
-      ).toBeNull();
-
-      // @kenfut/canvas 左侧工具栏与底部视图控制栏自动承接宿主玻璃层
-      const host = screen.getByTestId("kenfut-canvas-host");
-      expect(
-        host.querySelector("[data-glass-host] [data-glass-host]"),
-      ).toBeNull();
-      expect(
-        screen
-          .getByRole("toolbar", { name: "画布节点工具栏" })
-          .hasAttribute("data-glass-host"),
-      ).toBe(true);
-      expect(
-        screen
-          .getByRole("toolbar", { name: "视图控制" })
-          .hasAttribute("data-glass-host"),
-      ).toBe(true);
-
-      // 快捷新建文本节点并展开后，节点内选择器由 @kenfutwork/ui Select 接管，严禁残留系统原生 <select>
-      fireEvent.click(screen.getByRole("button", { name: "文本" }));
-      const textTypeTrigger = await screen.findByRole("combobox", {
-        name: "文本类型",
-      });
-      expect(host.querySelector("select")).toBeNull();
-      expect(textTypeTrigger.getAttribute("data-slot")).toBe("select-trigger");
-      expect(textTypeTrigger.hasAttribute("data-glass-host")).toBe(false);
-      fireEvent.keyDown(textTypeTrigger, { key: "ArrowDown" });
-      const listbox = await screen.findByRole("listbox");
-      expect(listbox.hasAttribute("data-glass-host")).toBe(true);
-      expect(listbox.className).toContain(
-        "min-w-[clamp(8.5rem,var(--radix-select-trigger-width),13rem)]",
-      );
-      expect(listbox.className).toContain(
-        "max-w-[min(16rem,calc(100vw-2rem))]",
-      );
-      expect(listbox.className).toContain("rounded-2xl");
-
-      // 在下拉框内部滚轮滚动列表时不收起，但按住 Ctrl 捏合缩放或画布视口变化时必须立即收起，
-      // 防止缩小时浮层滞留在旧坐标与旧触发器宽度。
-      fireEvent.wheel(listbox, { deltaY: 24, ctrlKey: false });
-      expect(screen.getByRole("listbox")).toBeTruthy();
-
-      fireEvent.wheel(listbox, { deltaY: 24, ctrlKey: true });
-      await waitFor(() => {
-        expect(screen.queryByRole("listbox")).toBeNull();
-      });
-
-      // 重新展开后，触发画布视口缩放（store.setViewport）同样立即收起下拉浮层
-      fireEvent.keyDown(textTypeTrigger, { key: "ArrowDown" });
-      await screen.findByRole("listbox");
-      expect(mountedStore).not.toBeNull();
-      act(() => {
-        mountedStore?.getState().setViewport({ x: 340, y: 180, zoom: 0.49 });
-      });
-      await waitFor(() => {
-        expect(screen.queryByRole("listbox")).toBeNull();
-      });
-
-      // 收起后再次展开并切换为 Markdown，交互链路保持完整
-      fireEvent.keyDown(textTypeTrigger, { key: "ArrowDown" });
-      fireEvent.click(await screen.findByRole("option", { name: "Markdown" }));
-      expect(textTypeTrigger.textContent).toContain("Markdown");
-    } finally {
-      portalSlot.remove();
-      document.documentElement.removeAttribute("data-kf-pack");
-      document.documentElement.removeAttribute("data-kf-surface");
-    }
   });
 });

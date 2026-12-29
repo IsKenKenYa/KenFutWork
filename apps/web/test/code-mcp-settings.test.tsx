@@ -1042,10 +1042,8 @@ it("市场服务超过一页时先显示二十条，可通过分页栏翻页切�
 
 it("MCP 页「已安装」改为「用户已安装」，区分下方插件自带 MCP", async () => {
   await openNativeMcpEditor({ skipEdit: true });
-  const panel = screen.getByRole("tabpanel", { name: /MCP/ });
-  expect(panel.getAttribute("data-state")).toBe("active");
   expect(
-    within(panel).getByRole("heading", { name: /^用户已安装\s*\d*$/ }),
+    screen.getByRole("heading", { name: /^用户已安装\s*\d*$/ }),
   ).toBeTruthy();
 });
 
@@ -1063,9 +1061,8 @@ it("市场源弹窗左侧打开添加 MCP 市场，提示在输入框内，校�
   expect(within(dialog).queryByText("还没有登记任何市场源")).toBeNull();
   expect(within(dialog).queryByText("JSON 需含 mcpServers")).toBeNull();
   const openAdd = within(dialog).getByTestId("marketplace-source-open-add");
-  expect(openAdd.getAttribute("data-variant")).toBe("outline");
   expect(openAdd.className).not.toContain("bg-primary");
-  expect(openAdd.className).not.toContain("bg-[var(--kf-primary)]");
+  expect(openAdd.className).toContain("border-border");
   fireEvent.click(
     within(dialog).getAllByTestId("marketplace-source-refresh")[0]!,
   );

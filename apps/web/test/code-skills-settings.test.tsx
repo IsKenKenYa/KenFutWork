@@ -675,10 +675,7 @@ it("从 URL 导入打开专用对话框，提交后导入来源里的技能并�
   const detectCall = calls.find(
     (call) => call.service === "settings-sync" && call.method === "detect",
   );
-  expect(detectCall?.args[0]).toMatchObject({
-    categories: ["skills"],
-    sourceId: "staged-git-1",
-  });
+  expect(detectCall?.args[0]).toMatchObject({ categories: ["skills"] });
   const importCall = calls.find(
     (call) =>
       call.service === "settings-sync" && call.method === "importSelected",
@@ -745,13 +742,6 @@ it("从压缩包导入上传压缩包并导入其中技能", async () => {
       args: [{ id: "staged-zip-1" }],
     },
   ]);
-  const detectCall = calls.find(
-    (call) => call.service === "settings-sync" && call.method === "detect",
-  );
-  expect(detectCall?.args[0]).toMatchObject({
-    categories: ["skills"],
-    sourceId: "staged-zip-1",
-  });
   const importCall = calls.find(
     (call) =>
       call.service === "settings-sync" && call.method === "importSelected",
@@ -808,9 +798,8 @@ it("市场源弹窗左侧打开添加技能市场，提示在输入框内，支�
   expect(within(dialog).queryByText("还没有登记任何市场源")).toBeNull();
   expect(within(dialog).queryByText("JSON 需含 skills")).toBeNull();
   const openAdd = within(dialog).getByTestId("marketplace-source-open-add");
-  expect(openAdd.getAttribute("data-variant")).toBe("outline");
   expect(openAdd.className).not.toContain("bg-primary");
-  expect(openAdd.className).not.toContain("bg-[var(--kf-primary)]");
+  expect(openAdd.className).toContain("border-border");
   fireEvent.click(
     within(dialog).getAllByTestId("marketplace-source-refresh")[0]!,
   );

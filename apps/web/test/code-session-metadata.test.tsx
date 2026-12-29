@@ -41,7 +41,7 @@ async function openRoot(metadata: () => Promise<Response>, native = false) {
       return Response.json({
         workspaces: [{ ...rootWorkspace, path: "/new-default-B" }],
       });
-    if (url.endsWith("/rpc")) {
+    if (!url.endsWith("/events")) {
       const call = JSON.parse(String(options?.body));
       if (call.service === "zcode-task" && call.method === "getTaskMeta") {
         calls.push(call);

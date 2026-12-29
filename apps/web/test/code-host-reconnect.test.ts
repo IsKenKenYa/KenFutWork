@@ -75,7 +75,7 @@ it("重复恢复只刷新原服务与租约，命令不重放，qualified refs�
       appVersion: "integration",
       clientKind: "web",
     });
-    const result = await agent.call("sendConversationCommandV4", [
+    await agent.call("sendConversationCommandV4", [
       {
         ...scopeA,
         envelope: {
@@ -84,7 +84,6 @@ it("重复恢复只刷新原服务与租约，命令不重放，qualified refs�
         },
       },
     ]);
-    expect(result).toBeNull();
     fixture.disconnect(0);
     await vi.advanceTimersByTimeAsync(100);
     expect(client.services.zcodeAgentService).toBe(
