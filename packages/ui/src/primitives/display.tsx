@@ -4,6 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Separator as SeparatorPrimitive, Slot } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
+import { withGlassPanel } from "../theme/glass-decoration.js";
 
 export const surfaceVariants = cva(
   "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-card)] text-[var(--kf-fg)]",
@@ -48,7 +49,9 @@ export function Surface({
       data-padding={padding}
       className={cn(surfaceVariants({ variant, padding, className }))}
       {...props}
-    />
+    >
+      {withGlassPanel({ asChild, children: props.children })}
+    </Comp>
   );
 }
 

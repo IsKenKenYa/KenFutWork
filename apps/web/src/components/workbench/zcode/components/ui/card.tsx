@@ -1,4 +1,5 @@
 import * as React from "react";
+import { GlassDecoration } from "@kenfutwork/ui";
 
 import { cn } from "../lib/utils";
 
@@ -16,7 +17,10 @@ function Card({
         className,
       )}
       {...props}
-    />
+    >
+      <GlassDecoration kind="panel" />
+      {props.children}
+    </div>
   );
 }
 

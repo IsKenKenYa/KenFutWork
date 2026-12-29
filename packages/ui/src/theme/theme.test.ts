@@ -124,6 +124,21 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
     expect(root.style.getPropertyValue("--kf-primary")).toBe("");
   });
 
+  it("液态玻璃使用明暗两套画布配色并保留工作台所选材质", () => {
+    const glass = mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
+      lightThemeId: "liquid-glass",
+      darkThemeId: "liquid-glass",
+    });
+    const root = document.createElement("div");
+    for (const scheme of ["light", "dark"] as const) {
+      applyAppearanceToDocument(glass, scheme, root);
+      expect(root.dataset.kfPack).toBe("liquid-glass");
+      expect(resolveCanvasThemeId(glass, scheme)).toBe(
+        scheme === "light" ? "paper" : "graphite",
+      );
+    }
+  });
+
   it("支持画布跟随工作台与独立覆写两种模式", () => {
     const swiss = mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
       lightThemeId: "swiss-grid",

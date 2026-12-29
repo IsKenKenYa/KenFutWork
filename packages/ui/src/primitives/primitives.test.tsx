@@ -23,6 +23,9 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
 } from "./overlays.js";
 
 afterEach(() => {
@@ -30,6 +33,29 @@ afterEach(() => {
 });
 
 describe("@kenfutwork/ui Layer 1 基础原语", () => {
+  it("asChild 保留原来的按钮和气泡子元素", async () => {
+    const user = userEvent.setup();
+    render(
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button asChild>
+            <button type="button">打开详情</button>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent asChild>
+          <section aria-label="详情">尺寸</section>
+        </PopoverContent>
+      </Popover>,
+    );
+    const trigger = screen.getByRole("button", { name: "打开详情" });
+    await user.click(trigger);
+    const content = await screen.findByRole("dialog", { name: "详情" });
+    expect(content.tagName).toBe("SECTION");
+    expect(content.textContent).toBe("尺寸");
+    await user.keyboard("{Escape}");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("ActionIcon 强制提供无障碍名称且装饰图标隐藏", async () => {
     const user = userEvent.setup();
     const onClick = vi.fn();

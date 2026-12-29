@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { withGlassPanel } from "@kenfutwork/ui";
 import { Popover as PopoverPrimitive } from "radix-ui";
 
 import { cn } from "../lib/utils";
@@ -31,7 +32,9 @@ function PopoverContent({
           className,
         )}
         {...props}
-      />
+      >
+        {withGlassPanel(props)}
+      </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   );
 }

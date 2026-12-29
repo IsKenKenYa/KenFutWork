@@ -6,6 +6,7 @@ import type {
   MediaDriverTestRequest,
   MediaDriverTestResponse,
 } from "@kenfutwork/shared";
+import { RangeInput } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -161,8 +162,7 @@ function DriverVideoPlayer({ src }: { src: string }) {
             <PlayIcon className="size-3.5" aria-hidden="true" />
           )}
         </button>
-        <input
-          type="range"
+        <RangeInput
           min={0}
           max={duration > 0 ? duration : 0}
           step={0.05}

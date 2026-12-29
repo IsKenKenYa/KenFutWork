@@ -47,6 +47,7 @@ export {
   PopoverContent,
   PopoverTrigger,
   Progress,
+  RangeInput,
   SegmentedControl,
   type SegmentedControlOption,
   type SegmentedControlProps,

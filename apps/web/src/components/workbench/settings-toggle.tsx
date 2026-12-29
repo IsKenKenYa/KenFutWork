@@ -1,5 +1,6 @@
 "use client";
 
+import { GlassDecoration } from "@kenfutwork/ui";
 import { SETTINGS_ROW_MIN_HEIGHT } from "@/lib/settings-layout";
 
 /**
@@ -45,6 +46,7 @@ export function SettingsToggle({
           checked ? "bg-primary" : "bg-muted-foreground/30"
         } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
       >
+        <GlassDecoration kind="switch" />
         <span
           className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-background transition-transform ${
             checked ? "translate-x-4" : ""

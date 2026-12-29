@@ -9,6 +9,7 @@ import {
   Undo2Icon,
 } from "lucide-react";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
+import { RangeInput } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import { Input } from "@zui/components/ui/input.js";
 import { cn } from "@zui/components/lib/utils.js";
@@ -293,8 +294,7 @@ export function WhiteboardPane({
             ))}
           </div>
           <ControlHintTooltip title={intl.formatMessage({ id: "whiteboard.strokeWidth" })}>
-            <input
-              type="range"
+            <RangeInput
               min="2"
               max="18"
               value={strokeWidth}

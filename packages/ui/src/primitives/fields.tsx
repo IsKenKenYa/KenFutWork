@@ -9,6 +9,7 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
+import { GlassContext, GlassDecoration } from "../theme/glass-decoration.js";
 
 const inputVariants = cva(
   "w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
@@ -43,6 +44,26 @@ export function Input({
       className={cn(inputVariants({ size, className }))}
       {...props}
     />
+  );
+}
+
+/** 保留原生范围输入的键盘、拖动与可访问名称。 */
+export function RangeInput({
+  className,
+  ...props
+}: Omit<React.ComponentProps<"input">, "type" | "value" | "defaultValue"> & {
+  value: number;
+}) {
+  const Slider = React.useContext(GlassContext)?.Slider;
+  if (!Slider) return <input {...props} type="range" className={className} />;
+  const min = Number(props.min ?? 0);
+  const max = Number(props.max ?? 100);
+  const progress = max > min ? (props.value - min) / (max - min) : 0;
+  return (
+    <span data-glass-range="" className={className}>
+      <input {...props} type="range" />
+      <Slider progress={progress} />
+    </span>
   );
 }
 
@@ -157,6 +178,7 @@ export function Switch({
       )}
       {...props}
     >
+      <GlassDecoration kind="switch" />
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
         className="pointer-events-none block size-3.5 rounded-full bg-[var(--kf-fg-muted)] transition-transform duration-[var(--kf-duration-fast)] data-[state=checked]:translate-x-4 data-[state=checked]:bg-[var(--kf-primary-fg)]"
@@ -178,6 +200,7 @@ export function Checkbox({
       )}
       {...props}
     >
+      <GlassDecoration kind="checkbox" />
       <CheckboxPrimitive.Indicator className="inline-flex items-center justify-center">
         <CheckIcon aria-hidden="true" className="size-3 stroke-[2.5]" />
       </CheckboxPrimitive.Indicator>

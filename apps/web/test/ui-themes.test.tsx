@@ -1,3 +1,4 @@
+import { AppearanceProvider, readCachedAppearance } from "@kenfutwork/ui";
 import {
   cleanup,
   fireEvent,
@@ -65,9 +66,16 @@ afterEach(() => {
 });
 
 describe("简化主题系统", () => {
-  it("内置主题只保留 ZCode 经典", () => {
-    expect(BUILTIN_UI_THEMES.map((item) => item.id)).toEqual(["zcode"]);
-    expect(listUiThemes().map((item) => item.id)).toEqual(["zcode"]);
+  it("默认使用 ZCode 经典，液态玻璃沿用主题管理入口", () => {
+    expect(getActiveUiThemeId()).toBe("zcode");
+    const ids = ["zcode", "liquid-glass"];
+    expect(BUILTIN_UI_THEMES.map((item) => item.id)).toEqual(ids);
+    expect(listUiThemes().map((item) => item.id)).toEqual(ids);
+    expect(getUiTheme("liquid-glass")).toMatchObject({
+      name: "液态玻璃",
+      basePack: "liquid-glass",
+      surface: "liquid",
+    });
     expect(getUiTheme("deepseek-harness")).toBeUndefined();
     expect(getUiTheme("warm-paper")).toBeUndefined();
     expect(getUiTheme("nordic-slate")).toBeUndefined();
@@ -201,6 +209,61 @@ describe("简化主题系统", () => {
     expect(document.documentElement.style.backgroundColor).toBe(
       "rgb(18, 16, 26)",
     );
+  });
+
+  it("切换液态玻璃后重开外观、切换明暗和恢复经典都沿用同一选择", async () => {
+    function openAppearance() {
+      return render(
+        <AppearanceProvider overrideScheme="dark">
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <AppearanceSectionContent
+              codePreviewSettings={DEFAULT_CODE_PREVIEW_SETTINGS}
+              setCodePreviewSettings={() => {}}
+              theme="zai-dark"
+              setTheme={() => {}}
+              uiFontSizePx={14}
+              setUiFontSizePx={() => {}}
+            />
+          </ZCodeIntlProvider>
+        </AppearanceProvider>,
+      );
+    }
+    const choose = async (name: string) => {
+      await userEvent.click(screen.getByRole("combobox", { name: "主题选择" }));
+      await userEvent.click(screen.getByRole("option", { name }));
+    };
+    const view = openAppearance();
+    await choose("液态玻璃");
+    const root = document.documentElement;
+    await waitFor(() => expect(root.dataset.kfPack).toBe("liquid-glass"));
+    expect(readCachedAppearance(window.localStorage)).toMatchObject({
+      lightThemeId: "liquid-glass",
+      darkThemeId: "liquid-glass",
+      geometry: { radius: "soft" },
+    });
+    view.unmount();
+    for (const [mode, background] of [
+      ["light", "rgb(238, 241, 245)"],
+      ["dark", "rgb(12, 15, 21)"],
+    ] as const) {
+      root.removeAttribute("data-kf-pack");
+      window.localStorage.setItem("theme", mode);
+      // biome-ignore lint/security/noGlobalEval: 执行产品在首帧使用的原始脚本。
+      window.eval(THEME_BOOTSTRAP_SCRIPT);
+      expect(root.dataset.kfPack).toBe("liquid-glass");
+      expect(root.style.backgroundColor).toBe(background);
+    }
+    openAppearance();
+    expect(screen.getByRole("combobox", { name: "主题选择" }).textContent).toBe(
+      "液态玻璃",
+    );
+    await choose("ZCode 经典");
+    expect(root.dataset.kfPack).toBe("zcode-classic");
+    expect(readCachedAppearance(window.localStorage)).toMatchObject({
+      lightThemeId: "zcode-classic",
+      darkThemeId: "zcode-classic",
+      geometry: { radius: "compact" },
+    });
   });
 
   it("外观设置只保留主题选择下拉框与主题管理按钮", async () => {

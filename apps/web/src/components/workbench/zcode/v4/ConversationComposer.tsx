@@ -42,6 +42,7 @@ import {
 } from "@zui/components/ai-elements/attachments.js";
 import { ImagePreviewDialog } from "@zui/components/ai-elements/image-preview-dialog.js";
 import { cn } from "@zui/components/lib/utils.js";
+import { GlassDecoration } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -2788,6 +2789,7 @@ function ConversationComposerImpl({
         onPointerDown={voice?.onPointerDown}
         style={voice?.lockSelection ? { userSelect: "none" } : undefined}
       >
+        <GlassDecoration kind="panel" />
         {contextHeader ? (
           // 旧 ChatViewComposer contextHeaderContent 同款包装（workspace 菜单 + Git 分支）。
           <div className="p-1.5 flex min-w-0 flex-wrap items-center gap-0">

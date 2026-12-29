@@ -1,4 +1,5 @@
 import * as React from "react";
+import { withGlassPanel } from "@kenfutwork/ui";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
@@ -46,7 +47,9 @@ function DropdownMenuContent({
           className,
         )}
         {...props}
-      />
+      >
+        {withGlassPanel(props)}
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   );
 }

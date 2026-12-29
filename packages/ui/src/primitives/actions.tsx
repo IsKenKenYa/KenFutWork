@@ -4,6 +4,10 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
+import {
+  GlassButtonLayer,
+  GlassDecoration,
+} from "../theme/glass-decoration.js";
 
 /**
  * 全站唯一 Button 原语：
@@ -75,7 +79,16 @@ export function Button({
       {...(!asChild ? { type: type ?? "button" } : {})}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
-    />
+    >
+      {asChild ? (
+        props.children
+      ) : (
+        <>
+          <GlassButtonLayer variant={variant} />
+          {props.children}
+        </>
+      )}
+    </Comp>
   );
 }
 
@@ -188,6 +201,7 @@ export function SegmentedControl<T extends string = string>({
                 : "text-[var(--kf-fg-muted)] hover:text-[var(--kf-fg)]",
             )}
           >
+            {active && <GlassDecoration kind="field" />}
             {option.icon ? <span aria-hidden="true">{option.icon}</span> : null}
             <span>{option.label}</span>
           </button>

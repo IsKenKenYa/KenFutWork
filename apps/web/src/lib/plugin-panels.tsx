@@ -246,7 +246,7 @@ export function PluginPanelOverlay({
   onClose,
   active = true,
 }: {
-  panel: PluginPanelEntry | null;
+  panel: PluginPanelEntry;
   onClose: () => void;
   active?: boolean;
 }) {
@@ -272,7 +272,7 @@ export function PluginPanelOverlay({
   );
 
   useEffect(() => {
-    if (!active || !panel) return;
+    if (!active) return;
     syncThemeToFrame(frameRef.current);
   }, [active, panel, syncThemeToFrame]);
   const centeredBtn =
@@ -293,9 +293,7 @@ export function PluginPanelOverlay({
   useEffect(() => {
     if (!active) return;
     // 打开插件面板覆盖层后再后台预热 Markdown 预览器，不拖慢冷启动首屏。
-    if (panel) {
-      void import("./knowledge-markdown-view");
-    }
+    void import("./knowledge-markdown-view");
     const receive = (event: MessageEvent) => {
       const frame = frameRef.current;
       if (!frame || event.source !== frame.contentWindow) return;
@@ -317,11 +315,10 @@ export function PluginPanelOverlay({
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
   }, [active, panel]);
-  if (!panel) return null;
   return (
     <>
       <Dialog
-        open={active && panel !== null}
+        open={active}
         onOpenChange={(next) => {
           if (!next) onClose();
         }}
@@ -355,13 +352,13 @@ export function PluginPanelOverlay({
               {/* 中文的墨迹中心比图标盒中心高约 1px（字体 ascent 偏大），
                 给图标一像素光学上移，标题字与图标才看着同一条中线 */}
               <PluginIcon
-                icon={panel?.icon ?? null}
+                icon={panel.icon ?? null}
                 slotClass="h-4 w-4 -translate-y-px"
-                {...(panel ? { pluginId: panel.pluginId } : {})}
+                pluginId={panel.pluginId}
               />
-              {panel?.title ?? "插件面板"}
+              {panel.title}
             </DialogTitle>
-            {panel?.configurable ? (
+            {panel.configurable ? (
               <button
                 type="button"
                 className="absolute right-18 top-1/2 -translate-y-1/2 rounded-md border px-2.5 py-1 text-sm text-foreground hover:bg-accent"
@@ -392,20 +389,18 @@ export function PluginPanelOverlay({
               <X className={closeIcon} strokeWidth={1.1} aria-hidden="true" />
             </DialogClose>
           </DialogHeader>
-          {panel ? (
-            <iframe
-              ref={frameRef}
-              title={panel.title}
-              src={resolvePanelUrl(panel.url, panel.pluginId)}
-              allow="fullscreen; autoplay"
-              allowFullScreen
-              className="min-h-0 flex-1 border-0"
-              onLoad={(event) => {
-                installPanelExternalLinks(event.currentTarget);
-                syncThemeToFrame(event.currentTarget);
-              }}
-            />
-          ) : null}
+          <iframe
+            ref={frameRef}
+            title={panel.title}
+            src={resolvePanelUrl(panel.url, panel.pluginId)}
+            allow="fullscreen; autoplay"
+            allowFullScreen
+            className="min-h-0 flex-1 border-0"
+            onLoad={(event) => {
+              installPanelExternalLinks(event.currentTarget);
+              syncThemeToFrame(event.currentTarget);
+            }}
+          />
         </DialogContent>
       </Dialog>
       <KnowledgePreviewDialog
@@ -753,11 +748,13 @@ export function PluginPanelButtons({
         <p className="text-sm text-muted-foreground">{emptyLabel}</p>
       ) : null}
       {panels.map((panel) => renderButton(panel, () => setActive(panel)))}
-      <PluginPanelOverlay
-        panel={active}
-        active={workspaceActive}
-        onClose={() => setActive(null)}
-      />
+      {active && (
+        <PluginPanelOverlay
+          panel={active}
+          active={workspaceActive}
+          onClose={() => setActive(null)}
+        />
+      )}
     </>
   );
 }

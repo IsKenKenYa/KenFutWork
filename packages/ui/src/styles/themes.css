@@ -318,7 +318,142 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   5. ZCode Classic（ZCode 经典 — 黑白高克制中性工作台）
+   5. 液态玻璃
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root:not(.dark)[data-kf-pack="liquid-glass"],
+[data-kf-scope="light"][data-kf-pack="liquid-glass"] {
+  color-scheme: light;
+  --kf-radius-xs: 8px;
+  --kf-radius-sm: 10px;
+  --kf-radius-md: 14px;
+  --kf-radius-lg: 18px;
+  --kf-radius-xl: 24px;
+  --kf-backdrop-blur: 22px;
+  --kf-surface-alpha: 68%;
+
+  --kf-bg: #eef1f5;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 56% 42% at 14% 8%,
+      rgba(255, 255, 255, 0.96),
+      transparent 56%
+    ),
+    radial-gradient(
+      ellipse 54% 44% at 84% 14%,
+      rgba(174, 212, 252, 0.56),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 48% 40% at 22% 76%,
+      rgba(232, 206, 240, 0.44),
+      transparent 60%
+    ),
+    radial-gradient(
+      ellipse 52% 44% at 82% 84%,
+      rgba(176, 228, 222, 0.48),
+      transparent 60%
+    ),
+    linear-gradient(155deg, #f4f7fc 0%, #e7eef8 48%, #edf2f8 100%);
+  --kf-bg-alt: #e4e8ef;
+  --kf-sidebar: #eaeef4;
+  --kf-panel: #f7f9fc;
+  --kf-card: #ffffff;
+  --kf-popover: #ffffff;
+  --kf-input: #ffffff;
+  --kf-surface: color-mix(in oklab, #d9e1ec 42%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #cfd9e7 56%, transparent);
+  --kf-selected: color-mix(in oklab, #c5d1e3 64%, transparent);
+  --glass-tint: #ffffff;
+
+  --kf-fg: #121721;
+  --kf-fg-muted: #4b5566;
+  --kf-fg-subtle: #626d80;
+  --kf-fg-inverse: #ffffff;
+
+  --kf-border: color-mix(in oklab, #121721 10%, transparent);
+  --kf-border-strong: color-mix(in oklab, #121721 20%, transparent);
+  --kf-input-border: #758093;
+
+  --kf-primary: #1c2432;
+  --kf-primary-hover: #0f141d;
+  --kf-primary-fg: #ffffff;
+  --kf-accent: #e5ebf3;
+  --kf-accent-fg: #171e2b;
+  --kf-focus-ring: #1c2432;
+
+  --kf-shadow-sm:
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    0 4px 16px rgba(15, 23, 42, 0.06),
+    0 12px 30px rgba(15, 23, 42, 0.05);
+  --kf-shadow-md:
+    inset 0 1px 1px rgba(255, 255, 255, 0.96),
+    0 8px 24px rgba(15, 23, 42, 0.09),
+    0 20px 40px rgba(15, 23, 42, 0.07);
+}
+
+:root.dark[data-kf-pack="liquid-glass"],
+[data-kf-scope="dark"][data-kf-pack="liquid-glass"] {
+  color-scheme: dark;
+  --kf-radius-xs: 8px;
+  --kf-radius-sm: 10px;
+  --kf-radius-md: 14px;
+  --kf-radius-lg: 18px;
+  --kf-radius-xl: 24px;
+  --kf-backdrop-blur: 22px;
+  --kf-surface-alpha: 68%;
+
+  --kf-bg: #0c0f15;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 58% 42% at 16% 10%,
+      rgba(126, 174, 242, 0.24),
+      transparent 56%
+    ),
+    radial-gradient(
+      ellipse 54% 40% at 84% 20%,
+      rgba(96, 194, 186, 0.18),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 50% 42% at 50% 88%,
+      rgba(148, 134, 206, 0.16),
+      transparent 60%
+    ),
+    linear-gradient(160deg, #101624 0%, #0b0e15 55%, #0d121c 100%);
+  --kf-bg-alt: #151a24;
+  --kf-sidebar: #11151e;
+  --kf-panel: #161c27;
+  --kf-card: #1a212e;
+  --kf-popover: #202838;
+  --kf-input: #131822;
+  --kf-surface: color-mix(in oklab, #232c3d 48%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #2b364a 62%, transparent);
+  --kf-selected: color-mix(in oklab, #334057 72%, transparent);
+
+  --kf-fg: #f2f5fa;
+  --kf-fg-muted: #a2aec2;
+  --kf-fg-subtle: #8693a8;
+  --kf-fg-inverse: #0c0f15;
+
+  --kf-border: color-mix(in oklab, #f2f5fa 15%, transparent);
+  --kf-border-strong: color-mix(in oklab, #f2f5fa 28%, transparent);
+  --kf-input-border: #68748a;
+
+  --kf-primary: #f4f7fb;
+  --kf-primary-hover: #ffffff;
+  --kf-primary-fg: #0c0f15;
+  --kf-accent: #242e3f;
+  --kf-accent-fg: #f0f5fc;
+  --kf-focus-ring: #e8eef7;
+
+  --kf-shadow-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 14px rgba(0, 0, 0, 0.34);
+  --kf-shadow-md:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 12px 34px rgba(0, 0, 0, 0.48);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   6. ZCode Classic（ZCode 经典 — 黑白高克制中性工作台）
    ═══════════════════════════════════════════════════════════════════════════ */
 :root:not(.dark)[data-kf-pack="zcode-classic"],
 [data-kf-scope="light"][data-kf-pack="zcode-classic"] {
@@ -470,4 +605,79 @@
   --kf-bg-alt: #171717;
   --kf-sidebar: #111111;
   --kf-card: #1a1a1a;
+}
+
+/* 主题切换时无需再插入全局样式表。宿主原有的 absolute、fixed 继续生效。 */
+@layer components {
+  :where([data-glass-host]) {
+    position: relative;
+    isolation: isolate;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+[data-glass-host][data-glass-ready] {
+  background: transparent !important;
+  border-color: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+[data-glass-host=""][data-glass-ready] {
+  box-shadow: none !important;
+}
+
+[data-glass-host]:focus-visible {
+  outline: 2px solid var(--kf-focus-ring);
+  outline-offset: 2px;
+}
+
+/* 第一帧绘制成功后，才由光学层显示开关、复选框或滑块。 */
+canvas[data-glass-control] {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+
+:is([role="switch"], [role="checkbox"]):has(> canvas[data-glass-control]),
+[data-glass-range] {
+  position: relative;
+}
+
+:is([role="switch"], [role="checkbox"]):has(> canvas[data-glass-ready]:not([hidden])) {
+  background: transparent;
+  border-color: transparent;
+}
+
+:is([role="switch"], [role="checkbox"]):has(> canvas[data-glass-ready]:not([hidden])) > span {
+  visibility: hidden;
+}
+
+[data-glass-range] > input {
+  display: block;
+  width: 100%;
+  cursor: inherit;
+}
+
+[data-glass-range]:has(> canvas[data-glass-ready]:not([hidden])) > input {
+  opacity: 0;
+}
+
+[data-glass-range]:has(> input:focus-visible) {
+  outline: 2px solid var(--kf-focus-ring);
+}
+
+[data-glass-range]:has(> input:disabled) {
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-glass-host][data-glass-ready] > canvas,
+  canvas[data-glass-control][data-glass-ready] {
+    animation: kf-glass-in var(--kf-duration-fast) ease-out;
+  }
+}
+
+@keyframes kf-glass-in {
+  from { opacity: 0.6; }
 }

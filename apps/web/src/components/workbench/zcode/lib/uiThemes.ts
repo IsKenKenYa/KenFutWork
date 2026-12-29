@@ -10,6 +10,7 @@ import {
   type StylePackId,
   stylePackIdSchema,
 } from "@kenfutwork/shared";
+import { resolveBuiltinStylePack } from "@kenfutwork/ui";
 
 export interface UiThemeSwatches {
   /** [background, sidebar, card, accent] 四色缩略预览。 */
@@ -93,6 +94,8 @@ const GENERIC_FAMILIES = new Set([
   "blinkmacsystemfont",
 ]);
 
+const glass = resolveBuiltinStylePack("liquid-glass");
+
 /** 内置视觉皮肤（默认 zcode 保持零覆盖，与主干原视觉完全一致）。 */
 export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze([
   {
@@ -103,6 +106,15 @@ export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze([
       light: ["#f8f8f8", "#f0f0f0", "#ffffff", "#0d0d0d"],
       dark: ["#161616", "#161616", "#2b2b2b", "#ffffff"],
     },
+    source: "builtin",
+  },
+  {
+    id: glass.id,
+    name: glass.name,
+    tagline: glass.tagline,
+    basePack: glass.id,
+    surface: "liquid",
+    swatches: glass.swatches,
     source: "builtin",
   },
 ]);

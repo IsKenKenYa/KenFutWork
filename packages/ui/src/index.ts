@@ -82,6 +82,7 @@ export {
   Input,
   type InputProps,
   Label,
+  RangeInput,
   Switch,
   Textarea,
 } from "./primitives/fields.js";
@@ -185,6 +186,13 @@ export {
   sanitizeFontFamily,
   writeCachedAppearance,
 } from "./theme/engine.js";
+export {
+  GlassButtonLayer,
+  GlassContext,
+  GlassDecoration,
+  type GlassLayers,
+  withGlassPanel,
+} from "./theme/glass-decoration.js";
 export {
   BUILTIN_STYLE_PACKS,
   buildTokensFromSwatches,

@@ -45,7 +45,7 @@ export interface StylePackDefinition {
   };
 }
 
-/** 五套结构差异明确的内置风格包（反 AI 感、全量通过 WCAG 对比度测试）。 */
+/** 内置风格包与明暗配色。 */
 export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
   Object.freeze([
     {
@@ -196,6 +196,44 @@ export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
           destructive: "#ff6b63",
           destructiveForeground: "#1b0a09",
           inputBorder: "#647c99",
+        },
+      },
+      canvasThemeMap: { light: "paper", dark: "graphite" },
+    },
+    {
+      id: "liquid-glass",
+      name: "液态玻璃",
+      tagline: "珠光与透镜折射",
+      defaultRadius: "soft",
+      defaultBorderStyle: "hairline",
+      swatches: {
+        light: ["#eef1f5", "#eaeef4", "#ffffff", "#1c2432"],
+        dark: ["#0c0f15", "#11151e", "#1a212e", "#f4f7fb"],
+      },
+      palettes: {
+        light: {
+          background: "#eef1f5",
+          sidebar: "#eaeef4",
+          card: "#ffffff",
+          foreground: "#121721",
+          mutedForeground: "#4b5566",
+          primary: "#1c2432",
+          primaryForeground: "#ffffff",
+          destructive: "#c92a20",
+          destructiveForeground: "#ffffff",
+          inputBorder: "#758093",
+        },
+        dark: {
+          background: "#0c0f15",
+          sidebar: "#11151e",
+          card: "#1a212e",
+          foreground: "#f2f5fa",
+          mutedForeground: "#a2aec2",
+          primary: "#f4f7fb",
+          primaryForeground: "#0c0f15",
+          destructive: "#ff6b63",
+          destructiveForeground: "#1b0a09",
+          inputBorder: "#68748a",
         },
       },
       canvasThemeMap: { light: "paper", dark: "graphite" },

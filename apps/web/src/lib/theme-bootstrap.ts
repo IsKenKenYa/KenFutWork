@@ -45,7 +45,7 @@ export function resolveBootTheme(
   return prefersDark ? "dark" : "light";
 }
 
-/** 内置五套风格包首帧底色（来自 @kenfutwork/ui 唯一真相源）。 */
+/** 内置风格包的首帧底色与主题设置使用相同的配色表。 */
 const PACK_BOOT_BACKGROUND: Record<
   string,
   Record<BootTheme, string>
@@ -85,7 +85,7 @@ var pack="zcode-classic";
 var bg=dark?pb["zcode-classic"].dark:pb["zcode-classic"].light;
 if(ap&&typeof ap==="object"){
 var tid=dark?ap.darkThemeId:ap.lightThemeId;
-if(tid==="zcode-classic"){pack=tid;bg=dark?pb[tid].dark:pb[tid].light;}
+if(tid==="zcode-classic"||tid==="liquid-glass"){pack=tid;bg=pb[tid][mode];}
 else if(typeof tid==="string"&&Array.isArray(ap.customThemes)){
 for(var i=0;i<ap.customThemes.length;i++){var ct=ap.customThemes[i];if(ct&&ct.id===tid){pack=ct.basePack||"zcode-classic";if(ct.swatches&&ct.swatches[mode]&&ct.swatches[mode][0])bg=ct.swatches[mode][0];break;}}
 }

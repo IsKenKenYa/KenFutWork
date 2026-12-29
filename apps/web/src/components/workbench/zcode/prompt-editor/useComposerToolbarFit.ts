@@ -50,7 +50,8 @@ export function useComposerToolbarFit() {
     const root = ref.current;
     if (!root) return;
     const update = () => {
-      if (!root.parentElement || root.getBoundingClientRect().width <= 0) return;
+      const width = root.getBoundingClientRect().width;
+      if (!root.parentElement || width <= 0) return;
       // 在不可见副本上尝试展开，避免真实按钮测量时来回移动、丢失 hover 或关闭 Tooltip。
       const probe = root.cloneNode(true) as HTMLElement;
       probe.setAttribute("aria-hidden", "true");
@@ -59,7 +60,7 @@ export function useComposerToolbarFit() {
         position: "absolute",
         visibility: "hidden",
         pointerEvents: "none",
-        width: `${root.getBoundingClientRect().width}px`,
+        width: `${width}px`,
         left: "0",
         top: "0",
       });
@@ -89,7 +90,8 @@ export function useComposerToolbarFit() {
         "[data-composer-leading-actions], [data-composer-leading-content], [data-composer-trailing-actions]",
       ))
         resize?.observe(element);
-      update();
+      // 重新观察后浏览器会在布局完成时通知一次，主题更新期间无需同步读取宽度。
+      if (!resize) update();
     };
     // 不观察布局属性自身，防止写 data-composer-compact 引起递归测量。
     const mutations = new MutationObserver(observe);

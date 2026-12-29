@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { GlassDecoration } from "@kenfutwork/ui";
 import { Select as SelectPrimitive } from "radix-ui";
 import { cva, type VariantProps } from "class-variance-authority";
 
@@ -78,6 +79,7 @@ function SelectTrigger({
       className={cn(selectTriggerVariants({ variant, size }), className)}
       {...props}
     >
+      <GlassDecoration kind="field" />
       {children}
       <SelectPrimitive.Icon asChild>
         {indicator ?? (
@@ -110,6 +112,7 @@ function SelectContent({
         align={align}
         {...props}
       >
+        <GlassDecoration kind="panel" />
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           data-position={position}

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { GlassDecoration } from "@kenfutwork/ui";
 import { Check, Minus } from "lucide-react";
 import { Checkbox as CheckboxPrimitive } from "radix-ui";
 import { cn } from "../lib/utils";
@@ -17,6 +18,7 @@ function Checkbox({ className, checkIconStrokeWidth, ...props }: CheckboxProps) 
       )}
       {...props}
     >
+      <GlassDecoration kind="checkbox" />
       <CheckboxPrimitive.Indicator
         data-slot="checkbox-indicator"
         className="flex items-center justify-center text-current [&[data-state=indeterminate]_[data-slot=checkbox-checked-icon]]:hidden [&[data-state=indeterminate]_[data-slot=checkbox-indeterminate-icon]]:block"

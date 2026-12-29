@@ -348,14 +348,16 @@ export function CodeWorkbenchFrame({
           {panelError}
         </p>
       ) : null}
-      <PluginPanelOverlay
-        panel={activePanel}
-        active={active}
-        onClose={() => {
-          panelRequest.current++;
-          setActivePanel(null);
-        }}
-      />
+      {activePanel && (
+        <PluginPanelOverlay
+          panel={activePanel}
+          active={active}
+          onClose={() => {
+            panelRequest.current++;
+            setActivePanel(null);
+          }}
+        />
+      )}
       <DatabaseWorkbenchModal active={active} />
     </>
   );

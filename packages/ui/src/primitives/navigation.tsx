@@ -8,6 +8,7 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
+import { GlassDecoration, withGlassPanel } from "../theme/glass-decoration.js";
 
 /* ── 标签页（Tabs） ── */
 export function Tabs({
@@ -173,6 +174,7 @@ export function SelectTrigger({
       )}
       {...props}
     >
+      <GlassDecoration kind="field" />
       {children}
       {hideChevron ? null : (
         <SelectPrimitive.Icon asChild>
@@ -232,6 +234,7 @@ export function SelectContent({
         )}
         {...props}
       >
+        <GlassDecoration kind="panel" />
         <SelectPrimitive.Viewport>{children}</SelectPrimitive.Viewport>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
@@ -343,7 +346,9 @@ export function DropdownMenuContent({
           className,
         )}
         {...props}
-      />
+      >
+        {withGlassPanel(props)}
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   );
 }

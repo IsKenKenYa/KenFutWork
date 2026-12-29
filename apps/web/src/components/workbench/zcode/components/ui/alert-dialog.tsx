@@ -1,4 +1,5 @@
 import * as React from "react";
+import { withGlassPanel } from "@kenfutwork/ui";
 import type { VariantProps } from "class-variance-authority";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import { cn } from "../lib/utils";
@@ -49,7 +50,9 @@ function AlertDialogContent({
           className,
         )}
         {...props}
-      />
+      >
+        {withGlassPanel(props)}
+      </AlertDialogPrimitive.Content>
     </AlertDialogPortal>
   );
 }

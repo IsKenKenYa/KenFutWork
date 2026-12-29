@@ -8,6 +8,7 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
+import { GlassDecoration, withGlassPanel } from "../theme/glass-decoration.js";
 import { Button } from "./actions.js";
 
 export type DialogSize = "sm" | "md" | "lg" | "xl";
@@ -196,6 +197,7 @@ export function DialogContent({
         )}
         {...props}
       >
+        <GlassDecoration kind="panel" />
         {children}
         {showCloseButton ? (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
@@ -452,7 +454,9 @@ export function PopoverContent({
           className,
         )}
         {...props}
-      />
+      >
+        {withGlassPanel(props)}
+      </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   );
 }

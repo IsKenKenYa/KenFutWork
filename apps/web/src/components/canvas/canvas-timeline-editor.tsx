@@ -22,12 +22,13 @@ import {
   Type,
   Volume2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import {
   Badge,
   Button,
   Input,
+  RangeInput,
   SegmentedControl,
   type SegmentedControlOption,
   Surface,
@@ -256,6 +257,8 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     isActive ? state.document.nodes : EMPTY_NODES,
   );
 
+  const startFieldId = useId();
+  const endFieldId = useId();
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
   const [clips, setClips] = useState<TimelineClip[]>([]);
   const [subtitles, setSubtitles] = useState<SubtitleClip[]>([]);
@@ -956,8 +959,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
               {formatSeconds(playheadSec)} / {formatSeconds(previewDuration)}
             </span>
-            <input
-              type="range"
+            <RangeInput
               aria-label="播放进度"
               min={0}
               max={previewDuration > 0 ? previewDuration : 1}
@@ -1077,9 +1079,12 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-1.5">
-                <span className="text-muted-foreground">入点（秒）</span>
+              <div className="inline-flex items-center gap-1.5">
+                <label className="text-muted-foreground" htmlFor={startFieldId}>
+                  入点（秒）
+                </label>
                 <Input
+                  id={startFieldId}
                   type="number"
                   size="sm"
                   aria-label="入点秒数"
@@ -1093,8 +1098,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   }
                   className="w-16 px-1.5 tabular-nums"
                 />
-                <input
-                  type="range"
+                <RangeInput
                   aria-label="片段入点"
                   min={0}
                   max={Math.max(0, selectedClip.endSec - MIN_CLIP_DURATION)}
@@ -1107,11 +1111,14 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   }
                   className="w-20"
                 />
-              </label>
+              </div>
 
-              <label className="inline-flex items-center gap-1.5">
-                <span className="text-muted-foreground">出点（秒）</span>
+              <div className="inline-flex items-center gap-1.5">
+                <label className="text-muted-foreground" htmlFor={endFieldId}>
+                  出点（秒）
+                </label>
                 <Input
+                  id={endFieldId}
                   type="number"
                   size="sm"
                   aria-label="出点秒数"
@@ -1130,8 +1137,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   }
                   className="w-16 px-1.5 tabular-nums"
                 />
-                <input
-                  type="range"
+                <RangeInput
                   aria-label="片段出点"
                   min={selectedClip.startSec + MIN_CLIP_DURATION}
                   max={sliderMaxEnd}
@@ -1144,7 +1150,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   }
                   className="w-20"
                 />
-              </label>
+              </div>
             </div>
 
             <div className="flex items-center gap-1">

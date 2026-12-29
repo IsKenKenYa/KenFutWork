@@ -33,7 +33,7 @@ import { THEME_MODES } from "@zui/settings/settingsPageConfig.js";
 import type { CodePreviewSettings } from "@zui/store/index.js";
 import type { Theme } from "@zui/useTheme.js";
 import { normalizeThemePreference, resolveTheme } from "@zui/useTheme.js";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useState } from "react";
 import {
   applyCurrentUiTheme,
   DEFAULT_UI_THEME_ID,
@@ -219,10 +219,11 @@ export function AppearanceSectionContent({
             neutralPalette: "auto",
           });
         } else {
-          const builtinPack = getBuiltinStylePack(DEFAULT_THEME_PACK_ID);
+          const packId = item.basePack ?? DEFAULT_THEME_PACK_ID;
+          const builtinPack = getBuiltinStylePack(packId);
           appearanceCtx.updateAppearance({
-            lightThemeId: DEFAULT_THEME_PACK_ID,
-            darkThemeId: DEFAULT_THEME_PACK_ID,
+            lightThemeId: packId,
+            darkThemeId: packId,
             accentOverride: null,
             neutralPalette: "auto",
             ...(builtinPack
@@ -242,7 +243,6 @@ export function AppearanceSectionContent({
     [appearanceCtx],
   );
 
-  // 仅保留 ZCode 主题：旧数据里的其它内置风格包自动回到 ZCode。
   useEffect(() => {
     if (!appearanceCtx) return;
     const rawId = resolveActiveThemeId(
@@ -250,11 +250,7 @@ export function AppearanceSectionContent({
       activePreviewMode,
     );
     if (rawId === DEFAULT_THEME_PACK_ID) return;
-    if (
-      uiThemes.some((item) => item.source !== "builtin" && item.id === rawId)
-    ) {
-      return;
-    }
+    if (uiThemes.some((item) => item.id === rawId)) return;
     const fallback = uiThemes.find((item) => item.id === DEFAULT_UI_THEME_ID);
     if (fallback) {
       applyThemeChoice(fallback);
@@ -446,7 +442,8 @@ export function AppearanceSectionContent({
                   value={selectedThemeId}
                   onValueChange={(value) => {
                     const target = uiThemes.find((item) => item.id === value);
-                    if (target) applyThemeChoice(target);
+                    // 先让 Radix 关闭菜单并恢复焦点，再更新整页的配色和控件。
+                    if (target) startTransition(() => applyThemeChoice(target));
                   }}
                 >
                   <SelectTrigger

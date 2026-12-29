@@ -1,0 +1,336 @@
+import { expect, type Page, test } from "@playwright/test";
+import { openWorkbench, serverApi } from "../support/local-access";
+import { openSettingsSection, settingsRow } from "../support/settings";
+
+async function choose(page: Page, label: string, name: string) {
+  await page.getByRole("combobox", { name: label }).click();
+  const option = page.getByRole("option", { name, exact: true });
+  await expect(option).toBeVisible();
+  await option.click();
+}
+
+async function settings() {
+  const response = await serverApi("GET", "/api/instance/settings");
+  expect(response.ok).toBe(true);
+  const { appearance, theme } = (await response.json()).settings;
+  return { appearance, theme };
+}
+
+async function appearance() {
+  return (await settings()).appearance;
+}
+
+async function restore(
+  page: Page,
+  saved: Awaited<ReturnType<typeof settings>>,
+) {
+  if (!page.isClosed()) await page.close();
+  const response = await serverApi("PATCH", "/api/instance/settings", saved);
+  expect(response.ok).toBe(true);
+}
+
+// 旁听真实驱动调用。只在驱动提供扩展时核对查询顺序。
+function observeCompilation() {
+  if (!window.WebGL2RenderingContext) return;
+  const contexts = new Set<WebGL2RenderingContext>();
+  const completion = new WeakMap<WebGL2RenderingContext, number>();
+  const finished = new WeakSet<WebGLProgram>();
+  const stats = {
+    contexts: 0,
+    earlyLinkChecks: 0,
+    programs: 0,
+    polls: 0,
+    backdropReads: 0,
+    themeReads: 0,
+    framebufferChecks: 0,
+  };
+  Object.assign(window, { glassStats: stats });
+  const getPropertyValue = CSSStyleDeclaration.prototype.getPropertyValue;
+  CSSStyleDeclaration.prototype.getPropertyValue = function (key) {
+    if (key === "--kf-bg") stats.themeReads++;
+    return getPropertyValue.call(this, key);
+  };
+  const read = CanvasRenderingContext2D.prototype.getImageData;
+  CanvasRenderingContext2D.prototype.getImageData = function (
+    x,
+    y,
+    width,
+    height,
+    options,
+  ) {
+    if (width > 1 && height > 1) stats.backdropReads++;
+    return read.call(this, x, y, width, height, options);
+  };
+  const gl = WebGL2RenderingContext.prototype;
+  const check = gl.checkFramebufferStatus;
+  gl.checkFramebufferStatus = function (target) {
+    stats.framebufferChecks++;
+    return check.call(this, target);
+  };
+  const extension = gl.getExtension;
+  const parameter = gl.getProgramParameter;
+  const link = gl.linkProgram;
+  gl.getExtension = function (name: string) {
+    const result = extension.call(this, name);
+    if (result && name === "KHR_parallel_shader_compile") {
+      completion.set(this, result.COMPLETION_STATUS_KHR);
+    }
+    return result;
+  };
+  gl.linkProgram = function (program) {
+    contexts.add(this);
+    stats.contexts = contexts.size;
+    stats.programs++;
+    finished.delete(program);
+    return link.call(this, program);
+  };
+  gl.getProgramParameter = function (program, key) {
+    const result = parameter.call(this, program, key);
+    if (key === completion.get(this)) {
+      stats.polls++;
+      if (result) finished.add(program);
+    }
+    if (
+      key === this.LINK_STATUS &&
+      completion.has(this) &&
+      !finished.has(program)
+    ) {
+      stats.earlyLinkChecks++;
+    }
+    return result;
+  };
+}
+
+function readStats() {
+  return (
+    window as Window & {
+      glassStats?: {
+        contexts: number;
+        earlyLinkChecks: number;
+        programs: number;
+        polls: number;
+        backdropReads: number;
+        themeReads: number;
+        framebufferChecks: number;
+      };
+    }
+  ).glassStats;
+}
+
+test("外观菜单按需开启玻璃，保存后重开，切回经典时卸载画布", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (entry) => {
+    if (
+      /\[liquid-glass\]|Liquid glass renderer unavailable/.test(entry.text())
+    ) {
+      errors.push(entry.text());
+    }
+  });
+  await page.addInitScript(observeCompilation);
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    const root = page.locator("html");
+    const trigger = page.getByRole("combobox", { name: "主题选择" });
+    const manager = page.getByRole("button", { name: "管理主题" });
+    if ((await trigger.innerText()) !== "ZCode 经典") {
+      await choose(page, "主题选择", "ZCode 经典");
+    }
+    await expect(root).toHaveAttribute("data-kf-pack", "zcode-classic");
+    await expect(page.locator("[data-glass-host]")).toHaveCount(0);
+    const before = await page.evaluate(readStats);
+    await choose(page, "主题选择", "液态玻璃");
+    await expect(root).toHaveAttribute("data-kf-pack", "liquid-glass");
+    await manager.click();
+    const dialog = page.getByRole("dialog", { name: "管理主题" });
+    await expect(dialog).toBeVisible();
+    const box = dialog.getByRole("checkbox", { name: "选择主题 液态玻璃" });
+    await box.focus();
+    await page.keyboard.press("Space");
+    await expect(box).toBeChecked();
+    await expect(dialog).toHaveAttribute("data-glass-ready", "");
+    await expect(box.locator("canvas")).toHaveAttribute("data-glass-ready", "");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    const overflow = await page
+      .locator('[data-slot="card"][data-glass-ready]')
+      .evaluateAll((cards) =>
+        cards.map((card) => [
+          card.scrollWidth - card.clientWidth,
+          card.scrollHeight - card.clientHeight,
+        ]),
+      );
+    expect(overflow.length).toBeGreaterThan(0);
+    expect(Math.max(...overflow.flat())).toBeLessThanOrEqual(1);
+    const toggle = settingsRow(page, "显示行号").getByRole("switch");
+    await toggle.scrollIntoViewIfNeeded();
+    await expect(toggle.locator("canvas")).toHaveAttribute(
+      "data-glass-ready",
+      "",
+    );
+    const initial = await toggle.isChecked();
+    await toggle.click();
+    expect(await toggle.isChecked()).toBe(!initial);
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    expect(await toggle.isChecked()).toBe(initial);
+    const after = await page.evaluate(readStats);
+    expect(after?.contexts).toBe(2);
+    expect(after?.backdropReads).toBe(before?.backdropReads);
+    expect(after?.earlyLinkChecks).toBe(0);
+    expect(after?.themeReads).toBe(before?.themeReads);
+    expect(after?.framebufferChecks).toBe(before?.framebufferChecks);
+    await expect.poll(appearance).toMatchObject({
+      lightThemeId: "liquid-glass",
+      darkThemeId: "liquid-glass",
+    });
+    await page.reload();
+    await expect(root).toHaveAttribute("data-kf-pack", "liquid-glass");
+    await openSettingsSection(page, "外观");
+    await expect(trigger).toHaveText("液态玻璃");
+    await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    await choose(page, "主题选择", "ZCode 经典");
+    await expect(root).toHaveAttribute("data-kf-pack", "zcode-classic");
+    await expect(
+      page.locator("[data-glass-host], canvas[data-glass-ready]"),
+    ).toHaveCount(0);
+    await expect
+      .poll(appearance)
+      .toMatchObject({ darkThemeId: "zcode-classic" });
+    const cached = await page.evaluate(readStats);
+    await choose(page, "主题选择", "液态玻璃");
+    await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    await toggle.scrollIntoViewIfNeeded();
+    await expect(toggle.locator("canvas")).toHaveAttribute(
+      "data-glass-ready",
+      "",
+    );
+    expect((await page.evaluate(readStats))?.contexts).toBe(cached?.contexts);
+    await choose(page, "主题选择", "ZCode 经典");
+    await expect(page.locator("[data-glass-ready]")).toHaveCount(0);
+    await expect.poll(appearance).toMatchObject({
+      lightThemeId: "zcode-classic",
+      darkThemeId: "zcode-classic",
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("设置覆盖时暂停工作台绘制，返回时保留原会话草稿和玻璃效果", async ({
+  page,
+}) => {
+  const saved = await settings();
+  try {
+    await openWorkbench(page);
+    const workspace = page.getByTestId("code-workbench-host");
+    const composer = workspace
+      .locator('[data-testid="v4-composer-input"]:visible')
+      .first();
+    await expect(composer).toBeVisible();
+    const draft = "给工作台添加一张图片";
+    await composer.click();
+    await page.keyboard.insertText(draft);
+    await expect(composer).toContainText(draft);
+    await openSettingsSection(page, "外观");
+    await expect(workspace).toBeAttached();
+    await expect(workspace).toBeHidden();
+    await choose(page, "主题选择", "液态玻璃");
+    await expect(
+      page.getByRole("combobox", { name: "主题选择" }),
+    ).toHaveAttribute("data-glass-ready", "");
+    await expect(workspace.locator("[data-glass-ready]")).toHaveCount(0);
+    await page.getByTestId("settings-back-button").click();
+    await expect(composer).toBeVisible();
+    await expect(composer).toContainText(draft);
+    await expect(
+      workspace.locator(".chat-composer-input-surface").first(),
+    ).toHaveAttribute("data-glass-ready", "");
+    await composer.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await expect(composer).not.toContainText(draft);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("深浅主题重用画布，减少动态效果和强制颜色遵循系统设置", async ({
+  page,
+  browserName,
+}) => {
+  const saved = await settings();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(observeCompilation);
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "主题选择", "液态玻璃");
+    const trigger = page.getByRole("combobox", { name: "主题选择" });
+    await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    const canvas = trigger.locator(":scope > canvas");
+    await expect(canvas).toHaveCSS("animation-name", "none");
+    const contexts = (await page.evaluate(readStats))?.contexts;
+    await choose(page, "界面主题", "深色");
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(trigger).toHaveText("液态玻璃");
+    await choose(page, "界面主题", "浅色");
+    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    expect((await page.evaluate(readStats))?.contexts).toBe(contexts);
+    if (browserName === "chromium") {
+      await page.emulateMedia({ forcedColors: "active" });
+      await expect(
+        page.locator("[data-glass-host], canvas[data-glass-control]"),
+      ).toHaveCount(0);
+      await expect(trigger).toBeEnabled();
+      await page.emulateMedia({ forcedColors: "none" });
+      await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    }
+    await expect
+      .poll(appearance)
+      .toMatchObject({ colorMode: "light", lightThemeId: "liquid-glass" });
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("禁用 WebGL 后原开关仍然可见并可操作，选择经典后控件正常", async ({
+  playwright,
+  browserName,
+  baseURL,
+  channel,
+}) => {
+  test.skip(browserName !== "chromium", "使用 Chromium 的启动参数关闭 WebGL");
+  const saved = await settings();
+  const browser = await playwright.chromium.launch({
+    channel,
+    args: ["--disable-webgl"],
+  });
+  const page = await browser.newPage({ baseURL, locale: "zh-CN" });
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "主题选择", "液态玻璃");
+    const toggle = settingsRow(page, "显示行号").getByRole("switch");
+    await expect(toggle.locator("canvas")).toHaveAttribute("hidden", "");
+    await expect(toggle.locator("span").first()).toBeVisible();
+    const previous = await toggle.isChecked();
+    await toggle.click();
+    expect(await toggle.isChecked()).toBe(!previous);
+    await toggle.press("Space");
+    expect(await toggle.isChecked()).toBe(previous);
+    await expect(page.locator("[data-glass-ready]")).toHaveCount(0);
+    await choose(page, "主题选择", "ZCode 经典");
+    await expect(toggle.locator("canvas")).toHaveCount(0);
+    await expect(toggle).toBeEnabled();
+  } finally {
+    await browser.close();
+    await restore(page, saved);
+  }
+});
