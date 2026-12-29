@@ -658,6 +658,15 @@
   to { transform: rotate(1turn); }
 }
 
+@keyframes glass-draw {
+  from { stroke-dashoffset: 25; }
+}
+
+[data-glass-draw] {
+  stroke-dasharray: 25;
+  animation: glass-draw .42s cubic-bezier(.65, 0, .35, 1) .12s both;
+}
+
 @keyframes glass-breathe {
   50% { opacity: .35; }
 }
@@ -688,7 +697,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-glass-marquee] {
+  [data-glass-marquee], [data-glass-draw] {
     animation: none;
   }
   [data-glass-spin] {

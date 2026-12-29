@@ -37,7 +37,7 @@ type GlassWindow = typeof window & {
     >;
 };
 
-test("分组选择框使用独立玻璃面板，键盘跳过禁用项并可选回空值", async ({
+test("分组选择框使用玻璃拉伸动画，键盘跳过禁用项并可选回空值", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -53,8 +53,7 @@ test("分组选择框使用独立玻璃面板，键盘跳过禁用项并可选�
     import { createRoot } from "react-dom/client";
     import { glassLayers } from "./liquid-glass";
     import { GlassContext } from "./theme/glass-decoration";
-    import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./primitives/navigation";
-    import { Select as RadixSelect } from "radix-ui";
+    import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem, SelectGroup, SelectLabel } from "./primitives/navigation";
     function Selector() {
       const [value, setValue] = useState("");
       return <GlassContext.Provider value={glassLayers}>
@@ -62,11 +61,11 @@ test("分组选择框使用独立玻璃面板，键盘跳过禁用项并可选�
           <SelectTrigger aria-label="语言" style={{ margin: 60, width: 180, height: 34 }}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="">自动</SelectItem>
-            <RadixSelect.Group>
-              <RadixSelect.Label>界面语言</RadixSelect.Label>
+            <SelectGroup>
+              <SelectLabel>界面语言</SelectLabel>
               <SelectItem value="en" disabled>英文</SelectItem>
               <SelectItem value="zh">简体中文</SelectItem>
-            </RadixSelect.Group>
+            </SelectGroup>
           </SelectContent>
         </Select>
         <output>{value || "自动"}</output>
@@ -77,20 +76,24 @@ test("分组选择框使用独立玻璃面板，键盘跳过禁用项并可选�
   );
   const combo = page.getByRole("combobox", { name: "语言" });
   await expect(combo).toHaveAttribute("data-glass-ready", "");
+  await expect(combo).toHaveAttribute("data-glass-anchor", "");
+  await expect(combo).toHaveText("自动");
   for (const [key, name, label] of [
     ["ArrowDown", "简体中文", "zh"],
     ["ArrowUp", "自动", "自动"],
   ] as const) {
     await combo.click();
     const panel = page.getByRole("listbox");
-    await expect(panel).toHaveAttribute("data-glass-ready", "");
-    await expect(panel).toHaveCSS("--glass-card-blur", "10.25px");
-    await expect(panel.locator(":scope > canvas")).toHaveCount(1);
+    const popup = page.locator("[data-glass-popup]").filter({ has: panel });
+    await expect(popup.locator(":scope > canvas")).toBeVisible();
+    await expect(panel.getByRole("group", { name: "界面语言" })).toBeVisible();
+    await expect(panel.getByRole("option").last()).toHaveCSS("opacity", "1");
     await expect(panel.getByRole("option", { name: "英文" })).toBeDisabled();
     await page.keyboard.press(key);
     await expect(panel.getByRole("option", { name })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator("output")).toHaveText(label);
+    await expect(combo).toHaveText(name);
     await expect(combo).toBeFocused();
   }
   expect(errors).toEqual([]);
@@ -477,13 +480,16 @@ test("浮层复用自身玻璃并保留表单与分段选择操作", async ({ pa
   }
 });
 
-test("已在浮层内及带裁切样式的选择框复用外壳，弹出的长列表仍可滚动", async ({
+test("已在浮层内及带裁切样式的选择框使用原版动画，弹出的长列表仍可滚动", async ({
   page,
 }) => {
+  // 载入工作台使用的 Tailwind 样式，验证真实的列表滚动容器。
+  await page.goto("/loading-preview");
+  const stylesheets = await page
+    .locator('link[rel="stylesheet"]')
+    .evaluateAll((links: HTMLLinkElement[]) => links.map((link) => link.href));
   await page.setContent('<div id="root"></div>');
-  await page.addStyleTag({
-    path: fileURLToPath(new URL("styles/themes.css", source)),
-  });
+  for (const url of stylesheets) await page.addStyleTag({ url });
   await loadRenderer(
     page,
     `
@@ -494,7 +500,7 @@ test("已在浮层内及带裁切样式的选择框复用外壳，弹出的长�
     import { Popover, PopoverTrigger, PopoverContent } from "./primitives/overlays";
     function Selector({label, className}) {
       return <Select defaultValue="0">
-        <SelectTrigger aria-label={label} className={className}><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label={label} className={className} style={{width:180,height:32}}><SelectValue /></SelectTrigger>
         <SelectContent style={{width:200, maxHeight:140,display:"flex",flexDirection:"column"}}>
           {Array.from({length:32},(_,i)=><SelectItem key={i} value={String(i)} style={{height:32}}>{label}{i}</SelectItem>)}
         </SelectContent>
@@ -522,15 +528,23 @@ test("已在浮层内及带裁切样式的选择框复用外壳，弹出的长�
   for (const name of ["裁切", "透明", "嵌套"]) {
     const select = page.getByRole("combobox", { name });
     await expect(select).toBeVisible();
-    await expect(select.locator("canvas")).toHaveCount(0);
+    await expect(select).toHaveAttribute("data-glass-anchor", "");
+    await expect(select.locator(":scope > canvas")).toHaveCount(1);
   }
   const nested = page.getByRole("combobox", { name: "嵌套" });
   await nested.click();
   const list = page.getByRole("listbox");
-  await expect(list).toHaveAttribute("data-glass-ready", "");
+  await expect(
+    page
+      .locator("[data-glass-popup]")
+      .filter({ has: list })
+      .locator(":scope > canvas"),
+  ).toBeVisible();
+  await expect(list.getByRole("option").first()).toHaveCSS("opacity", "1");
   await page.keyboard.press("End");
   const last = list.getByRole("option").last();
   await expect(last).toBeFocused();
+  await expect(last).toHaveCSS("opacity", "1");
   await expect(last).toBeInViewport();
   await page.keyboard.press("Enter");
   await expect(list).toBeHidden();

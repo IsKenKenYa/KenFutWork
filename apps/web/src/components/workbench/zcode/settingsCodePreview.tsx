@@ -9,16 +9,9 @@ import type { CreateTaskRequest } from "@zui/app-shell/types.js";
 import { Button } from "@zui/components/ui/button.js";
 import { Card, CardContent } from "@zui/components/ui/card.js";
 import { Input } from "@zui/components/ui/input.js";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@zui/components/ui/select.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { getCodePreviewTheme } from "@zui/lib/codePreviewPreferences.js";
+import { CODE_PREVIEW_THEME_OPTIONS, getCodePreviewTheme } from "@zui/lib/codePreviewPreferences.js";
 import {
   MAX_UI_FONT_SIZE_PX,
   MIN_UI_FONT_SIZE_PX,
@@ -34,7 +27,7 @@ import { THEME_MODES } from "@zui/settings/settingsPageConfig.js";
 import type { CodePreviewSettings } from "@zui/store/index.js";
 import type { Theme } from "@zui/useTheme.js";
 import { normalizeThemePreference, resolveTheme } from "@zui/useTheme.js";
-import { type ReactNode, startTransition, useCallback, useEffect, useMemo, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useState } from "react";
 import {
   applyCurrentUiTheme,
   DEFAULT_UI_THEME_ID,
@@ -59,41 +52,6 @@ const SOURCE_SUFFIX: Record<
 };
 
 const DEFAULT_THEME_PACK_ID = "zcode-classic" as const;
-
-function AppearanceSelect({
-  label, value, options, onValueChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: ReactNode }[];
-  onValueChange: (value: string) => void;
-}) {
-  const glass = useGlass();
-  if (glass) return (
-    <glass.GlassSelect
-      label={null}
-      aria-label={label}
-      className="w-[260px]! min-w-0 [&>button]:h-8 [&>button]:px-3 [&>button]:text-ui-base"
-      options={options}
-      value={value}
-      onValueChange={(next) => {
-        if (next !== null) onValueChange(next);
-      }}
-    />
-  );
-  return (
-    <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger size="lg" aria-label={label} className="w-[260px] min-w-0 justify-between">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
 
 function FontSizeInput({
   value,
@@ -432,7 +390,7 @@ export function AppearanceSectionContent({
               })}
               controlLayout="wide"
               control={
-                <AppearanceSelect
+                <ThemeSelect
                   label={intl.formatMessage({ id: "settings.themeMode" })}
                   value={normalizedTheme}
                   options={THEME_MODES.map(({ mode, icon: Icon }) => ({
@@ -463,7 +421,7 @@ export function AppearanceSectionContent({
               label="主题选择"
               controlLayout="wide"
               control={
-                <AppearanceSelect
+                <ThemeSelect
                   label="主题选择"
                   value={selectedThemeId}
                   options={uiThemes.map((item) => ({
@@ -543,6 +501,8 @@ export function AppearanceSectionContent({
                 })}
                 control={
                   <ThemeSelect
+                    label={intl.formatMessage({ id: "settings.lightTheme" })}
+                    options={CODE_PREVIEW_THEME_OPTIONS}
                     value={codePreviewSettings.lightTheme}
                     onValueChange={(value) =>
                       setCodePreviewSettings({ lightTheme: value })
@@ -557,6 +517,8 @@ export function AppearanceSectionContent({
                 })}
                 control={
                   <ThemeSelect
+                    label={intl.formatMessage({ id: "settings.darkTheme" })}
+                    options={CODE_PREVIEW_THEME_OPTIONS}
                     value={codePreviewSettings.darkTheme}
                     onValueChange={(value) =>
                       setCodePreviewSettings({ darkTheme: value })

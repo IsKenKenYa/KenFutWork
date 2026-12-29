@@ -26,14 +26,17 @@ import {
   SelectItemIndicator,
   SelectLabel,
   SelectList,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
+  type SelectProps,
 } from '@ui-sdk/react/select'
 import { matchRanges, matchSegments } from '@ui-sdk/react/text-match'
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useMemo, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react'
+import { twMerge } from 'tailwind-merge'
 
 import type { GlassTempo } from './engine.js'
-import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './glass-popup.js'
+import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, useGlassPopup } from './glass-popup.js'
 import type { GlassSurface } from './glass-surface.js'
 
 export type GlassSelectOption = {
@@ -75,8 +78,92 @@ const matched = (text: string, query: string) => {
   return ranges.length ? matchSegments(text, ranges).map((s, i) => (s.match ? s.text : <span key={i} className="opacity-60">{s.text}</span>)) : text
 }
 
+// 组合表单和选项数组共用 Select 的按钮、列表与动画。按钮内可保留原有图标和快捷键。
+function Root({ children, tempo, surface, matchWidth, ...props }: SelectProps<string> & Pick<GlassSelectProps, 'tempo' | 'surface'> & { matchWidth?: boolean }) {
+  const popup = useGlassPopup({ matchWidth, tempo, surface })
+  return (
+    <Select {...props}>
+      <GlassPopupContext.Provider value={popup}>{children}</GlassPopupContext.Provider>
+    </Select>
+  )
+}
+
+function Trigger({ children, indicator, className, ...props }: ComponentProps<'button'> & { indicator?: ReactNode }) {
+  const popup = useContext(GlassPopupContext)
+  return (
+    <SelectTrigger
+      data-slot="select-trigger"
+      data-glass-host=""
+      className={twMerge('flex h-12 w-full cursor-pointer items-center justify-between rounded-full border border-black/10 bg-white/60 pr-4 pl-5 text-[15px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900', className, 'overflow-visible')}
+      {...props}
+    >
+      {popup && <GlassPopupAnchor popup={popup} />}
+      {children ?? <SelectValue />}
+      {indicator === undefined ? (
+        <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-60">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      ) : indicator}
+    </SelectTrigger>
+  )
+}
+
+function Content({ children, className, ...props }: ComponentProps<'div'> & Pick<ComponentProps<typeof SelectContent>, 'align' | 'side' | 'alignOffset' | 'collisionPadding'>) {
+  const popup = useContext(GlassPopupContext)
+  return (
+    <SelectContent
+      data-glass-popup=""
+      data-glass-skip=""
+      sideOffset={12}
+      className={twMerge('rounded-3xl p-1.5 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900', className)}
+      {...props}
+    >
+      {popup && <GlassPopupSurface popup={popup} />}
+      {children}
+    </SelectContent>
+  )
+}
+
+function List({ children, search }: { children: ReactNode; search?: string }) {
+  return (
+    <SelectList className={`min-h-0 max-h-72 overflow-y-auto rounded-[18px] outline-none${search ? ' overscroll-contain' : ''}`}>
+      {children}
+    </SelectList>
+  )
+}
+
+function Item({ className, ...props }: ComponentProps<'div'> & { value: string; label?: string | undefined; disabled?: boolean | undefined }) {
+  return (
+    <SelectItem
+      className={twMerge('relative flex min-h-10 cursor-pointer items-center rounded-2xl px-3.5 font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-black/8 data-[selected]:font-semibold dark:data-[highlighted]:bg-white/12', className)}
+      {...props}
+    />
+  )
+}
+
+function Value({ placeholder, children, ...props }: Omit<ComponentProps<'span'>, 'placeholder'> & { placeholder?: ReactNode }) {
+  return (
+    <SelectValue {...props}>
+      {(state) => children ?? (state.placeholder ? placeholder : state.label)}
+    </SelectValue>
+  )
+}
+
+function Group(props: ComponentProps<'div'>) {
+  return <SelectGroup {...props} />
+}
+
+function Label({ className = '', ...props }: ComponentProps<'div'>) {
+  return <SelectGroupLabel data-glass-item="" className={`px-3.5 pt-2 pb-1 text-xs font-medium opacity-55 select-none ${className}`} {...props} />
+}
+
+function Separator({ className = '', ...props }: ComponentProps<'div'>) {
+  return <SelectSeparator data-glass-item="" className={`mx-3.5 my-1 h-px bg-current/10 ${className}`} {...props} />
+}
+
+export { Root, Trigger, Content, List, Item, Value, Group, Label, Separator }
+
 export function GlassSelect({ label, 'aria-label': ariaLabel, options, value, defaultValue, onValueChange, placeholder, search, empty = 'No results', disabled, name, tempo, surface, className = '' }: GlassSelectProps) {
-  const popup = useGlassPopup({ matchWidth: true, tempo, surface })
   const controlled = value !== undefined ? { value } : {}
   const initial = defaultValue !== undefined ? { defaultValue } : {}
 
@@ -91,13 +178,13 @@ export function GlassSelect({ label, 'aria-label': ariaLabel, options, value, de
   const searching = search ? { onQueryChange: (next: string) => setQuery(next), filter } : {}
 
   const item = (o: GlassSelectOption, i: number) => (
-    <SelectItem
+    <Item
       key={o.value}
       value={o.value}
       label={typeof o.label === 'string' ? o.label : undefined}
       disabled={o.disabled}
       style={{ '--glass-i': i } as CSSProperties}
-      className={`relative flex h-10 cursor-pointer items-center rounded-2xl px-3.5 font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-black/8 data-[selected]:font-semibold dark:data-[highlighted]:bg-white/12${search ? ' justify-between gap-3' : ''}`}
+      className={search ? 'h-10 justify-between gap-3' : 'h-10'}
     >
       {search && typeof o.label === 'string' ? <span className="min-w-0 truncate">{matched(o.label, query)}</span> : o.label}
       {search && (
@@ -107,7 +194,7 @@ export function GlassSelect({ label, 'aria-label': ariaLabel, options, value, de
           </svg>
         </SelectItemIndicator>
       )}
-    </SelectItem>
+    </Item>
   )
   // Options of one group, next to each other, under its name. `from` is the turn its first option arrives in, and the name with it; the search field comes before them all.
   const runs: { group?: string; from: number; options: GlassSelectOption[] }[] = []
@@ -117,24 +204,27 @@ export function GlassSelect({ label, 'aria-label': ariaLabel, options, value, de
     else runs.push({ group: o.group, from: search ? i + 1 : i, options: [o] })
   })
   const list = (
-    <SelectList className={`max-h-72 overflow-y-auto rounded-[18px] outline-none${search ? ' overscroll-contain' : ''}`}>
+    <List search={search}>
       {runs.map(({ group, from, options }) =>
         group ? (
           <SelectGroup key={`${group} ${options[0].value}`}>
-            <SelectGroupLabel data-glass-item="" style={{ '--glass-i': from, '--glass-base': 0.55 } as CSSProperties} className="px-3.5 pt-2 pb-1 text-xs font-medium opacity-55 select-none">
+            <Label style={{ '--glass-i': from, '--glass-base': 0.55 } as CSSProperties}>
               {group}
-            </SelectGroupLabel>
+            </Label>
             {options.map((o, i) => item(o, from + i))}
           </SelectGroup>
         ) : (
           options.map((o, i) => item(o, from + i))
         ),
       )}
-    </SelectList>
+    </List>
   )
 
   return (
-    <Select
+    <Root
+      matchWidth
+      surface={surface}
+      tempo={tempo}
       {...controlled}
       {...initial}
       {...searching}
@@ -145,26 +235,9 @@ export function GlassSelect({ label, 'aria-label': ariaLabel, options, value, de
     >
       <div className={`flex w-64 flex-col gap-2 ${className}`}>
         {label && <SelectLabel className="text-sm font-medium text-neutral-900 dark:text-white">{label}</SelectLabel>}
-        <SelectTrigger
-          aria-label={ariaLabel}
-          data-slot="select-trigger"
-          data-glass-host=""
-          className="flex h-12 w-full cursor-pointer items-center justify-between rounded-full border border-black/10 bg-white/60 pr-4 pl-5 text-[15px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
-        >
-          <GlassPopupAnchor popup={popup} />
-          <SelectValue />
-          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 opacity-60">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </SelectTrigger>
+        <Trigger aria-label={ariaLabel} />
       </div>
-      <SelectContent
-        data-glass-popup=""
-        data-glass-skip=""
-        sideOffset={12}
-        className="rounded-3xl p-1.5 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
-      >
-        <GlassPopupSurface popup={popup} />
+      <Content>
         {search ? (
           // One content for the glass to carry: the field and the list arrive and leave together.
           <div data-glass-list="">
@@ -192,8 +265,8 @@ export function GlassSelect({ label, 'aria-label': ariaLabel, options, value, de
         ) : (
           list
         )}
-      </SelectContent>
-    </Select>
+      </Content>
+    </Root>
   )
 }
 

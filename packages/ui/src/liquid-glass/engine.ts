@@ -4460,20 +4460,20 @@ function createEngine(): GlassEngine | null {
     v.drawn?.()
   }
   const broken = new WeakSet<GlassView>()
-  // 初次绘制需要遍历背景并上传纹理。按 120Hz 的帧时长分批，已显示的交互动画照常绘制。
-  const FIRST_PAINT_MS = 1000 / 120
-  let firstPaintAt: number | undefined
+  // 初次绘制和明暗切换需要重新上传背景。按 120Hz 的帧时长分批，交互动画照常绘制。
+  const PAINT_BUDGET_MS = 1000 / 120
+  let paintStartedAt: number | undefined
   /**
    * Draws a glass, and lets an error in it stop none of the others: they share one frame. It is
    * said once a glass, and that glass stays as it was last drawn. The canvases they all paint
    * through are made anew, as one may hold a picture that no one may read any more (`canRead`).
    */
   const drawn = (...of: Parameters<typeof draw>) => {
-    const view = of[0]
-    if (!shown.has(view)) {
+    const [view, refresh] = of
+    if (!shown.has(view) || (refresh && document.documentElement.hasAttribute('data-sweep'))) {
       const now = performance.now()
-      firstPaintAt ??= now
-      if (now - firstPaintAt >= FIRST_PAINT_MS) {
+      paintStartedAt ??= now
+      if (now - paintStartedAt >= PAINT_BUDGET_MS) {
         view.dirty = true
         return wake()
       }
@@ -4529,7 +4529,7 @@ function createEngine(): GlassEngine | null {
   const frame = (now: number) => {
     raf = 0
     if (dead) return
-    firstPaintAt = undefined
+    paintStartedAt = undefined
     // A program that glass in sight waits for has finished compiling since the last frame. (Before
     // any glass is drawn: its pixel lands where the first of them does. What only glass out of
     // sight waits for has its turn later: see `follow`.)

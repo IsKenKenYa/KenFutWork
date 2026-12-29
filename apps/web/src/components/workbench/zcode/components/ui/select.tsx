@@ -1,7 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { SelectContent as SharedSelectContent, useGlass, useGlassSelectTrigger } from "@kenfutwork/ui";
+import {
+  Select as SharedSelect,
+  SelectContent as SharedSelectContent,
+  SelectItem as SharedSelectItem,
+  useGlass,
+} from "@kenfutwork/ui";
 import { Select as SelectPrimitive } from "radix-ui";
 import { cva, type VariantProps } from "class-variance-authority";
 
@@ -43,10 +48,13 @@ const selectTriggerVariants = cva(
 );
 
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
+  if (useGlass()) return <SharedSelect {...props} />;
   return <SelectPrimitive.Root data-slot="select" {...props} />;
 }
 
 function SelectGroup({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Group>) {
+  const glass = useGlass();
+  if (glass) return <glass.Select.Group className={className} {...props} />;
   return (
     <SelectPrimitive.Group
       data-slot="select-group"
@@ -57,6 +65,8 @@ function SelectGroup({ className, ...props }: React.ComponentProps<typeof Select
 }
 
 function SelectValue({ ...props }: React.ComponentProps<typeof SelectPrimitive.Value>) {
+  const glass = useGlass();
+  if (glass) return <glass.Select.Value data-slot="select-value" {...props} />;
   return <SelectPrimitive.Value data-slot="select-value" {...props} />;
 }
 
@@ -71,19 +81,30 @@ function SelectTrigger({
   VariantProps<typeof selectTriggerVariants> & {
     indicator?: React.ReactNode;
   }) {
-  const glass = useGlassSelectTrigger({ className, ...props }, variant);
+  const glass = useGlass();
+  if (glass) {
+    return (
+      <glass.Select.Trigger
+        data-variant={variant}
+        data-size={size}
+        className={cn(selectTriggerVariants({ size, variant }), "rounded-full", className)}
+        indicator={indicator}
+        {...props}
+      >
+        {children}
+      </glass.Select.Trigger>
+    );
+  }
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
-      data-glass-host={glass?.layer ? "" : undefined}
       data-variant={variant}
       data-size={size}
-      className={cn(selectTriggerVariants({ variant, size }), glass?.className, className)}
+      className={cn(selectTriggerVariants({ variant, size }), className)}
       {...props}
     >
       {props.asChild ? children : (
         <>
-          {glass?.layer}
           {children}
           <SelectPrimitive.Icon asChild>
             {indicator ?? (
@@ -146,6 +167,8 @@ function SelectContent({
 }
 
 function SelectLabel({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Label>) {
+  const glass = useGlass();
+  if (glass) return <glass.Select.Label className={className} {...props} />;
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
@@ -161,6 +184,14 @@ type SelectItemProps = React.ComponentProps<typeof SelectPrimitive.Item> & {
 
 const SelectItem = React.forwardRef<React.ElementRef<typeof SelectPrimitive.Item>, SelectItemProps>(
   ({ className, children, trailing, ...props }, ref) => {
+    if (useGlass()) {
+      return (
+        <SharedSelectItem ref={ref} className={className} {...props}>
+          {children}
+          {trailing ? <span className="ml-auto flex items-center">{trailing}</span> : null}
+        </SharedSelectItem>
+      );
+    }
     return (
       <SelectPrimitive.Item
         ref={ref}
@@ -193,6 +224,8 @@ function SelectSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Separator>) {
+  const glass = useGlass();
+  if (glass) return <glass.Select.Separator className={className} {...props} />;
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"

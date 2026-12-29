@@ -1,3 +1,4 @@
+import { useGlass } from "@kenfutwork/ui";
 import { CodeBlock } from "@zui/components/ai-elements/code-block.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { Card, CardContent } from "@zui/components/ui/card.js";
@@ -31,23 +32,40 @@ export const SETTINGS_FRAME_CONTENT_CLASSNAME =
 export const SETTINGS_LARGE_DIALOG_CLASSNAME =
   "h-[min(86vh,860px)] max-h-[calc(100vh-2rem)] w-[min(84vw,1160px)] max-w-[calc(100vw-2rem)]";
 
-export function ThemeSelect({
+export function ThemeSelect<T extends string>({
+  label,
+  options,
   value,
   onValueChange,
 }: {
-  value: BundledTheme;
-  onValueChange: (value: BundledTheme) => void;
+  label: string;
+  options: { value: T; label: ReactNode }[];
+  value: T;
+  onValueChange: (value: T) => void;
 }) {
+  const glass = useGlass();
+  const select = (next: string | null) => {
+    if (next !== null) onValueChange(next as T);
+  };
+  if (glass) {
+    return (
+      <glass.GlassSelect
+        label={null}
+        aria-label={label}
+        className="w-[260px]! max-w-full min-w-0 [&>button]:h-8 [&>button]:px-3 [&>button]:text-ui-base"
+        options={options}
+        value={value}
+        onValueChange={select}
+      />
+    );
+  }
   return (
-    <Select
-      value={value}
-      onValueChange={(nextValue) => onValueChange(nextValue as BundledTheme)}
-    >
-      <SelectTrigger size="lg" className="w-64 min-w-0 justify-between">
+    <Select value={value} onValueChange={select}>
+      <SelectTrigger size="lg" aria-label={label} className="w-[260px] max-w-full min-w-0 justify-between">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {CODE_PREVIEW_THEME_OPTIONS.map((option) => (
+        {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>
             {option.label}
           </SelectItem>

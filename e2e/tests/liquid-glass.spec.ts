@@ -369,9 +369,9 @@ test("玻璃菜单可更改排序，查看对话分支并下载当前会话", as
   page.on("pageerror", (error) => errors.push(error.message));
   try {
     await openWorkbench(page, "/workbench?mode=code");
-    await expect(
-      page.getByRole("radio", { name: "Code", exact: true }),
-    ).toBeChecked();
+    const code = page.getByRole("radio", { name: "Code", exact: true });
+    await code.click();
+    await expect(code).toBeChecked();
     const name = `玻璃菜单-${randomUUID().slice(0, 8)}`;
     const project = await createProject(page, name);
     const session = await createConversation(project, "整理项目文件");
@@ -818,7 +818,7 @@ test("输入区独立折射，引用候选与媒体模型面板只使用各自�
   }
 });
 
-test("常规设置的语言列表使用玻璃面板，关闭可继续操作选择框", async ({
+test("常规设置的语言列表从玻璃按钮展开，关闭可继续操作选择框", async ({
   page,
 }) => {
   const saved = await settings();
@@ -828,15 +828,16 @@ test("常规设置的语言列表使用玻璃面板，关闭可继续操作选�
     await openSettingsSection(page, "常规");
     const trigger = page.getByTestId("settings-locale-select-trigger");
     await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    await expect(trigger).toHaveAttribute("data-glass-anchor", "");
     const current = await trigger.innerText();
     for (const key of ["Space", "ArrowDown"]) {
       await trigger.focus();
       await page.keyboard.press(key);
       const list = page.getByRole("listbox");
-      await expect(list).toHaveAttribute("data-glass-ready", "");
-      await expect(list.locator(":scope > canvas")).toHaveCount(1);
+      const popup = page.locator("[data-glass-popup]").filter({ has: list });
+      await expect(popup.locator(":scope > canvas")).toBeVisible();
       await expect(list.getByRole("option").first()).toBeVisible();
-      await expect(list).toHaveCSS("--glass-card-blur", "10.25px");
+      await expect(list.getByRole("option").last()).toHaveCSS("opacity", "1");
       await page.keyboard.press("End");
       await expect(list.getByRole("option").last()).toBeFocused();
       await page.keyboard.press("Escape");
@@ -1076,6 +1077,152 @@ test("画布顶栏按原尺寸分组，窄屏换行后工具和列表仍可操�
     await views.getByRole("radio", { name: "画布", exact: true }).click();
     await expect(doc.getByTestId("canvas-timeline-editor")).toBeHidden();
     expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("液态玻璃的四个外观选择框从按钮展开，代码配色可滚动选择并收回", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "主题选择", "液态玻璃");
+    await expect(
+      page.getByRole("combobox", { name: "主题选择" }),
+    ).toHaveAttribute("data-glass-ready", "");
+    const popup = page
+      .locator("[data-glass-popup]:visible")
+      .filter({ has: page.locator('[role="listbox"]') });
+    const open = async (label: string) => {
+      const trigger = settingsRow(page, label).getByRole("combobox");
+      await trigger.scrollIntoViewIfNeeded();
+      await expect(trigger).toHaveAttribute("data-glass-ready", "");
+      await expect(trigger).toHaveAttribute("data-glass-anchor", "");
+      await expect(trigger).toHaveAccessibleName(label);
+      await trigger.click();
+      await expect(popup.locator(":scope > canvas")).toBeVisible();
+      await expect(popup.getByRole("option").last()).toHaveCSS("opacity", "1");
+      await expect(popup).not.toHaveAttribute("data-glass-arriving", "");
+      return trigger;
+    };
+    for (const label of [
+      "界面主题",
+      "主题选择",
+      "浅色代码主题",
+      "深色代码主题",
+    ]) {
+      const trigger = await open(label);
+      await page.keyboard.press("Escape");
+      await expect(popup).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    }
+    for (const [label, tone] of [
+      ["浅色代码主题", "Light"],
+      ["深色代码主题", "Dark"],
+    ] as const) {
+      const trigger = await open(label);
+      const list = popup.getByRole("listbox");
+      await expect(list.getByRole("option")).toHaveCount(10);
+      await expect(list).toHaveCSS("overflow-y", "auto");
+      expect(
+        await list.evaluate((el) => el.scrollHeight > el.clientHeight),
+      ).toBe(true);
+      const target = "Vitesse " + tone;
+      await list.getByRole("option", { name: target, exact: true }).click();
+      await expect(popup).toHaveAttribute("data-ending-style", "");
+      await expect(popup).toHaveCount(0);
+      await expect(trigger).toHaveText(target);
+      await expect(trigger).toBeFocused();
+      await open(label);
+      await page.keyboard.press("End");
+      await expect
+        .poll(() => list.evaluate((el) => el.scrollTop))
+        .toBeGreaterThan(0);
+      await page.keyboard.press("Home");
+      if (tone === "Dark") await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await expect(trigger).toHaveText("GitHub " + tone);
+      await expect(popup).toHaveCount(0);
+    }
+    await choose(page, "主题选择", "ZCode 经典");
+    await expect(page.locator("[data-glass-anchor]")).toHaveCount(0);
+    const light = settingsRow(page, "浅色代码主题").getByRole("combobox");
+    await light.click();
+    await expect(
+      page.getByRole("option", { name: "GitHub Light", exact: true }),
+    ).toBeVisible();
+    await expect(popup).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(light).toBeFocused();
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("导入液态玻璃主题包后复用选择框动画，重新打开仍保留深浅配色", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const pack = {
+    schemaVersion: 1,
+    id: "mint-glass",
+    name: "薄荷玻璃",
+    basePack: "liquid-glass",
+    surface: "liquid",
+    swatches: {
+      light: ["#f1f8f6", "#e0efeb", "#ffffff", "#116a5d"],
+      dark: ["#101b19", "#132521", "#1b322d", "#77dcca"],
+    },
+  };
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "界面主题", "浅色");
+    await page.getByRole("button", { name: "管理主题" }).click();
+    await page.getByLabel("选择主题文件").setInputFiles({
+      name: "mint-glass.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(pack)),
+    });
+    await expect.poll(appearance).toMatchObject({
+      lightThemeId: pack.id,
+      darkThemeId: pack.id,
+      customThemes: expect.arrayContaining([expect.objectContaining(pack)]),
+    });
+    await page
+      .getByRole("dialog", { name: "管理主题" })
+      .getByRole("button", { name: "关闭", exact: true })
+      .click();
+    const root = page.locator("html");
+    const trigger = page.getByRole("combobox", { name: "浅色代码主题" });
+    await expect(root).toHaveAttribute("data-kf-pack", pack.basePack);
+    await expect(root).toHaveCSS("--kf-primary", pack.swatches.light[3]);
+    await expect(trigger).toHaveAttribute("data-glass-anchor", "");
+    await choose(page, "界面主题", "深色");
+    await expect(root).toHaveCSS("--kf-primary", pack.swatches.dark[3]);
+    await expect.poll(appearance).toMatchObject({ colorMode: "dark" });
+    await page.reload();
+    await openSettingsSection(page, "外观");
+    await expect(root).toHaveCSS("--kf-primary", pack.swatches.dark[3]);
+    await expect(
+      page.getByRole("combobox", { name: "主题选择" }),
+    ).toContainText(pack.name);
+    const dark = page.getByRole("combobox", { name: "深色代码主题" });
+    await expect(dark).toHaveAttribute("data-glass-anchor", "");
+    await dark.click();
+    await expect(
+      page
+        .locator("[data-glass-popup]:visible")
+        .getByRole("option", { name: "GitHub Dark", exact: true }),
+    ).toHaveCSS("opacity", "1");
+    await page.keyboard.press("Escape");
+    await expect(dark).toBeFocused();
   } finally {
     await restore(page, saved);
   }

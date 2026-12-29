@@ -104,6 +104,7 @@ export {
   DropdownMenuTrigger,
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   type SelectItemOption,
   SelectLabel,
@@ -115,7 +116,6 @@ export {
   TabsContent,
   TabsList,
   TabsTrigger,
-  useGlassSelectTrigger,
 } from "./primitives/navigation.js";
 export {
   ConfirmDialog,

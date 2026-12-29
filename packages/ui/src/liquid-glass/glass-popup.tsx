@@ -186,7 +186,8 @@ ${[...RIDE, '--glass-list-lit'].map((name) => `@property ${name}{syntax:'*';inhe
 [data-glass-popup]:not([data-glass-off]) :is([role=listbox],[role=menu],[data-glass-list]){opacity:var(--glass-out,0)}
 [data-glass-popup]:not([data-glass-off]) :is([role=option],[role=menuitem],[data-glass-item]){--glass-in:clamp(0,calc((var(--glass-items,0) - min(var(--glass-i,0),${LAST_STAGGERED_PLACE}) * var(--glass-gap)) / var(--glass-fade)),1);opacity:calc(var(--glass-base,1) * var(--glass-in));translate:0 calc((1 - var(--glass-in)) * 6px)}
 [data-glass-popup] :is([role=option],[role=menuitem],[data-glass-item])[data-disabled]{--glass-base:.4}
-[data-glass-popup][data-glass-arriving] :is([role=listbox],[role=menu],[data-glass-list]){overflow:hidden}
+[data-glass-popup][data-glass-arriving] :is([role=menu],[data-glass-list]){overflow:hidden}
+[data-glass-popup][data-glass-arriving] [role=listbox]{scrollbar-width:none}
 [data-glass-popup][data-glass-off] :is([role=listbox],[role=menu],[data-glass-list]){transition:opacity .16s ease}
 [data-glass-popup][data-glass-off]:is([data-starting-style],[data-ending-style]) :is([role=listbox],[role=menu],[data-glass-list]){opacity:0}
 [data-glass-anchor]>:not(canvas){translate:0 var(--glass-sway-y,0px);scale:var(--glass-sway-sx,1) var(--glass-sway-sy,1);filter:var(--glass-lit,none)}
@@ -412,7 +413,11 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     else if (lastPlace < 0 || count !== placed) {
       lastPlace = 0
       placed = count
-      for (const el of items) lastPlace = Math.max(lastPlace, parseFloat(el.style.getPropertyValue('--glass-i') || getComputedStyle(el).getPropertyValue('--glass-i')) || 0)
+      for (const [i, el] of items.entries()) {
+        // 组合式 Select 的分组和选项按实际显示顺序入场，沿用数组式 Select 指定的序号。
+        if (content.dataset.slot === 'select-content' && !el.style.getPropertyValue('--glass-i')) el.style.setProperty('--glass-i', String(i))
+        lastPlace = Math.max(lastPlace, parseFloat(el.style.getPropertyValue('--glass-i') || getComputedStyle(el).getPropertyValue('--glass-i')) || 0)
+      }
     }
     const fade = Math.max(TUNE.itemsFade, 0.01)
     const revealEnd = itemRevealEnd(Math.max(lastPlace, count))
@@ -421,7 +426,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     put('--glass-gap', String(TUNE.itemsGap))
     put('--glass-fade', String(fade))
     const arriving = !morphs && !grows && (!!goal || fixed !== undefined) && reveal < revealEnd
-    // Options rise into place: until they have, their offset must not count as scrollable overflow.
+    // 选项入场时只隐藏滚动条，UI SDK 需要通过 overflow-y 找到键盘操作的滚动容器。
     if (arriving !== 'glassArriving' in content.dataset) {
       if (arriving) content.dataset.glassArriving = ''
       else delete content.dataset.glassArriving
@@ -1117,7 +1122,6 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     const pages = [page]
     const advance = (dt: number, still: boolean): boolean => {
       const goal = isOpen() ? 1 : 0
-      const live = !!panelRect()
       if (still) {
         open.x = cross.x = calm.x = drop.x = goal
         open.v = cross.v = calm.v = drop.v = bridge.x = bridge.v = recoil.x = recoil.v = 0
@@ -1129,6 +1133,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
         if (!goal) release()
         return (moving = false)
       }
+      const live = !!panelRect()
       if (goal && open.x === 0 && !pushed) {
         // Opened without a press (the keyboard): the light starts at the control's centre.
         if (!pressed && !glowHold && glow.x < 0.08) light(undefined, undefined, 1, false, true)
@@ -1340,7 +1345,8 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       step: (dt, still) => {
         // Turned by a key: this one frame takes the still path, which puts everything where it ends.
         const now = isOpen()
-        const snap = still || (now !== wasOpen && byKey)
+        // 页面接手切换动画后，关闭的菜单立即退场，避免每帧重新测量背景。
+        const snap = still || (now !== wasOpen && byKey) || (!now && !!content && document.documentElement.hasAttribute('data-sweep'))
         wasOpen = now
         // The popup first: the control's swell reads where it has got to.
         const morphing = advance(dt, snap)

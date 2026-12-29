@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ChevronUpIcon,
-} from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import {
   DropdownMenu as DropdownMenuPrimitive,
   Select as SelectPrimitive,
@@ -161,6 +156,9 @@ export type SelectItemOption = { value: string; label: string };
 interface SelectContextValue {
   items: readonly SelectItemOption[] | undefined;
   currentValue: string | undefined;
+  closeFocus?: React.RefObject<
+    React.ComponentProps<typeof SelectPrimitive.Content>["onCloseAutoFocus"]
+  >;
 }
 
 const SelectContext = React.createContext<SelectContextValue>({
@@ -196,6 +194,11 @@ export function Select({
   "aria-label": _ariaLabel,
   ...props
 }: SelectProps) {
+  const glass = useGlass();
+  const closeFocus =
+    React.useRef<
+      React.ComponentProps<typeof SelectPrimitive.Content>["onCloseAutoFocus"]
+    >(undefined);
   const [uncontrolledValue, setUncontrolledValue] = React.useState<
     string | undefined
   >(defaultValue);
@@ -213,10 +216,32 @@ export function Select({
   const encodedValue = encodeSelectValue(value);
   const encodedDefault = encodeSelectValue(defaultValue);
   const contextValue = React.useMemo(
-    () => ({ items, currentValue }),
+    () => ({ items, currentValue, closeFocus }),
     [items, currentValue],
   );
 
+  if (glass) {
+    return (
+      <SelectContext.Provider value={contextValue}>
+        <glass.Select.Root
+          {...props}
+          {...(value !== undefined && { value })}
+          {...(defaultValue !== undefined && { defaultValue })}
+          onValueChange={(next) => {
+            if (next === null) return;
+            if (value === undefined) setUncontrolledValue(next);
+            onValueChange?.(next);
+          }}
+          onOpenChangeComplete={(open) => {
+            if (!open)
+              closeFocus.current?.(
+                new Event("closeAutoFocus", { cancelable: true }),
+              );
+          }}
+        />
+      </SelectContext.Provider>
+    );
+  }
   return (
     <SelectContext.Provider value={contextValue}>
       <SelectPrimitive.Root
@@ -232,36 +257,15 @@ export function Select({
   );
 }
 
-export function useGlassSelectTrigger(
-  {
-    className,
-    disabled,
-    asChild,
-  }: React.ComponentProps<typeof SelectPrimitive.Trigger>,
-  variant?: string | null,
+export function SelectGroup(
+  props: React.ComponentProps<typeof SelectPrimitive.Group>,
 ) {
   const glass = useGlass();
-  const inside = React.useContext(GlassFloatingSurfaceContext);
-  if (!glass || asChild || variant === "ghost") return null;
-  if (inside)
-    return { className: "border-current/15 bg-current/6 hover:bg-current/10" };
-  if (
-    /\b(?:bg-transparent|border-0|border-none|overflow-(?:hidden|clip))\b/.test(
-      className ?? "",
-    )
-  )
-    return null;
-  return {
-    className: "relative isolate overflow-visible",
-    layer: (
-      <glass.GlassLayer
-        surface="hybrid"
-        material={variant === "default" ? "tinted" : "clear"}
-        swell={!disabled}
-        pull={!disabled}
-      />
-    ),
-  };
+  return glass ? (
+    <glass.Select.Group {...props} />
+  ) : (
+    <SelectPrimitive.Group {...props} />
+  );
 }
 
 export function SelectTrigger({
@@ -274,14 +278,29 @@ export function SelectTrigger({
   hideChevron?: boolean;
   chevronClassName?: string;
 }) {
-  const glass = useGlassSelectTrigger({ className, ...props });
+  const glass = useGlass();
+  if (glass)
+    return (
+      <glass.Select.Trigger
+        {...props}
+        className={cn(
+          "h-auto min-h-[var(--kf-control-h-md)] w-fit gap-2 px-3 py-1.5 text-sm",
+          className,
+        )}
+        indicator={
+          hideChevron ? null : chevronClassName ? (
+            <ChevronDownIcon aria-hidden="true" className={chevronClassName} />
+          ) : undefined
+        }
+      >
+        {children}
+      </glass.Select.Trigger>
+    );
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
-      data-glass-host={glass?.layer ? "" : undefined}
       className={cn(
         "flex min-h-[var(--kf-control-h-md)] cursor-pointer items-center justify-between gap-2 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] px-3 py-1.5 text-sm text-[var(--kf-fg)] whitespace-nowrap transition-[border-color,background-color] duration-[var(--kf-duration-fast)] hover:border-[var(--kf-border-strong)] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[var(--kf-fg-subtle)] data-[state=open]:border-[var(--kf-focus-ring)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
-        glass?.className,
         className,
       )}
       {...props}
@@ -290,7 +309,6 @@ export function SelectTrigger({
         children
       ) : (
         <>
-          {glass?.layer}
           {children}
           {hideChevron ? null : (
             <SelectPrimitive.Icon asChild>
@@ -313,6 +331,7 @@ export function SelectValue({
   className?: string;
 }) {
   const { items, currentValue } = React.useContext(SelectContext);
+  const glass = useGlass();
   const resolvedLabel =
     children !== undefined
       ? children
@@ -320,6 +339,16 @@ export function SelectValue({
         ? items.find((item) => item.value === currentValue)?.label
         : undefined;
 
+  if (glass)
+    return (
+      <glass.Select.Value
+        data-slot="select-value"
+        className={className}
+        {...props}
+      >
+        {resolvedLabel}
+      </glass.Select.Value>
+    );
   return (
     <span data-slot="select-value" className={className}>
       <SelectPrimitive.Value {...props}>{resolvedLabel}</SelectPrimitive.Value>
@@ -338,43 +367,29 @@ export function SelectContent({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const glass = useGlass();
+  const { closeFocus } = React.useContext(SelectContext);
+  const { onCloseAutoFocus, collisionPadding } = props;
+  React.useLayoutEffect(() => {
+    if (glass && closeFocus) closeFocus.current = onCloseAutoFocus;
+  }, [glass, closeFocus, onCloseAutoFocus]);
   if (glass)
     return (
-      <SelectPrimitive.Portal>
-        <SelectPrimitive.Content
-          asChild
-          data-slot="select-content"
-          data-align-trigger={position === "item-aligned"}
-          position={position}
-          align={align}
-          alignOffset={alignOffset}
-          side={side}
-          sideOffset={sideOffset}
-          {...props}
-        >
-          <glass.FloatingCard
-            className={cn(
-              "relative z-[60] flex max-h-(--radix-select-content-available-height) max-w-[calc(100vw-1rem)] min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) flex-col rounded-3xl p-1.5 text-sm outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
-              className,
-            )}
-          >
-            <SelectPrimitive.ScrollUpButton className="flex shrink-0 justify-center py-1">
-              <ChevronUpIcon aria-hidden="true" className="size-3.5" />
-            </SelectPrimitive.ScrollUpButton>
-            <SelectPrimitive.Viewport
-              data-position={position}
-              className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto data-[position=popper]:w-full"
-            >
-              <GlassFloatingSurfaceContext.Provider value={true}>
-                {children}
-              </GlassFloatingSurfaceContext.Provider>
-            </SelectPrimitive.Viewport>
-            <SelectPrimitive.ScrollDownButton className="flex shrink-0 justify-center py-1">
-              <ChevronDownIcon aria-hidden="true" className="size-3.5" />
-            </SelectPrimitive.ScrollDownButton>
-          </glass.FloatingCard>
-        </SelectPrimitive.Content>
-      </SelectPrimitive.Portal>
+      <glass.Select.Content
+        align={align}
+        alignOffset={alignOffset}
+        side={side}
+        {...(typeof collisionPadding === "number" && { collisionPadding })}
+        onKeyDown={props.onKeyDown}
+        style={props.style}
+        className={cn(
+          "z-[60] flex min-w-[max(var(--anchor-width),9rem)] max-w-[calc(100vw-1rem)] flex-col text-sm [app-region:no-drag]",
+          className,
+        )}
+      >
+        <GlassFloatingSurfaceContext.Provider value={true}>
+          <glass.Select.List>{children}</glass.Select.List>
+        </GlassFloatingSurfaceContext.Provider>
+      </glass.Select.Content>
     );
   return (
     <SelectPrimitive.Portal>
@@ -403,6 +418,20 @@ export function SelectItem({
   value,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+  const glass = useGlass();
+  if (glass) {
+    const { textValue, ...itemProps } = props;
+    return (
+      <glass.Select.Item
+        value={value}
+        label={textValue}
+        className={cn("gap-2", className)}
+        {...itemProps}
+      >
+        {children}
+      </glass.Select.Item>
+    );
+  }
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -427,6 +456,8 @@ export function SelectLabel({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Label>) {
+  const glass = useGlass();
+  if (glass) return <glass.Select.Label className={className} {...props} />;
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
@@ -443,6 +474,8 @@ export function SelectSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Separator>) {
+  const glass = useGlass();
+  if (glass) return <glass.Select.Separator className={className} {...props} />;
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
