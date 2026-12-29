@@ -1,6 +1,7 @@
 import type { NodeProps } from "@xyflow/react";
 import { FileText, Sparkles, Wand2 } from "lucide-react";
 import { memo, useState } from "react";
+import { CanvasSelect } from "../components/CanvasSelect.js";
 import { useCanvasEngine } from "../engine/context.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData } from "../schema/index.js";
@@ -231,23 +232,12 @@ export const TextNode = memo(function TextNode(props: NodeProps) {
       }
       renderExpanded={() => (
         <div className="kfc-expanded-stack">
-          <label className="kfc-field">
-            <span>文本类型</span>
-            <select
-              className="kfc-select"
-              aria-label="文本类型"
-              value={textType}
-              onChange={(e) =>
-                updateTextType(resolveTextSubtype(e.target.value))
-              }
-            >
-              {TEXT_SUBTYPE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CanvasSelect
+            label="文本类型"
+            value={textType}
+            options={TEXT_SUBTYPE_OPTIONS}
+            onValueChange={(next) => updateTextType(resolveTextSubtype(next))}
+          />
           <textarea
             className="kfc-textarea"
             rows={4}

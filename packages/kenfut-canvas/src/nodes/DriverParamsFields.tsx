@@ -4,6 +4,7 @@ import type {
   CanvasModelDescriptor,
   KenFutCanvasHostAdapter,
 } from "../adapter/types.js";
+import { CanvasSelect } from "../components/CanvasSelect.js";
 
 export interface DriverSchemaField {
   key: string;
@@ -299,23 +300,18 @@ export function DriverParamsFields(props: DriverParamsFieldsProps) {
         if (field.type === "select" && field.options) {
           const strVal = typeof raw === "string" ? raw : "";
           return (
-            <label key={field.key} className="kfc-field">
-              <span>{fieldLabel}</span>
-              <select
-                className="kfc-select"
-                value={strVal}
-                onChange={(e) => updateKey(field.key, e.target.value)}
-              >
-                {!field.required || !strVal ? (
-                  <option value="">请选择</option>
-                ) : null}
-                {field.options.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <CanvasSelect
+              key={field.key}
+              label={fieldLabel}
+              value={strVal}
+              options={[
+                ...(!field.required || !strVal
+                  ? [{ value: "", label: "请选择" }]
+                  : []),
+                ...field.options,
+              ]}
+              onValueChange={(next) => updateKey(field.key, next)}
+            />
           );
         }
 

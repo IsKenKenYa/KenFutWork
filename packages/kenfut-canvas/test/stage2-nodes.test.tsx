@@ -820,6 +820,8 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
 
     // 切换模型后旧字段必须清空隔离，仅提交新模型字段。
     const modelSelect = screen.getByLabelText("模型") as HTMLSelectElement;
+    expect(modelSelect.id).not.toBe("");
+    expect(modelSelect.labels?.[0]?.htmlFor).toBe(modelSelect.id);
     fireEvent.change(modelSelect, {
       target: { value: "driver:drv-2:preset-img" },
     });

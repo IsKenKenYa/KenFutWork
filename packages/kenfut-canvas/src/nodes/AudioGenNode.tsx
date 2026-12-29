@@ -1,6 +1,7 @@
 import type { NodeProps } from "@xyflow/react";
 import { AudioLines, Square, Wand2 } from "lucide-react";
 import { memo } from "react";
+import { CanvasSelect } from "../components/CanvasSelect.js";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -220,31 +221,18 @@ export const AudioGenNode = memo(function AudioGenNode(props: NodeProps) {
           >
             <div className="kfc-expanded-stack">
               <div className="kfc-grid-2">
-                <label className="kfc-field">
-                  <span>音色</span>
-                  <select
-                    className="kfc-select"
-                    value={voice}
-                    onChange={(e) => updateParam({ voice: e.target.value })}
-                  >
-                    <option value="标准女声">标准女声</option>
-                    <option value="沉稳男声">沉稳男声</option>
-                    <option value="旁白男声">旁白男声</option>
-                  </select>
-                </label>
-                <label className="kfc-field">
-                  <span>情感</span>
-                  <select
-                    className="kfc-select"
-                    value={emotion}
-                    onChange={(e) => updateParam({ emotion: e.target.value })}
-                  >
-                    <option value="自然">自然</option>
-                    <option value="欢快">欢快</option>
-                    <option value="沉稳">沉稳</option>
-                    <option value="紧张">紧张</option>
-                  </select>
-                </label>
+                <CanvasSelect
+                  label="音色"
+                  value={voice}
+                  options={["标准女声", "沉稳男声", "旁白男声"]}
+                  onValueChange={(next) => updateParam({ voice: next })}
+                />
+                <CanvasSelect
+                  label="情感"
+                  value={emotion}
+                  options={["自然", "欢快", "沉稳", "紧张"]}
+                  onValueChange={(next) => updateParam({ emotion: next })}
+                />
               </div>
               <label className="kfc-field">
                 <span>语速 {speed}x</span>

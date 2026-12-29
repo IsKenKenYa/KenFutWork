@@ -3,6 +3,7 @@ import type {
   CanvasModality,
   CanvasModelDescriptor,
 } from "../adapter/types.js";
+import { CanvasSelect } from "../components/CanvasSelect.js";
 import { useCanvasEngine } from "../engine/context.js";
 
 export interface ModelPickerProps {
@@ -31,22 +32,16 @@ export function ModelPicker(props: ModelPickerProps) {
   const hasCurrent = models.some((m) => m.id === value);
 
   return (
-    <label className="kfc-field">
-      <span>模型</span>
-      <select
-        className="kfc-select"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {!hasCurrent && value ? (
-          <option value={value}>{fallbackLabel ?? value}</option>
-        ) : null}
-        {models.map((model) => (
-          <option key={model.id} value={model.id}>
-            {model.name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <CanvasSelect
+      label="模型"
+      value={value}
+      options={[
+        ...(!hasCurrent && value
+          ? [{ value, label: fallbackLabel ?? value }]
+          : []),
+        ...models.map((model) => ({ value: model.id, label: model.name })),
+      ]}
+      onValueChange={onChange}
+    />
   );
 }

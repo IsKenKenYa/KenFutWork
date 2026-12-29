@@ -1,6 +1,7 @@
 import type { NodeProps } from "@xyflow/react";
 import { CheckCircle2, MessageSquare } from "lucide-react";
 import { memo } from "react";
+import { CanvasSelect } from "../components/CanvasSelect.js";
 import { useCanvasEngine } from "../engine/context.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData } from "../schema/index.js";
@@ -125,26 +126,18 @@ export const AnnotationNode = memo(function AnnotationNode(props: NodeProps) {
       renderExpanded={() => (
         <div className="kfc-expanded-stack">
           <div className="kfc-grid-2 kfc-grid-2--end">
-            <label className="kfc-field">
-              <span>分类</span>
-              <select
-                className="kfc-select"
-                value={tag}
-                onChange={(e) =>
-                  store.getState().dispatch({
-                    type: "updateNode",
-                    nodeId: id,
-                    patch: { params: { tag: e.target.value } },
-                  })
-                }
-              >
-                <option value="通用">通用</option>
-                <option value="评审">评审</option>
-                <option value="待办">待办</option>
-                <option value="分镜">分镜</option>
-                <option value="修改">修改</option>
-              </select>
-            </label>
+            <CanvasSelect
+              label="分类"
+              value={tag}
+              options={["通用", "评审", "待办", "分镜", "修改"]}
+              onValueChange={(next) =>
+                store.getState().dispatch({
+                  type: "updateNode",
+                  nodeId: id,
+                  patch: { params: { tag: next } },
+                })
+              }
+            />
             <button
               type="button"
               className={resolved ? "kfc-btn kfc-btn--active" : "kfc-btn"}

@@ -1,6 +1,7 @@
 import type { NodeProps } from "@xyflow/react";
 import { Sparkles, Square, Wand2 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
+import { CanvasSelect } from "../components/CanvasSelect.js";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -352,34 +353,18 @@ export const ImageGenNode = memo(function ImageGenNode(props: NodeProps) {
             summary={`${aspectRatio} · ${count} 张`}
           >
             <div className="kfc-grid-2">
-              <label className="kfc-field">
-                <span>比例</span>
-                <select
-                  className="kfc-select"
-                  value={aspectRatio}
-                  onChange={(e) => updateParam({ aspectRatio: e.target.value })}
-                >
-                  <option value="1:1">1:1</option>
-                  <option value="16:9">16:9</option>
-                  <option value="9:16">9:16</option>
-                  <option value="4:3">4:3</option>
-                  <option value="3:4">3:4</option>
-                </select>
-              </label>
-              <label className="kfc-field">
-                <span>张数</span>
-                <select
-                  className="kfc-select"
-                  value={count}
-                  onChange={(e) =>
-                    updateParam({ count: Number(e.target.value) })
-                  }
-                >
-                  <option value={1}>1</option>
-                  <option value={2}>2</option>
-                  <option value={4}>4</option>
-                </select>
-              </label>
+              <CanvasSelect
+                label="比例"
+                value={aspectRatio}
+                options={["1:1", "16:9", "9:16", "4:3", "3:4"]}
+                onValueChange={(next) => updateParam({ aspectRatio: next })}
+              />
+              <CanvasSelect
+                label="张数"
+                value={String(count)}
+                options={["1", "2", "4"]}
+                onValueChange={(next) => updateParam({ count: Number(next) })}
+              />
             </div>
           </ParamSection>
           <DriverParamsFields

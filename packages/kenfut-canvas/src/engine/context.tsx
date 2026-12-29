@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
+import type { CanvasSelectRenderer } from "../components/CanvasSelect.js";
 import type { NodeRegistry } from "../registry/types.js";
 import type { CanvasStoreApi } from "./store.js";
 
@@ -7,6 +8,7 @@ export interface CanvasEngineContextValue {
   store: CanvasStoreApi;
   registry?: NodeRegistry;
   adapter?: KenFutCanvasHostAdapter;
+  selectComponent?: CanvasSelectRenderer;
 }
 
 export const CanvasEngineContext =

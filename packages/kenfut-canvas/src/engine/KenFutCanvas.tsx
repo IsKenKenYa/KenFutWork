@@ -35,6 +35,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
+import type { CanvasSelectRenderer } from "../components/CanvasSelect.js";
 import { createBuiltinNodeTypes } from "../nodes/index.js";
 import type { NodeRegistry } from "../registry/types.js";
 import type {
@@ -93,6 +94,8 @@ export interface KenFutCanvasProps {
   store: CanvasStoreApi;
   registry?: NodeRegistry;
   adapter?: KenFutCanvasHostAdapter;
+  /** 宿主注入主题选择框，缺省时节点字段使用原生 select。 */
+  selectComponent?: CanvasSelectRenderer;
   nodeTypes?: NodeTypes;
   edgeTypes?: EdgeTypes;
   onlyRenderVisibleElements?: boolean;
@@ -1268,8 +1271,11 @@ export function KenFutCanvas(props: KenFutCanvasProps) {
       store: props.store,
       ...(props.registry ? { registry: props.registry } : {}),
       ...(props.adapter ? { adapter: props.adapter } : {}),
+      ...(props.selectComponent
+        ? { selectComponent: props.selectComponent }
+        : {}),
     }),
-    [props.store, props.registry, props.adapter],
+    [props.store, props.registry, props.adapter, props.selectComponent],
   );
 
   return (

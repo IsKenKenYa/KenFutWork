@@ -7,6 +7,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
+import { CanvasSelect } from "../components/CanvasSelect.js";
 import {
   type ArrowAnnotation,
   type ImageMaskEditorSavePayload,
@@ -455,21 +456,12 @@ export const ImageNode = memo(function ImageNode(props: NodeProps) {
                       updateParam({ modelId: nextModel })
                     }
                   />
-                  <label className="kfc-field">
-                    <span>比例</span>
-                    <select
-                      className="kfc-select"
-                      value={aspectRatio}
-                      onChange={(e) =>
-                        updateParam({ aspectRatio: e.target.value })
-                      }
-                    >
-                      <option value="1:1">1:1</option>
-                      <option value="16:9">16:9</option>
-                      <option value="9:16">9:16</option>
-                      <option value="4:3">4:3</option>
-                    </select>
-                  </label>
+                  <CanvasSelect
+                    label="比例"
+                    value={aspectRatio}
+                    options={["1:1", "16:9", "9:16", "4:3"]}
+                    onValueChange={(next) => updateParam({ aspectRatio: next })}
+                  />
                 </div>
                 <label className="kfc-field">
                   <span>种子</span>

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { CanvasSelect } from "../components/CanvasSelect.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { resolveNodeInputs, useNodeInputs } from "../engine/flow.js";
 import { findOpenPosition } from "../engine/layout.js";
@@ -1166,21 +1167,15 @@ export const MotionNode = memo(function MotionNode(props: NodeProps) {
       }
       renderExpanded={() => (
         <div className="kfc-expanded-stack">
-          <label className="kfc-field">
-            <span>动效模板</span>
-            <select
-              className="kfc-select"
-              aria-label="动效模板"
-              value={config.templateId}
-              onChange={(e) => handleSelectTemplate(e.target.value)}
-            >
-              {BUILTIN_MOTION_TEMPLATES.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
-                  {tpl.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CanvasSelect
+            label="动效模板"
+            value={config.templateId}
+            options={BUILTIN_MOTION_TEMPLATES.map((tpl) => ({
+              value: tpl.id,
+              label: tpl.name,
+            }))}
+            onValueChange={handleSelectTemplate}
+          />
 
           <div className="kfc-grid-2">
             <label className="kfc-field">
@@ -1251,46 +1246,30 @@ export const MotionNode = memo(function MotionNode(props: NodeProps) {
                 }
               />
             </label>
-            <label className="kfc-field">
-              <span>画幅比例</span>
-              <select
-                className="kfc-select"
-                aria-label="动效画幅"
-                value={config.aspectRatio}
-                onChange={(e) => {
-                  if (isMotionAspectRatio(e.target.value)) {
-                    updateParams({ aspectRatio: e.target.value });
-                  }
-                }}
-              >
-                {MOTION_ASPECT_RATIOS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <label className="kfc-field">
-            <span>缓动曲线</span>
-            <select
-              className="kfc-select"
-              aria-label="动效缓动"
-              value={config.easing}
-              onChange={(e) => {
-                if (isMotionEasing(e.target.value)) {
-                  updateParams({ easing: e.target.value });
+            <CanvasSelect
+              label="画幅比例"
+              aria-label="动效画幅"
+              value={config.aspectRatio}
+              options={MOTION_ASPECT_RATIOS}
+              onValueChange={(next) => {
+                if (isMotionAspectRatio(next)) {
+                  updateParams({ aspectRatio: next });
                 }
               }}
-            >
-              {MOTION_EASINGS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
+
+          <CanvasSelect
+            label="缓动曲线"
+            aria-label="动效缓动"
+            value={config.easing}
+            options={MOTION_EASINGS}
+            onValueChange={(next) => {
+              if (isMotionEasing(next)) {
+                updateParams({ easing: next });
+              }
+            }}
+          />
 
           <ParamSection title="配色令牌" summary={config.accentColor}>
             <div className="kfc-motion-color-row">

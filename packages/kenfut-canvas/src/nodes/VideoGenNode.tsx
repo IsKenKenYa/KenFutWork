@@ -1,6 +1,7 @@
 import type { NodeProps } from "@xyflow/react";
 import { Square, Video, Wand2 } from "lucide-react";
 import { memo } from "react";
+import { CanvasSelect } from "../components/CanvasSelect.js";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -295,33 +296,23 @@ export const VideoGenNode = memo(function VideoGenNode(props: NodeProps) {
           >
             <div className="kfc-expanded-stack">
               <div className="kfc-grid-2">
-                <label className="kfc-field">
-                  <span>时长</span>
-                  <select
-                    className="kfc-select"
-                    value={durationSec}
-                    onChange={(e) =>
-                      updateParam({ durationSec: Number(e.target.value) })
-                    }
-                  >
-                    <option value={5}>5 秒</option>
-                    <option value={10}>10 秒</option>
-                  </select>
-                </label>
-                <label className="kfc-field">
-                  <span>比例</span>
-                  <select
-                    className="kfc-select"
-                    value={aspectRatio}
-                    onChange={(e) =>
-                      updateParam({ aspectRatio: e.target.value })
-                    }
-                  >
-                    <option value="16:9">16:9</option>
-                    <option value="9:16">9:16</option>
-                    <option value="1:1">1:1</option>
-                  </select>
-                </label>
+                <CanvasSelect
+                  label="时长"
+                  value={String(durationSec)}
+                  options={[
+                    { value: "5", label: "5 秒" },
+                    { value: "10", label: "10 秒" },
+                  ]}
+                  onValueChange={(next) =>
+                    updateParam({ durationSec: Number(next) })
+                  }
+                />
+                <CanvasSelect
+                  label="比例"
+                  value={aspectRatio}
+                  options={["16:9", "9:16", "1:1"]}
+                  onValueChange={(next) => updateParam({ aspectRatio: next })}
+                />
               </div>
               <label className="kfc-checkbox-field kfc-checkbox-field--compact">
                 <input
