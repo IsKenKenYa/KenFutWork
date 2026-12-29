@@ -2027,6 +2027,7 @@ export function SettingsPage({
                           />
                         ) : activeSection === "appearance" ? (
                           <AppearanceSectionContent
+                            onCreateTask={onCreateTask}
                             codePreviewSettings={codePreviewSettings}
                             setCodePreviewSettings={
                               handleCodePreviewSettingsChange
