@@ -7,7 +7,6 @@ import {
 } from "lucide-react";
 import type { NodeRegistry } from "../registry/types.js";
 import type { CanvasNode } from "../schema/index.js";
-import { useCanvasGlassChrome } from "./context.js";
 
 export type CardColorId =
   | "default"
@@ -74,7 +73,6 @@ export function NodeFloatingBar(props: NodeFloatingBarProps) {
     onSendToChat,
   } = props;
 
-  const renderGlassChrome = useCanvasGlassChrome();
   const title = resolveNodeTitle(node, registry);
   const definition = registry?.getNodeType(node.type);
   const Icon = definition?.icon;
@@ -91,108 +89,98 @@ export function NodeFloatingBar(props: NodeFloatingBarProps) {
       role="toolbar"
       aria-label="选中节点快捷操作"
       data-testid="kfc-node-floating-bar"
-      data-glass-host={renderGlassChrome ? "" : undefined}
       className="kfc-floating-bar nodrag nopan nowheel"
     >
-      {renderGlassChrome?.({
-        surface: "hybrid",
-        floating: true,
-        swell: false,
-        flash: 0.75,
-        pull: false,
-      })}
-      <div className="kfc-floating-bar__content">
-        <div className="kfc-floating-bar__identity">
-          {Icon ? (
-            <span
-              className="kfc-floating-bar__icon"
-              data-category={definition?.category}
-            >
-              <Icon size={13} />
-            </span>
-          ) : null}
-          <span className="kfc-floating-bar__title" title={title}>
-            {title}
+      <div className="kfc-floating-bar__identity">
+        {Icon ? (
+          <span
+            className="kfc-floating-bar__icon"
+            data-category={definition?.category}
+          >
+            <Icon size={13} />
           </span>
-        </div>
+        ) : null}
+        <span className="kfc-floating-bar__title" title={title}>
+          {title}
+        </span>
+      </div>
 
-        {supportsColor ? (
-          <>
-            <span className="kfc-floating-bar__sep" aria-hidden="true" />
-            <fieldset
-              className="kfc-floating-bar__colors"
-              aria-label="卡片背景色调"
-            >
-              {KFC_CARD_COLORS.map((color) => {
-                const pressed = activeColor === color.id;
-                return (
-                  <button
-                    key={color.id}
-                    type="button"
-                    className="kfc-floating-bar__swatch"
-                    data-card-color={color.id}
-                    aria-label={`背景色：${color.label}`}
-                    aria-pressed={pressed}
-                    title={color.label}
-                    style={{ background: color.swatch }}
-                    onClick={() => onChangeCardColor(color.id)}
-                  />
-                );
-              })}
-            </fieldset>
-          </>
+      {supportsColor ? (
+        <>
+          <span className="kfc-floating-bar__sep" aria-hidden="true" />
+          <fieldset
+            className="kfc-floating-bar__colors"
+            aria-label="卡片背景色调"
+          >
+            {KFC_CARD_COLORS.map((color) => {
+              const pressed = activeColor === color.id;
+              return (
+                <button
+                  key={color.id}
+                  type="button"
+                  className="kfc-floating-bar__swatch"
+                  data-card-color={color.id}
+                  aria-label={`背景色：${color.label}`}
+                  aria-pressed={pressed}
+                  title={color.label}
+                  style={{ background: color.swatch }}
+                  onClick={() => onChangeCardColor(color.id)}
+                />
+              );
+            })}
+          </fieldset>
+        </>
+      ) : null}
+
+      <span className="kfc-floating-bar__sep" aria-hidden="true" />
+
+      <div className="kfc-floating-bar__actions">
+        <button
+          type="button"
+          className="kfc-floating-bar__btn"
+          aria-pressed={isExpanded}
+          aria-label={isExpanded ? "收起面板" : "展开参数"}
+          title={isExpanded ? "收起面板" : "展开参数"}
+          onClick={onToggleExpand}
+        >
+          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          <span>{isExpanded ? "收起面板" : "展开参数"}</span>
+        </button>
+
+        {onSendToChat ? (
+          <button
+            type="button"
+            className="kfc-floating-bar__btn"
+            aria-label="添加到对话"
+            title="添加到对话"
+            onClick={() => onSendToChat(node)}
+          >
+            <MessageSquarePlus size={14} />
+            <span>添加到对话</span>
+          </button>
         ) : null}
 
-        <span className="kfc-floating-bar__sep" aria-hidden="true" />
+        <button
+          type="button"
+          className="kfc-floating-bar__btn"
+          aria-label="创建副本"
+          title="创建副本"
+          onClick={onDuplicate}
+        >
+          <Copy size={14} />
+          <span>创建副本</span>
+        </button>
 
-        <div className="kfc-floating-bar__actions">
-          <button
-            type="button"
-            className="kfc-floating-bar__btn"
-            aria-pressed={isExpanded}
-            aria-label={isExpanded ? "收起面板" : "展开参数"}
-            title={isExpanded ? "收起面板" : "展开参数"}
-            onClick={onToggleExpand}
-          >
-            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            <span>{isExpanded ? "收起面板" : "展开参数"}</span>
-          </button>
-
-          {onSendToChat ? (
-            <button
-              type="button"
-              className="kfc-floating-bar__btn"
-              aria-label="添加到对话"
-              title="添加到对话"
-              onClick={() => onSendToChat(node)}
-            >
-              <MessageSquarePlus size={14} />
-              <span>添加到对话</span>
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            className="kfc-floating-bar__btn"
-            aria-label="创建副本"
-            title="创建副本"
-            onClick={onDuplicate}
-          >
-            <Copy size={14} />
-            <span>创建副本</span>
-          </button>
-
-          <button
-            type="button"
-            className="kfc-floating-bar__btn kfc-floating-bar__btn--danger"
-            aria-label="删除"
-            title="删除"
-            onClick={onDelete}
-          >
-            <Trash2 size={14} />
-            <span>删除</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="kfc-floating-bar__btn kfc-floating-bar__btn--danger"
+          aria-label="删除"
+          title="删除"
+          onClick={onDelete}
+        >
+          <Trash2 size={14} />
+          <span>删除</span>
+        </button>
       </div>
     </div>
   );

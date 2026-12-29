@@ -388,34 +388,6 @@
   overflow: visible;
 }
 
-.kfc-node__surface {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-}
-
-@supports (zoom: 2) {
-  .kfc-node--hd > .kfc-node__surface {
-    position: absolute;
-    top: 0;
-    left: 0;
-    transform-origin: 0 0;
-  }
-
-  .kfc-node--hd[data-hd-scale="2"] > .kfc-node__surface {
-    width: 200%;
-    zoom: 2;
-    transform: scale(0.5);
-  }
-
-  .kfc-node--hd[data-hd-scale="2.5"] > .kfc-node__surface {
-    width: 250%;
-    zoom: 2.5;
-    transform: scale(0.4);
-  }
-}
-
 .kfc-node[data-category="input"] {
   --kfc-cat: var(--kfc-cat-input);
 }
@@ -653,8 +625,7 @@
   width: 100%;
   height: 100%;
   min-height: 360px;
-  background-color: var(--kfc-bg);
-  background-image: var(--kfc-bg-image, none);
+  background: var(--kfc-bg);
   color: var(--kfc-text);
   outline: none;
   font-family: var(--kfc-font-ui);
@@ -1481,7 +1452,6 @@ span.kfc-edge-label {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  min-width: 0;
   font-size: 11px;
   color: var(--kfc-text-muted);
 }
@@ -1531,169 +1501,10 @@ span.kfc-edge-label {
 .kfc-select {
   -webkit-appearance: none;
   appearance: none;
-  cursor: pointer;
-}
-
-.kfc-select--trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-  padding: 0 8px 0 10px;
-  text-align: left;
-  background-image: none;
-}
-
-.kfc-select--trigger[data-placeholder] {
-  color: var(--kfc-text-muted);
-}
-
-.kfc-select--trigger:hover:not(:disabled) {
-  background: var(--kfc-surface);
-  border-color: var(--kfc-border-hover);
-}
-
-.kfc-select--trigger[data-state="open"] {
-  background: var(--kfc-surface);
-  border-color: var(--kfc-border-hover);
-}
-
-.kfc-select--trigger:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.kfc-select__label {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.kfc-select__label--placeholder {
-  color: var(--kfc-text-muted);
-}
-
-.kfc-select__chevron {
-  flex-shrink: 0;
-  color: var(--kfc-text-muted);
-  transition: transform var(--kfc-duration) var(--kfc-ease);
-}
-
-.kfc-select--trigger[data-state="open"] .kfc-select__chevron {
-  transform: rotate(180deg);
-}
-
-.kfc-select-popover {
-  position: fixed;
-  z-index: 130;
-  box-sizing: border-box;
-  border: var(--kfc-border-width) solid var(--kfc-border);
-  border-radius: var(--kfc-radius);
-  background: var(--kfc-surface);
-  color: var(--kfc-text);
-  box-shadow: var(--kfc-shadow-float);
-  padding: 4px;
-}
-
-.kfc-select-popover[data-glass-host] {
-  border-radius: 22px;
-  padding: 6px;
-  border-color: color-mix(in srgb, var(--kfc-border) 60%, transparent);
-  background: color-mix(in srgb, var(--kfc-surface) 78%, transparent);
-  backdrop-filter: blur(18px);
-  overflow: visible;
-}
-
-.kfc-select-popover__list {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.kfc-select-popover__empty {
-  padding: 8px 10px;
-  font-size: 12px;
-  color: var(--kfc-text-muted);
-  text-align: center;
-}
-
-.kfc-select-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  box-sizing: border-box;
-  border: 0;
-  border-radius: var(--kfc-radius-sm);
-  background: transparent;
-  color: inherit;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 1.4;
-  padding: 6px 8px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--kfc-duration) var(--kfc-ease);
-}
-
-.kfc-select-popover[data-glass-host] .kfc-select-option {
-  border-radius: 14px;
-  padding: 6px 10px;
-  font-weight: 500;
-}
-
-.kfc-select-option:hover:not(:disabled),
-.kfc-select-option[data-highlighted="true"]:not(:disabled) {
-  background: var(--kfc-field-bg);
-}
-
-.kfc-select-popover[data-glass-host] .kfc-select-option:hover:not(:disabled),
-.kfc-select-popover[data-glass-host]
-  .kfc-select-option[data-highlighted="true"]:not(:disabled) {
-  background: color-mix(in srgb, currentColor 10%, transparent);
-}
-
-.kfc-select-option[data-selected="true"] {
-  font-weight: 600;
-  color: var(--kfc-text);
-}
-
-.kfc-select-option:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.kfc-select-option__label {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.kfc-select-option__check {
-  flex-shrink: 0;
-  color: var(--kfc-accent);
-}
-
-.kfc-checkbox-field input[type="checkbox"] {
-  accent-color: var(--kfc-accent);
-  cursor: pointer;
-}
-
-.kfc-field input[type="range"] {
-  width: 100%;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--kfc-accent);
+  padding-right: 26px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b93a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
   cursor: pointer;
 }
 
@@ -1716,12 +1527,6 @@ span.kfc-edge-label {
   outline: none;
   background: var(--kfc-surface);
   border-color: var(--kfc-border-hover);
-}
-
-.kfc-select--trigger:focus-visible {
-  outline: 2px solid var(--kfc-border-active);
-  outline-offset: 2px;
-  border-color: var(--kfc-border-active);
 }
 
 .kfc-action-row {
@@ -2374,19 +2179,6 @@ span.kfc-edge-label {
   color: var(--kfc-text);
 }
 
-.kfc-theme-option--host {
-  width: 100%;
-  margin-bottom: 8px;
-  background: var(--kfc-field-bg);
-}
-
-.kfc-theme-picker__section {
-  margin: 0 2px 6px;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--kfc-text-muted);
-}
-
 .kfc-theme-picker__grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2655,89 +2447,6 @@ span.kfc-edge-label {
   border-color: color-mix(in srgb, var(--kfc-card-tint) 48%, var(--kfc-border));
 }
 
-/* 宿主联动材质：毛玻璃 / 液态玻璃态下为画布浮层与节点卡片启用透明磨砂与镜面高光 */
-[data-kfc-host-linked="true"][data-kfc-surface="frosted"]
-  :is(
-    .kfc-viewbar__pill,
-    .kfc-viewbar__help-btn,
-    .kfc-theme-picker,
-    .kfc-shortcuts-popover,
-    .kfc-rail__capsule,
-    .kfc-rail__menu,
-    .kfc-floating-bar,
-    .kfc-inspector-dock,
-    .kfc-empty-quickbar,
-    .kfc-empty-templates,
-    .kfc-context-menu,
-    .kfc-connect-menu
-  ),
-[data-kfc-host-linked="true"][data-kfc-surface="liquid"]
-  :is(
-    .kfc-viewbar__pill,
-    .kfc-viewbar__help-btn,
-    .kfc-theme-picker,
-    .kfc-shortcuts-popover,
-    .kfc-rail__capsule,
-    .kfc-rail__menu,
-    .kfc-floating-bar,
-    .kfc-inspector-dock,
-    .kfc-empty-quickbar,
-    .kfc-empty-templates,
-    .kfc-context-menu,
-    .kfc-connect-menu
-  ) {
-  backdrop-filter: saturate(185%) blur(var(--kfc-blur, 18px));
-  -webkit-backdrop-filter: saturate(185%) blur(var(--kfc-blur, 18px));
-  box-shadow:
-    inset 0 1px 0 color-mix(in oklab, white 32%, transparent),
-    var(--kfc-shadow-float);
-}
-
-/* 平移缩放中的画布节点不再叠加全节点实时 backdrop-filter，保留通透底色与高光描边，避免数十节点同时触发合成层重绘。 */
-[data-kfc-host-linked="true"][data-kfc-surface="frosted"] .kfc-node__card,
-[data-kfc-host-linked="true"][data-kfc-surface="liquid"] .kfc-node__card {
-  background-color: color-mix(in oklab, var(--kfc-surface) 88%, transparent);
-}
-
-[data-kfc-host-linked="true"][data-kfc-surface="frosted"]
-  .kfc-node:not(.kfc-node--selected):not([data-node-display-kind="running"])
-  .kfc-node__card {
-  box-shadow:
-    inset 0 1px 0 color-mix(in oklab, white 28%, transparent),
-    var(--kfc-shadow);
-}
-
-[data-kfc-host-linked="true"][data-kfc-surface="liquid"]
-  .kfc-node:not(.kfc-node--selected):not([data-node-display-kind="running"])
-  .kfc-node__card {
-  box-shadow:
-    inset 0 1px 0 color-mix(in oklab, white 38%, transparent),
-    inset 0 -1px 0 color-mix(in oklab, var(--kfc-border) 50%, transparent),
-    var(--kfc-shadow);
-}
-
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  [data-kfc-host-linked="true"][data-kfc-surface]
-    :is(
-      .kfc-node__card,
-      .kfc-viewbar__pill,
-      .kfc-viewbar__help-btn,
-      .kfc-theme-picker,
-      .kfc-shortcuts-popover,
-      .kfc-rail__capsule,
-      .kfc-rail__menu,
-      .kfc-floating-bar,
-      .kfc-inspector-dock,
-      .kfc-empty-quickbar,
-      .kfc-empty-templates,
-      .kfc-context-menu,
-      .kfc-connect-menu
-    ) {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
-
 /* 顶部选中节点快捷操作条 */
 .kfc-floating-bar {
   position: absolute;
@@ -2746,6 +2455,7 @@ span.kfc-edge-label {
   z-index: 25;
   display: flex;
   align-items: center;
+  gap: 6px;
   max-width: calc(100% - 32px);
   padding: 5px 8px;
   transform: translateX(-50%);
@@ -2755,17 +2465,8 @@ span.kfc-edge-label {
   backdrop-filter: blur(var(--kfc-blur));
   box-shadow: var(--kfc-shadow-float);
   color: var(--kfc-text);
-  overflow: visible;
-  animation: kfc-float-in 140ms var(--kfc-ease);
-}
-
-.kfc-floating-bar__content {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
   overflow-x: auto;
+  animation: kfc-float-in 140ms var(--kfc-ease);
 }
 
 .kfc-canvas-root:has(.kfc-floating-bar) .kfc-notice {
@@ -3231,9 +2932,10 @@ span.kfc-edge-label {
   z-index: 35;
   display: flex;
   flex-direction: column;
+  gap: 2px;
   min-width: 196px;
   max-height: calc(100% - 24px);
-  overflow: visible;
+  overflow-y: auto;
   padding: 6px;
   border: var(--kfc-border-width) solid var(--kfc-border);
   border-radius: calc(var(--kfc-radius-sm) + 4px);
@@ -3241,42 +2943,6 @@ span.kfc-edge-label {
   backdrop-filter: blur(var(--kfc-blur));
   box-shadow: var(--kfc-shadow-float);
   animation: kfc-pop 140ms var(--kfc-ease);
-}
-
-.kfc-context-menu__scroll {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-/* 宿主注入真实 WebGL2 液态玻璃折射层时的层叠与不裁切约束 */
-.kfc-canvas-root
-  :is(
-    .kfc-rail__capsule,
-    .kfc-rail__menu,
-    .kfc-viewbar__pill,
-    .kfc-viewbar__help-btn,
-    .kfc-theme-picker,
-    .kfc-shortcuts-popover
-  )[data-glass-host] {
-  position: relative;
-  isolation: isolate;
-  overflow: visible;
-}
-
-.kfc-canvas-root
-  :is(
-    .kfc-floating-bar,
-    .kfc-inspector-dock,
-    .kfc-offscreen-return,
-    .kfc-context-menu,
-    .kfc-connect-menu
-  )[data-glass-host] {
-  isolation: isolate;
-  overflow: visible;
 }
 
 .kfc-context-menu__item {

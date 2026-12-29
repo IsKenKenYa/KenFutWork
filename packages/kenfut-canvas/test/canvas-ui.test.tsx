@@ -381,11 +381,11 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     act(() => {
       store.getState().setFocusedNode("text-1");
     });
-    const subtypeSelect = screen.getByRole("combobox", { name: "文本类型" });
-    expect(subtypeSelect).toHaveAttribute("data-value", "plain");
-    expect(subtypeSelect).toHaveTextContent("普通文本");
-    fireEvent.click(subtypeSelect);
-    fireEvent.click(screen.getByRole("option", { name: "Markdown" }));
+    const subtypeSelect = screen.getByLabelText(
+      "文本类型",
+    ) as HTMLSelectElement;
+    expect(subtypeSelect.value).toBe("plain");
+    fireEvent.change(subtypeSelect, { target: { value: "markdown" } });
     expect(
       store.getState().document.nodes.find((n) => n.id === "text-1")?.data
         .params?.textType,
@@ -1794,11 +1794,12 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     );
 
     // 依次切换全部 6 套动效模板
-    const templateSelect = screen.getByRole("combobox", { name: "动效模板" });
+    const templateSelect = screen.getByLabelText(
+      "动效模板",
+    ) as HTMLSelectElement;
     expect(BUILTIN_MOTION_TEMPLATES).toHaveLength(6);
     for (const tpl of BUILTIN_MOTION_TEMPLATES) {
-      fireEvent.click(templateSelect);
-      fireEvent.click(screen.getByRole("option", { name: tpl.name }));
+      fireEvent.change(templateSelect, { target: { value: tpl.id } });
       expect(stage).toHaveAttribute("data-template", tpl.id);
     }
 

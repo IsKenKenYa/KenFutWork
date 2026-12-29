@@ -1,22 +1,10 @@
 import type { NodeProps } from "@xyflow/react";
 import { CheckCircle2, MessageSquare } from "lucide-react";
 import { memo } from "react";
-import {
-  CanvasSelect,
-  type CanvasSelectOption,
-} from "../components/CanvasSelect.js";
 import { useCanvasEngine } from "../engine/context.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData } from "../schema/index.js";
 import { NodeShell } from "./NodeShell.js";
-
-const ANNOTATION_TAG_OPTIONS: readonly CanvasSelectOption[] = [
-  { value: "通用", label: "通用" },
-  { value: "评审", label: "评审" },
-  { value: "待办", label: "待办" },
-  { value: "分镜", label: "分镜" },
-  { value: "修改", label: "修改" },
-];
 
 export const annotationNodeDefinition: NodeTypeDefinition = {
   type: "annotation",
@@ -137,22 +125,26 @@ export const AnnotationNode = memo(function AnnotationNode(props: NodeProps) {
       renderExpanded={() => (
         <div className="kfc-expanded-stack">
           <div className="kfc-grid-2 kfc-grid-2--end">
-            <div className="kfc-field">
-              <label htmlFor={`kfc-ann-tag-${id}`}>分类</label>
-              <CanvasSelect
-                id={`kfc-ann-tag-${id}`}
-                ariaLabel="分类"
+            <label className="kfc-field">
+              <span>分类</span>
+              <select
+                className="kfc-select"
                 value={tag}
-                onValueChange={(next) =>
+                onChange={(e) =>
                   store.getState().dispatch({
                     type: "updateNode",
                     nodeId: id,
-                    patch: { params: { tag: next } },
+                    patch: { params: { tag: e.target.value } },
                   })
                 }
-                options={ANNOTATION_TAG_OPTIONS}
-              />
-            </div>
+              >
+                <option value="通用">通用</option>
+                <option value="评审">评审</option>
+                <option value="待办">待办</option>
+                <option value="分镜">分镜</option>
+                <option value="修改">修改</option>
+              </select>
+            </label>
             <button
               type="button"
               className={resolved ? "kfc-btn kfc-btn--active" : "kfc-btn"}

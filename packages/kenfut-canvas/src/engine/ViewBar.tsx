@@ -17,12 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useCanvasGlassChrome } from "./context.js";
-import {
-  type KenFutCanvasHostTheme,
-  type KenFutCanvasThemeId,
-  KFC_THEMES,
-} from "./themes.js";
+import { type KenFutCanvasThemeId, KFC_THEMES } from "./themes.js";
 
 export interface ViewBarProps {
   zoom: number;
@@ -33,10 +28,6 @@ export interface ViewBarProps {
   /** 当前主题；与 onThemeChange 同时提供时显示主题选择器 */
   theme?: KenFutCanvasThemeId | undefined;
   onThemeChange?: ((theme: KenFutCanvasThemeId) => void) | undefined;
-  /** 宿主联动主题信息（仅宿主接入联动时提供） */
-  hostTheme?: KenFutCanvasHostTheme | undefined;
-  followHostTheme?: boolean | undefined;
-  onFollowHostThemeChange?: ((follow: boolean) => void) | undefined;
 }
 
 interface ViewBarOffset {
@@ -95,17 +86,7 @@ export function ViewBar(props: ViewBarProps) {
     onToggleEdgesVisible,
     theme,
     onThemeChange,
-    hostTheme,
-    followHostTheme = false,
-    onFollowHostThemeChange,
   } = props;
-  const renderGlassChrome = useCanvasGlassChrome();
-  const supportsHostLink = Boolean(hostTheme && onFollowHostThemeChange);
-  const hostSwatch: readonly [string, string, string, string, string] =
-    hostTheme?.swatch ??
-    (hostTheme?.scheme === "light"
-      ? ["#f7f8fa", "#ffffff", "#2e63fa", "#3f6f8f", "#b8572f"]
-      : ["#111317", "#1b2029", "#7ea2ff", "#7fa7a0", "#d9a15b"]);
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
   const [miniMapOpen, setMiniMapOpen] = useState(false);
   const [popover, setPopover] = useState<"help" | "theme" | null>(null);
@@ -216,17 +197,6 @@ export function ViewBar(props: ViewBarProps) {
     }
   };
 
-  const notifyGlassMeasure = () => {
-    if (!renderGlassChrome) return;
-    requestAnimationFrame(() => {
-      const hosts = barRef.current?.querySelectorAll("[data-glass-host]");
-      if (!hosts) return;
-      for (const host of hosts) {
-        host.dispatchEvent(new Event("glass-measure"));
-      }
-    });
-  };
-
   const handleDragPointerEnd = (
     event: ReactPointerEvent<HTMLButtonElement>,
   ) => {
@@ -235,7 +205,6 @@ export function ViewBar(props: ViewBarProps) {
     dragRef.current = null;
     event.currentTarget.releasePointerCapture?.(event.pointerId);
     writeStoredOffset(drag.lastOffset);
-    notifyGlassMeasure();
   };
 
   const handleDragReset = (event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -244,7 +213,6 @@ export function ViewBar(props: ViewBarProps) {
     setOffset(zero);
     setPlaceBelow(false);
     writeStoredOffset(zero);
-    notifyGlassMeasure();
   };
 
   return (
@@ -259,15 +227,8 @@ export function ViewBar(props: ViewBarProps) {
           <div
             role="dialog"
             aria-label="快捷键说明"
-            data-glass-host={renderGlassChrome ? "" : undefined}
             className="kfc-shortcuts-popover"
           >
-            {renderGlassChrome?.({
-              surface: "frosted",
-              floating: true,
-              swell: false,
-              pull: false,
-            })}
             <div className="kfc-shortcuts-popover__title">画布操作提示</div>
             <ul className="kfc-shortcuts-popover__list">
               {SHORTCUTS.map((item) => (
@@ -280,84 +241,33 @@ export function ViewBar(props: ViewBarProps) {
           </div>
         ) : null}
         {popover === "theme" && onThemeChange ? (
-          <div
-            role="dialog"
-            aria-label="画布主题"
-            data-glass-host={renderGlassChrome ? "" : undefined}
-            className="kfc-theme-picker"
-          >
-            {renderGlassChrome?.({
-              surface: "frosted",
-              floating: true,
-              swell: false,
-              pull: false,
-            })}
+          <div role="dialog" aria-label="画布主题" className="kfc-theme-picker">
             <div className="kfc-theme-picker__title">画布主题</div>
-            <div role="radiogroup" aria-label="画布主题选项">
-              {supportsHostLink ? (
-                <>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={followHostTheme}
-                    className="kfc-theme-option kfc-theme-option--host"
-                    onClick={() => onFollowHostThemeChange?.(true)}
-                  >
-                    <span
-                      className="kfc-theme-option__swatch"
-                      aria-hidden="true"
-                    >
-                      {hostSwatch.map((color, index) => (
-                        <span
-                          // biome-ignore lint/suspicious/noArrayIndexKey: 色样顺序固定
-                          key={index}
-                          style={{ background: color }}
-                        />
-                      ))}
-                    </span>
-                    <span className="kfc-theme-option__name">
-                      跟随宿主主题
-                      {hostTheme?.label ? ` · ${hostTheme.label}` : ""}
-                    </span>
-                    <span className="kfc-theme-option__desc">
-                      自动同步外部工作台配色与表面材质
-                    </span>
-                  </button>
-                  <div className="kfc-theme-picker__section">独立画布预设</div>
-                </>
-              ) : null}
-              <div className="kfc-theme-picker__grid">
-                {KFC_THEMES.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={!followHostTheme && item.id === theme}
-                    className="kfc-theme-option"
-                    onClick={() => {
-                      if (followHostTheme) onFollowHostThemeChange?.(false);
-                      onThemeChange(item.id);
-                    }}
-                  >
-                    <span
-                      className="kfc-theme-option__swatch"
-                      aria-hidden="true"
-                    >
-                      {item.swatch.map((color, index) => (
-                        <span
-                          // biome-ignore lint/suspicious/noArrayIndexKey: 色样顺序固定
-                          key={index}
-                          style={{ background: color }}
-                        />
-                      ))}
-                    </span>
-                    <span className="kfc-theme-option__name">{item.label}</span>
-                    <span className="kfc-theme-option__desc">
-                      {item.description}
-                    </span>
-                  </button>
-                ))}
-              </div>
+            <div className="kfc-theme-picker__grid" role="radiogroup">
+              {KFC_THEMES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={item.id === theme}
+                  className="kfc-theme-option"
+                  onClick={() => onThemeChange(item.id)}
+                >
+                  <span className="kfc-theme-option__swatch" aria-hidden="true">
+                    {item.swatch.map((color, index) => (
+                      <span
+                        // biome-ignore lint/suspicious/noArrayIndexKey: 色样顺序固定
+                        key={index}
+                        style={{ background: color }}
+                      />
+                    ))}
+                  </span>
+                  <span className="kfc-theme-option__name">{item.label}</span>
+                  <span className="kfc-theme-option__desc">
+                    {item.description}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         ) : null}
@@ -377,15 +287,7 @@ export function ViewBar(props: ViewBarProps) {
             className="kfc-viewbar__pill"
             role="toolbar"
             aria-label="视图控制"
-            data-glass-host={renderGlassChrome ? "" : undefined}
           >
-            {renderGlassChrome?.({
-              surface: "hybrid",
-              floating: true,
-              swell: false,
-              flash: 0.75,
-              pull: false,
-            })}
             <button
               type="button"
               className="kfc-viewbar__drag nodrag nopan"
@@ -482,7 +384,6 @@ export function ViewBar(props: ViewBarProps) {
           {onThemeChange ? (
             <button
               type="button"
-              data-glass-host={renderGlassChrome ? "" : undefined}
               className="kfc-viewbar__help-btn"
               aria-pressed={popover === "theme"}
               aria-label="画布主题"
@@ -491,18 +392,11 @@ export function ViewBar(props: ViewBarProps) {
                 setPopover((open) => (open === "theme" ? null : "theme"))
               }
             >
-              {renderGlassChrome?.({
-                surface: "hybrid",
-                floating: true,
-                swell: true,
-                pull: true,
-              })}
               <Palette size={16} />
             </button>
           ) : null}
           <button
             type="button"
-            data-glass-host={renderGlassChrome ? "" : undefined}
             className="kfc-viewbar__help-btn"
             aria-pressed={helpOpen}
             aria-label="快捷键说明"
@@ -511,12 +405,6 @@ export function ViewBar(props: ViewBarProps) {
               setPopover((open) => (open === "help" ? null : "help"))
             }
           >
-            {renderGlassChrome?.({
-              surface: "hybrid",
-              floating: true,
-              swell: true,
-              pull: true,
-            })}
             <HelpCircle size={16} />
           </button>
         </div>

@@ -9,22 +9,17 @@
   --kf-ease-out: cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* ── 统一无障碍键盘焦点环（仅 :focus-visible 显示，对比度 >= 3:1；文本输入框改由描边与底色反馈，菜单项与选项改由高亮底色反馈，避免双框叠套） ── */
+/* ── 统一无障碍键盘焦点环（仅 :focus-visible 显示，对比度 >= 3:1） ── */
 :where(
     [data-kf-root] a,
     [data-kf-root] button,
-    [data-kf-root] input[type="checkbox"],
-    [data-kf-root] input[type="radio"],
+    [data-kf-root] input,
     [data-kf-root] select,
+    [data-kf-root] textarea,
     [data-kf-root] summary,
     [data-kf-root] [role="button"],
     [data-kf-root] [role="tab"],
-    [data-kf-root]
-      [tabindex]:not([tabindex="-1"]):not([role="menuitem"]):not(
-        [role="menuitemcheckbox"]
-      ):not([role="menuitemradio"]):not([role="option"]):not([role="menu"]):not(
-        [role="listbox"]
-      ):not([data-glass-popup])
+    [data-kf-root] [tabindex]:not([tabindex="-1"])
   ):focus-visible {
   outline: 2px solid var(--kf-focus-ring);
   outline-offset: 2px;
@@ -88,18 +83,6 @@ dialog::backdrop {
   --kf-duration-fast: 0ms;
   --kf-duration-base: 0ms;
   --kf-duration-slow: 0ms;
-}
-
-:root[data-kf-motion="none"] *,
-:root[data-kf-motion="none"] *::before,
-:root[data-kf-motion="none"] *::after,
-[data-kf-motion="none"] *,
-[data-kf-motion="none"] *::before,
-[data-kf-motion="none"] *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
-  scroll-behavior: auto !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
