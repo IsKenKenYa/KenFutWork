@@ -31,7 +31,6 @@ const classicMenu = {
 interface CanvasLogoMenuProps {
   accessToken: string | null;
   canvasId: string;
-  canvasName?: string;
   onCanvasSync: () => Promise<void>;
   prepareCanvas: () => Promise<string | null>;
   /** 建/删画布由宿主工作台执行（见 `canvas-editor-bridge`）。 */
@@ -45,7 +44,6 @@ interface CanvasLogoMenuProps {
 export function CanvasLogoMenu({
   accessToken,
   canvasId,
-  canvasName,
   onCanvasSync,
   prepareCanvas,
   onNewCanvas,
@@ -145,14 +143,14 @@ export function CanvasLogoMenu({
         open={menuOpen}
         onOpenChange={(open) => {
           setMenuOpen(open);
-          if (!open && !glass) setConfirmingDelete(false);
+          if (!open) setConfirmingDelete(false);
         }}
       >
         <DropdownMenuTrigger
           data-canvas-id={canvasId}
           className={
             glass
-              ? "size-8! px-0!"
+              ? "size-9! px-0!"
               : "flex size-8 cursor-pointer items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-foreground shadow-[var(--kfc-shadow-float)] outline-none transition-colors hover:bg-accent"
           }
           aria-label="菜单"
@@ -160,37 +158,33 @@ export function CanvasLogoMenu({
           <Menu className="size-4" />
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent align="start" sideOffset={6} className="w-56">
+        <DropdownMenuContent
+          align="start"
+          sideOffset={glass ? 8 : 6}
+          className={glass ? "min-w-56" : "w-56"}
+        >
           <DropdownMenuGroup>
             <DropdownMenuItem onSelect={onNewCanvas}>
               <Plus className="size-4" />
               新建画布
             </DropdownMenuItem>
-            {glass ? (
-              <glass.Menu.Item
-                destructive
-                onSelect={() => setConfirmingDelete(true)}
-              >
-                <Trash2 className="size-4" />
-                删除画布
-              </glass.Menu.Item>
-            ) : (
-              <Classic.DropdownMenuItem
-                variant="destructive"
-                closeOnClick={false}
-                onClick={() => {
-                  if (!confirmingDelete) {
-                    setConfirmingDelete(true);
-                    return;
-                  }
-                  setMenuOpen(false);
-                  onDeleteCanvas();
-                }}
-              >
-                <Trash2 className="size-4" />
-                {confirmingDelete ? "确认删除?" : "删除画布"}
-              </Classic.DropdownMenuItem>
-            )}
+            <DropdownMenuItem
+              {...(glass
+                ? { destructive: true, closeOnSelect: false }
+                : { variant: "destructive" as const, closeOnClick: false })}
+              onSelect={() => {
+                if (!confirmingDelete) {
+                  setConfirmingDelete(true);
+                  return;
+                }
+                setMenuOpen(false);
+                setConfirmingDelete(false);
+                onDeleteCanvas();
+              }}
+            >
+              <Trash2 className="size-4" />
+              {confirmingDelete ? "确认删除?" : "删除画布"}
+            </DropdownMenuItem>
           </DropdownMenuGroup>
 
           <DropdownMenuSeparator />
@@ -245,33 +239,6 @@ export function CanvasLogoMenu({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-
-      {glass && (
-        <glass.Dialog.Root
-          alert
-          open={confirmingDelete}
-          onOpenChange={setConfirmingDelete}
-        >
-          <glass.Dialog.Content>
-            <glass.Dialog.Title>删除画布</glass.Dialog.Title>
-            <glass.Dialog.Description className="break-all">
-              {canvasName}
-            </glass.Dialog.Description>
-            <glass.Dialog.Footer stack>
-              <glass.Dialog.Close>取消</glass.Dialog.Close>
-              <glass.GlassSlideToConfirm
-                fillClassName="bg-destructive text-white"
-                onConfirm={() => {
-                  setConfirmingDelete(false);
-                  onDeleteCanvas();
-                }}
-              >
-                滑动删除画布
-              </glass.GlassSlideToConfirm>
-            </glass.Dialog.Footer>
-          </glass.Dialog.Content>
-        </glass.Dialog.Root>
-      )}
 
       <input
         ref={fileInputRef}

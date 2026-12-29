@@ -653,7 +653,6 @@ export function CanvasWorkspaceEditor({
           key={canvasData.id}
           accessToken={accessToken}
           canvasId={canvasData.id}
-          canvasName={canvasData.name}
           onCanvasSync={handleCanvasSync}
           prepareCanvas={prepareCanvasAssetOperation}
           onNewCanvas={handleNewCanvas}

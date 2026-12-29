@@ -32,9 +32,9 @@ export function SessionQueryControls({
   sessionId,
   useWindowsCaptionSpacing = false,
 }: SessionQueryControlsProps) {
-  const menu = useGlass()?.DropdownMenu;
-  const Root = menu?.Root ?? Popover;
-  const Content = menu?.Content ?? PopoverContent;
+  const popover = useGlass()?.Popover;
+  const Root = popover?.Root ?? Popover;
+  const Content = popover?.Content ?? PopoverContent;
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -73,7 +73,7 @@ export function SessionQueryControls({
     title: "导出会话",
     className: cn(
       "text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]",
-      menu && "size-7! px-0!",
+      popover && "size-7! px-0!",
       useWindowsCaptionSpacing && WINDOWS_CAPTION_CONTROL_CLASS,
       exportOpen && "!bg-selected text-foreground",
     ),
@@ -86,10 +86,10 @@ export function SessionQueryControls({
         if (!nextOpen) setExportError(null);
       }}
     >
-      {menu ? (
-        <menu.Trigger {...trigger}>
+      {popover ? (
+        <popover.Trigger {...trigger}>
           <Download className="size-4" />
-        </menu.Trigger>
+        </popover.Trigger>
       ) : (
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" size="icon-md" {...trigger}>
@@ -100,10 +100,11 @@ export function SessionQueryControls({
       <Content
         align="end"
         side="bottom"
-        sideOffset={6}
+        aria-label="导出当前会话"
+        {...(!popover && { sideOffset: 6 })}
         className={
-          menu
-            ? "z-50 w-52 text-ui-base!"
+          popover
+            ? "z-50 w-52! p-2! text-ui-base!"
             : "w-48 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
         }
       >
@@ -112,8 +113,14 @@ export function SessionQueryControls({
         </div>
         {formats.map((option) => {
           const { format, title, suffix, Icon } = option;
-          const item = (
-            <>
+          return (
+            <button
+              key={format}
+              type="button"
+              disabled={exporting}
+              onClick={() => void exportSession(option)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-ui-base text-foreground transition-colors hover:bg-menu-hover disabled:opacity-50"
+            >
               <span className="inline-flex items-center gap-2">
                 <Icon
                   className="size-3.5 text-foreground-subtle"
@@ -124,28 +131,6 @@ export function SessionQueryControls({
               <span className="font-mono text-[11px] text-foreground-subtlest">
                 {suffix}
               </span>
-            </>
-          );
-          const run = () => void exportSession(option);
-          return menu ? (
-            <menu.Item
-              key={format}
-              disabled={exporting}
-              closeOnSelect={false}
-              className="justify-between"
-              onSelect={run}
-            >
-              {item}
-            </menu.Item>
-          ) : (
-            <button
-              key={format}
-              type="button"
-              disabled={exporting}
-              onClick={run}
-              className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-ui-base text-foreground transition-colors hover:bg-menu-hover disabled:opacity-50"
-            >
-              {item}
             </button>
           );
         })}

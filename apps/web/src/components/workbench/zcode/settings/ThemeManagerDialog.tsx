@@ -1,4 +1,5 @@
 import { useGlass } from "@kenfutwork/ui";
+import { Badge } from "@zui/components/ui/badge.js";
 import { ZCODE_AGENT_PROVIDER } from "@zcode/shared";
 import type { CreateTaskRequest } from "@zui/app-shell/types.js";
 import { cn } from "@zui/components/lib/utils.js";
@@ -439,7 +440,7 @@ export function ThemeManagerDialog({
                           {item.name}
                         </span>
                         {isCurrent && glass ? (
-                          <glass.GlassBadge className="shrink-0">当前</glass.GlassBadge>
+                          <Badge variant="secondary">当前</Badge>
                         ) : isCurrent ? (
                           <span className="shrink-0 rounded bg-selected px-1.5 py-0.5 text-ui-xs text-foreground">
                             当前

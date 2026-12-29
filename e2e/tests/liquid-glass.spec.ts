@@ -236,7 +236,7 @@ test("工作台模式保留文字轨道，拖动透镜切换模式，项目标�
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
-    await openWorkbench(page);
+    await openWorkbench(page, "/workbench?mode=code");
     await openSettingsSection(page, "外观");
     await choose(page, "主题选择", "液态玻璃");
     const trigger = page.getByRole("combobox", { name: "主题选择" });
@@ -343,7 +343,10 @@ test("玻璃菜单可更改排序，查看对话分支并下载当前会话", as
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   try {
-    await openWorkbench(page);
+    await openWorkbench(page, "/workbench?mode=code");
+    await expect(
+      page.getByRole("radio", { name: "Code", exact: true }),
+    ).toBeChecked();
     const name = `玻璃菜单-${randomUUID().slice(0, 8)}`;
     const project = await createProject(page, name);
     const session = await createConversation(project, "整理项目文件");
@@ -387,11 +390,14 @@ test("玻璃菜单可更改排序，查看对话分支并下载当前会话", as
     await expect(branch).toBeFocused();
     const download = page.getByRole("button", { name: "导出会话" });
     await download.click();
-    const actions = page.getByRole("menu");
+    const actions = page.locator("[data-glass-popup]").filter({
+      has: page.getByText("导出当前会话", { exact: true }),
+    });
     await expect(actions).toHaveAttribute("data-glass-popup", "");
+    await expect(download).toHaveAttribute("data-glass-morphing", "");
     await page.context().setOffline(true);
     try {
-      await actions.getByRole("menuitem", { name: /导出 JSON/ }).click();
+      await actions.getByRole("button", { name: /导出 JSON/ }).click();
       await expect(actions.getByRole("alert")).toHaveText(
         "请检查连接后重新导出",
       );
@@ -404,7 +410,7 @@ test("玻璃菜单可更改排序，查看对话分支并下载当前会话", as
     ] as const) {
       if (suffix === "md") await download.click();
       const ready = page.waitForEvent("download");
-      await actions.getByRole("menuitem", { name: label }).click();
+      await actions.getByRole("button", { name: label }).click();
       const file = await ready;
       expect(file.suggestedFilename()).toBe(
         `session-${session.sessionId}.${suffix}`,
@@ -510,9 +516,7 @@ test("排序菜单刚挂载就关闭时不残留动画，随后可再次打开",
   }
 });
 
-test("画布删除在玻璃对话框内支持取消和滑动确认，只删除选中的画布", async ({
-  page,
-}) => {
+test("画布删除在玻璃菜单内再次确认，取消或失败时保留画布", async ({ page }) => {
   const saved = await settings();
   const deleted: string[] = [];
   const errors: string[] = [];
@@ -550,25 +554,29 @@ test("画布删除在玻璃对话框内支持取消和滑动确认，只删除�
     const menu = page
       .locator('[data-testid="inline-canvas-document"]:not([inert])')
       .getByRole("button", { name: "菜单", exact: true });
-    const dialog = page.getByRole("alertdialog", { name: "删除画布" });
-    const slider = dialog.getByRole("slider", { name: "滑动删除画布" });
+    const panel = page.getByRole("menu").filter({ hasText: "新建画布" });
+    const confirm = panel.getByRole("menuitem", {
+      name: "确认删除?",
+      exact: true,
+    });
     const openDelete = async (target: string) => {
       await expect(menu).toHaveAttribute("data-canvas-id", target);
       await menu.click();
-      await page.getByRole("menuitem", { name: "删除画布" }).click();
-      await expect(dialog).toBeVisible();
-      await expect(dialog).toHaveAccessibleDescription("未命名画布");
-      await expect(slider).toBeEnabled();
+      await expect(panel).toHaveAttribute("data-glass-popup", "");
+      await expect(panel.locator("[data-glass-list]")).toHaveCSS(
+        "opacity",
+        "1",
+      );
+      await panel.getByRole("menuitem", { name: "删除画布" }).click();
+      await expect(confirm).toBeVisible();
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
     };
     await openDelete(id);
-    await expect(dialog).toHaveAttribute("data-glass-ready", "");
-    await slider.press("ArrowRight");
-    await slider.press("Home");
     await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
+    await expect(panel).toBeHidden();
     await openDelete(id);
-    await dialog.getByRole("button", { name: "取消" }).click();
-    await expect(dialog).toBeHidden();
+    await page.mouse.click(5, 5);
+    await expect(panel).toBeHidden();
     expect(deleted).toEqual([]);
     expect(await list()).toEqual([id]);
     await menu.click();
@@ -579,8 +587,8 @@ test("画布删除在玻璃对话框内支持取消和滑动确认，只删除�
     await openDelete(second);
     await page.context().setOffline(true);
     try {
-      await slider.press("End");
-      await expect(dialog).toBeHidden();
+      await confirm.click();
+      await expect(panel).toBeHidden();
       await expect(
         page
           .getByRole("alert")
@@ -594,29 +602,14 @@ test("画布删除在玻璃对话框内支持取消和滑动确认，只删除�
     expect(deleted).toEqual([`/api/canvases/${second}`]);
     deleted.length = 0;
     await openDelete(second);
-    await slider.press("End");
-    await expect(dialog).toBeHidden();
+    await confirm.press("Enter");
+    await expect(panel).toBeHidden();
     await expect.poll(list).toEqual([id]);
     expect(deleted).toEqual([`/api/canvases/${second}`]);
     deleted.length = 0;
     await openDelete(id);
-    const track = dialog.locator("[data-glass-value]");
-    const bounds = await track.boundingBox();
-    if (!bounds) throw new Error("未显示删除滑块");
-    const y = bounds.y + bounds.height / 2;
-    const slide = async (distance: number) => {
-      await page.mouse.move(bounds.x + bounds.height / 2, y);
-      await page.mouse.down();
-      await page.mouse.move(bounds.x + distance * bounds.width, y, {
-        steps: 8,
-      });
-      await page.mouse.up();
-    };
-    await slide(0.28);
-    await expect(track).toHaveAttribute("data-glass-value", "0");
-    expect(deleted).toEqual([]);
-    await slide(1);
-    await expect(dialog).toBeHidden();
+    await confirm.click();
+    await expect(panel).toBeHidden();
     await expect.poll(list).not.toContain(id);
     await expect(page.getByText("还没有画布", { exact: true })).toBeVisible();
     expect(deleted).toEqual([`/api/canvases/${id}`]);
@@ -646,7 +639,8 @@ test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({
     const input = dialog.getByRole("searchbox", { name: "搜索主题" });
     const badge = dialog.locator('[data-slot="badge"]');
     await expect(badge).toHaveAttribute("data-glass-ready", "");
-    await expect(badge.locator("[data-glass-marquee]")).toBeAttached();
+    await expect(badge).toHaveText("当前");
+    await expect(badge.locator("[data-glass-marquee]")).toHaveCount(0);
     await expect(input.locator("..")).toHaveAttribute("data-glass-ready", "");
     await input.fill("经典");
     await expect(

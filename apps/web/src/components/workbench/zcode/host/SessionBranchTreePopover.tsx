@@ -225,7 +225,7 @@ export function SessionBranchTreePopover({
         aria-label="对话分支"
         align={align}
         side="bottom"
-        sideOffset={6}
+        {...(!popover && { sideOffset: 6 })}
         className={
           popover
             ? "z-50 w-64! p-2! text-ui-base!"
