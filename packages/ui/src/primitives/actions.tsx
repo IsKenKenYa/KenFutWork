@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
-import { useGlass } from "../theme/glass-decoration.js";
+import { useGlass, useGlassControl } from "../theme/glass-decoration.js";
 
 /**
  * 全站唯一 Button 原语：
@@ -156,7 +156,7 @@ export function SegmentedControl<T extends string = string>({
   size = "default",
   className,
 }: SegmentedControlProps<T>) {
-  const glass = useGlass();
+  const glass = useGlassControl();
   if (glass)
     return (
       <glass.GlassTabs

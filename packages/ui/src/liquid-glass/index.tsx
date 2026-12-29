@@ -58,7 +58,12 @@ import {
   GlassPopoverContent,
   GlassPopoverTrigger,
 } from "./glass-popover.js";
-import { GlassPopupAnchor, GlassPopupContext } from "./glass-popup.js";
+import {
+  GlassPopupAnchor,
+  GlassPopupContext,
+  surfaceCard,
+} from "./glass-popup.js";
+import { PANEL_DARK } from "./glass-surface.js";
 import {
   GlassSelect,
   SelectAnchor,
@@ -71,6 +76,21 @@ import { GlassTabs } from "./glass-tabs.js";
 
 const panelOptics = { ...CARD_OPTICS, pointerLight: false, dark: DARK };
 const trackOptics = { pointerLight: false, cursorLight: false, mirror: 0 };
+const floatingOptics = surfaceCard(PANEL_DARK.controls);
+
+function FloatingCard({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <GlassCard
+      {...floatingOptics}
+      data-glass-skip=""
+      className={twMerge(
+        "group/glass rounded-[26px] p-1 text-neutral-900 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900 overflow-visible!",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
 
 // 模式栏和项目标签共用同一组光学参数，按压由移动的透镜接收。
 function GlassTrack(
@@ -224,6 +244,10 @@ const menuParts = {
 };
 
 export const glassLayers = {
+  composer: (
+    <GlassLayer surface="frosted" floating swell={false} optics={trackOptics} />
+  ),
+  FloatingCard,
   Button: WorkbenchButton,
   Input: WorkbenchInput,
   GlassBadge,

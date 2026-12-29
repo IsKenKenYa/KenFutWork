@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useGlass, withGlassPanel } from "@kenfutwork/ui";
+import { GlassFloatingSurfaceContext, useGlass, withGlassPanel } from "@kenfutwork/ui";
 import { Popover as PopoverPrimitive } from "radix-ui";
 
 import { cn } from "../lib/utils";
@@ -73,17 +73,19 @@ function PopoverContent({
       collisionPadding, avoidCollisions: _avoidCollisions, ...content
     } = props;
     return (
-      <popover.Content
-        {...content}
-        over="edge"
-        collisionPadding={typeof collisionPadding === "number" ? collisionPadding : undefined}
-        align={align}
-        side={side === "top" ? "top" : "bottom"}
-        sideOffset={sideOffset}
-        className={cn("z-[60]", className)}
-        initialFocus={initialFocus}
-        finalFocus={finalFocus}
-      />
+      <GlassFloatingSurfaceContext.Provider value={true}>
+        <popover.Content
+          {...content}
+          over="edge"
+          collisionPadding={typeof collisionPadding === "number" ? collisionPadding : undefined}
+          align={align}
+          side={side === "top" ? "top" : "bottom"}
+          sideOffset={sideOffset}
+          className={cn("z-[60]", className)}
+          initialFocus={initialFocus}
+          finalFocus={finalFocus}
+        />
+      </GlassFloatingSurfaceContext.Provider>
     );
   }
   return (

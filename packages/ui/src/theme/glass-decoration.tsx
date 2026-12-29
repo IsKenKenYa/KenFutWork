@@ -10,6 +10,14 @@ export function useGlass() {
   return useContext(GlassContext);
 }
 
+// 菜单内的表单与菜单共用一块玻璃。子菜单仍然有自己的表面。
+export const GlassFloatingSurfaceContext = createContext(false);
+
+export function useGlassControl() {
+  const glass = useGlass();
+  return useContext(GlassFloatingSurfaceContext) ? null : glass;
+}
+
 const textInputs = new Set([
   "text",
   "search",
@@ -20,7 +28,7 @@ const textInputs = new Set([
 ]);
 
 export function useGlassInput(type: string | undefined) {
-  const glass = useGlass();
+  const glass = useGlassControl();
   return glass && textInputs.has(type ?? "text") ? glass.Input : null;
 }
 
@@ -40,7 +48,9 @@ export function withGlassPanel({
   return (
     <>
       <GlassDecoration kind="panel" />
-      {children}
+      <GlassFloatingSurfaceContext.Provider value={true}>
+        {children}
+      </GlassFloatingSurfaceContext.Provider>
     </>
   );
 }

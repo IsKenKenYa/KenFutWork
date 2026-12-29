@@ -1,5 +1,6 @@
 "use client";
 
+import { useGlass } from "@kenfutwork/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useImageModelPreference } from "./useImageModelPreference";
@@ -129,7 +130,9 @@ export function MediaModelPreferencePopover({
         ? toggleModel
         : videoPreference.toggleModel;
 
+  const glass = useGlass();
   if (!open || !pos) return null;
+  const Panel = glass?.FloatingCard ?? "div";
 
   return createPortal(
     <div
@@ -139,110 +142,127 @@ export function MediaModelPreferencePopover({
         bottom: pos.above ? window.innerHeight - pos.top : undefined,
         left: pos.left,
       }}
-      className="fixed z-[9999] w-[380px] rounded-xl border-[0.5px] border-border bg-card p-1 shadow-card"
+      className="fixed z-[9999]"
+      data-glass-skip=""
     >
-      <div className="flex flex-col gap-3 py-2">
-        {/* Tab switcher */}
-        <div className="px-3">
-          <div className="flex rounded-lg bg-muted p-0.5">
-            {(["image", "video"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab)}
-                className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  activeTab === tab
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {tab === "image" ? "图像" : "视频"}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Header */}
-        <div className="flex flex-col gap-2 px-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-foreground">
-              {activeTab === "image" ? "图像模型" : "视频模型"}
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                currentSetMode(
-                  currentPreference.mode === "auto" ? "manual" : "auto",
-                )
+      <Panel
+        className={
+          glass
+            ? "w-[380px]"
+            : "w-[380px] rounded-xl border-[0.5px] border-border bg-card p-1 shadow-card"
+        }
+      >
+        <div className="flex flex-col gap-3 py-2">
+          {/* Tab switcher */}
+          <div className="px-3">
+            <div
+              className={
+                glass
+                  ? "flex rounded-full bg-current/8 p-0.5"
+                  : "flex rounded-lg bg-muted p-0.5"
               }
-              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                currentPreference.mode === "auto"
-                  ? "bg-accent/15 text-accent-foreground"
-                  : "bg-muted text-muted-foreground hover:bg-muted/80"
-              }`}
             >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  currentPreference.mode === "auto"
-                    ? "bg-accent"
-                    : "bg-muted-foreground"
-                }`}
-              />
-              {currentPreference.mode === "auto" ? "自动" : "手动"}
-            </button>
+              {(["image", "video"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveTab(tab)}
+                  className={`flex-1 text-xs font-medium transition-colors ${glass ? "rounded-full py-1" : "rounded-md px-3 py-1.5"} ${
+                    activeTab === tab
+                      ? glass
+                        ? "bg-white/80 text-neutral-900 shadow-xs dark:bg-white/20 dark:text-white"
+                        : "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {tab === "image" ? "图像" : "视频"}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
 
-        {/* Model list */}
-        <div className="scrollbar-hidden max-h-[300px] space-y-0.5 overflow-y-auto px-1">
-          {currentModels.map((m) => {
-            const selected = currentPreference.models.includes(m.id);
-            return (
+          {/* Header */}
+          <div className="flex flex-col gap-2 px-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-foreground">
+                {activeTab === "image" ? "图像模型" : "视频模型"}
+              </span>
               <button
-                key={m.id}
                 type="button"
-                onClick={() => currentToggleModel(m.id)}
-                className={`group flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors ${
-                  selected
-                    ? "bg-accent/10 hover:bg-accent/15"
-                    : "hover:bg-muted"
+                onClick={() =>
+                  currentSetMode(
+                    currentPreference.mode === "auto" ? "manual" : "auto",
+                  )
+                }
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                  currentPreference.mode === "auto"
+                    ? "bg-accent/15 text-accent-foreground"
+                    : "bg-muted text-muted-foreground hover:bg-muted/80"
                 }`}
               >
-                {m.iconUrl && (
-                  // biome-ignore lint/performance/noImgElement: 运行时 URL（data:/blob:/签名），尺寸未知，静态导出（output: "export"）下 next/image 不能用
-                  <img
-                    src={m.iconUrl}
-                    alt={m.displayName}
-                    className="h-5 w-5 shrink-0 rounded-full object-cover"
-                  />
-                )}
-                <div className="flex flex-1 flex-col">
-                  <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-                    {m.displayName}
-                  </span>
-                  <span className="flex items-center gap-1.5 text-[11px] leading-tight text-muted-foreground">
-                    {m.description}
-                  </span>
-                </div>
-                {selected && (
-                  <svg
-                    aria-hidden="true"
-                    className="h-3.5 w-3.5 shrink-0 text-accent-foreground"
-                    viewBox="0 0 14 14"
-                    fill="currentColor"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M12.08 3.087a.583.583 0 0 1 0 .825L5.661 10.33a.583.583 0 0 1-.824 0L1.92 7.412a.583.583 0 0 1 .825-.825L5.25 9.092l6.004-6.005a.583.583 0 0 1 .825 0"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                )}
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    currentPreference.mode === "auto"
+                      ? "bg-accent"
+                      : "bg-muted-foreground"
+                  }`}
+                />
+                {currentPreference.mode === "auto" ? "自动" : "手动"}
               </button>
-            );
-          })}
+            </div>
+          </div>
+
+          {/* Model list */}
+          <div className="scrollbar-hidden max-h-[300px] space-y-0.5 overflow-y-auto px-1">
+            {currentModels.map((m) => {
+              const selected = currentPreference.models.includes(m.id);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => currentToggleModel(m.id)}
+                  className={`group flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors ${
+                    selected
+                      ? "bg-accent/10 hover:bg-accent/15"
+                      : "hover:bg-muted"
+                  }`}
+                >
+                  {m.iconUrl && (
+                    // biome-ignore lint/performance/noImgElement: 运行时 URL（data:/blob:/签名），尺寸未知，静态导出（output: "export"）下 next/image 不能用
+                    <img
+                      src={m.iconUrl}
+                      alt={m.displayName}
+                      className="h-5 w-5 shrink-0 rounded-full object-cover"
+                    />
+                  )}
+                  <div className="flex flex-1 flex-col">
+                    <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+                      {m.displayName}
+                    </span>
+                    <span className="flex items-center gap-1.5 text-[11px] leading-tight text-muted-foreground">
+                      {m.description}
+                    </span>
+                  </div>
+                  {selected && (
+                    <svg
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 text-accent-foreground"
+                      viewBox="0 0 14 14"
+                      fill="currentColor"
+                    >
+                      <path
+                        fillRule="evenodd"
+                        d="M12.08 3.087a.583.583 0 0 1 0 .825L5.661 10.33a.583.583 0 0 1-.824 0L1.92 7.412a.583.583 0 0 1 .825-.825L5.25 9.092l6.004-6.005a.583.583 0 0 1 .825 0"
+                        clipRule="evenodd"
+                      />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      </Panel>
     </div>,
     document.body,
   );

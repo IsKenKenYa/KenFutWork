@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useGlass, withGlassPanel } from "@kenfutwork/ui";
+import { GlassFloatingSurfaceContext, useGlass, withGlassPanel } from "@kenfutwork/ui";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
@@ -68,20 +68,22 @@ function DropdownMenuContent({
   if (menu) {
     const { onCloseAutoFocus, collisionPadding, avoidCollisions: _avoidCollisions, ...content } = props;
     return (
-      <menu.Content
-        {...content}
-        data-slot="dropdown-menu-content"
-        align={align}
-        sideOffset={sideOffset}
-        collisionPadding={typeof collisionPadding === "number" ? collisionPadding : undefined}
-        className={cn("z-[60]", className)}
-        finalFocus={onCloseAutoFocus ? () => {
-          const event = new Event("closeAutoFocus", { cancelable: true });
-          onCloseAutoFocus(event);
-          return event.defaultPrevented && document.activeElement instanceof HTMLElement
-            ? document.activeElement : undefined;
-        } : undefined}
-      />
+      <GlassFloatingSurfaceContext.Provider value={true}>
+        <menu.Content
+          {...content}
+          data-slot="dropdown-menu-content"
+          align={align}
+          sideOffset={sideOffset}
+          collisionPadding={typeof collisionPadding === "number" ? collisionPadding : undefined}
+          className={cn("z-[60]", className)}
+          finalFocus={onCloseAutoFocus ? () => {
+            const event = new Event("closeAutoFocus", { cancelable: true });
+            onCloseAutoFocus(event);
+            return event.defaultPrevented && document.activeElement instanceof HTMLElement
+              ? document.activeElement : undefined;
+          } : undefined}
+        />
+      </GlassFloatingSurfaceContext.Provider>
     );
   }
   return (

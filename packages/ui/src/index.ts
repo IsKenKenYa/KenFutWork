@@ -189,8 +189,10 @@ export {
 export {
   GlassContext,
   GlassDecoration,
+  GlassFloatingSurfaceContext,
   type GlassLayers,
   useGlass,
+  useGlassControl,
   useGlassInput,
   withGlassPanel,
 } from "./theme/glass-decoration.js";

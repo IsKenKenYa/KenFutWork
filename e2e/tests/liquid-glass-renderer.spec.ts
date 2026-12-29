@@ -424,6 +424,54 @@ test("编辑器按钮组共用一块玻璃，方向键移到箭头，菜单关�
   expect(errors).toEqual([]);
 });
 
+test("浮层复用自身玻璃并保留表单与分段选择操作", async ({ page }) => {
+  await page.setContent('<div id="root"></div>');
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { glassLayers } from "./liquid-glass";
+    import { GlassContext } from "./theme/glass-decoration";
+    import { Popover, PopoverTrigger, PopoverContent } from "./primitives/overlays";
+    import { Input } from "./primitives/fields";
+    import { SegmentedControl } from "./primitives/actions";
+    function Form() {
+      const [kind, setKind] = useState("image");
+      return <GlassContext.Provider value={glassLayers}>
+        <Input aria-label="名称" />
+        <Popover>
+          <PopoverTrigger>筛选</PopoverTrigger>
+          <PopoverContent style={{width: 260, padding: 10}}>
+            <Input aria-label="关键词" />
+            <SegmentedControl ariaLabel="类型" value={kind} onValueChange={setKind} options={[{value:"image",label:"图像"},{value:"video",label:"视频"}]} />
+          </PopoverContent>
+        </Popover>
+      </GlassContext.Provider>;
+    }
+    createRoot(document.getElementById("root")).render(<Form />);
+    `,
+  );
+  await expect(
+    page.locator("[data-glass-host]").filter({ has: page.getByLabel("名称") }),
+  ).toHaveCount(1);
+  const open = page.getByRole("button", { name: "筛选" });
+  for (const name of ["视频", "图像"]) {
+    await open.click();
+    const panel = page.getByRole("dialog");
+    await expect(panel).toHaveAttribute("data-glass-ready", "");
+    await expect(panel.locator("canvas")).toHaveCount(1);
+    const field = panel.getByLabel("关键词");
+    await field.fill("山");
+    const tab = panel.getByRole("tab", { name });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(field).toHaveValue("山");
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+  }
+});
+
 test("滑块跟随键盘与拖动更新，禁用后保持数值", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addStyleTag({

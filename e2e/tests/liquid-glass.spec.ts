@@ -743,6 +743,56 @@ test("插件、MCP 和技能的添加菜单从按钮拉伸，依次显示各项�
   }
 });
 
+test("输入区独立折射，引用候选与媒体模型面板只使用各自的一层玻璃", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await openWorkbench(page, "/workbench?mode=code");
+    await createProject(page, `引用菜单-${randomUUID().slice(0, 8)}`);
+    await enableGlass(page);
+    const input = page.getByTestId("v4-composer-input");
+    const outer = page
+      .locator(".chat-composer-input-surface")
+      .filter({ has: input });
+    await expect(outer.locator(":scope > canvas")).toHaveCount(0);
+    const editor = outer
+      .locator("form > [data-glass-host]")
+      .filter({ has: input });
+    await expect(editor).toHaveAttribute("data-glass-ready", "");
+    await expect(editor.locator(":scope > canvas")).toHaveCount(1);
+    await input.click();
+    await page.keyboard.insertText("@");
+    const mentions = page.getByTestId("prompt-suggestion-panel");
+    await expect(mentions).toBeVisible();
+    const panel = mentions.locator(
+      "xpath=ancestor-or-self::*[@data-glass-host][1]",
+    );
+    await expect(panel).toHaveAttribute("data-glass-ready", "");
+    await expect(panel.locator("[data-glass-host]")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(mentions).toBeHidden();
+    await expect(input).toContainText("@");
+    await page.getByRole("radio", { name: "Design", exact: true }).click();
+    const media = page.getByRole("button", { name: "媒体模型", exact: true });
+    await media.click();
+    const choices = page
+      .locator("[data-glass-host]")
+      .filter({ has: page.getByText("图像模型", { exact: true }) });
+    await expect(choices).toHaveAttribute("data-glass-ready", "");
+    await expect(choices.locator("[data-glass-host]")).toHaveCount(0);
+    await choices.getByRole("button", { name: "视频", exact: true }).click();
+    await expect(page.getByText("视频模型", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("视频模型", { exact: true })).toBeHidden();
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({ page }) => {
   const saved = await settings();
   const errors: string[] = [];
@@ -810,7 +860,7 @@ test("设置覆盖时暂停工作台绘制，返回时保留原会话草稿和�
     await expect(composer).toBeVisible();
     await expect(composer).toContainText(draft);
     await expect(
-      workspace.locator(".chat-composer-input-surface").first(),
+      composer.locator("xpath=ancestor::*[@data-glass-host][1]"),
     ).toHaveAttribute("data-glass-ready", "");
     await composer.click();
     await page.keyboard.press("ControlOrMeta+a");
