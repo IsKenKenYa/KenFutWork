@@ -309,6 +309,7 @@ export function ToolRail(props: ToolRailProps) {
 
       <div
         role="menu"
+        aria-hidden={!openGroup}
         aria-label={openGroup?.label}
         className="kfc-rail__menu"
         data-open={Boolean(openGroup)}

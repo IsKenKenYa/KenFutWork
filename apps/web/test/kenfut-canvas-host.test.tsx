@@ -1404,6 +1404,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     const toolbar = screen.getByRole("toolbar", { name: "画布节点工具栏" });
     expect(toolbar.getAttribute("aria-orientation")).toBe("vertical");
+    expect(screen.queryByRole("menu")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "通用基础" }));
     const menu = screen.getByRole("menu", { name: "通用基础" });
@@ -1414,6 +1415,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(menu.getAttribute("data-open")).toBe("false");
+    expect(screen.queryByRole("menu")).toBeNull();
 
     const collapseBtn = screen.getByRole("button", { name: "收起工具栏" });
     fireEvent.click(collapseBtn);
