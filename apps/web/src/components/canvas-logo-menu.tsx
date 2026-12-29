@@ -1,6 +1,5 @@
 "use client";
 
-import { useGlass } from "@kenfutwork/ui";
 import {
   Copy,
   Download,
@@ -14,19 +13,17 @@ import {
 } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
-import * as Classic from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { exportCanvasAssets, restoreCanvasAssets } from "@/lib/server-api";
 import type { KenFutCanvasHostActions } from "./canvas/kenfut-canvas-host";
-
-const classicMenu = {
-  Root: Classic.DropdownMenu,
-  Trigger: Classic.DropdownMenuTrigger,
-  Content: Classic.DropdownMenuContent,
-  Group: Classic.DropdownMenuGroup,
-  Item: Classic.DropdownMenuItem,
-  Shortcut: Classic.DropdownMenuShortcut,
-  Separator: Classic.DropdownMenuSeparator,
-};
 
 interface CanvasLogoMenuProps {
   accessToken: string | null;
@@ -51,16 +48,6 @@ export function CanvasLogoMenu({
   projectName,
   hostActions,
 }: CanvasLogoMenuProps) {
-  const glass = useGlass();
-  const {
-    Root: DropdownMenu,
-    Trigger: DropdownMenuTrigger,
-    Content: DropdownMenuContent,
-    Group: DropdownMenuGroup,
-    Item: DropdownMenuItem,
-    Shortcut: DropdownMenuShortcut,
-    Separator: DropdownMenuSeparator,
-  } = glass?.Menu ?? classicMenu;
   const { error: toastError } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -148,32 +135,25 @@ export function CanvasLogoMenu({
       >
         <DropdownMenuTrigger
           data-canvas-id={canvasId}
-          className={
-            glass
-              ? "size-9! px-0!"
-              : "flex size-8 cursor-pointer items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-foreground shadow-[var(--kfc-shadow-float)] outline-none transition-colors hover:bg-accent"
-          }
+          className="flex size-8 cursor-pointer items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-foreground shadow-[var(--kfc-shadow-float)] outline-none transition-colors hover:bg-accent"
           aria-label="菜单"
         >
           <Menu className="size-4" />
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent
-          align="start"
-          sideOffset={glass ? 8 : 6}
-          className={glass ? "min-w-56" : "w-56"}
-        >
+        <DropdownMenuContent align="start" sideOffset={6} className="w-56">
           <DropdownMenuGroup>
             <DropdownMenuItem onSelect={onNewCanvas}>
               <Plus className="size-4" />
               新建画布
             </DropdownMenuItem>
             <DropdownMenuItem
-              {...(glass
-                ? { destructive: true, closeOnSelect: false }
-                : { variant: "destructive" as const, closeOnClick: false })}
-              onSelect={() => {
+              variant="destructive"
+              closeOnClick={false}
+              onSelect={(event) => {
                 if (!confirmingDelete) {
+                  // 首次选择只进入确认态，公共菜单接口会在事件被取消时保持打开。
+                  event.preventDefault();
                   setConfirmingDelete(true);
                   return;
                 }
