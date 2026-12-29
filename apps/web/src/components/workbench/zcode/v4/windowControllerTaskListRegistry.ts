@@ -87,15 +87,13 @@ export function getWindowControllerTaskListRegistry(
   let revision = 0;
   let started = false;
   let generation = 0;
-  let notificationScheduled = false;
+  let notificationFrame: number | undefined;
   let frameDisposable: { dispose(): void } | null = null;
 
   const notifyOnce = (): void => {
-    if (notificationScheduled) return;
-    notificationScheduled = true;
-    queueMicrotask(() => {
-      notificationScheduled = false;
-      if (!started) return;
+    if (notificationFrame !== undefined) return;
+    notificationFrame = requestAnimationFrame(() => {
+      notificationFrame = undefined;
       revision += 1;
       for (const listener of listeners) listener();
     });
@@ -105,6 +103,10 @@ export function getWindowControllerTaskListRegistry(
     if (!started) return;
     started = false;
     generation += 1;
+    if (notificationFrame !== undefined) {
+      cancelAnimationFrame(notificationFrame);
+      notificationFrame = undefined;
+    }
     frameDisposable?.dispose();
     frameDisposable = null;
     cursors.clear();
@@ -181,7 +183,7 @@ export function getWindowControllerTaskListRegistry(
           }
         }
       }
-      // 同一 JavaScript 调度周期内的连续 task frame 合并成一个 renderer revision。
+      // 任务逐条更新缓存。恢复多个项目时，界面在下一帧一次显示全部变化。
       notifyOnce();
     });
     void Promise.all(
