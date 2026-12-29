@@ -1,3 +1,4 @@
+import { useGlass } from "@kenfutwork/ui";
 import type { EditorInfo } from "@zcode/shared";
 import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -55,6 +56,9 @@ export function OpenSplitButton({
 }: OpenSplitButtonProps) {
   const { intl } = useZCodeIntl();
   const platform = usePlatform();
+  const glass = useGlass();
+  const Group = glass?.GlassButtonGroup ?? "div";
+  const Item = glass?.GlassButtonGroupItem ?? Button;
   const fileActions = useFileContextActions();
   const previewSource = target.type === "file" ? target.previewSource : undefined;
   const matchedOpenContext = useWorkspaceOpenInEditorTarget({
@@ -192,64 +196,46 @@ export function OpenSplitButton({
       .catch(reportFailure);
   };
 
-  if (hideOpenWithMenu) {
-    return (
-      <div
-        className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
-        onClick={stopEventPropagation}
-        onPointerDown={stopEventPropagation}
+  const actions = (
+    <Group
+      {...(glass ? { size: "sm" as const } : {})}
+      aria-label={intl.formatMessage({ id: "common.open" })}
+      className={glass ? undefined : "flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"}
+      onClick={stopEventPropagation}
+      onPointerDown={stopEventPropagation}
+    >
+      <Item
+        type="button"
+        {...(!glass && { variant: "ghost" as const })}
+        className={glass ? undefined : hideOpenWithMenu ? "h-7 rounded-none border-0 gap-1 px-2" : "h-7 rounded-none border-0 gap-1 pr-1.5"}
+        disabled={!canPreview}
+        onClick={(event) => {
+          stopEventPropagation(event);
+          handlePreview();
+        }}
       >
-        <Button
+        {intl.formatMessage({ id: "common.open" })}
+      </Item>
+      {!hideOpenWithMenu && glass && <glass.GlassButtonGroupSeparator />}
+      {!hideOpenWithMenu && <DropdownMenuTrigger asChild>
+        <Item
           type="button"
-          variant="ghost"
-          size="default"
-          className="h-7 rounded-none border-0 gap-1 px-2"
-          disabled={!canPreview}
-          onClick={(event) => {
-            stopEventPropagation(event);
-            handlePreview();
-          }}
+          {...(!glass && { variant: "ghost" as const, size: "icon-md" as const })}
+          className={glass ? "min-w-5! px-1! text-foreground-subtlest" : "!w-5 rounded-none border-0 text-foreground-subtlest"}
+          aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
+          title={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
+          onClick={stopEventPropagation}
         >
-          {intl.formatMessage({ id: "common.open" })}
-        </Button>
-      </div>
-    );
-  }
+          <ChevronDownIcon className="size-3.5" />
+        </Item>
+      </DropdownMenuTrigger>}
+    </Group>
+  );
+  if (hideOpenWithMenu) return actions;
 
   return (
-    <DropdownMenu onOpenChange={(open) => open && void loadEditors()}>
-      <div
-        className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
-        onClick={stopEventPropagation}
-        onPointerDown={stopEventPropagation}
-      >
-        <Button
-          type="button"
-          variant="ghost"
-          size="default"
-          className="h-7 rounded-none border-0 gap-1 pr-1.5"
-          disabled={!canPreview}
-          onClick={(event) => {
-            stopEventPropagation(event);
-            handlePreview();
-          }}
-        >
-          {intl.formatMessage({ id: "common.open" })}
-        </Button>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-md"
-            className="!w-5 rounded-none border-0 text-foreground-subtlest"
-            aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
-            title={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
-            onClick={stopEventPropagation}
-          >
-            <ChevronDownIcon className="size-3.5" />
-          </Button>
-        </DropdownMenuTrigger>
-      </div>
+    <DropdownMenu glassBehavior="stretch" onOpenChange={(open) => open && void loadEditors()}>
+      {actions}
       <DropdownMenuContent align="end" side="top" className="w-44" onClick={stopEventPropagation}>
         {target.type === "website" ? (
           <DropdownMenuItem onSelect={handleOpenExternal}>

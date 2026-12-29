@@ -1,3 +1,4 @@
+import { useGlass } from "@kenfutwork/ui";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronsDownIcon, XIcon } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
@@ -52,6 +53,7 @@ export function SidePaneTabOverview({
   onReopenClosedTab: (tabId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const glass = useGlass();
   const [query, setQuery] = useState("");
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const queryParts = useMemo(() => normalizeSearchQuery(query), [query]);
@@ -133,6 +135,7 @@ export function SidePaneTabOverview({
 
   return (
     <Popover
+      glassBehavior="morph"
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
@@ -152,7 +155,7 @@ export function SidePaneTabOverview({
           <ChevronsDownIcon className="size-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 gap-0 bg-menu p-0">
+      <PopoverContent align="start" className={glass ? "w-72! gap-0 p-1.5!" : "w-72 gap-0 bg-menu p-0"}>
         <Command
           // 旧搜索菜单手写输入框、标题和列表项，和模型选择菜单的 Command 视觉体系不一致。
           // 这里复用 Command 容器统一搜索框、分组标题、hover 和键盘选中态，同时保留现有 ranking 逻辑。

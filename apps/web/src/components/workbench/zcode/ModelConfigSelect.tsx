@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- 模型菜单同时维护触发器、模型项、provider family 连接方式子菜单和焦点恢复，拆开会增加受控 Dropdown 状态同步成本。 */
 
+import { useGlass } from "@kenfutwork/ui";
 import {
   TID_CHAT_MODEL_SELECT_GROUP,
   TID_CHAT_MODEL_SELECT_ITEM,
@@ -825,6 +826,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   triggerBadge,
   effort,
 }: ModelConfigSelectProps) {
+  const glass = useGlass();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const lastOpenRequestKeyRef = useRef(openRequestKey);
@@ -976,7 +978,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
           key={itemKey}
           {...commonProps}
           value={item.value}
-          className="min-h-8 gap-2 pl-2 pr-8 text-ui-base"
+          className={cn("min-h-8 gap-2 text-ui-base", !glass && "pl-2 pr-8")}
           onSelect={() => {
             handleModelValueChange(item.value);
             handlePopoverOpenChange(false);
@@ -989,6 +991,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
     [
       handleModelValueChange,
       handlePopoverOpenChange,
+      glass,
       isItemLocked,
       lockReasonMessage,
       normalizedValue,
@@ -1186,7 +1189,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   );
 
   return (
-    <DropdownMenu open={open} onOpenChange={handlePopoverOpenChange}>
+    <DropdownMenu glassBehavior="grow" open={open} onOpenChange={handlePopoverOpenChange}>
       {tooltipTitle ? (
         <ControlHintTooltip
           title={
@@ -1206,12 +1209,12 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
       ) : (
         modelTrigger
       )}
-      {open ? (
+      {open || glass ? (
         <DropdownMenuContent
           className={cn(
             shouldShowProviderLevel
               ? "w-max min-w-48 max-w-[calc(100vw-2rem)]"
-              : "w-48 max-h-72 overflow-y-auto",
+              : "w-48",
           )}
           align={contentAlign}
           side={contentSide}
@@ -1236,99 +1239,102 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
             input?.focus();
           }}
         >
-          {leadingItems !== undefined && leadingItems.length > 0 ? (
-            <>
-              {renderModelItems(leadingItems)}
-              {hasSelectableModel ? (
-                <div
-                  className={MENU_DIVIDER_CLASS}
-                  aria-hidden="true"
-                  style={{ marginLeft: 12, marginRight: 12 }}
-                />
-              ) : null}
-            </>
-          ) : null}
-          {hasSelectableModel && shouldShowProviderLevel
-            ? modelGroups.map((group, index) => {
-                const groupSeparator = shouldRenderModelGroupSeparator(
-                  modelGroups[index - 1],
-                  group,
-                ) ? (
+          <div className="min-h-0 max-h-72 overflow-y-auto">
+            {leadingItems !== undefined && leadingItems.length > 0 ? (
+              <>
+                {renderModelItems(leadingItems)}
+                {hasSelectableModel ? (
                   <div
                     className={MENU_DIVIDER_CLASS}
                     aria-hidden="true"
                     style={{ marginLeft: 12, marginRight: 12 }}
                   />
-                ) : null;
-                if (group.directItems) {
+                ) : null}
+              </>
+            ) : null}
+            {hasSelectableModel && shouldShowProviderLevel
+              ? modelGroups.map((group, index) => {
+                  const groupSeparator = shouldRenderModelGroupSeparator(
+                    modelGroups[index - 1],
+                    group,
+                  ) ? (
+                    <div
+                      className={MENU_DIVIDER_CLASS}
+                      aria-hidden="true"
+                      style={{ marginLeft: 12, marginRight: 12 }}
+                    />
+                  ) : null;
+                  if (group.directItems) {
+                    return (
+                      <Fragment key={group.key}>
+                        {groupSeparator}
+                        <div>
+                          <DropdownMenuLabel
+                            className="flex min-h-8 items-center px-2 py-1"
+                            data-testid={testId(
+                              TID_CHAT_MODEL_SELECT_GROUP,
+                              group.key,
+                            )}
+                            data-model-provider-key={group.key}
+                          >
+                            {renderGroupLabel(group)}
+                          </DropdownMenuLabel>
+                          {renderProviderConnectionHeader(group)}
+                          <DropdownMenuRadioGroup value={normalizedValue}>
+                            {group.items.map((item) => renderModelItem(item))}
+                          </DropdownMenuRadioGroup>
+                        </div>
+                      </Fragment>
+                    );
+                  }
+
+                  const groupSelected = isModelSelectGroupSelected(
+                    group,
+                    normalizedValue,
+                  );
                   return (
                     <Fragment key={group.key}>
                       {groupSeparator}
-                      <div>
-                        <DropdownMenuLabel
-                          className="flex min-h-8 items-center px-2 py-1"
+                      <DropdownMenuSub>
+                        <DropdownMenuSubTrigger
+                          className="min-h-8"
                           data-testid={testId(
                             TID_CHAT_MODEL_SELECT_GROUP,
                             group.key,
                           )}
                           data-model-provider-key={group.key}
+                          data-model-provider-selected={
+                            groupSelected ? "true" : undefined
+                          }
                         >
                           {renderGroupLabel(group)}
-                        </DropdownMenuLabel>
-                        {renderProviderConnectionHeader(group)}
-                        <DropdownMenuRadioGroup value={normalizedValue}>
-                          {group.items.map((item) => renderModelItem(item))}
-                        </DropdownMenuRadioGroup>
-                      </div>
+                          {/* 供应商行只留右侧箭头（用户口径）：勾由子菜单里的模型项表示，
+                              这一行重复打勾既挤又容易误读成「整个供应商被选中」。 */}
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent
+                          className={cn(
+                            // 固定宽度会提前截断模型名；按内容扩展，并让可用空间优先于最小宽度。
+                            providerSubmenuClassName ??
+                              "w-max min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width)",
+                          )}
+                        >
+                          <div className="max-h-72 overflow-y-auto">
+                            {renderModelItems(group.items)}
+                          </div>
+                        </DropdownMenuSubContent>
+                      </DropdownMenuSub>
                     </Fragment>
                   );
-                }
-
-                const groupSelected = isModelSelectGroupSelected(
-                  group,
-                  normalizedValue,
-                );
-                return (
-                  <Fragment key={group.key}>
-                    {groupSeparator}
-                    <DropdownMenuSub>
-                      <DropdownMenuSubTrigger
-                        className="min-h-8"
-                        data-testid={testId(
-                          TID_CHAT_MODEL_SELECT_GROUP,
-                          group.key,
-                        )}
-                        data-model-provider-key={group.key}
-                        data-model-provider-selected={
-                          groupSelected ? "true" : undefined
-                        }
-                      >
-                        {renderGroupLabel(group)}
-                        {/* 供应商行只留右侧箭头（用户口径）：勾由子菜单里的模型项表示，
-                            这一行重复打勾既挤又容易误读成「整个供应商被选中」。 */}
-                      </DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent
-                        className={cn(
-                          "max-h-72 overflow-y-auto",
-                          // 固定宽度会提前截断模型名；按内容扩展，并让可用空间优先于最小宽度。
-                          providerSubmenuClassName ??
-                            "w-max min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width)",
-                        )}
-                      >
-                        {renderModelItems(group.items)}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                  </Fragment>
-                );
-              })
-            : hasSelectableModel
-              ? renderModelItems(modelGroups[0]?.items ?? [])
-              : null}
+                })
+              : hasSelectableModel
+                ? renderModelItems(modelGroups[0]?.items ?? [])
+                : null}
+          </div>
           {renderedFooterActions.length > 0 ? (
-            <div className="sticky bottom-0 z-10 bg-menu after:absolute after:left-0 after:top-full after:h-1 after:w-full after:bg-menu after:content-['']">
+            <div className="shrink-0">
               {hasSelectableModel ? (
                 <div
-                  className={MENU_DIVIDER_CLASS}
+                  className={glass ? "mx-3 my-1 h-px bg-current/15" : MENU_DIVIDER_CLASS}
                   aria-hidden="true"
                   style={{ marginLeft: 12, marginRight: 12 }}
                 />

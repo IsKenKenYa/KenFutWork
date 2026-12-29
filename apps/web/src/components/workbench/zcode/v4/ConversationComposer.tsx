@@ -1056,14 +1056,18 @@ function ConversationComposerImpl({
     if (resolveComposerAutoFocus(focusOptsRef.current) !== "focus-now") return;
     if (!inputApiRef.current) return;
     pendingFocusRef.current = false;
-    // 程序性聚焦与用户点击输入框会触发同一个 DOM focus 事件；置位后由 handleEditorFocus
-    // 消费，避免把「切会话 / 挂载回焦 / 上下文块移除后回焦」误报成 send_input_focus。
-    programmaticFocusRef.current = true;
+    const focus = () => {
+      // 会话连接期间用户可能已经打开菜单，延迟聚焦不能把它关掉。
+      if (document.activeElement?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      if (!inputApiRef.current || resolveComposerAutoFocus(focusOptsRef.current) !== "focus-now") return;
+      programmaticFocusRef.current = true;
+      inputApiRef.current.focus();
+    };
     // Lexical root 可能晚一帧就绪，聚焦排到下一帧（与草稿回填同款时序）。
     if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => inputApiRef.current?.focus());
+      requestAnimationFrame(focus);
     } else {
-      inputApiRef.current.focus();
+      focus();
     }
   }, []);
   const requestComposerFocus = useCallback(() => {

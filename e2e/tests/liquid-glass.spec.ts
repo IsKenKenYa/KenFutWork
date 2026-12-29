@@ -380,15 +380,24 @@ test("玻璃菜单可更改排序，查看对话分支并下载当前会话", as
     await task.click();
     const branch = page.getByRole("button", { name: "对话分支", exact: true });
     await expect(branch).toHaveAttribute("data-glass-ready", "");
+    await expect(branch).toHaveCSS("height", "32px");
     await branch.click();
     const panel = page
       .locator("[data-glass-popup]")
       .filter({ has: page.getByRole("button", { name: "刷新分支" }) });
     await expect(panel).toBeVisible();
+    await expect(panel.locator("[data-glass-list]")).toHaveCSS("opacity", "1");
+    await expect(branch).toHaveAttribute("aria-expanded", "true");
+    expect(
+      Math.abs(
+        (await panel.boundingBox())!.y - (await branch.boundingBox())!.y,
+      ),
+    ).toBeLessThan(2);
     await panel.getByRole("button", { name: "刷新分支" }).click();
     await page.keyboard.press("Escape");
     await expect(branch).toBeFocused();
     const download = page.getByRole("button", { name: "导出会话" });
+    await expect(download).toHaveCSS("width", "32px");
     await download.click();
     const actions = page.locator("[data-glass-popup]").filter({
       has: page.getByText("导出当前会话", { exact: true }),
@@ -616,6 +625,119 @@ test("画布删除在玻璃菜单内再次确认，取消或失败时保留画�
     expect(errors).toEqual([]);
     const host = await expandSidebar(page);
     await host.getByRole("radio", { name: "Code", exact: true }).click();
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("模型和工作方式使用从按钮长出的菜单，关闭后回到输入框", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await openWorkbench(page, "/workbench?mode=code");
+    await createProject(page, `模式菜单-${randomUUID().slice(0, 8)}`);
+    await enableGlass(page);
+    const input = page.getByTestId("v4-composer-input");
+    for (const id of [
+      "chat-mode-select-trigger",
+      "chat-model-select-trigger",
+    ]) {
+      const button = page.getByTestId(id);
+      await expect(button).toHaveAttribute("data-glass-ready", "");
+      await expect(button.locator("canvas")).toHaveCount(1);
+      await button.click();
+      const popup = page.locator('[role="menu"][data-glass-popup]');
+      await expect(popup.locator("[data-glass-list]")).toHaveCSS(
+        "opacity",
+        "1",
+      );
+      await expect(popup).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(popup).toHaveCSS("box-shadow", "none");
+      await expect(popup).toHaveCSS("backdrop-filter", "none");
+      await expect(button).toHaveAttribute("data-glass-morphing", "");
+      if (id === "chat-mode-select-trigger") {
+        await expect(
+          popup.getByText("执行方式", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          popup.getByRole("menuitemradio", { checked: true }).first(),
+        ).toBeVisible();
+        const clipped = await popup
+          .locator('[role="menuitemradio"] .truncate')
+          .evaluateAll((labels) =>
+            labels
+              .filter((label) => label.scrollWidth > label.clientWidth + 1)
+              .map((label) => label.textContent),
+          );
+        expect(clipped).toEqual([]);
+      } else {
+        await expect(
+          popup.getByText("管理模型", { exact: true }),
+        ).toBeVisible();
+      }
+      await page.keyboard.press("Escape");
+      await expect(popup).toHaveCount(0);
+      await expect(input).toBeFocused();
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
+test("插件、MCP 和技能的添加菜单从按钮拉伸，依次显示各项并支持键盘关闭", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await openWorkbench(page, "/workbench?mode=code");
+    await enableGlass(page);
+    await openSettingsSection(page, "插件·MCP·技能");
+    for (const [name, id, trigger] of [
+      [/^插件/, "plugin", "plugin-settings-add"],
+      [/^MCP/, "mcp", "mcp-add-trigger"],
+      [/^技能/, "skill", "skill-add-trigger"],
+    ] as const) {
+      await page.getByRole("tab", { name }).click();
+      const button = page.getByTestId(trigger);
+      const panel = page.getByTestId(`${id}-add-menu`);
+      await expect(button).toHaveAttribute("data-glass-ready", "");
+      await expect(button.locator("canvas")).toHaveCount(1);
+      await button.click();
+      await expect(panel).toHaveAttribute("data-glass-popup", "");
+      await expect(panel.getByRole("menuitem").last()).toHaveCSS(
+        "opacity",
+        "1",
+      );
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await expect(button).toBeFocused();
+      await button.press("Enter");
+      await expect(panel).toHaveAttribute("data-glass-popup", "");
+      const items = panel.getByRole("menuitem");
+      await expect(items.last()).toHaveCSS("opacity", "1");
+      expect(
+        await items.evaluateAll((rows) =>
+          rows.map((r) =>
+            Number(getComputedStyle(r).getPropertyValue("--glass-i")),
+          ),
+        ),
+      ).toEqual(Array.from({ length: await items.count() }, (_, i) => i));
+      await page.keyboard.press("ArrowDown");
+      await expect(
+        panel.locator('[role="menuitem"][data-highlighted]').first(),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await expect(button).toBeFocused();
+    }
+    expect(errors).toEqual([]);
   } finally {
     await restore(page, saved);
   }

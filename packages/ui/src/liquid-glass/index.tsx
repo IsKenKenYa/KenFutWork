@@ -1,11 +1,13 @@
 "use client";
 
 import {
+  createContext,
   type ComponentProps,
   type MouseEvent,
   type ReactNode,
   useContext,
 } from "react";
+import { twMerge } from "tailwind-merge";
 import { GlassSlider } from "./controls/lenses.js";
 import { GlassCheckbox, GlassSwitch } from "./controls/toggles.js";
 import { GlassBadge } from "./glass-badge.js";
@@ -14,6 +16,8 @@ import {
   Bar,
   GlassButtonGroup,
   GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+  GlassButtonGroupText,
 } from "./glass-button-group.js";
 import { CARD_OPTICS, DARK, GlassCard } from "./glass-card.js";
 import {
@@ -35,6 +39,7 @@ import { GlassLayer } from "./glass-layer.js";
 import { GlassLens } from "./glass-lens.js";
 import {
   GlassMenu,
+  GlassMenuCheckboxItem,
   GlassMenuContent,
   GlassMenuGroup,
   GlassMenuItem,
@@ -53,6 +58,7 @@ import {
   GlassPopoverContent,
   GlassPopoverTrigger,
 } from "./glass-popover.js";
+import { GlassPopupAnchor, GlassPopupContext } from "./glass-popup.js";
 import {
   GlassSelect,
   SelectAnchor,
@@ -66,7 +72,7 @@ import { GlassTabs } from "./glass-tabs.js";
 const panelOptics = { ...CARD_OPTICS, pointerLight: false, dark: DARK };
 const trackOptics = { pointerLight: false, cursorLight: false, mirror: 0 };
 
-// 与合并前的模式栏和项目标签共用同一组光学参数，按压由移动的透镜接收。
+// 模式栏和项目标签共用同一组光学参数，按压由移动的透镜接收。
 function GlassTrack(
   props: Pick<ComponentProps<typeof GlassLens>, "value" | "orientation">,
 ) {
@@ -75,6 +81,24 @@ function GlassTrack(
       <GlassLayer surface="hybrid" swell={false} optics={trackOptics} />
       <GlassLens {...props} surface="hybrid" />
     </>
+  );
+}
+
+function GlassGroup({ className, children, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      role="group"
+      data-slot="glass-group"
+      data-glass-host=""
+      className={twMerge(
+        "relative isolate inline-flex items-center gap-1 rounded-full border border-[var(--kf-border)] bg-white/55 p-1 backdrop-blur-md dark:bg-white/10",
+        className,
+      )}
+      {...props}
+    >
+      <GlassLayer surface="hybrid" />
+      {children}
+    </div>
   );
 }
 
@@ -141,16 +165,33 @@ function WorkbenchInput({
   );
 }
 
+const TriggerSlot = createContext(false);
+
 function WorkbenchButton(
   props: ComponentProps<"button"> & { "data-variant"?: string | null },
 ) {
   const grouped = useContext(Bar);
+  const popup = useContext(GlassPopupContext);
+  const trigger = useContext(TriggerSlot);
   const variant = props["data-variant"];
   if (grouped)
     return (
       <GlassButtonGroupItem asChild disabled={props.disabled}>
         <button {...props} />
       </GlassButtonGroupItem>
+    );
+  if (popup && trigger)
+    return (
+      <button
+        {...props}
+        data-glass-host=""
+        className={`${props.className ?? ""} relative isolate rounded-full! overflow-visible!`}
+      >
+        <GlassPopupAnchor popup={popup} />
+        <span className="inline-flex min-w-0 items-center justify-center gap-[inherit]">
+          {props.children}
+        </span>
+      </button>
     );
   if (variant === "link" || variant === "ghost") return <button {...props} />;
   const { onClick, ...rest } = props;
@@ -168,13 +209,31 @@ function WorkbenchButton(
   );
 }
 
+const menuParts = {
+  Group: GlassMenuGroup,
+  Label: GlassMenuLabel,
+  CheckboxItem: GlassMenuCheckboxItem,
+  RadioGroup: GlassMenuRadioGroup,
+  RadioItem: GlassMenuRadioItem,
+  Separator: GlassMenuSeparator,
+  Shortcut: GlassMenuShortcut,
+  Sub: GlassMenuSub,
+  SubContent: GlassMenuSubContent,
+  SubTrigger: GlassMenuSubTrigger,
+  TriggerSlot,
+};
+
 export const glassLayers = {
   Button: WorkbenchButton,
   Input: WorkbenchInput,
   GlassBadge,
   StatusBadge,
   GlassCard: WorkbenchCard,
+  GlassGroup,
   GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+  GlassButtonGroupText,
   GlassTrack,
   highlight: (
     <span
@@ -193,21 +252,14 @@ export const glassLayers = {
   },
   GlassSlideToConfirm,
   Menu: {
+    ...menuParts,
     Root: GlassMenu,
     Trigger: GlassMenuTrigger,
     Content: GlassMenuContent,
-    Group: GlassMenuGroup,
     Item: GlassMenuItem,
-    Label: GlassMenuLabel,
-    RadioGroup: GlassMenuRadioGroup,
-    RadioItem: GlassMenuRadioItem,
-    Separator: GlassMenuSeparator,
-    Shortcut: GlassMenuShortcut,
-    Sub: GlassMenuSub,
-    SubContent: GlassMenuSubContent,
-    SubTrigger: GlassMenuSubTrigger,
   },
   DropdownMenu: {
+    ...menuParts,
     Root: GlassDropdownMenu,
     Trigger: GlassDropdownMenuTrigger,
     Content: GlassDropdownMenuContent,

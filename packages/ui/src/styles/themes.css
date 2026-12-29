@@ -781,14 +781,3 @@ canvas[data-glass-control] {
   opacity: 0.5;
   cursor: not-allowed;
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  [data-glass-host][data-glass-ready] > canvas,
-  canvas[data-glass-control][data-glass-ready] {
-    animation: kf-glass-in var(--kf-duration-fast) ease-out;
-  }
-}
-
-@keyframes kf-glass-in {
-  from { opacity: 0.6; }
-}

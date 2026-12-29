@@ -70,7 +70,7 @@ export function SettingsResourceHeaderActions({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {hasOverflowActions ? (
-        <DropdownMenu>
+        <DropdownMenu glassBehavior="stretch">
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="outline" size="icon-md" aria-label={moreActionsLabel}>
               <MoreHorizontal aria-hidden="true" />

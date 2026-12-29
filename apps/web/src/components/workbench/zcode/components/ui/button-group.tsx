@@ -55,6 +55,10 @@ function ButtonGroupText({
 }: React.ComponentProps<"div"> & {
   asChild?: boolean;
 }) {
+  const glass = useGlass();
+  if (glass && !asChild) {
+    return <glass.GlassButtonGroupText className={className} {...props} />;
+  }
   const Comp = asChild ? Slot.Root : "div";
 
   return (
@@ -73,6 +77,8 @@ function ButtonGroupSeparator({
   orientation = "vertical",
   ...props
 }: React.ComponentProps<typeof Separator>) {
+  const glass = useGlass();
+  if (glass) return <glass.GlassButtonGroupSeparator className={className} />;
   return (
     <Separator
       data-slot="button-group-separator"

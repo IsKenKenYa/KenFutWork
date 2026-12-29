@@ -32,9 +32,7 @@ export function SessionQueryControls({
   sessionId,
   useWindowsCaptionSpacing = false,
 }: SessionQueryControlsProps) {
-  const popover = useGlass()?.Popover;
-  const Root = popover?.Root ?? Popover;
-  const Content = popover?.Content ?? PopoverContent;
+  const liquidGlassActive = Boolean(useGlass());
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -68,43 +66,39 @@ export function SessionQueryControls({
     [sessionId],
   );
 
-  const trigger = {
-    "aria-label": "导出会话",
-    title: "导出会话",
-    className: cn(
-      "text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]",
-      popover && "size-7! px-0!",
-      useWindowsCaptionSpacing && WINDOWS_CAPTION_CONTROL_CLASS,
-      exportOpen && "!bg-selected text-foreground",
-    ),
-  };
   return (
-    <Root
+    <Popover
+      glassBehavior="morph"
       open={exportOpen}
       onOpenChange={(nextOpen) => {
         setExportOpen(nextOpen);
         if (!nextOpen) setExportError(null);
       }}
     >
-      {popover ? (
-        <popover.Trigger {...trigger}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-md"
+          aria-label="导出会话"
+          title="导出会话"
+          className={cn(
+            "text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]",
+            useWindowsCaptionSpacing && WINDOWS_CAPTION_CONTROL_CLASS,
+            exportOpen && "!bg-selected text-foreground",
+          )}
+        >
           <Download className="size-4" />
-        </popover.Trigger>
-      ) : (
-        <PopoverTrigger asChild>
-          <Button type="button" variant="ghost" size="icon-md" {...trigger}>
-            <Download className="size-4" />
-          </Button>
-        </PopoverTrigger>
-      )}
-      <Content
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label="导出当前会话"
         align="end"
         side="bottom"
-        aria-label="导出当前会话"
-        {...(!popover && { sideOffset: 6 })}
+        {...(!liquidGlassActive ? { sideOffset: 6 } : {})}
         className={
-          popover
-            ? "z-50 w-52! p-2! text-ui-base!"
+          liquidGlassActive
+            ? "w-52! p-2!"
             : "w-48 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
         }
       >
@@ -142,7 +136,7 @@ export function SessionQueryControls({
             {exportError}
           </div>
         ) : null}
-      </Content>
-    </Root>
+      </PopoverContent>
+    </Popover>
   );
 }

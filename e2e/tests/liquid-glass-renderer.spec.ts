@@ -296,6 +296,134 @@ test("剪辑滑块保留小数步长和零长度区间", async ({ page }) => {
   await expect(page.locator("output")).toHaveText("0.25");
 });
 
+test("工作台多选和单选菜单只响应所选项，支持再次选中和取消", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setContent('<div id="root"></div>');
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { GlassContext } from "@kenfutwork/ui";
+    import { glassLayers } from "@kenfutwork/ui/liquid-glass";
+    import { Button } from "../../../apps/web/src/components/workbench/zcode/components/ui/button";
+    import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuCheckboxItem } from "../../../apps/web/src/components/workbench/zcode/components/ui/dropdown-menu";
+    function Choices() {
+      const [value, setValue] = useState("a");
+      const [checked, setChecked] = useState(false);
+      const [events, setEvents] = useState([]);
+      const record = (v) => setEvents(log => [...log, v]);
+      return <GlassContext.Provider value={glassLayers}>
+        <DropdownMenu glassBehavior="grow">
+          <Button variant="ghost">移出项目</Button>
+          <DropdownMenuTrigger asChild><Button style={{margin: 50, width: 120, height: 36}}>选项</Button></DropdownMenuTrigger>
+          <DropdownMenuContent style={{width: 240, borderRadius: 16, padding: 12}}>
+            <DropdownMenuRadioGroup aria-label="视图" value={value} onValueChange={v => { record(v); setValue(v); }}>
+              <DropdownMenuRadioItem value="a" onSelect={() => record("甲")}>甲</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="b" onSelect={() => record("乙")}>乙</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="c" onSelect={event => event.preventDefault()}>取消选择</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuCheckboxItem checked={checked} onSelect={() => record("勾选")} onCheckedChange={v => { record(String(v)); setChecked(v); }}>同步</DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <output>{events.join(" ")}</output>
+      </GlassContext.Provider>;
+    }
+    createRoot(document.getElementById("root")).render(<Choices />);
+  `,
+  );
+  const open = page.getByRole("button", { name: "选项" });
+  const menu = page.getByRole("menu");
+  const output = page.getByRole("status");
+  await expect(open).toHaveAttribute("data-glass-ready", "");
+  await expect(
+    page.getByRole("button", { name: "移出项目" }).locator("canvas"),
+  ).toHaveCount(0);
+  for (const expected of ["乙 b", "乙 b 乙"]) {
+    await open.click();
+    await menu.getByRole("menuitemradio", { name: "乙" }).click();
+    await expect(output).toHaveText(expected);
+    await expect(menu).toHaveCount(0);
+  }
+  await open.click();
+  await menu.getByRole("menuitemradio", { name: "取消选择" }).click();
+  await expect(menu.getByRole("menuitemradio", { name: "乙" })).toBeChecked();
+  await menu.getByRole("menuitemcheckbox").click();
+  await expect(output).toHaveText("乙 b 乙 勾选 true");
+  await expect(menu).toHaveCount(0);
+  await open.click();
+  await expect(menu.getByRole("menuitemcheckbox")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("编辑器按钮组共用一块玻璃，方向键移到箭头，菜单关闭后仍可打开文件", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setContent('<div id="root"></div>');
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/motion.css", source)),
+  });
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { GlassContext } from "@kenfutwork/ui";
+    import { glassLayers as glass } from "@kenfutwork/ui/liquid-glass";
+    import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "../../../apps/web/src/components/workbench/zcode/components/ui/dropdown-menu";
+    function Actions() {
+      const [count, setCount] = useState(0);
+      return <GlassContext.Provider value={glass}>
+        <DropdownMenu glassBehavior="stretch">
+          <glass.GlassButtonGroup size="sm" aria-label="文件" style={{display: "flex", margin: 50, width: 120, height: 32}}>
+            <glass.GlassButtonGroupItem onClick={() => setCount(n => n + 1)}>打开</glass.GlassButtonGroupItem>
+            <glass.GlassButtonGroupSeparator />
+            <DropdownMenuTrigger asChild>
+              <glass.GlassButtonGroupItem aria-label="选择编辑器">⌄</glass.GlassButtonGroupItem>
+            </DropdownMenuTrigger>
+          </glass.GlassButtonGroup>
+          <DropdownMenuContent style={{width: 180, borderRadius: 16, padding: 12}}>
+            <DropdownMenuItem onSelect={() => setCount(n => n + 10)}>文本编辑</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <output>{count}</output>
+      </GlassContext.Provider>;
+    }
+    createRoot(document.getElementById("root")).render(<Actions />);
+  `,
+  );
+  const group = page.getByRole("toolbar", { name: "文件" });
+  const open = group.getByRole("button", { name: "打开" });
+  const select = group.getByRole("button", { name: "选择编辑器" });
+  await expect(group).toHaveAttribute("data-glass-ready", "");
+  await expect(group.locator("canvas")).toHaveCount(1);
+  await expect(group.locator("canvas")).toHaveCSS("animation-name", "none");
+  await open.press("ArrowRight");
+  await expect(select).toBeFocused();
+  await select.press("Enter");
+  const item = page.getByRole("menuitem", { name: "文本编辑" });
+  await expect(item).toHaveCSS("opacity", "1");
+  await item.click();
+  await expect(item).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText("10");
+  await open.click();
+  await expect(page.getByRole("status")).toHaveText("11");
+  expect(errors).toEqual([]);
+});
+
 test("滑块跟随键盘与拖动更新，禁用后保持数值", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addStyleTag({

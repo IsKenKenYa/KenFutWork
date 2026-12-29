@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- Side pane 当前集中承载 tabs、browser/git/code-viewer 内容；完整拆分需按 pane 功能边界继续推进。 */
 
+import { useGlass } from "@kenfutwork/ui";
 import {
   closestCenter,
   DndContext,
@@ -517,6 +518,8 @@ export function AnimatedSidePanePanel({
   onSelectGitSource: (value: GitChangeSourceId) => void;
 }) {
   const { intl } = useZCodeIntl();
+  const glass = useGlass();
+  const PanelControls = glass?.GlassGroup ?? "div";
   const isOfficeMode = useIsOfficeMode();
   const developerToolsEnabled = useDeveloperToolsVisibility();
   const isDragCollapsible = !isVisible;
@@ -821,7 +824,7 @@ export function AnimatedSidePanePanel({
   );
 
   const addTabMenu = (
-    <DropdownMenu open={isAddMenuOpen} onOpenChange={setIsAddMenuOpen}>
+    <DropdownMenu glassBehavior="stretch" open={isAddMenuOpen} onOpenChange={setIsAddMenuOpen}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -972,7 +975,11 @@ export function AnimatedSidePanePanel({
     : PanelLeftCloseIcon;
   const closeSidePaneButton =
     isVisible && onCloseSidePane ? (
-      <div className="flex shrink-0 items-center gap-0.5 [app-region:no-drag]">
+      <div className="flex shrink-0 items-center gap-1.5 [app-region:no-drag]">
+      <PanelControls
+        aria-label={glass ? "面板控制" : undefined}
+        className={glass ? "h-9 gap-0.5 px-1 [app-region:no-drag]" : "flex shrink-0 items-center gap-0.5 [app-region:no-drag]"}
+      >
         {onToggleConversationPane ? (
           <Button
             type="button"
@@ -990,7 +997,7 @@ export function AnimatedSidePanePanel({
                 ? "展开对话面板"
                 : "收起对话（纯画布）"
             }
-            className="text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]"
+            className={glass ? "size-7 rounded-full text-foreground [app-region:no-drag]" : "text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]"}
             onClick={onToggleConversationPane}
           >
             <ConversationPaneToggleIcon className="size-4" />
@@ -1000,7 +1007,9 @@ export function AnimatedSidePanePanel({
           isSidePaneOpen
           onToggleSidePane={onCloseSidePane}
           shortcutLabel={toggleSidePaneShortcutLabel}
+          {...(glass && { className: "size-7 rounded-full" })}
         />
+      </PanelControls>
         {showWindowControls ? <DesktopWindowControls /> : null}
       </div>
     ) : null;

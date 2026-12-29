@@ -11,11 +11,13 @@ export function WorkspaceSidePaneToggleButton({
   onToggleSidePane,
   shortcutLabel,
   useWindowsCaptionSpacing = false,
+  className,
 }: {
   isSidePaneOpen: boolean;
   onToggleSidePane: () => void;
   shortcutLabel?: string;
   useWindowsCaptionSpacing?: boolean;
+  className?: string;
 }) {
   const { intl } = useZCodeIntl();
   const SidePaneToggleIcon = isSidePaneOpen ? PanelRightClose : PanelRightOpen;
@@ -35,6 +37,7 @@ export function WorkspaceSidePaneToggleButton({
           "text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]",
           useWindowsCaptionSpacing && WINDOWS_CAPTION_CONTROL_CLASS,
           isSidePaneOpen && "!bg-selected text-foreground",
+          className,
         )}
         aria-label={intl.formatMessage({
           id: isSidePaneOpen ? "sidePane.collapse" : "sidePane.expand",

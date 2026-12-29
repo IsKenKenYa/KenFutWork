@@ -1,23 +1,59 @@
 import * as React from "react";
-import { withGlassPanel } from "@kenfutwork/ui";
+import { useGlass, withGlassPanel } from "@kenfutwork/ui";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../lib/utils";
 
-function DropdownMenu({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
+type Glass = NonNullable<ReturnType<typeof useGlass>>;
+const ActiveMenu = React.createContext<Glass["Menu"] | Glass["DropdownMenu"] | null>(null);
+const InGroup = React.createContext(false);
+const RadioGroup = React.createContext<{
+  value: string | undefined;
+  handlers: Map<string, (event: Event) => void>;
+} | null>(null);
+
+function DropdownMenu({
+  glassBehavior,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Root> & {
+  glassBehavior?: "grow" | "stretch";
+}) {
+  const glass = useGlass();
+  const menu = glass && glassBehavior ? (glassBehavior === "grow" ? glass.Menu : glass.DropdownMenu) : null;
+  const Root = menu?.Root ?? DropdownMenuPrimitive.Root;
+  return (
+    <ActiveMenu.Provider value={menu}>
+      <Root data-slot="dropdown-menu" {...props} />
+    </ActiveMenu.Provider>
+  );
 }
 
 function DropdownMenuPortal({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Portal>) {
+  if (React.useContext(ActiveMenu)) return <>{props.children}</>;
   return <DropdownMenuPrimitive.Portal data-slot="dropdown-menu-portal" {...props} />;
 }
 
 function DropdownMenuTrigger({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) return (
+    <menu.TriggerSlot.Provider value={true}>
+      <menu.Trigger
+        {...props}
+        onPointerDownCapture={(event) => {
+          props.onPointerDownCapture?.(event);
+          // WebKit 鼠标点击按钮时保留原焦点，菜单关闭后会回到整个面板。
+          if (!event.defaultPrevented && event.pointerType === "mouse" && event.button === 0) {
+            event.currentTarget.focus({ preventScroll: true });
+          }
+        }}
+      />
+    </menu.TriggerSlot.Provider>
+  );
   return <DropdownMenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
 }
 
@@ -25,14 +61,34 @@ function DropdownMenuTrigger({
 function DropdownMenuContent({
   className,
   align = "start",
-  sideOffset = 2,
+  sideOffset,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) {
+    const { onCloseAutoFocus, collisionPadding, avoidCollisions: _avoidCollisions, ...content } = props;
+    return (
+      <menu.Content
+        {...content}
+        data-slot="dropdown-menu-content"
+        align={align}
+        sideOffset={sideOffset}
+        collisionPadding={typeof collisionPadding === "number" ? collisionPadding : undefined}
+        className={cn("z-[60]", className)}
+        finalFocus={onCloseAutoFocus ? () => {
+          const event = new Event("closeAutoFocus", { cancelable: true });
+          onCloseAutoFocus(event);
+          return event.defaultPrevented && document.activeElement instanceof HTMLElement
+            ? document.activeElement : undefined;
+        } : undefined}
+      />
+    );
+  }
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
-        sideOffset={sideOffset}
+        sideOffset={sideOffset ?? 2}
         align={align}
         className={cn(
           // 共享菜单栈需要行距，且与 tooltip 同层时不能被辅助提示覆盖。
@@ -58,6 +114,12 @@ function DropdownMenuGroup({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Group>) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) return (
+    <InGroup.Provider value={true}>
+      <menu.Group className={className} {...props} />
+    </InGroup.Provider>
+  );
   return (
     <DropdownMenuPrimitive.Group
       data-slot="dropdown-menu-group"
@@ -76,6 +138,18 @@ function DropdownMenuItem({
   inset?: boolean;
   variant?: "default" | "destructive";
 }) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) {
+    const { textValue, ...item } = props;
+    return (
+      <menu.Item
+        {...item}
+        label={textValue}
+        destructive={variant === "destructive"}
+        className={cn(inset && "pl-8", className)}
+      />
+    );
+  }
   return (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
@@ -99,6 +173,29 @@ function DropdownMenuCheckboxItem({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem> & {
   inset?: boolean;
 }) {
+  const menu = React.useContext(ActiveMenu);
+  const id = React.useId();
+  if (menu) {
+    const { onSelect, onCheckedChange, textValue, ...item } = props;
+    return (
+      <menu.CheckboxItem
+        {...item}
+        className={cn(inset && "pl-8", className)}
+        value={textValue ?? id}
+        label={textValue}
+        checked={checked === undefined ? undefined : checked === true}
+        closeOnSelect
+        onCheckedChange={(next, details) => {
+          const event = new Event("select", { cancelable: true });
+          onSelect?.(event);
+          if (event.defaultPrevented) details.cancel();
+          else onCheckedChange?.(next);
+        }}
+      >
+        {children}
+      </menu.CheckboxItem>
+    );
+  }
   return (
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
@@ -127,6 +224,27 @@ function DropdownMenuRadioGroup({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
+  const menu = React.useContext(ActiveMenu);
+  const handlers = React.useRef(new Map<string, (event: Event) => void>()).current;
+  if (menu) {
+    const { value, onValueChange, defaultValue, ...group } = props;
+    return (
+      <RadioGroup.Provider value={{ value, handlers }}>
+        <menu.RadioGroup
+          {...group}
+          className={className}
+          defaultValue={typeof defaultValue === "string" ? defaultValue : undefined}
+          value={value}
+          onValueChange={(next, details) => {
+            const event = new Event("select", { cancelable: true });
+            handlers.get(next)?.(event);
+            if (event.defaultPrevented) details.cancel();
+            else onValueChange?.(next);
+          }}
+        />
+      </RadioGroup.Provider>
+    );
+  }
   return (
     <DropdownMenuPrimitive.RadioGroup
       data-slot="dropdown-menu-radio-group"
@@ -144,6 +262,33 @@ function DropdownMenuRadioItem({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem> & {
   inset?: boolean;
 }) {
+  const menu = React.useContext(ActiveMenu);
+  const group = React.useContext(RadioGroup);
+  const handlers = group?.handlers;
+  const { onSelect, value } = props;
+  React.useEffect(() => {
+    if (!handlers || !onSelect) return;
+    handlers.set(value, onSelect);
+    return () => { handlers.delete(value); };
+  }, [handlers, value, onSelect]);
+  if (menu) {
+    const { onSelect: _select, textValue, onClick, ...item } = props;
+    return (
+      <menu.RadioItem
+        {...item}
+        label={textValue}
+        className={cn(inset && "pl-8", className)}
+        closeOnSelect
+        onClick={(event) => {
+          onClick?.(event);
+          // 再次选择当前项时，UI SDK 不发送值变更事件。
+          if (!item.disabled && value === group?.value) onSelect?.(event.nativeEvent);
+        }}
+      >
+        {children}
+      </menu.RadioItem>
+    );
+  }
   return (
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
@@ -174,6 +319,12 @@ function DropdownMenuLabel({
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Label> & {
   inset?: boolean;
 }) {
+  const menu = React.useContext(ActiveMenu);
+  const grouped = React.useContext(InGroup);
+  if (menu) {
+    const Label = grouped ? menu.Label : "div";
+    return <Label {...props} className={cn("px-3.5 py-1 text-xs font-medium opacity-60", className)} />;
+  }
   return (
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
@@ -191,6 +342,8 @@ function DropdownMenuSeparator({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) return <menu.Separator className={className} />;
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
@@ -201,6 +354,8 @@ function DropdownMenuSeparator({
 }
 
 function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"span">) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) return <menu.Shortcut className={className} {...props} />;
   return (
     <span
       data-slot="dropdown-menu-shortcut"
@@ -214,6 +369,8 @@ function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"spa
 }
 
 function DropdownMenuSub({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) return <menu.Sub {...props} />;
   return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />;
 }
 
@@ -227,6 +384,12 @@ function DropdownMenuSubTrigger({
   inset?: boolean;
   indicator?: React.ReactNode;
 }) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) return (
+    <menu.SubTrigger className={cn(inset && "pl-8", className)} {...props}>
+      {children}
+    </menu.SubTrigger>
+  );
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
@@ -249,6 +412,15 @@ function DropdownMenuSubContent({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  const menu = React.useContext(ActiveMenu);
+  if (menu) {
+    const { collisionPadding, ...content } = props;
+    return <menu.SubContent
+      {...content}
+      collisionPadding={typeof collisionPadding === "number" ? collisionPadding : undefined}
+      className={cn("z-[61]", className)}
+    />;
+  }
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
