@@ -49,6 +49,7 @@ export function readLevels(picture: HTMLCanvasElement, box: { x: number; y: numb
   try {
     data = reader.getImageData(0, 0, w, h).data
   } catch {
+    reader = undefined
     return null // (An image from another site: the page may draw it, not read it.)
   }
   const at = (x: number, y: number) => {

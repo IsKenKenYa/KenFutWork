@@ -219,8 +219,10 @@ class Reels {
     this.last = now
     let moving = false
     for (const reel of this.reels.values()) {
+      const was = reel.pos
       if (this.step(reel, dt)) moving = true
-      this.draw(reel)
+      // (A reel that has not moved is laid out as it is: whatever else moves one draws it there.)
+      if (reel.pos !== was) this.draw(reel)
     }
     if (moving) this.wake()
   }
@@ -393,6 +395,7 @@ export function GlassDateReel({
   )
   const [start] = useState(() => (value === undefined && defaultValue === undefined ? nowValue(mode, minuteStep) : defaultValue))
   const segmentsRef = useRef<DateInputSegmentData[]>([])
+  const invalidRef = useRef(false)
   const root = useRef<HTMLDivElement>(null)
   const [introState, setIntro] = useState<'wait' | 'play' | 'done'>(intro ? 'wait' : 'done')
 
@@ -460,8 +463,23 @@ export function GlassDateReel({
     ...rest,
   }
 
-  const render = ({ segments, disabled, readOnly }: { segments: DateInputSegmentData[]; disabled: boolean; readOnly: boolean }) => {
+  // A page can be built on one day and opened on another. React keeps the attributes it finds there, so whether the date is
+  // allowed is put right (what each reel says of itself: ReelColumn). The inputs tell: a Field can mark the root as well.
+  useLayoutEffect(() => {
+    const invalid = invalidRef.current
+    const field = root.current?.firstElementChild
+    if (!field || invalid === !!field.querySelector('[aria-invalid]')) return
+    for (const el of [field, ...field.querySelectorAll('[data-type]')]) {
+      el.toggleAttribute('data-invalid', invalid)
+      if (el.tagName !== 'INPUT') continue
+      if (invalid) el.setAttribute('aria-invalid', 'true')
+      else el.removeAttribute('aria-invalid')
+    }
+  }, [])
+
+  const render = ({ segments, disabled, readOnly, invalid }: { segments: DateInputSegmentData[]; disabled: boolean; readOnly: boolean; invalid: boolean }) => {
     segmentsRef.current = segments
+    invalidRef.current = invalid
     return <ReelRow segments={segments} disabled={disabled} readOnly={readOnly} reels={reels} locale={names} step={minuteStep} years={years} mode={mode} ctl={ctl} playing={introState === 'play'} />
   }
 
@@ -632,6 +650,15 @@ function ReelColumn({
 
   useEffect(() => () => void reels.reels.delete(segment.type), [reels, segment.type])
 
+  // A page can be built on one day and opened on another. React keeps the attributes it finds there, so the reel would be
+  // read out as the day the page was built: they are set to what it shows.
+  useLayoutEffect(() => {
+    const input = el.current?.querySelector('input')
+    if (!input || segment.value === null) return
+    const said = { 'aria-valuenow': String(segment.value), 'aria-valuemax': String(segment.max), 'aria-valuetext': segment.text }
+    for (const [name, now] of Object.entries(said)) if (input.getAttribute(name) !== now) input.setAttribute(name, now)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   // The wheel turns the reel too (not the page); it lands on the nearest entry once the wheel stops.
   useEffect(() => {
     const node = el.current
@@ -771,7 +798,10 @@ function ReelColumn({
     ctl.setValue(compose(reelSegments(reels), mode, { minute: valueAt(spec, index(spec, segment.value)) }))
   }
 
-  const labels = useMemo(() => Array.from({ length: Math.min(spec.count, 400) }, (_, i) => spec.label(spec.min + i * spec.step)), [spec])
+  // How many days there are and which years follows the date, and on a page built on another day React must find as many
+  // elements as it draws, or it throws the page away and draws it all again. So there are always 31 days (those the month
+  // does not have are not laid out), and a year may differ from the one it finds.
+  const labels = useMemo(() => Array.from({ length: spec.type === 'day' ? 31 : Math.min(spec.count, 400) }, (_, i) => spec.label(spec.min + i * spec.step)), [spec])
   const item = 'absolute inset-x-0 top-1/2 text-center whitespace-nowrap will-change-transform'
   const itemStyle: CSSProperties = { height: DATE_REEL.row, marginTop: -DATE_REEL.row / 2, lineHeight: `${DATE_REEL.row}px`, opacity: 0 }
 
@@ -790,7 +820,7 @@ function ReelColumn({
       {/* As wide as its widest entry. */}
       <span aria-hidden className="invisible grid font-medium" style={{ height: DATE_REEL.row, lineHeight: `${DATE_REEL.row}px`, marginTop: height / 2 - DATE_REEL.row / 2 }}>
         {labels.map((l, i) => (
-          <span key={i} className="col-start-1 row-start-1 whitespace-nowrap">
+          <span key={i} hidden={i >= spec.count} suppressHydrationWarning className="col-start-1 row-start-1 whitespace-nowrap">
             {l}
           </span>
         ))}

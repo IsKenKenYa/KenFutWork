@@ -63,8 +63,8 @@ import { Children, useContext, type ComponentProps, type ReactElement, type Reac
 
 import { GlassCard } from './glass-card'
 import type { GlassTempo } from './engine'
-import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, SURFACE_CARD, useGlassPopup } from './glass-popup'
-import type { GlassSurface } from './glass-surface'
+import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, surfaceCard, useGlassPopup } from './glass-popup'
+import { usePanelDark, type GlassSurface } from './glass-surface'
 
 export type GlassMenuProps = MenuProps & {
   /** `quick`: it opens in 250 ms and shuts in 200 (Emil Kowalski's timings for a list that opens), the same motion played faster. Default: the page's tempo (`setGlassTempo`), else `default`, the time it was made with. */
@@ -219,6 +219,7 @@ export function GlassMenuSubTrigger({ children, className = '', ...rest }: Glass
 /** The submenu: a card of the same glass beside its row. It fades in where it lies, and out again. */
 export function GlassMenuSubContent({ children, className = '', sideOffset = 14, alignOffset = -6, ...rest }: GlassMenuContentProps) {
   const tone = 'data-[glass-tone=dark]:[&_[data-destructive]]:text-red-400'
+  const dark = usePanelDark()
   return (
     <MenuSubContent
       data-glass-skip=""
@@ -227,7 +228,7 @@ export function GlassMenuSubContent({ children, className = '', sideOffset = 14,
       alignOffset={alignOffset}
       // (Never a scroll box: the glass is drawn a little past the card's own box.)
       // The glass of the menu it lies beside, not a card's own.
-      render={<GlassCard {...SURFACE_CARD} className={`${SURFACE} overflow-visible! origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:duration-100 data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:scale-100! ${tone} ${className}`} />}
+      render={<GlassCard {...surfaceCard(dark)} className={`${SURFACE} overflow-visible! origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:duration-100 data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:scale-100! ${tone} ${className}`} />}
       {...rest}
     >
       <div className="flex flex-col">{children}</div>

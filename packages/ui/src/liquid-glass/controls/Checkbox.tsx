@@ -8,6 +8,7 @@ import { useId, useRef, type ReactNode } from 'react'
 
 import { roundRect, scaleOptics } from './glass/draw'
 import { PRESS, pressedLens, saturate, sliderOptics, stepSpring, type Spring } from './glass/physics'
+import type { Box } from './glass/runtime'
 import { glassTokens, type GlassTokens } from './glass/tokens'
 import { useGlassCanvas } from './glass/useGlassCanvas'
 import { focusRing, useSyncedState, type Theme } from './shared'
@@ -37,6 +38,29 @@ const MARGIN = { x: 40, top: 40, bottom: 120 }
 const CAP = 1.2
 const REST_BEND = 0.55
 
+/** Paints the mark. One function for good, not a new one on every render: a new one is painted again. */
+type DrawMark = (ctx: CanvasRenderingContext2D, progress: number, cx: number, cy: number, box: number, tokens: GlassTokens) => void
+
+/** Recessed box, accent fill, then the mark — all beneath the glass. */
+function drawBox(
+  bg: CanvasRenderingContext2D,
+  { x, y, box, r, p, accent, tokens, drawMark }: { x: number; y: number; box: number; r: number; p: number; accent: string; tokens: GlassTokens; drawMark: DrawMark },
+): Box {
+  roundRect(bg, x, y, box, box, r)
+  bg.fillStyle = tokens.well
+  bg.fill()
+  if (p > 0) {
+    bg.save()
+    bg.globalAlpha = p
+    roundRect(bg, x, y, box, box, r)
+    bg.fillStyle = accent
+    bg.fill()
+    drawMark(bg, p, x + box / 2, y + box / 2, box, tokens)
+    bg.restore()
+  }
+  return [x, y, x + box, y + box]
+}
+
 /** Shared by Checkbox and RadioGroup: a glass cap over a recessed box whose mark draws beneath it. */
 export function useGlassCap({
   box,
@@ -54,7 +78,7 @@ export function useGlassCap({
   pressed: () => boolean
   swell: number
   color?: string
-  drawMark: (ctx: CanvasRenderingContext2D, progress: number, cx: number, cy: number, box: number, tokens: GlassTokens) => void
+  drawMark: DrawMark
   /** The mark of the plain CSS look, shown where there is no WebGL2. */
   mark: ReactNode
 }) {
@@ -77,25 +101,10 @@ export function useGlassCap({
       const b = stepSpring(s.press, pressed() ? 1 : 0, PRESS.omega, PRESS.zeta, dt)
       return a || b
     },
-    draw(bg, _fg, tokens) {
+    draw(bg, _fg, tokens, _theme, paint = (painter, values) => void painter(bg, values)) {
       const s = sim.current
-      const x = MARGIN.x * unit
-      const y = MARGIN.top * unit
-      const r = (radius / BOX) * box
-      // Recessed box, accent fill, then the mark — all beneath the glass.
-      roundRect(bg, x, y, box, box, r)
-      bg.fillStyle = tokens.well
-      bg.fill()
-      const p = saturate(s.fill.x)
-      if (p > 0) {
-        bg.save()
-        bg.globalAlpha = p
-        roundRect(bg, x, y, box, box, r)
-        bg.fillStyle = color ?? tokens.accent
-        bg.fill()
-        drawMark(bg, p, x + box / 2, y + box / 2, box, tokens)
-        bg.restore()
-      }
+      // (The theme's colours one by one, and not only their table: an app may write its own into it.)
+      paint(drawBox, { ...tokens, x: MARGIN.x * unit, y: MARGIN.top * unit, box, r: (radius / BOX) * box, p: saturate(s.fill.x), accent: color ?? tokens.accent, tokens, drawMark })
       const scaled = scaleOptics(sliderOptics, (BOX * CAP * swell) / 120)
       const o = { ...scaled, restRefraction: scaled.refraction * REST_BEND, cornerRadius: radius * CAP * swell }
       const lens = pressedLens(s.press.x, { w: BOX * CAP, h: BOX * CAP }, { w: BOX * CAP * swell, h: BOX * CAP * swell }, 0, o)
@@ -127,6 +136,31 @@ export function useGlassCap({
   return canvas
 }
 
+/** The check: its stroke draws itself in as the fill arrives. */
+const drawCheck: DrawMark = (ctx, progress, cx, cy, b) => {
+  if (progress <= 0.02) return
+  const pts = [
+    [-0.27, 0.02],
+    [-0.08, 0.2],
+    [0.29, -0.2],
+  ].map(([px, py]) => [cx + px * b, cy + py * b])
+  const l1 = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
+  const l2 = Math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
+  ctx.save()
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = b * 0.13
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.setLineDash([l1 + l2, l1 + l2])
+  ctx.lineDashOffset = (l1 + l2) * (1 - progress)
+  ctx.beginPath()
+  ctx.moveTo(pts[0][0], pts[0][1])
+  ctx.lineTo(pts[1][0], pts[1][1])
+  ctx.lineTo(pts[2][0], pts[2][1])
+  ctx.stroke()
+  ctx.restore()
+}
+
 export function Checkbox({
   checked = true,
   onChange,
@@ -151,30 +185,7 @@ export function Checkbox({
     pressed: () => pressedRef.current,
     swell,
     color,
-    drawMark(ctx, progress, cx, cy, b) {
-      if (progress <= 0.02) return
-      // The check stroke draws itself in as the fill arrives.
-      const pts = [
-        [-0.27, 0.02],
-        [-0.08, 0.2],
-        [0.29, -0.2],
-      ].map(([px, py]) => [cx + px * b, cy + py * b])
-      const l1 = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
-      const l2 = Math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
-      ctx.save()
-      ctx.strokeStyle = '#ffffff'
-      ctx.lineWidth = b * 0.13
-      ctx.lineCap = 'round'
-      ctx.lineJoin = 'round'
-      ctx.setLineDash([l1 + l2, l1 + l2])
-      ctx.lineDashOffset = (l1 + l2) * (1 - progress)
-      ctx.beginPath()
-      ctx.moveTo(pts[0][0], pts[0][1])
-      ctx.lineTo(pts[1][0], pts[1][1])
-      ctx.lineTo(pts[2][0], pts[2][1])
-      ctx.stroke()
-      ctx.restore()
-    },
+    drawMark: drawCheck,
     mark: (
       <svg viewBox="0 0 100 100" fill="none" stroke="#ffffff" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" className="absolute -inset-px">
         <path d="M23 52 42 70 79 30" />

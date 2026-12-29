@@ -117,7 +117,7 @@ const wait = (ms: number) =>
 
 /**
  * 液态玻璃光学组件实验室（按需懒加载 `@kenfutwork/ui/liquid-glass-lab`）。
- * 严格使用上游 `bilalgursen/liquid-glass` v4.0.0 原版组件与文档化属性，不覆盖光学常数或控件高度。
+ * 使用 `bilalgursen/liquid-glass` 提供的组件与属性。
  */
 export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
   const [controlSurface, setControlSurface] = useState<GlassSurface>("hybrid");
@@ -151,7 +151,7 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
         backgroundColor: isDark ? "#0e121a" : "#f2f4f7",
       }}
     >
-      {/* ── 1. 原版 GlassCard v4.0 实时折射舞台（frosted / clear / hybrid / liquid） ── */}
+      {/* ── 1. GlassCard 实时折射舞台（frosted / clear / hybrid / liquid） ── */}
       <div
         data-slot="liquid-glass-refraction-stage"
         className="relative flex flex-col gap-4 overflow-hidden rounded-[24px] border border-[var(--kf-border)] px-4 py-6 sm:px-6"
@@ -161,9 +161,9 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
       >
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <GlassBadge speed={playing ? 0.45 : 0}>v4.0</GlassBadge>
+            <GlassBadge speed={playing ? 0.45 : 0}>v4.0.7</GlassBadge>
             <span className="text-sm font-semibold text-[var(--kf-fg)]">
-              GlassCard 原版实时折射预览
+              GlassCard 实时折射预览
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">

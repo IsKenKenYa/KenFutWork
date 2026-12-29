@@ -214,8 +214,9 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
       view.dirty = true
       engine.wake()
     }
-    const io = new IntersectionObserver(([entry]) => {
-      view.visible = entry.isIntersecting
+    const io = new IntersectionObserver((entries) => {
+      // One call can carry several changes, oldest first: the last one is where the glass is now.
+      view.visible = entries[entries.length - 1].isIntersecting
       dirty()
     })
     io.observe(host)
@@ -231,6 +232,7 @@ export function GlassBadge({ children, dotColor, speed = 0.4, tint = 0.82, class
     }
     parent?.addEventListener('pointerenter', enter)
     parent?.addEventListener('pointerleave', leave)
+    view.parts = []
     engine.add(view)
     return () => {
       engine.remove(view)

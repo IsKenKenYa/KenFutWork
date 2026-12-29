@@ -91,9 +91,9 @@ export function Switch({
       const b = stepSpring(s.press, s.pressed || travelling ? 1 : 0, PRESS.omega, PRESS.zeta, dt)
       return a || b
     },
-    draw(bg, _fg, tokens) {
+    draw(bg, _fg, tokens, _theme, paint = (painter, values) => void painter(bg, values)) {
       const s = sim.current
-      drawTrack(bg, {
+      paint(drawTrack, {
         x: MARGIN.x * unit,
         y: (MARGIN.top + TRACK.h / 2) * unit,
         length: w,

@@ -1,9 +1,9 @@
 // One shared WebGL2 context draws every glass control and copies the result into each control's
 // own <canvas>, so a page full of controls never runs into the browser's GPU context limit.
 //
-// A view supplies its scene as two Canvas2D layers — `bg` (what sits beneath the
-// glass: tracks, fills, labels) and `fg` (crisp content above it) — plus one lens in
-// design units. The lens shader is a port of the hero slider's glass pass.
+// A view supplies its scene as a Canvas2D layer — `bg` (what sits beneath the glass:
+// tracks, fills) — plus one lens in design units. The lens shader is a port of the hero
+// slider's glass pass; it can lay a second layer over the glass, which no control has.
 //
 // Plain WebGL2, no dependencies. It was written on three.js (WebGPURenderer on its WebGL
 // backend, the shader as a TSL node graph), and this draws the same pixels: FRAGMENT is the GLSL
@@ -11,6 +11,15 @@
 import { HANDED_ON, LIGHT, stepSpring, type Spring } from '../../engine'
 import type { LensState } from './physics'
 import { glassTokens, hexToRgb, type GlassThemeName, type GlassTokens } from './tokens'
+
+/** A part of a canvas: its left, top, right and bottom. */
+export type Box = [number, number, number, number]
+
+/** Paints on a cleared context, scaled to CSS px, reads nothing but its values, and returns the box it painted in. */
+type Painter<T> = (ctx: CanvasRenderingContext2D, values: T) => Box
+
+/** Paints the layer beneath the glass: the painter is called only when one of its values is not what it last was. */
+export type GlassPaint = <T extends object>(painter: Painter<T>, values: T) => void
 
 export type GlassViewSpec = {
   /** Canvas size in CSS px. */
@@ -20,23 +29,19 @@ export type GlassViewSpec = {
   unit: number
   /** Advance animation; return true while anything still moves. */
   step?: (dt: number, reducedMotion: boolean) => boolean
-  /** Paint both layers (contexts are cleared and scaled to CSS px) and return the lens. */
-  draw: (bg: CanvasRenderingContext2D, fg: CanvasRenderingContext2D, tokens: GlassTokens, theme: GlassThemeName) => LensState
-  /** 1 = foreground hides inside the clear lens so the refracted backdrop shows (segmented labels). */
-  fgUnderLens?: number
+  /**
+   * Paint the layer with `paint`, and return the lens. A control from before `paint` (4.0.1), in a
+   * project whose controls are not all of one version, paints on `bg` itself: that is cleared and
+   * scaled to CSS px for it, and taken whole on every frame. `fg` is no longer shown.
+   */
+  draw: (bg: CanvasRenderingContext2D, fg: CanvasRenderingContext2D, tokens: GlassTokens, theme: GlassThemeName, paint: GlassPaint) => LensState
   /** Rim highlight leans toward the cursor. Off = fixed studio lighting. */
   cursorLight?: boolean
-  /** Redraw every frame even while nothing moves (the naive loop the site's demo compares against). */
-  alwaysRender?: boolean
 }
-
-/** Running totals for one view: GPU passes and main-thread time spent in them. */
-export type GlassViewStats = { renders: number; ms: number }
 
 export type GlassViewHandle = {
   invalidate: () => void
   dispose: () => void
-  stats: () => GlassViewStats
 }
 
 /** How long a lost context may take to come back (ms) before the controls show their CSS look. */
@@ -50,9 +55,20 @@ type View = {
   spec: () => GlassViewSpec
   onGone: (gone: boolean) => void
   bgCanvas: HTMLCanvasElement
-  fgCanvas: HTMLCanvasElement
   bgTex: WebGLTexture | null
-  fgTex: WebGLTexture | null
+  /** The painter and the values `bgTex` was painted from (null: it has to be painted). */
+  painted: unknown[] | null
+  /** It paints on the layer itself, without `paint` (true until it has been seen to use it). */
+  direct: boolean
+  /** Where the painter painted, and where `bgTex` has changed since the canvas was last drawn (px of the canvas; null: nowhere). */
+  inked: Box | null
+  fresh: Box | null
+  /** What its canvas was last drawn from: the shader's block, bit for bit (null: it has to be drawn), how far up the shared canvas it stood, and where the lens was (`reach`). */
+  sent: Uint32Array | null
+  low: number
+  lens: Box
+  /** The parts of its canvas this frame draws. */
+  parts: Box[]
   u: ReturnType<typeof createUniforms>
   devW: number
   devH: number
@@ -70,8 +86,6 @@ type View = {
   lensHy: number
   /** Pointer light (LIGHT in engine.ts): how bright, where from the lens centre (CSS px), and why. */
   light: { glow: Spring; x: number; y: number; press: boolean; key: boolean }
-  renders: number
-  renderMs: number
 }
 
 type Vec2 = [number, number]
@@ -113,7 +127,6 @@ function createUniforms() {
     lightMix: 0,
     // Pointer light: its centre from the lens centre and its radius (design units), and how white.
     light: [0, 0, 1, 0] as Vec4,
-    fgHide: 0,
   }
 }
 
@@ -140,13 +153,15 @@ void main() {
 // Do not tidy this source. A GPU's compiler rounds by the shape of an expression: the same maths
 // in helper functions, or the values as plain uniforms and not a block, came out one level of
 // colour off in a few pixels of every thousand controls. As it stands it matches three's output
-// on every pixel. (No backtick may appear in it: it is a template string.)
+// on every pixel. (No backtick may appear in it: it is a template string,
+// in pieces with its notes between them, so that those do not go to every visitor.)
 //
 // Two things were changed in it since, both where GLSL leaves the result undefined and some GPUs
 // answer with a stray pixel: a squared value goes through abs() first (pow() of a negative base),
 // and the slope under sdfDir is not normalized where it is ( 0, 0 ). On a GPU that drew them right
 // the pixels are the same. perf/glsl/check.mjs finds such places.
-const FRAGMENT = `#version 300 es
+const FRAGMENT =
+  `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -259,13 +274,15 @@ void main() {
   baseTexel = texture( uBack, stBack );
   base = baseTexel;
 
+` +
   // The lens: this pixel from its centre, and how far outside its edge (negative inside)
-  local = ( ( p - uCenter ) / uStretch );
+  `  local = ( ( p - uCenter ) / uStretch );
   q = ( ( abs( local ) - uHalf ) + vec2( uRadius ) );
   dist = ( ( length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) ) - uRadius );
 
+` +
   // Surface normal from the bevel height field (0 at the rim, 1 across the flat middle)
-  qH = ( ( abs( local ) - uHalf ) + vec2( uRadius ) );
+  `  qH = ( ( abs( local ) - uHalf ) + vec2( uRadius ) );
   h = sqrt( ( 1.0 - pow( ( 1.0 - pow( clamp( ( ( - ( ( length( max( qH, 0.0 ) ) + min( max( qH.x, qH.y ), 0.0 ) ) - uRadius ) ) / uBevel ), 0.0, 1.0 ), 0.7142857142857143 ) ), 2.0 ) ) );
   qHx = ( ( abs( ( local + vec2( 1.25, 0.0 ) ) ) - uHalf ) + vec2( uRadius ) );
   qHy = ( ( abs( ( local + vec2( 0.0, 1.25 ) ) ) - uHalf ) + vec2( uRadius ) );
@@ -274,15 +291,17 @@ void main() {
   edge = smoothstep( ( uBevel * 0.35 ), 0.0, ( - dist ) );
   qDx = ( ( abs( ( local + vec2( 1.25, 0.0 ) ) ) - uHalf ) + vec2( uRadius ) );
   qDy = ( ( abs( ( local + vec2( 0.0, 1.25 ) ) ) - uHalf ) + vec2( uRadius ) );
+` +
   // On the diagonal of a box's flat middle a step to either side leaves the distance as it was:
   // the slope is ( 0, 0 ), and normalize() of that is not a number, which some GPUs draw as a
   // stray pixel. There the glass is flat, so it faces nowhere. Every other pixel is as it was.
-  sdfSlope = vec2( ( ( ( length( max( qDx, 0.0 ) ) + min( max( qDx.x, qDx.y ), 0.0 ) ) - uRadius ) - dist ), ( ( ( length( max( qDy, 0.0 ) ) + min( max( qDy.x, qDy.y ), 0.0 ) ) - uRadius ) - dist ) );
+  `  sdfSlope = vec2( ( ( ( length( max( qDx, 0.0 ) ) + min( max( qDx.x, qDx.y ), 0.0 ) ) - uRadius ) - dist ), ( ( ( length( max( qDy, 0.0 ) ) + min( max( qDy.x, qDy.y ), 0.0 ) ) - uRadius ) - dist ) );
   sdfDir = ( dot( sdfSlope, sdfSlope ) > 0.0 ) ? normalize( sdfSlope ) : vec2( 0.0 );
 
+` +
   // Refraction with chromatic dispersion; the layers are read where nothing was drawn as the
   // surface the control sits on
-  refr = ( - ( ( sdfDir * vec2( uRefract ) ) * vec2( pow( edge, 1.6 ) ) ) );
+  `  refr = ( - ( ( sdfDir * vec2( uRefract ) ) * vec2( pow( edge, 1.6 ) ) ) );
   origin = ( uCenter + uShift );
   magnified = ( local * vec2( ( 1.0 / ( ( uMag * h ) + 1.0 ) ) ) );
   atG = ( ( ( origin + magnified ) + refr ) * vec2( uUnit ) );
@@ -302,15 +321,18 @@ void main() {
   texelB = textureLod( uBack, stB, lod );
   glass = vec3( ( texelR.xyz + ( vec3( ( 1.0 - texelR.w ) ) * uSurface ) ).x, ( texelG.xyz + ( vec3( ( 1.0 - texelG.w ) ) * uSurface ) ).y, ( texelB.xyz + ( vec3( ( 1.0 - texelB.w ) ) * uSurface ) ).z );
 
+` +
   // Top reflection
-  nx = ( local.x / uHalf.x );
+  `  nx = ( local.x / uHalf.x );
   glass = ( glass * pow( clamp( ( vec3( 1.0 ) - ( vec3( 1.0, 1.0, 0.72 ) * vec3( ( ( ( ( smoothstep( 0.75, -0.05, ( local.y / uHalf.y ) ) * ( ( nx * -0.12 ) + 1.0 ) ) * uTopRefl ) * 0.6 ) + 0.02 ) ) ) ), vec3( 0.0 ), vec3( 1.0 ) ), vec3( 0.45454545454545453 ) ) );
 
+` +
   // Frosted resting state
-  glass = mix( glass, mix( uFrostCenter, uFrostEdge, pow( depth, 1.6 ) ), uFrost );
+  `  glass = mix( glass, mix( uFrostCenter, uFrostEdge, pow( depth, 1.6 ) ), uFrost );
 
+` +
   // Inner shading
-  up = clamp( ( - sdfDir.y ), 0.0, 1.0 );
+  `  up = clamp( ( - sdfDir.y ), 0.0, 1.0 );
   left = clamp( ( - sdfDir.x ), 0.0, 1.0 );
   right = clamp( sdfDir.x, 0.0, 1.0 );
   down = clamp( sdfDir.y, 0.0, 1.0 );
@@ -318,11 +340,12 @@ void main() {
   glass = ( glass * vec3( pow( clamp( ( 1.0 - ( ( ( smoothstep( ( uBevel * -0.73 ), ( uBevel * -0.13 ), dist ) * left ) * uInner ) * 2.0 ) ), 0.0, 1.0 ), 0.45454545454545453 ) ) );
   glass = ( glass * vec3( pow( clamp( ( 1.0 - ( ( ( exp( ( - pow( abs( ( ( dist + ( uBevel * 0.45 ) ) / ( uBevel * 0.26 ) ) ), 2.0 ) ) ) * ( ( ( ( right * 0.9 ) + ( up * 0.5 ) ) + ( left * 0.4 ) ) + ( down * 0.3 ) ) ) * uInner ) * 1.5 ) ), 0.0, 1.0 ), 0.45454545454545453 ) ) );
 
+` +
   // Rim light + fresnel. With a pointer on the page the rim faces the cursor instead: a bright
   // lit side and a faint cool bounce on the far side, so the highlight drifts a little as the
   // cursor moves. Only lean the fixed studio lighting toward the cursor (0.4): a full swing
   // reads as fake.
-  lightCos = dot( sdfDir, uLightDir );
+  `  lightCos = dot( sdfDir, uLightDir );
   facing = clamp( lightCos, 0.0, 1.0 );
   rimCol = mix( vec3( 1.0, 1.0, 1.0 ), mix( vec3( 0.82, 0.9, 1.08 ), vec3( 1.2, 0.95, 0.78 ), smoothstep( 0.1, -0.5, nx ) ), ( down * 0.6 ) );
   away = clamp( ( - lightCos ), 0.0, 1.0 );
@@ -331,36 +354,49 @@ void main() {
   rimW = max( ( uDevicePx * 1.1 ), 1.0 );
   glass = ( glass + ( rimCol * vec3( ( ( ( smoothstep( ( rimW * 1.6 ), 0.0, abs( ( dist + ( rimW * 1.8 ) ) ) ) * mix( ( ( ( ( pow( right, 2.0 ) * exp( ( - pow( abs( ( local.y / 30.0 ) ), 2.0 ) ) ) ) * 0.9 ) + ( pow( down, 2.0 ) * 0.2 ) ) + ( pow( left, 2.0 ) * 0.55 ) ), ( ( pow( facing, 2.0 ) * 0.9 ) + ( pow( away, 2.0 ) * 0.55 ) ), lean ) ) * uRim ) + ( ( pow( clamp( ( 1.0 - normal.z ), 0.0, 1.0 ), 6.0 ) * mix( right, facing, lean ) ) * 0.02 ) ) ) ) );
 
+` +
   // Caustic
-  glass = ( glass + ( vec3( 1.0, 0.92, 0.86 ) * vec3( ( ( smoothstep( 0.72, 0.98, depth ) * down ) * uCaustic ) ) ) );
+  `  glass = ( glass + ( vec3( 1.0, 0.92, 0.86 ) * vec3( ( ( smoothstep( 0.72, 0.98, depth ) * down ) * uCaustic ) ) ) );
 
+` +
   // Pointer light (LIGHT in engine.ts): white laid over the glass, strongest under the
   // pointer and falling off evenly to nothing at its radius.
-  glass = mix( glass, vec3( 1.0, 1.0, 1.0 ), ( uLight.w * max( ( 1.0 - ( length( ( ( p - uCenter ) - uLight.xy ) ) / max( uLight.z, 0.001 ) ) ), 0.0 ) ) );
+  `  glass = mix( glass, vec3( 1.0, 1.0, 1.0 ), ( uLight.w * max( ( 1.0 - ( length( ( ( p - uCenter ) - uLight.xy ) ) / max( uLight.z, 0.001 ) ) ), 0.0 ) ) );
 
+` +
   // The edge of the lens, one pixel soft
-  aa = max( fwidth( dist ), 0.0001 );
+  `  aa = max( fwidth( dist ), 0.0001 );
   mask = ( smoothstep( aa, ( - aa ), dist ) * uLensOn );
 
+` +
   // Foreground layer on top (optionally hidden inside the clear lens)
-  stFg = vec2( vUv.x, vUv.y );
+  `  stFg = vec2( vUv.x, vUv.y );
   stFront = stFg;
   fgTexel = texture( uFront, stFront );
   fg = ( fgTexel * vec4( ( 1.0 - ( ( mask * ( 1.0 - uFrost ) ) * uFgHide ) ) ) );
 
+` +
   // Glass drop shadow (tight + ambient), kept close to the glass and faded at the canvas border
-  qNear = ( ( abs( ( local - vec2( 0.0, uShOff ) ) ) - uHalf ) + vec2( uRadius ) );
+  `  qNear = ( ( abs( ( local - vec2( 0.0, uShOff ) ) ) - uHalf ) + vec2( uRadius ) );
   qFar = ( ( abs( ( local - vec2( 0.0, ( uShOff * 1.6 ) ) ) ) - uHalf ) + vec2( uRadius ) );
   keep = pow( clamp( ( 1.0 - ( ( clamp( ( ( ( ( ( 1.0 - smoothstep( -6.0, uShSoft, ( ( length( max( qNear, 0.0 ) ) + min( max( qNear.x, qNear.y ), 0.0 ) ) - uRadius ) ) ) * uShOp ) + ( ( 1.0 - smoothstep( -10.0, ( uShSoft * 1.5 ), ( ( length( max( qFar, 0.0 ) ) + min( max( qFar.x, qFar.y ), 0.0 ) ) - uRadius ) ) ) * uShOp ) ) * ( ( smoothstep( -0.1, 0.9, ( local.y / uHalf.y ) ) * 0.92 ) + 0.08 ) ) * smoothstep( -4.0, 14.0, dist ) ), 0.0, 0.85 ) * smoothstep( 0.0, 14.0, min( min( px.x, px.y ), min( ( uSize.x - px.x ), ( uSize.y - px.y ) ) ) ) ) * uLensOn ) ), 0.0, 1.0 ), 0.45454545454545453 );
 
+` +
   // Outside the lens the backdrop under its shadow, inside it the glass, and the foreground over both
-  col = ( fg + ( mix( vec4( ( base.xyz * vec3( keep ) ), ( base.w + ( ( 1.0 - base.w ) * ( 1.0 - keep ) ) ) ), vec4( clamp( glass, vec3( 0.0 ), vec3( 1.0 ) ), 1.0 ), mask ) * vec4( ( 1.0 - fg.w ) ) ) );
+  `  col = ( fg + ( mix( vec4( ( base.xyz * vec3( keep ) ), ( base.w + ( ( 1.0 - base.w ) * ( 1.0 - keep ) ) ) ), vec4( clamp( glass, vec3( 0.0 ), vec3( 1.0 ) ), 1.0 ), mask ) * vec4( ( 1.0 - fg.w ) ) ) );
   outColor = max( vec4( col.xyz, col.w ), 0.0 );
 }
 `
 
-/** The members of the shader's Lens block, as createUniforms() names them. */
+/** The members of the shader's Lens block, as createUniforms() names them. (uFgHide stays 0: there is no foreground to hide.) */
 const UNIFORMS = ['uSize', 'uUnit', 'uCenter', 'uStretch', 'uHalf', 'uRadius', 'uBevel', 'uRefract', 'uShift', 'uMag', 'uDisp', 'uBlurC', 'uBlurE', 'uBlurShift', 'uSurface', 'uTopRefl', 'uFrostCenter', 'uFrostEdge', 'uFrost', 'uInner', 'uLightDir', 'uLightMix', 'uDevicePx', 'uRim', 'uCaustic', 'uLight', 'uLensOn', 'uFgHide', 'uShSoft', 'uShOff', 'uShOp'] as const
+
+/** A colour that is the same every time it is painted. (Others may not be: Highlight is the system's, and can change while the page is open.) */
+const LASTING = /^(#[\da-f]+|rgba?\([\d\s.,/%]+\))$/i
+
+/** The smallest box around both. */
+const around = (a: Box, b: Box): Box => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]
+const area = ([left, top, right, bottom]: Box) => (right - left) * (bottom - top)
 
 function makeLayer() {
   const canvas = document.createElement('canvas')
@@ -383,13 +419,31 @@ function setVec3(u: Vec3, hex: string) {
   u[2] = b
 }
 
-async function createRuntime() {
+/** Canvas px per CSS px. */
+const pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2)
+
+async function createRuntime(first?: GlassViewSpec) {
   const glCanvas = document.createElement('canvas')
+  // Every size it is given later has the browser make its drawing buffer anew, one side at a
+  // time. So it is born as large as the control that asked for it, or, for a small one, with
+  // room for others like it.
+  const wide = Math.round((first?.width ?? 1) * pixelRatio())
+  const tall = Math.round((first?.height ?? 1) * pixelRatio())
+  glCanvas.width = Math.max(wide, 256)
+  glCanvas.height = wide > 256 ? tall : Math.max(tall, 256)
   const context = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
   if (!context) throw new Error('WebGL2 is not available')
   const gl = context
-  let glW = 0
+  /** How tall the part of it is that is drawn on, from the bottom: as tall as the tallest control so far. */
   let glH = 0
+  /** A picture as large as that canvas, which controls are drawn in when a frame has several (`drawDue`), and the size it has. */
+  let aside: WebGLFramebuffer
+  let asideW = 0
+  let asideH = 0
+  let program: WebGLProgram
+  let shaders: WebGLShader[]
+  /** Whether the program has been asked for (`ready`). */
+  let linked = false
   /** Where each member of the Lens block starts, in floats, and the block as it is sent. */
   let at: Record<(typeof UNIFORMS)[number], number>
   let block = new Float32Array(0)
@@ -398,33 +452,73 @@ async function createRuntime() {
 
   /** The program, the quad and the state every draw shares. Again after a lost context comes back. */
   function setUp() {
+    // Asked for before anything is compiled: only then does Safari compile beside the page.
+    gl.getExtension('KHR_parallel_shader_compile')
     const compile = (type: number, src: string) => {
       const sh = gl.createShader(type)!
       gl.shaderSource(sh, src)
       gl.compileShader(sh)
       return sh
     }
-    const vs = compile(gl.VERTEX_SHADER, VERTEX)
-    const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT)
-    const program = gl.createProgram()!
-    gl.attachShader(program, vs)
-    gl.attachShader(program, fs)
+    shaders = [compile(gl.VERTEX_SHADER, VERTEX), compile(gl.FRAGMENT_SHADER, FRAGMENT)]
+    program = gl.createProgram()!
+    for (const sh of shaders) gl.attachShader(program, sh)
     gl.bindAttribLocation(program, 0, 'aPos')
     gl.bindAttribLocation(program, 1, 'aUv')
     gl.linkProgram(program)
-    // A shader's own status is asked for only when linking fails (as in engine.ts).
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      if (gl.isContextLost()) return false
-      for (const sh of [vs, fs]) if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.warn('[liquid-glass] control shader failed to compile', gl.getShaderInfoLog(sh))
-      throw new Error('The glass shader did not link')
-    }
-    gl.useProgram(program)
+    // Without it the compiling would wait for the next thing asked of the GPU.
+    gl.flush()
+    linked = false
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, QUAD, gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0)
     gl.enableVertexAttribArray(1)
     gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8)
+    // The glass is opaque where it draws and the canvas is see-through elsewhere: nothing blends.
+    gl.disable(gl.BLEND)
+    gl.disable(gl.DEPTH_TEST)
+    // Only what can have changed is drawn (`present`).
+    gl.enable(gl.SCISSOR_TEST)
+    // The layers are 2D canvases: top row at v = 1, colour already multiplied by alpha, untouched.
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    // The foreground: no control has one, so all of them share this one see-through texel.
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    gl.activeTexture(gl.TEXTURE0)
+    aside = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, aside)
+    const store = gl.createRenderbuffer()
+    gl.bindRenderbuffer(gl.RENDERBUFFER, store)
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, store)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    asideW = asideH = 0
+  }
+  setUp()
+  alive = true
+
+  /**
+   * The program, asked for when the first control is about to be drawn and not before: anything
+   * asked of it makes the page wait for its compiling, which goes on beside the page until then.
+   * False: the context is lost (it may come back), or the shader does not link (the CSS look).
+   */
+  function ready() {
+    if (linked) return true
+    // A shader's own status is asked for only when linking fails (as in engine.ts).
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      if (gl.isContextLost()) return false
+      for (const sh of shaders) if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.warn('[liquid-glass] control shader failed to compile', gl.getShaderInfoLog(sh))
+      console.warn('Liquid glass renderer unavailable: the glass shader did not link')
+      alive = false
+      setGone(true)
+      return false
+    }
+    linked = true
+    gl.useProgram(program)
     const lens = gl.getUniformBlockIndex(program, 'Lens')
     gl.uniformBlockBinding(program, lens, 0)
     const offsets: number[] = gl.getActiveUniforms(program, gl.getUniformIndices(program, [...UNIFORMS])!, gl.UNIFORM_OFFSET)
@@ -434,34 +528,71 @@ async function createRuntime() {
     gl.bufferData(gl.UNIFORM_BUFFER, block.byteLength, gl.DYNAMIC_DRAW)
     gl.uniform1i(gl.getUniformLocation(program, 'uBack'), 0)
     gl.uniform1i(gl.getUniformLocation(program, 'uFront'), 1)
-    // The glass is opaque where it draws and the canvas is see-through elsewhere: nothing blends.
-    gl.disable(gl.BLEND)
-    gl.disable(gl.DEPTH_TEST)
-    // The layers are 2D canvases: top row at v = 1, colour already multiplied by alpha, untouched.
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
     return true
   }
-  alive = setUp()
 
-  /** Uploads a layer into its texture (made on first use), the backdrop with its mipmaps for the blur. */
-  function upload(tex: WebGLTexture | null, unit: number, layer: HTMLCanvasElement, mipmapped: boolean) {
-    gl.activeTexture(gl.TEXTURE0 + unit)
+  /** Uploads a backdrop into its texture (made on first use), with its mipmaps for the blur. */
+  function upload(tex: WebGLTexture | null, layer: HTMLCanvasElement) {
     if (!tex) {
       tex = gl.createTexture()
       gl.bindTexture(gl.TEXTURE_2D, tex)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, layer)
     } else {
       gl.bindTexture(gl.TEXTURE_2D, tex)
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, layer)
     }
-    if (mipmapped) gl.generateMipmap(gl.TEXTURE_2D)
+    gl.generateMipmap(gl.TEXTURE_2D)
     return tex
+  }
+
+  /** The px of a view's canvas a box is in, with 3 to spare on each side (edges are smoothed): all of them if a side of it is no number. */
+  function pxOf(v: View, left: number, top: number, right: number, bottom: number): Box {
+    if (!Number.isFinite(left + top + right + bottom)) return [0, 0, v.devW, v.devH]
+    const x = (at: number) => Math.min(Math.max(at, 0), v.devW)
+    const y = (at: number) => Math.min(Math.max(at, 0), v.devH)
+    return [x(Math.floor(left) - 3), y(Math.floor(top) - 3), x(Math.ceil(right) + 3), y(Math.ceil(bottom) + 3)]
+  }
+
+  /**
+   * Where a view's lens shows: the lens itself, and the shadow of one that casts any, whose two
+   * layers end uShSoft and 1.5 uShSoft away from it, let down by uShOff and 1.6 uShOff. Everywhere
+   * else the shader gives the backdrop back as it is (its mask is 0 and keep is 1), wherever the lens is.
+   */
+  function reach(v: View): Box {
+    const { center, half, stretch, unit, shOp, shSoft: soft, shOff: off } = v.u
+    // (With a value that is no number the shader may draw anything anywhere; a shadow that is not soft has no end.)
+    if (!block.every(Number.isFinite) || (shOp !== 0 && !(soft > 0))) return [0, 0, v.devW, v.devH]
+    const out = (down: number) => (shOp === 0 ? 0 : Math.max(0, soft + down * off, 1.5 * soft + down * 1.6 * off))
+    const wide = (half[0] + out(0)) * stretch[0]
+    return pxOf(v, (center[0] - wide) * unit, (center[1] - (half[1] + out(-1)) * stretch[1]) * unit, (center[0] + wide) * unit, (center[1] + (half[1] + out(1)) * stretch[1]) * unit)
+  }
+
+  /** The `paint` of a view's spec: with the values it was last painted from, its texture has that picture already. */
+  /** The layer beneath the glass, empty and scaled to CSS px. */
+  function cleared(v: View) {
+    const bg = v.bgCanvas.getContext('2d')!
+    bg.setTransform(1, 0, 0, 1, 0, 0)
+    bg.clearRect(0, 0, v.devW, v.devH)
+    bg.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
+    return bg
+  }
+
+  function paint<T extends object>(v: View, painter: Painter<T>, values: T) {
+    if (!alive) return
+    const from: unknown[] = [painter, ...Object.values(values)]
+    const last = v.painted
+    if (last && from.every((x, i) => Object.is(x, last[i]) && (typeof x !== 'string' || LASTING.test(x)))) return
+    v.painted = from
+    const [left, top, right, bottom] = painter(cleared(v), values)
+    v.bgTex = upload(v.bgTex, v.bgCanvas)
+    // The texture has changed where this was painted, and where the picture before it was.
+    const inked = pxOf(v, left * v.dpr, top * v.dpr, right * v.dpr, bottom * v.dpr)
+    v.fresh = around(v.inked ?? inked, inked)
+    v.inked = inked
   }
 
   const views = new Set<View>()
@@ -494,12 +625,11 @@ async function createRuntime() {
   })
   glCanvas.addEventListener('webglcontextrestored', () => {
     for (const v of views) {
-      v.bgTex = v.fgTex = null
+      v.bgTex = v.painted = v.sent = null
       v.dirty = true
     }
-    glW = glCanvas.width
-    glH = glCanvas.height
-    alive = setUp()
+    setUp()
+    alive = ready()
     if (alive) setGone(false)
     wake()
   })
@@ -529,7 +659,7 @@ async function createRuntime() {
   new MutationObserver(themeChanged).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
 
   function resizeLayers(v: View, spec: GlassViewSpec) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = pixelRatio()
     const devW = Math.max(2, Math.round(spec.width * dpr))
     const devH = Math.max(2, Math.round(spec.height * dpr))
     if (devW === v.devW && devH === v.devH && dpr === v.dpr) return
@@ -542,14 +672,9 @@ async function createRuntime() {
       gl.deleteTexture(v.bgTex)
       v.bgTex = null
     }
-    if (v.fgTex) {
-      gl.deleteTexture(v.fgTex)
-      v.fgTex = null
-    }
-    for (const c of [v.bgCanvas, v.fgCanvas]) {
-      c.width = devW
-      c.height = devH
-    }
+    v.bgCanvas.width = devW
+    v.bgCanvas.height = devH
+    v.painted = v.sent = null
   }
 
   // Cursor light, shared by every view. `mix` fades in on the first move and out when the
@@ -711,20 +836,18 @@ async function createRuntime() {
     return !same
   }
 
+  /** The controls this frame draws. */
+  const due: View[] = []
+
+  /** Has a view drawn with the others of this frame (`drawDue`), if there is anything new to show. */
   function present(v: View) {
-    if (!alive || !v.bgTex || !v.fgTex) return
-    // The shared GL canvas only grows, and each view is drawn into its top-left corner. Sizing
-    // it to every view in turn gave it a new drawing buffer for each control on each frame: the
-    // costliest call of a page with several controls.
-    if (glW < v.devW || glH < v.devH) {
-      glW = glCanvas.width = Math.max(glW, v.devW)
-      glH = glCanvas.height = Math.max(glH, v.devH)
-    }
-    gl.viewport(0, glH - v.devH, v.devW, v.devH)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, v.bgTex)
-    gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(gl.TEXTURE_2D, v.fgTex)
+    if (!alive || !v.bgTex || !ready()) return
+    // The shared GL canvas only grows, and each view is drawn into the top-left corner of its
+    // lowest glH rows. Sizing it to every view in turn gave it a new drawing buffer for each
+    // control on each frame: the costliest call of a page with several controls.
+    glH = Math.max(glH, v.devH)
+    if (glCanvas.width < v.devW) glCanvas.width = v.devW
+    if (glCanvas.height < glH) glCanvas.height = glH
     const u = v.u
     block.set(u.size, at.uSize)
     block[at.uUnit] = u.unit
@@ -756,35 +879,122 @@ async function createRuntime() {
     block.set(u.lightDir, at.uLightDir)
     block[at.uLightMix] = u.lightMix
     block.set(u.light, at.uLight)
-    block[at.uFgHide] = u.fgHide
-    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, block)
-    gl.drawArrays(gl.TRIANGLES, 0, 6)
-    v.ctx.clearRect(0, 0, v.devW, v.devH)
-    v.ctx.drawImage(glCanvas, 0, 0, v.devW, v.devH, 0, 0, v.devW, v.devH)
+    // Drawn from the same, its canvas has this picture already: a control that comes into view, or
+    // is rendered again with everything around it, mostly has nothing new to show. (Where it stands
+    // counts too: the lens's edge is smoothed over blocks of 2 x 2 px of the shared canvas.)
+    const low = glH - v.devH
+    const now = new Uint32Array(block.buffer)
+    const last = low === v.low ? v.sent : null
+    if (!v.fresh && last?.every((x, i) => x === now[i])) return
+    // The rest of its canvas keeps the picture it has: only where the lens was and is can differ
+    // from it, and where the backdrop has changed (one box around both, if that is less). Where
+    // that comes to most of the canvas all of it is drawn: Chrome copies what a canvas shows
+    // whenever only a part of it is cleared.
+    const lens = reach(v)
+    const all: Box = [0, 0, v.devW, v.devH]
+    let parts = [all]
+    if (last) {
+      const moved = around(v.lens, lens)
+      const both = around(moved, v.fresh ?? moved)
+      const some = v.fresh && area(both) > area(moved) + area(v.fresh) ? [moved, v.fresh] : [both]
+      if (some.reduce((px, part) => px + area(part), 0) < area(all) / 2) parts = some
+    }
+    v.sent = now.slice()
+    v.low = low
+    v.lens = lens
+    v.fresh = null
+    v.parts = parts
+    due.push(v)
   }
 
+  /**
+   * Draws the controls of this frame, then copies what was drawn to their own canvases. The first
+   * copy after a draw has the browser copy the whole shared canvas, and control by control every one
+   * of them paid for that. So where there are several, each is drawn aside, in the place it has
+   * when it is alone (its pixels depend on that place to the last bit), and its parts are put
+   * on the shared canvas side by side, px for px: one copy for all of them, or for as many as it holds.
+   */
+  function drawDue() {
+    const many = due.length > 1
+    if (many && (asideW !== glCanvas.width || asideH !== glCanvas.height)) {
+      asideW = glCanvas.width
+      asideH = glCanvas.height
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, asideW, asideH)
+    }
+    const placed: { v: View; part: Box; x: number; y: number }[] = []
+    const copyOut = () => {
+      for (const { v, part, x, y } of placed.splice(0)) {
+        const [left, top, right, bottom] = part
+        const w = right - left
+        const h = bottom - top
+        v.ctx.clearRect(left, top, w, h)
+        v.ctx.drawImage(glCanvas, x, glCanvas.height - y - h, w, h, left, top, w, h)
+      }
+    }
+    // Where the next part goes on the shared canvas, from its bottom left, and how tall its row is.
+    let x = 0
+    let y = 0
+    let row = 0
+    for (const v of due) {
+      const high = v.low + v.devH
+      if (many) gl.bindFramebuffer(gl.FRAMEBUFFER, aside)
+      gl.viewport(0, v.low, v.devW, v.devH)
+      gl.bindTexture(gl.TEXTURE_2D, v.bgTex)
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, v.sent!)
+      for (const [left, top, right, bottom] of v.parts) {
+        gl.scissor(left, high - bottom, right - left, bottom - top)
+        gl.drawArrays(gl.TRIANGLES, 0, 6)
+      }
+      if (many) gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+      for (const part of v.parts) {
+        const [left, top, right, bottom] = part
+        const w = right - left
+        const h = bottom - top
+        if (!many) {
+          placed.push({ v, part, x: left, y: high - bottom })
+          continue
+        }
+        if (x + w > glCanvas.width) {
+          y += row
+          x = row = 0
+        }
+        if (y + h > glCanvas.height) {
+          copyOut()
+          x = y = row = 0
+        }
+        gl.scissor(x, y, w, h)
+        // (Every browser drops the picture it copied last on a clear, as on a draw. Not all need do so on a blit.)
+        if (!placed.length) gl.clear(gl.COLOR_BUFFER_BIT)
+        gl.blitFramebuffer(left, high - bottom, right, high - top, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+        placed.push({ v, part, x, y })
+        x += w
+        row = Math.max(row, h)
+      }
+    }
+    copyOut()
+    if (many) gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    due.length = 0
+  }
+
+  /** What a control from before `paint` is given for `fg`. */
+  let unseen: CanvasRenderingContext2D | null = null
+
   function render(v: View, refresh: boolean) {
-    const t0 = performance.now()
     const spec = v.spec()
     resizeLayers(v, spec)
     const theme = themeOf(v.canvas)
     const tokens = glassTokens[theme]
 
-    const bg = v.bgCanvas.getContext('2d')!
-    const fg = v.fgCanvas.getContext('2d')!
-    const hasFg = (spec.fgUnderLens ?? 0) > 0
-    bg.setTransform(1, 0, 0, 1, 0, 0)
-    bg.clearRect(0, 0, v.devW, v.devH)
-    bg.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
-    if (hasFg || !v.fgTex) {
-      fg.setTransform(1, 0, 0, 1, 0, 0)
-      fg.clearRect(0, 0, v.devW, v.devH)
-      fg.setTransform(v.dpr, 0, 0, v.dpr, 0, 0)
-    }
-    const lens = spec.draw(bg, fg, tokens, theme)
-    if (alive) {
-      v.bgTex = upload(v.bgTex, 0, v.bgCanvas, true)
-      if (hasFg || !v.fgTex) v.fgTex = upload(v.fgTex, 1, v.fgCanvas, false)
+    let direct = true
+    const bg = v.direct ? cleared(v) : v.bgCanvas.getContext('2d')!
+    const lens = spec.draw(bg, (unseen ??= makeLayer().getContext('2d')!), tokens, theme, (painter, values) => {
+      direct = false
+      paint(v, painter, values)
+    })
+    v.direct = direct
+    if (direct && alive) {
+      v.bgTex = upload(v.bgTex, v.bgCanvas)
+      v.fresh = [0, 0, v.devW, v.devH]
     }
 
     const u = v.u
@@ -822,15 +1032,12 @@ async function createRuntime() {
     if (refresh || !v.surface) v.surface = getComputedStyle(v.canvas).getPropertyValue('--glass-surface').trim() || tokens.surface
     setVec3(u.surface, v.surface.startsWith('#') ? v.surface : tokens.surface)
     u.lensOn = lens.visible === false ? 0 : 1
-    u.fgHide = spec.fgUnderLens ?? 0
     v.lensX = lens.x
     v.lensY = lens.y
     v.lensHx = lens.visible === false ? 0 : lens.hx * lens.stretchX
     v.lensHy = lens.visible === false ? 0 : lens.hy * lens.stretchY
     aimLight(v, spec)
     present(v)
-    v.renders++
-    v.renderMs += performance.now() - t0
   }
 
   let last = 0
@@ -858,12 +1065,10 @@ async function createRuntime() {
       if (!v.visible) continue
       const lit = pointerLight(v, spec, dt, still)
       if (lit.moving) running = true
-      if (moving || v.dirty || spec.alwaysRender) {
+      if (moving || v.dirty) {
         const refresh = v.dirty
         v.dirty = false
         render(v, refresh)
-        // A naive view asks for another frame always.
-        if (spec.alwaysRender) running = true
       } else if (relight && v.devW > 0) {
         const rect = !fullReset && beam.id === -1 ? v.canvas.getBoundingClientRect() : null
         const near =
@@ -875,22 +1080,29 @@ async function createRuntime() {
         present(v)
       }
     }
+    if (due.length) drawDue()
     if (running) raf = requestAnimationFrame(tick)
     else last = 0
   }
   wake()
 
   return {
-    async createView(canvas: HTMLCanvasElement, spec: () => GlassViewSpec, onGone: (gone: boolean) => void): Promise<GlassViewHandle> {
+    createView(canvas: HTMLCanvasElement, spec: () => GlassViewSpec, onGone: (gone: boolean) => void): GlassViewHandle {
       const view: View = {
         canvas,
         ctx: canvas.getContext('2d', { willReadFrequently: false })!,
         spec,
         onGone,
         bgCanvas: makeLayer(),
-        fgCanvas: makeLayer(),
         bgTex: null,
-        fgTex: null,
+        painted: null,
+        direct: true,
+        inked: null,
+        fresh: null,
+        sent: null,
+        low: 0,
+        lens: [0, 0, 0, 0],
+        parts: [],
         u: createUniforms(),
         devW: 0,
         devH: 0,
@@ -904,10 +1116,10 @@ async function createRuntime() {
         lensHx: 0,
         lensHy: 0,
         light: { glow: { x: 0, v: 0 }, x: 0, y: 0, press: false, key: false },
-        renders: 0,
-        renderMs: 0,
       }
       views.add(view)
+      // (A 2D canvas can lose its picture too, when the GPU is reset: it is painted and drawn again.)
+      for (const c of [canvas, view.bgCanvas]) c.addEventListener('contextrestored', () => (view.painted = view.sent = null))
       if (gone) onGone(true)
       io.observe(canvas)
       resizeLayers(view, spec())
@@ -917,14 +1129,11 @@ async function createRuntime() {
           view.dirty = true
           wake()
         },
-        stats: () => ({ renders: view.renders, ms: view.renderMs }),
         dispose: () => {
           views.delete(view)
           io.unobserve(canvas)
           gl.deleteTexture(view.bgTex)
-          gl.deleteTexture(view.fgTex)
           view.bgCanvas.width = view.bgCanvas.height = 0
-          view.fgCanvas.width = view.fgCanvas.height = 0
           canvas.width = canvas.height = 0
         },
       }
@@ -934,8 +1143,8 @@ async function createRuntime() {
 
 let runtime: ReturnType<typeof createRuntime> | null = null
 
-/** Lazily creates the shared renderer (client only). */
-export function getGlassRuntime() {
-  runtime ??= createRuntime()
+/** Lazily creates the shared renderer (client only), for the control that asks first. */
+export function getGlassRuntime(first?: GlassViewSpec) {
+  runtime ??= createRuntime(first)
   return runtime
 }

@@ -132,9 +132,9 @@ export function RangeSlider({
       const pressing = stepSpring(s.press, pressTarget, Math.max(pressSpeed, 0.01), zeta, dt)
       return moving || pressing || Math.abs(s.stretch) > 1e-4
     },
-    draw(bg, _fg, tokens) {
+    draw(bg, _fg, tokens, _theme, paint = (painter, values) => void painter(bg, values)) {
       const s = sim.current
-      drawTrack(bg, {
+      paint(drawTrack, {
         x: MARGIN.x * unit,
         y: MARGIN.top * unit,
         length: areaW,

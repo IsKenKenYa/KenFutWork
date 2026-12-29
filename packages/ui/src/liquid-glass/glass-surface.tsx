@@ -113,6 +113,23 @@ export function frameOf(dark: boolean, body = 1): NonNullable<GlassLens['frame']
 /** `hybrid`, over `frosted`: how much its light follows the pointer, and how much brighter that light is. On a dark page its body stays darker over bright colour, so that white text reads there (4.5:1). */
 export const HYBRID = { follow: 1, shine: 1.5, dark: { gain: 0.62, curve: 0.34 } }
 
+/**
+ * What opens over a dark page (a menu, a popover, a toast, a dialog, an accordion) is tinted so that it
+ * is the colour of the controls it opens from. It is a flat tint, not a face: this grey at this cover
+ * shows a dark page as light as `hybrid`'s dark face does, and a white one dark enough for white text
+ * (4.5:1). Beside `liquid` controls, whose dark tint is black, it is black.
+ */
+export const PANEL_DARK = {
+  controls: { color: '#333333', rgb: [0.2, 0.2, 0.2] as Rgb, tint: 0.7 },
+  liquid: { color: '#000000', rgb: [0, 0, 0] as Rgb, tint: 0.6 },
+}
+export type GlassPanelDark = (typeof PANEL_DARK)['controls']
+
+/** The dark tint of a surface that opens over the page, by the glass the controls around it are made of. */
+export function usePanelDark(): GlassPanelDark {
+  return useGlassSurface(undefined, DEFAULT_SURFACE) === 'liquid' ? PANEL_DARK.liquid : PANEL_DARK.controls
+}
+
 /** The face of glass this large. `amount`: GlassLook.amount, on `frosted`. `floating`: it stands off the page (a tab bar), and casts the deeper shadow. */
 export function faceOf(surface: Exclude<GlassSurface, 'liquid'> | 'clear', width: number, height: number, dark: boolean, floating = false, amount = 0.5): GlassFace {
   const tone = dark ? FROSTED.dark : FROSTED.light

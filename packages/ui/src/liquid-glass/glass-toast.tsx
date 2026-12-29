@@ -40,10 +40,11 @@ import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTit
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { getGlassEngine } from './engine'
+import { announceGlass, getGlassEngine } from './engine'
 import { GlassButton } from './glass-button'
-import { GATHER, canGather, gatherPage } from './glass-gather'
+import { GATHER, canGather, gatherPage, warmGather } from './glass-gather'
 import { GLASS_REVEAL, GlassLayer, GlassReveal, type GlassOptics } from './glass-layer'
+import { usePanelDark } from './glass-surface'
 
 export { createToaster, toast } from '@ui-sdk/react/toast'
 export type { ToastData as GlassToastData } from '@ui-sdk/react/toast'
@@ -59,7 +60,7 @@ export type GlassToasterProps = {
   title?: ReactNode
   /** The words on the header's buttons, in the page's language (default `{ less: 'Show less', clear: 'Clear' }`). */
   labels?: { less?: string; clear?: string }
-  /** The toasts' glass: how much tint covers the page (0–1, default 0.6: white on a light page, black on a dark one). */
+  /** The toasts' glass: how much tint covers the page (0–1, default 0.6: white on a light page; on a dark one the controls' grey, 0.7). */
   tint?: number
   /** The toasts' glass: how much the page is frosted, in px like CSS `blur()` (default 10.25). */
   blur?: number
@@ -81,7 +82,7 @@ export type GlassToastProps = {
 /**
  * The toast's own glass: that of every surface that opens over the page (Dialog's pane,
  * GlassPopup's surfaces and the accordion have the same values). Card's saturation under a 60%
- * tint (white, or black on a dark page), a 10.25 px frost that lets 11% of the sharp page through
+ * tint (white, or the controls' own grey on a dark page: PANEL_DARK), a 10.25 px frost that lets 11% of the sharp page through
  * and is a little heavier at the rim, a bend that stays close to the edge, in the frame of a
  * frosted Card (`frame`): the light on its rim, the dark line outside it, and its corners. No
  * light of its own: a toast is a surface.
@@ -106,7 +107,7 @@ const OPTICS: GlassOptics = {
   cursorLight: false,
   shadow: 0,
 }
-const DARK = { tintColor: '#000000', borderColor: '#ffffff', borderAlpha: 0 }
+const DARK = { borderColor: '#ffffff', borderAlpha: 0 }
 /**
  * The toasts travel over a page that stays where it is: back as a newer one arrives, apart as
  * the stack opens, aside under a swipe. Each takes its picture of that page this many px wider
@@ -200,7 +201,7 @@ function springEasing({ mass, stiffness, damping }: { mass: number; stiffness: n
 // The look before the glass draws (first paint, and the permanent look without WebGL2).
 // Text follows the glass's own tone once it draws, so it reads on any backdrop.
 const FALLBACK =
-  'border border-black/8 bg-white/(--glass-toast-tint) text-neutral-900 backdrop-blur-(--glass-toast-blur) backdrop-saturate-150 dark:border-white/8 dark:bg-black/(--glass-toast-tint) dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
+  'border border-black/8 bg-white/(--glass-toast-tint) text-neutral-900 backdrop-blur-(--glass-toast-blur) backdrop-saturate-150 dark:border-white/8 dark:bg-(--glass-toast-dark) dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900'
 /**
  * A toast's place in the stack, from what UI SDK measures (`--toast-index`, `--toast-offset`,
  * `--toast-height`, `--toast-front-height`, and the region's `--toast-count` and
@@ -311,8 +312,15 @@ function useOneStand(toaster: typeof pageToaster, place: string) {
  * from anywhere. It stands in the top layer, 16 px from the edges of the screen: at the end of the top
  * edge (the top right corner), or on the side and the end you give it.
  */
-export function GlassToaster({ children, gather = true, offset = 16, title, labels, tint = TINT, blur = BLUR, optics, className = '', side = 'top', align = 'end', expanded = false, toaster, ...rest }: GlassToasterProps) {
+export function GlassToaster({ children, gather = true, offset = 16, title, labels, tint: ownTint, blur = BLUR, optics, className = '', side = 'top', align = 'end', expanded = false, toaster, ...rest }: GlassToasterProps) {
   const moved = useFollow()
+  const tint = ownTint ?? TINT
+  const panel = usePanelDark()
+  const darkTint = ownTint ?? panel.tint
+  // The program of a toast's glass is ready before the first one arrives.
+  useEffect(() => announceGlass('frame', 'bend', 'pass'), [])
+  // So is what the page leans in with.
+  useEffect(() => (gather ? warmGather() : undefined), [gather])
   useOneStand(toaster ?? pageToaster, `${side} ${align}`)
   // The stack is a pile until it is pressed, then a list until it is told to show less.
   const [listed, setListed] = useState(false)
@@ -368,10 +376,10 @@ export function GlassToaster({ children, gather = true, offset = 16, title, labe
       gather,
       moved,
       seen: setRegion,
-      optics: { ...OPTICS, ...line(0.08), ...optics, dark: { ...DARK, ...line(0.79), ...optics?.dark } },
+      optics: { ...OPTICS, ...line(0.08), ...optics, dark: { ...DARK, tintColor: panel.color, tint: darkTint, ...line(0.79), ...optics?.dark } },
     }),
     // (`moved` does the same for as long as the toaster lives; `line` reads only `optics`.)
-    [tint, blur, side, gather, optics],
+    [tint, blur, side, gather, optics, panel, darkTint],
   )
   // A press on the pile opens it: on a toast, not on one of its buttons, and not at the end of a swipe.
   const down = useRef({ x: 0, y: 0 })
@@ -409,6 +417,7 @@ export function GlassToaster({ children, gather = true, offset = 16, title, labe
     '--glass-toast-behind': open ? 'visible' : 'hidden',
     // The look before the glass draws reads these (FALLBACK).
     '--glass-toast-tint': `${Math.min(1, Math.max(0, tint)) * 100}%`,
+    '--glass-toast-dark': `color-mix(in srgb, ${panel.color} ${Math.min(1, Math.max(0, darkTint)) * 100}%, transparent)`,
     '--glass-toast-blur': `${Math.max(0, blur)}px`,
   }
   return (

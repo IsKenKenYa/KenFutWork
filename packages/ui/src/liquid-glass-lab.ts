@@ -3,7 +3,7 @@
 /**
  * KenFut DesignSystem 液态玻璃全量组件入口（@kenfutwork/ui/liquid-glass-lab）。
  *
- * 完整导出上游 `bilalgursen/liquid-glass` v4.0.0 原版全部组件与控制器，
+ * 导出上游 `bilalgursen/liquid-glass` 注册表中的组件与控制器，
  * 供 `/design-system` 预览实验室与高级业务场景按需懒加载，并与核心入口共享同一引擎实例。
  */
 

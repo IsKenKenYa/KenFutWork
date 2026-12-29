@@ -50,7 +50,14 @@ function SurfaceProbe() {
   return <span data-testid="glass-surface-probe">{surface}</span>;
 }
 
-describe("@kenfutwork/ui/liquid-glass 上游原版 v4.0 液态玻璃组件集成", () => {
+describe("@kenfutwork/ui/liquid-glass 液态玻璃组件集成", () => {
+  it("深色工作台浮层跟随混合材质控件使用灰色着色", () => {
+    expect(coreExports.SURFACE_CARD.optics.dark).toMatchObject({
+      tintColor: "#333333",
+      tint: 0.7,
+    });
+  });
+
   it("GlassSurfaceProvider 向子树传播 hybrid / liquid / frosted 材质选择", () => {
     const { rerender } = render(
       <GlassSurfaceProvider surface="hybrid">
@@ -194,7 +201,7 @@ describe("@kenfutwork/ui/liquid-glass 上游原版 v4.0 液态玻璃组件集成
     expect("GlassDateReel" in labDist).toBe(true);
   });
 
-  it("上游目录仅保留 42 个原版文件且业务原语不包含自造光学常数覆盖", () => {
+  it("组件目录只包含注册表中的 42 个文件且业务原语不覆盖光学常数", () => {
     const srcDir = dirname(fileURLToPath(import.meta.url));
     const upstreamDir = resolve(srcDir, "liquid-glass");
     const files: string[] = [];

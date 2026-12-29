@@ -84,6 +84,8 @@ type Column = {
   landAt?: number
   landFrom?: Look
   done: boolean
+  /** Its nodes were made while it was landing: they are not kept for the next number. */
+  late: boolean
 }
 
 function bezier([x1, y1, x2, y2]: readonly [number, number, number, number]) {
@@ -117,17 +119,42 @@ const WAVE_TROUGH = (() => {
   return -low
 })()
 
+/** One formatter for each locale and set of options, kept: a number under a dragged thumb is written again on every frame, and making a formatter costs far more than writing a number with one. */
+const formats = new Map<string, Intl.NumberFormat>()
+function formatOf(locales: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+  const key = `${locales}|${JSON.stringify(options)}`
+  let format = formats.get(key)
+  if (!format) formats.set(key, (format = new Intl.NumberFormat(locales, options)))
+  return format
+}
+let reduced: MediaQueryList | undefined
+
 const isDigit = (ch: string) => ch >= '0' && ch <= '9'
 
-function buildColumns(el: HTMLElement, str: string) {
-  el.replaceChildren()
+/**
+ * The drums for a number. `kept`: the drums of the number before it, when that had its digits in the
+ * same places. Their nodes are used again: a digit is twelve, ten of them layers of their own, and
+ * under a dragged thumb the number is another on every frame. Not those of a drum that is landing:
+ * a browser draws such a layer once, for the size it is first shown at, and a landing goes past
+ * full size. That one is made anew, as all of them once were, and again for the next number.
+ */
+function buildColumns(el: HTMLElement, str: string, kept: Column[] | null) {
+  if (!kept) el.replaceChildren()
   const cols: Column[] = []
   for (const ch of str) {
     if (!isDigit(ch)) {
+      if (kept) continue
       const sep = document.createElement('span')
       sep.className = 't-reel-sep'
       sep.textContent = ch
       el.appendChild(sep)
+      continue
+    }
+    const was = kept?.[cols.length]
+    const late = !!was && !was.done && was.landAt !== undefined && was.digit === +ch
+    const next = { digit: +ch, pos: +ch, from: +ch, total: 0, dir: 1, start: 0, carried: false, done: true, late }
+    if (was && !late && !was.late) {
+      cols.push({ cells: was.cells, ...next })
       continue
     }
     const col = document.createElement('span')
@@ -144,8 +171,9 @@ function buildColumns(el: HTMLElement, str: string) {
       col.appendChild(cell)
       cells.push(cell)
     }
-    el.appendChild(col)
-    cols.push({ cells, digit: +ch, pos: +ch, from: +ch, total: 0, dir: 1, start: 0, carried: false, done: true })
+    if (was) was.cells[0].parentElement?.replaceWith(col)
+    else el.appendChild(col)
+    cols.push({ cells, ...next })
   }
   return cols
 }
@@ -262,7 +290,7 @@ export type GlassCounterProps = {
 }
 
 export function GlassCounter({ value, follow = false, locales, format, className }: GlassCounterProps) {
-  const text = new Intl.NumberFormat(locales, format).format(value)
+  const text = formatOf(locales, format).format(value)
   const reel = useRef<HTMLSpanElement>(null)
   // What React itself puts in the reel, once: the number as plain text, there before any script. The drums take its place and React never writes there again.
   const first = useRef(text).current
@@ -279,17 +307,23 @@ export function GlassCounter({ value, follow = false, locales, format, className
     }
     cancelAnimationFrame(s.raf)
     const before = s.cols
-    const cols = buildColumns(el, text)
+    const turns = before && !(reduced ??= matchMedia('(prefers-reduced-motion: reduce)')).matches
+    // (Read before the drums are made: asked for after that, the browser would work out their style first.)
+    const size = turns ? getComputedStyle(el).fontSize : ''
+    // (Not under a selection that begins or ends in it: new nodes let go of that.)
+    const picked = getSelection()
+    const same = before && text.replace(/\d/g, '0') === s.text.replace(/\d/g, '0') && !el.contains(picked?.anchorNode ?? null) && !el.contains(picked?.focusNode ?? null)
+    const cols = buildColumns(el, text, same ? before : null)
     const dir = follow && value < s.value ? -1 : 1
     const oldDigits = s.text.replace(/\D/g, '')
     s.cols = cols
     s.text = text
     s.value = value
-    if (!before || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!turns) {
       cols.forEach((c) => rest(c, c.digit))
       return
     }
-    const em = parseFloat(getComputedStyle(el).fontSize) || 16
+    const em = parseFloat(size) || 16
     const o: Tokens = { offset: REEL.sideOffset * em, sideBlur: sideBlur(em), centerBlur: REEL.centerBlur * em, anticLift: REEL.anticLift * em }
     const now = performance.now()
     cols.forEach((c, i) => {

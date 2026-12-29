@@ -3,9 +3,15 @@
 /**
  * KenFut DesignSystem 可选液态玻璃光学运行时核心入口（@kenfutwork/ui/liquid-glass）。
  *
- * 仅封装并导出工作台与基础原语按需使用的上游原版核心组件，保持上游 `src/liquid-glass/` 逐字节零修改；
+ * 导出工作台与基础原语按需使用的光学组件。
  * 完整组件矩阵与实验室演示由 `@kenfutwork/ui/liquid-glass-lab` 独立代码分割入口提供。
  */
+
+import { surfaceCard } from "./liquid-glass/glass-popup";
+import { PANEL_DARK } from "./liquid-glass/glass-surface";
+
+/** 工作台的 Radix 浮层使用与默认混合材质控件相同的上游配色。 */
+export const SURFACE_CARD = surfaceCard(PANEL_DARK.controls);
 
 export {
   Checkbox as GlassCheckbox,
@@ -104,7 +110,6 @@ export {
   GlassPopupAnchor,
   GlassPopupContext,
   GlassPopupSurface,
-  SURFACE_CARD,
   useGlassPopup,
 } from "./liquid-glass/glass-popup";
 export {

@@ -35,7 +35,8 @@
 //     (glass in this kit draws no light of its own, and neither does what comes with it);
 //   · the lean lasts 360 ms, not 620: a toast must not be kept waiting.
 // It runs on the engine's frame (`engine.drive`), in one WebGL2 context of its own, made on the
-// first gather. Nothing happens under reduced motion, or without WebGL2.
+// first gather, or ahead of it by what may gather the page later (`warmGather`: a toaster).
+// Nothing happens under reduced motion, or without WebGL2.
 // COPY THIS FILE VERBATIM. MIT — https://github.com/bilalgursen/liquid-glass
 
 import { drawDom } from './dom-snapshot'
@@ -229,16 +230,32 @@ type Field = {
 }
 
 let field: Field | null | undefined
+/** A lean has asked for the field: it is not only made ahead any more. */
+let asked = false
 
-/** The one field of the page: its canvas, its context and its program, made on the first gather. `null`: no WebGL2. */
-function fieldOf(): Field | null {
-  if (field !== undefined) return field
-  field = null
+/** The field on its way: its canvas, its context and its program, which the browser compiles beside the page until `fieldOf` asks for it. */
+type Begun = Pick<Field, 'canvas' | 'gl' | 'picture' | 'ctx'> & {
+  program: WebGLProgram
+  shaders: WebGLShader[]
+  /** The program has compiled, or the browser cannot say so without waiting for it. */
+  finished: () => boolean
+}
+let begun: Begun | null | undefined
+
+/** Starts on the field, and waits for nothing. `null`: no WebGL2. */
+function begin(): Begun | null {
+  if (begun !== undefined) return begun
+  begun = null
   const canvas = document.createElement('canvas')
+  // (As small as it can be until a lean gives it its size.)
+  canvas.width = canvas.height = 1
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
   const picture = document.createElement('canvas')
   const ctx = picture.getContext('2d')
   if (!gl || !ctx) return null
+  // Asked for before anything is compiled: only then does a browser say when a program is ready
+  // without waiting for it (and Safari compile beside the page at all).
+  const beside = gl.getExtension('KHR_parallel_shader_compile')
   const compile = (type: number, source: string) => {
     const shader = gl.createShader(type)
     if (!shader) return null
@@ -253,8 +270,27 @@ function fieldOf(): Field | null {
   gl.attachShader(program, vs)
   gl.attachShader(program, fs)
   gl.linkProgram(program)
+  // Without it the compiling would wait for the next thing asked of the GPU.
+  gl.flush()
+  // A context the GPU took back draws nothing, and gets no second try. (One that was only made
+  // ahead does: the first lean makes its own then, as it would have.)
+  canvas.addEventListener('webglcontextlost', () => {
+    running?.end()
+    field = begun = asked ? null : undefined
+  })
+  begun = { canvas, gl, picture, ctx, program, shaders: [vs, fs], finished: () => !beside || !!gl.getProgramParameter(program, beside.COMPLETION_STATUS_KHR) }
+  return begun
+}
+
+/** The one field of the page: its canvas, its context and its program, made on the first gather, or taken as `begin` has them. `null`: no WebGL2. */
+function fieldOf(): Field | null {
+  if (field !== undefined) return field
+  field = null
+  const it = begin()
+  if (!it) return null
+  const { canvas, gl, picture, ctx, program } = it
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    for (const s of [vs, fs]) if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn('[liquid-glass] gather shader failed to compile', gl.getShaderInfoLog(s))
+    for (const s of it.shaders) if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn('[liquid-glass] gather shader failed to compile', gl.getShaderInfoLog(s))
     return null
   }
   gl.useProgram(program)
@@ -271,13 +307,90 @@ function fieldOf(): Field | null {
   canvas.setAttribute('data-glass-skip', '')
   canvas.setAttribute('data-glass-gather', '')
   canvas.style.cssText = 'position:fixed;z-index:2147482999;pointer-events:none;margin:0'
-  // A context the GPU took back draws nothing, and gets no second try.
-  canvas.addEventListener('webglcontextlost', () => {
-    running?.end()
-    field = null
-  })
   field = { canvas, gl, at, tex: null, tw: 0, th: 0, picture, ctx }
   return field
+}
+
+/**
+ * When things are made ahead of the moment that needs them (ms): `wait` is how long a page that may
+ * be gathered is left before its first gather is made ready, `again` how far apart the steps are.
+ * The page is `calm` once nobody has touched or scrolled it for that long and nothing on it moves,
+ * or has gone on moving for `most` (the engine goes by the same for its own programs).
+ */
+const AHEAD = { wait: 2000, again: 100, calm: 1000, most: 4000 }
+const STIRS = ['pointermove', 'pointerdown', 'touchmove', 'wheel', 'scroll', 'keydown'] as const
+/**
+ * Makes things ahead a step at a time, each in an idle period of its own, so that a press is never
+ * kept waiting for more than one: `step` does the next one and says whether there is more. It is
+ * told when the page is calm, for a program's first draw: some GPUs (Metal's) put off part of its
+ * compiling until then, and nothing on the page is painted meanwhile. (What is let go of waits for
+ * a calm page too.) Returns what stops it.
+ */
+export function whileIdle(step: (calm: boolean) => boolean, wait = 0): () => void {
+  let timer = 0
+  let idle = 0
+  let since = 0
+  let stirred = performance.now()
+  const off = new AbortController()
+  const stop = () => {
+    window.clearTimeout(timer)
+    if (idle) cancelIdleCallback(idle)
+    off.abort()
+  }
+  const next = (left?: IdleDeadline) => {
+    // A page nobody sees yet is left until it is seen.
+    if (document.hidden) return addEventListener('visibilitychange', start, { once: true, signal: off.signal })
+    const now = performance.now()
+    // (An idle period between two frames of something that moves is shorter than a frame.)
+    const still = !left || left.timeRemaining() > 20 || now - since > AHEAD.most
+    if (step(still && now - stirred > AHEAD.calm)) later(AHEAD.again)
+    else stop()
+  }
+  const later = (ms: number) => {
+    timer = window.setTimeout(() => {
+      if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(next, { timeout: 2000 })
+      else next()
+    }, ms)
+  }
+  const start = () => {
+    since = performance.now() + wait
+    later(wait)
+  }
+  for (const type of STIRS) addEventListener(type, () => void (stirred = performance.now()), { capture: true, passive: true, signal: off.signal })
+  start()
+  return stop
+}
+
+/** A program's first draw, ahead of the frame that needs it: one pixel of the field, which is not on the page. */
+function drawFirst({ gl, tex }: Field) {
+  if (!tex) {
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1)
+  }
+  gl.viewport(0, 0, 1, 1)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  gl.clearColor(0, 0, 0, 0)
+  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.flush()
+}
+
+/**
+ * What the first gather would make as it is asked for, made ahead of it: the field's context and
+ * its program, compiled and drawn with once. For what may gather the page at any time from now on (a
+ * toaster): made in the middle of it, they hold up the frame a toast is put up in. No picture of
+ * the page is taken, and nothing is put on it. Returns what stops it.
+ */
+export function warmGather(): () => void {
+  return whileIdle((calm) => {
+    // (A gather that came first has made it all. Under reduced motion none will come.)
+    if (field !== undefined || matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+    const it = begin()
+    if (!it) return false
+    if (!calm || !it.finished()) return true
+    const f = fieldOf()
+    if (f) drawFirst(f)
+    return false
+  }, AHEAD.wait)
 }
 
 /**
@@ -322,6 +435,41 @@ function keepAhead(key: string, keep: Element | undefined, skip: (el: Element) =
 type Run = { end: () => void; gather: number }
 /** The gather that is on the page now. */
 let running: Run | null = null
+
+/** How long after a lean the field keeps its size, in case another comes (ms). What a turn is drawn with goes by the same (`glass-sweep.ts`). */
+export const REST = 10_000
+/** How many slides are on the page that may lean it at any moment. */
+let held = 0
+let resting = () => {}
+/**
+ * The field's texture and its canvas are each as large as what a lean covers, on a phone most of
+ * the screen, and nobody sees them once it has ended. So they are let go of when no other has come
+ * for a while, in a calm moment. The context and the program stay, and the next lean makes the rest
+ * anew, as it does for any other size. (One side of the canvas is enough for that, and costs half:
+ * each that is written has the browser make it anew. The picture stays: it is painted over the last
+ * one, which shows through where the page's colour does not cover it whole.)
+ */
+function letGo() {
+  resting()
+  if (!field) return
+  resting = whileIdle((calm) => {
+    if (!field || running || ahead || held) return false
+    if (!calm) return true
+    field.gl.deleteTexture(field.tex)
+    field.tex = null
+    field.canvas.height = 1
+    return false
+  }, REST)
+}
+/** Keeps it all for as long as a slide that may pull the page is on it (`pullPage`). Returns what ends that. */
+export function holdLean(): () => void {
+  held++
+  return () => {
+    if (--held) return
+    ahead?.drop()
+    letGo()
+  }
+}
 
 const ease = (t: number) => t * t * (3 - 2 * t)
 
@@ -498,6 +646,7 @@ function play(
     removeEventListener('resize', end)
     canvas.remove()
     if (running === run) running = null
+    if (!warm) letGo()
   }
   // (Once the picture is fixed the page under it is changing, and may scroll as it does: its caller ends it.)
   const scrolled = () => {
@@ -573,7 +722,9 @@ function play(
 export function canGather() {
   if (typeof window === 'undefined' || document.hidden) return false
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false
-  return !!getGlassEngine() && !!fieldOf()
+  if (!getGlassEngine()) return false
+  asked = true
+  return !!fieldOf()
 }
 
 /**
@@ -599,6 +750,17 @@ export function gatherPage(point: { x: number; y: number }, options: GatherOptio
     return { gather, haze: gather, front, ring }
   })
   return run && run.end
+}
+
+/** Starts the browser on the program of the lean, if it has not been, and says whether it has compiled: what asks for a lean from then on waits for nothing. */
+export const leanCompiled = (): boolean => {
+  const it = begin()
+  return !it || it.finished()
+}
+
+/** The lean's program draws for the first time, ahead of the first lean (see `whileIdle`): for a calm moment. */
+export function primeLean() {
+  if (field && !running) drawFirst(field)
 }
 
 /**

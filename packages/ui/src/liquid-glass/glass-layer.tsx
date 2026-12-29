@@ -44,7 +44,7 @@
 
 import { isValidElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 
-import { drawAround, drawDom } from './dom-snapshot'
+import { drawAround, drawDom, isSame, noting, type Seen } from './dom-snapshot'
 import {
   BUD,
   DESIGN_HEIGHT,
@@ -62,6 +62,7 @@ import {
   surfaceColorOf,
   onGlassTempo,
   tempoOf,
+  type GlassPart,
   type GlassTempo,
   type GlassView,
   type Rgb,
@@ -659,6 +660,12 @@ export function GlassLayer({
       stale: true,
       /** The surface colour the picture was last filled with. */
       fill: '',
+      /** What it was painted with, to tell a new one that comes out the same (`noting`), and how many did not. */
+      notes: [] as unknown[],
+      /** Pictures taken, and how many in a row came out other than the one before. */
+      taken: 0,
+      others: 0,
+      changes: 0,
       // Where the glass and the page were when the picture was taken, and what the walk found:
       // elements pinned to the viewport, and whether everything else scrolls as one piece.
       size: '',
@@ -775,6 +782,9 @@ export function GlassLayer({
     let adaptingAs = ''
     let readAt = 0
     let readLater = 0
+    /** What it read last, and of which picture: read back from the GPU once, not again while that is the picture it has. */
+    let levels: ReturnType<typeof readLevels> = null
+    let levelsOf = ''
     /** It moved on the last frame, or has just read something: the next one shows it. */
     let answered = false
     const readPage = (at: { x: number; y: number; a: number; d: number }) => {
@@ -786,7 +796,11 @@ export function GlassLayer({
         return
       }
       readAt = now
-      const levels = adapting && readLevels(page.canvas, { x: at.x, y: at.y, w: w * at.a, h: h * at.d }, at.a, page.fill)
+      const of = `${page.changes}|${at.x}|${at.y}|${w}|${h}|${at.a}|${at.d}|${page.fill}`
+      if (adapting && of !== levelsOf) {
+        levelsOf = of
+        levels = readLevels(page.canvas, { x: at.x, y: at.y, w: w * at.a, h: h * at.d }, at.a, page.fill)
+      }
       if (!levels || !adapting?.read(levels)) return
       answered = true
       view.dirty = true
@@ -1107,6 +1121,10 @@ export function GlassLayer({
               // On its way in a droplet is let go of sooner: its bridge would swell the body's end.
               return [{ x, y: b.y + rise / 2, r: b.r * size, k: soft * (1 - 0.6 * closing) }]
             })
+        // Glass whose sizes and colours are read again (the first time too) may take both its pictures in
+        // one draw, what lies behind it and then what surrounds it: the second walk of the page is told
+        // what the first has read.
+        const seen: Seen | undefined = refresh ? new Map() : undefined
         return {
           // The canvas is placed against the padding box; the glass is measured on the border box.
           left: -padX - host.clientLeft,
@@ -1174,18 +1192,18 @@ export function GlassLayer({
               drawAround(around, (backdrop ? host.closest(backdrop) : null) ?? document.body, box, reach, {
                 skip: (el) => el === host || el.hasAttribute('data-glass-skip') || (!!except && el.matches(except)),
                 onStale: dirty,
+                seen,
               })
             },
           },
           refraction: clear
             ? {
-                paint: (back) => {
+                front: false,
+                paint: (back, _front, held) => {
                   back.translate(padX, padTop)
                   const fill = rgbCss(surface)
                   const recoloured = fill !== page.fill
                   page.fill = fill
-                  back.fillStyle = fill
-                  back.fillRect(-padX, -padTop, w + 2 * padX + spare, h + padTop + padBottom)
                   const root = (backdrop ? host.closest(backdrop) : null) ?? document.body
                   const r = host.getBoundingClientRect()
                   const lx = r.left + (r.width - w) / 2
@@ -1248,6 +1266,7 @@ export function GlassLayer({
                   // when the colour of the page itself has changed: a theme.)
                   const aged = now - page.at > (live ? 12 : 120)
                   const carried = rides && byScroll
+                  let same = false
                   const again = !!page.ctx && (page.stale || (holds ? recoloured : (moved && !rides) || (aged && !carried)))
                   clearTimeout(page.timer)
                   page.timer = 0
@@ -1276,7 +1295,12 @@ export function GlassLayer({
                       page.canvas.width = target.width + 2 * ex
                       page.canvas.height = target.height + 2 * ey
                     }
-                    const pc2 = page.ctx
+                    // Over a page that keeps moving every picture is another one: holding each against the last
+                    // is then work for nothing, and only two in a row are, now and then, to see whether it has stopped.
+                    const watched = page.others < 4 || page.taken % 24 < 2
+                    page.taken++
+                    if (!watched) page.notes.length = 0
+                    const pc2 = watched ? noting(page.ctx, page.notes) : page.ctx
                     pc2.setTransform(1, 0, 0, 1, 0, 0)
                     pc2.clearRect(0, 0, page.canvas.width, page.canvas.height)
                     pc2.setTransform(at.a, at.b, at.c, at.d, at.e + ex, at.f + ey)
@@ -1293,7 +1317,11 @@ export function GlassLayer({
                         engine.wake()
                       },
                       found,
+                      seen,
                     })
+                    same = watched && isSame()
+                    if (watched) page.others = same ? 0 : page.others + 1
+                    if (!same) page.changes++
                     if (tuneRef.current.covers || tuneRef.current.surfaced === 'hybrid') overText(found.text)
                     if (adapting) readPage({ x: at.e + ex, y: at.f + ey, a: at.a, d: at.d })
                     page.pinned = found.pinned
@@ -1307,14 +1335,24 @@ export function GlassLayer({
                       page.pins.push({ left: b.left - lx, top: b.top - ly, right: b.right - lx, bottom: b.bottom - ly })
                     }
                   }
-                  back.save()
-                  back.setTransform(1, 0, 0, 1, 0, 0)
                   // Whole device pixels: the picture is not resampled on the way.
                   const kept = holds && !again
                   const ox = kept ? -Math.round(page.ex + page.a * dx + page.e - at.e) : -page.ex
                   const oy = kept ? -Math.round(page.ey + page.d * dy + page.f - at.f) : -page.ey
-                  back.drawImage(page.canvas, ox, oy)
-                  back.restore()
+                  const read = `${target.width}:${target.height}:${ox}:${oy}`
+                  const shifted = read !== page.read
+                  page.read = read
+                  // The same picture of the page, or a new one that came out the same, read from the same
+                  // place as last time: the engine keeps its texture, and the layer it would take is left empty.
+                  const news = recoloured || shifted || (again && !same)
+                  if (news || !held) {
+                    back.fillStyle = fill
+                    back.fillRect(-padX, -padTop, w + 2 * padX + spare, h + padTop + padBottom)
+                    back.save()
+                    back.setTransform(1, 0, 0, 1, 0, 0)
+                    back.drawImage(page.canvas, ox, oy)
+                    back.restore()
+                  }
                   // Away from where the picture was taken, or asked to draw again with one that has
                   // aged: once the glass has been still for a moment it takes a picture of its own,
                   // where it rests. One glass at a time (SETTLE). A scroll is no reason for glass with
@@ -1330,12 +1368,8 @@ export function GlassLayer({
                       },
                     )
                   }
-                  // The same picture of the page, read from the same place as last time: the engine keeps its texture.
-                  const read = `${target.width}:${target.height}:${ox}:${oy}`
-                  const shifted = read !== page.read
-                  page.read = read
                   if (kept && shifted) movedAt = now
-                  return again || recoloured || shifted
+                  return news || (same && 'same')
                 },
                 refract: lerp(44, 37, pc) * Math.max(0, o?.refraction ?? 1),
                 magnify: Math.max(0, o?.magnify ?? 0),
@@ -1362,6 +1396,8 @@ export function GlassLayer({
       },
       lost: () => {
         delete host.dataset.glassReady
+        // (Glass that never came leaves the text in the page's colours.)
+        if (!ready) delete host.dataset.glassTone
         view.grow = 1
       },
     }
@@ -1436,8 +1472,13 @@ export function GlassLayer({
     target.addEventListener('pointercancel', onUp)
     target.addEventListener('pointerenter', onEnter)
     target.addEventListener('pointerleave', onLeave)
-    const io = new IntersectionObserver(([entry]) => {
+    const io = new IntersectionObserver((entries) => {
+      // One call can carry several changes, oldest first: the last one is where the glass is now.
+      const entry = entries[entries.length - 1]
       view.visible = entry.isIntersecting
+      // Glass this large has its frost worked out beforehand (FROST_PASS in the engine): it says so before it is first drawn.
+      const { width, height } = entry.boundingClientRect
+      if (clear && view.parts && !view.parts.includes('pass') && width * height * Math.min(window.devicePixelRatio || 1, 2) ** 2 >= 120_000) engine.prepare((view.parts = [...view.parts, 'pass']))
       dirty()
     })
     io.observe(host)
@@ -1473,7 +1514,30 @@ export function GlassLayer({
       engine.wake()
     }
     if (clear) addEventListener('scroll', onScroll, { passive: true, capture: true })
+    // What this glass needs of the shader (see `parts` on GlassView).
+    const parts: GlassPart[] = []
+    if (clear) {
+      const { surfaced, surfacedDark, optics: own, squircle: card, restHeight: grows } = tuneRef.current
+      let dark = false
+      if (surfaced === 'hybrid') {
+        const [r, g, b] = engine.resolveColor(surfaceColorOf(host.parentElement))
+        dark = 0.2126 * r + 0.7152 * g + 0.0722 * b <= 0.5
+      }
+      const kind = dark ? surfacedDark : surfaced
+      const faced = !!kind && kind !== 'liquid'
+      if (faced) parts.push('face')
+      else if (own?.frame) parts.push('frame')
+      // (On a dark page `hybrid` has the kit's own light over its face.)
+      if (faced && dark) parts.push('lit')
+      if (!faced && own?.bendMode && own.bendMode !== 'edge') parts.push('bend')
+      // (Large glass, and glass that grows large: Search's field.)
+      if (card || own?.frame || own?.bendMode || grows !== undefined) parts.push('pass')
+    }
+    // (A droplet that is in may come out; one at the host's side does so as soon as it is seen.)
+    const leaves = dropletRef.current === 'merged' && !!host.querySelector(':scope > :is([data-glass-drop="beside"], [data-glass-drop="above"])')
+    view.parts = dropletRef.current === 'apart' || leaves ? [...parts, 'drops'] : parts
     engine.add(view)
+    if (dropletRef.current === 'merged' && !leaves) engine.prepare([...parts, 'drops'], true)
 
     return () => {
       engine.remove(view)

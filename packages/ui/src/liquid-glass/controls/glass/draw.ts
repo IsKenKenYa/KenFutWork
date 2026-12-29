@@ -1,4 +1,5 @@
 // Canvas2D helpers for the layers beneath the glass. Coordinates are CSS px.
+import type { Box } from './runtime'
 
 export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2))
@@ -13,7 +14,7 @@ export function fontFamily() {
   return cachedFont || 'system-ui, sans-serif'
 }
 
-/** Slider-style track: flat inactive pill plus a flat accent fill ending at `fillEnd`. */
+/** Slider-style track: flat inactive pill plus a flat accent fill ending at `fillEnd`. Returns the box it is in. */
 export function drawTrack(
   ctx: CanvasRenderingContext2D,
   o: {
@@ -26,20 +27,22 @@ export function drawTrack(
     accent: string
     fillOpacity?: number
   },
-) {
+): Box {
   const { x, y, length, height, fillEnd } = o
   roundRect(ctx, x, y - height / 2, length, height, height / 2)
   ctx.fillStyle = o.track
   ctx.fill()
 
   const end = Math.max(x + height, fillEnd)
-  if (fillEnd <= x || (o.fillOpacity ?? 1) <= 0) return
+  const box: Box = [x, y - height / 2, Math.max(x + length, end), y + height / 2]
+  if (fillEnd <= x || (o.fillOpacity ?? 1) <= 0) return box
   ctx.save()
   ctx.globalAlpha = o.fillOpacity ?? 1
   roundRect(ctx, x, y - height / 2, end - x, height, height / 2)
   ctx.fillStyle = o.accent
   ctx.fill()
   ctx.restore()
+  return box
 }
 
 export function drawLabel(

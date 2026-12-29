@@ -126,11 +126,11 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 
 | 项 | 内容 |
 | --- | --- |
-| 上游 | [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)（经官方注册表 `liquidglass.onemorethink.dev/r/` 按需引入核心子集；光学着色器与实现另融合 [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass)、[0kzh/glisse](https://github.com/0kzh/glisse) 与 ktiays UiUi/IPR/Respring 的 MIT 公开实现） |
+| 上游 | [bilalgursen/liquid-glass 4.0.7](https://github.com/bilalgursen/liquid-glass/tree/64e81488d06060c6e5d3a4625a25d8fcf31afc0b) 的[官方注册表](https://liquidglass.onemorethink.dev/r/liquid-glass.json)。光学着色器与实现另融合 [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass)、[0kzh/glisse](https://github.com/0kzh/glisse) 与 ktiays UiUi/IPR/Respring 的 MIT 公开实现。 |
 | 版权人 | Copyright (c) 2026 Bilal Abdullah Gürşen（及上游 MIT 贡献者） |
 | 许可 | MIT；全文保存于 [`licenses/liquid-glass-MIT.txt`](../licenses/liquid-glass-MIT.txt) |
-| 落点 | `packages/ui/src/liquid-glass/`（42 个原版组件源文件保持逐字节零修改；本仓库按需导出入口与类型声明位于目录外的 `packages/ui/src/liquid-glass-entry.ts`、`packages/ui/src/liquid-glass-lab.ts`、`packages/ui/src/liquid-glass-types/`，作为 `@kenfutwork/ui/liquid-glass` 与 `@kenfutwork/ui/liquid-glass-lab` 懒加载子路径导出） |
-| 修改记录 | 无源码修改（按上游官方注册表 `liquidglass.onemorethink.dev/r/liquid-glass.json` v4.0.0 逐字节完整同步 42 个文件，仅通过文档化 props、`className` 与外部适配器接入） |
+| 代码位置 | `packages/ui/src/liquid-glass/` 包含注册表中的 42 个文件。按需加载入口与类型声明位于 `packages/ui/src/liquid-glass-entry.ts`、`packages/ui/src/liquid-glass-lab.ts`、`packages/ui/src/liquid-glass-types/`。 |
+| 修改记录 | KenFutWork 在 `engine.ts`、`controls/glass/runtime.ts`、`controls/glass/useGlassCanvas.ts`、`dom-snapshot.ts`、`glass-layer.tsx`、`glass-badge.tsx`、`glass-popup.tsx` 中适配了动效设置、指针和滚动重绘、背景采样、纹理复用、控件挂载与资源释放。 |
 | 义务履行 | 仓库根保留完整 MIT 文本 `licenses/liquid-glass-MIT.txt`，随 `scripts/package-legal.mjs` 打包进 `legal/upstream/liquid-glass-MIT.txt`；文件头部保留上游来源与 MIT 声明 |
 
 ### A10. Claude Code 官方市场清单测试夹具（Anthropic 公开数据）
@@ -304,7 +304,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | ai-elements | Apache-2.0 | 绿 | 保留 Vercel 版权与 Apache-2.0 NOTICE |
 | Material Icon Theme | MIT | 绿 | 保留 MIT 全文 |
 | shadcn/ui | MIT | 绿 | 保留来源注释与 MIT |
-| `bilalgursen/liquid-glass` + `@ui-sdk/core` / `@ui-sdk/react` | MIT / Apache-2.0 | 绿 | 保留 `licenses/liquid-glass-MIT.txt` 与 `@ui-sdk/*` Apache-2.0 声明，上游目录逐字节零修改 |
+| `bilalgursen/liquid-glass` + `@ui-sdk/core` / `@ui-sdk/react` | MIT / Apache-2.0 | 绿 | 保留 `licenses/liquid-glass-MIT.txt` 与 `@ui-sdk/*` Apache-2.0 声明。组件修改记录见 A13。 |
 | lucide-react | ISC | 绿 | 保留 ISC |
 | Excalidraw / Next.js / React / Tailwind / Base UI / embedded-postgres / PostgreSQL | MIT / PostgreSQL License | 绿 | 随包保留各自许可与版权 |
 | `@xyflow/react` / `@dagrejs/dagre` / `react-konva` / `konva` / `wavesurfer.js` / `zustand` / `immer` / `three` / `suncalc` | MIT / BSD-3-Clause / BSD-2-Clause | 绿 | KenFutCanvas（`packages/kenfut-canvas`、`packages/kenfut-canvas-previs3d` 自身亦为 MIT）随包保留各自版权与许可全文（含 `suncalc` BSD-2-Clause 与 `wavesurfer.js` BSD-3-Clause） |
