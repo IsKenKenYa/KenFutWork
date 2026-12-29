@@ -42,7 +42,7 @@ export function useGlobalTaskList(params: {
   collapsedLimit: number;
 }) {
   const baseServices = useBaseWorkspaceServices();
-  const controller = baseServices.windowControllerService;
+  const controller = params.workspaceTabs.length ? baseServices.windowControllerService : null;
   const controllerRegistry = useMemo(
     () => (controller ? getWindowControllerTaskListRegistry(controller) : null),
     [controller],
@@ -133,8 +133,10 @@ export function useGlobalTaskList(params: {
     async (version: WindowControllerTaskListVersion) => {
       const requestSerial = ++requestSerialRef.current;
       if (workspaceScopes.length === 0) {
-        setItems([]);
-        itemsRef.current = [];
+        if (itemsRef.current.length) {
+          itemsRef.current = [];
+          setItems(itemsRef.current);
+        }
         setTotal(0);
         setHasMore(false);
         setLoading(false);

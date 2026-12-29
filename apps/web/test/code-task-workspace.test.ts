@@ -28,6 +28,41 @@ describe("Project默认与Task固定目录", () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it("批量恢复会话只在发现新目录时通知工作台，每个任务仍保留自己的状态", () => {
+    const registry = new TaskWorkspaceRegistry();
+    registry.registerProjects([
+      {
+        projectId: "project",
+        name: "项目",
+        path: "/A",
+        additionalDirectories: [],
+      },
+    ]);
+    const snapshots: string[][] = [];
+    registry.subscribe(() =>
+      snapshots.push(registry.knownWorkspaces().map((w) => w.rootDirectory)),
+    );
+    for (let i = 0; i < 100; i++) {
+      const taskId = `task-${i}`;
+      registry.registerTask({
+        taskId,
+        projectId: "project",
+        workspacePath: "/A",
+        pinRevision: i,
+      });
+      expect(registry.task(taskId)?.rootDirectory).toBe("/A");
+      expect(registry.taskObservation(taskId)?.pinRevision).toBe(i);
+    }
+    expect(snapshots).toHaveLength(0);
+    const historical = { projectId: "project", workspacePath: "/previous" };
+    registry.registerTask({ ...historical, taskId: "old" });
+    registry.registerTask({ ...historical, taskId: "other" });
+    registry.registerTask({ ...historical, taskId: "old", pinRevision: 4 });
+    expect(registry.taskObservation("old")?.pinRevision).toBe(4);
+    expect(registry.task("other")?.rootDirectory).toBe("/previous");
+    expect(snapshots).toEqual([["/A", "/previous"]]);
+  });
+
   it("默认A改B后旧Task仍A，创建新Task解析到B；重复注册不重绑旧Task", () => {
     const registry = new TaskWorkspaceRegistry();
     const project = {

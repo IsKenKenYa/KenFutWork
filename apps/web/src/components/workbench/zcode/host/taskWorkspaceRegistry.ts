@@ -97,14 +97,15 @@ export class TaskWorkspaceRegistry {
   }
 
   private recordWorkspace(projectId: string, rootDirectory: string) {
+    // 只根据真实 Project DTO / Task meta 建立关联，不把调用方字符串解码成权限。
+    const identity = JSON.stringify([projectId, rootDirectory]);
+    if (this.workspaceByIdentity.has(identity)) return false;
     const identities =
       this.projectIdsByPath.get(rootDirectory) ?? new Set<string>();
     identities.add(projectId);
     this.projectIdsByPath.set(rootDirectory, identities);
-    // 只根据真实 Project DTO / Task meta 建立关联，不把调用方字符串解码成权限。
-    const identity = JSON.stringify([projectId, rootDirectory]);
     this.workspaceByIdentity.set(identity, { projectId, rootDirectory });
-    return identity;
+    return true;
   }
 
   identityFor(projectId: string, rootDirectory: string) {
@@ -193,8 +194,8 @@ export class TaskWorkspaceRegistry {
       projectId: entry.projectId,
       rootDirectory: entry.workspacePath,
     });
-    this.recordWorkspace(entry.projectId, entry.workspacePath);
-    this.notify();
+    if (this.recordWorkspace(entry.projectId, entry.workspacePath))
+      this.notify();
   }
   projectForPath(path: string, workspaceIdentity?: string | null) {
     if (workspaceIdentity) {

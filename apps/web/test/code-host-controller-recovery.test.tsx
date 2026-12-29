@@ -32,6 +32,40 @@ function ControllerServiceProvider({
   return <ServiceProvider services={services}>{children}</ServiceProvider>;
 }
 
+it("命令中心没有搜索范围时复用空列表，修改搜索词或手动刷新都不产生新结果", async () => {
+  const client = new CodeHttpChannelClient({ apiBase: window.location.origin });
+  const view = renderHook(
+    (searchQuery: string) =>
+      useGlobalTaskList({
+        kind: "active",
+        workspaceTabs: [],
+        sortBy: "updated",
+        searchQuery,
+        expanded: false,
+        collapsedLimit: 10,
+      }),
+    {
+      initialProps: "",
+      wrapper: ({ children }) => (
+        <ControllerServiceProvider client={client}>
+          {children}
+        </ControllerServiceProvider>
+      ),
+    },
+  );
+  try {
+    const initial = view.result.current.items;
+    view.rerender("项目");
+    expect(view.result.current.items).toBe(initial);
+    await view.result.current.refresh();
+    expect(view.result.current.items).toBe(initial);
+    expect(view.result.current.loading).toBe(false);
+  } finally {
+    view.unmount();
+    client.dispose();
+  }
+});
+
 it("公开Controller frame解析保留真实Project UUID，客户端不把qualified identity当成projectId", async () => {
   const fixture = createControllerHttpFixture();
   const client = new CodeHttpChannelClient({ apiBase: "https://host.example" });
