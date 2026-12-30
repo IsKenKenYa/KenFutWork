@@ -47,6 +47,8 @@ import type {
   V4ConversationFileRewindPreviewResult,
 } from "@zcode/shared/zcode-protocol-v4";
 import { AssistantPreviewCards } from "@zui/AssistantPreviewCards.js";
+import { inferAgentIconKind } from "@zui/lib/agentDirectory.js";
+import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { AssistantCodeCommentCards } from "@zui/AssistantCodeCommentCards.js";
 import { useAssistantCodeCommentFeatureEnabled } from "@zui/AssistantCodeCommentFeatureProvider.js";
 import {
@@ -1520,12 +1522,24 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
     [projectsCodeComments, row.text, streaming],
   );
   const visiblePreviewCards = previewCards && previewCards.length > 0 ? previewCards : null;
+  const senderIconKind = row.sender
+    ? inferAgentIconKind(row.sender.iconKind ?? row.sender.agentRef)
+    : null;
   return (
     <RowShell
       rowId={row.rowId}
       chatRole="assistant"
       className="group/assistant-row"
     >
+      {row.sender && senderIconKind ? (
+        <div
+          data-testid="group-row-sender"
+          className="mb-1 flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle"
+        >
+          <AgentIcon iconKind={senderIconKind} size="sm" decorative />
+          <span className="truncate">{row.sender.displayName}</span>
+        </div>
+      ) : null}
       {/* assistant 文本走 streamdown（MessageResponse），
           markdown/代码块正式渲染；streaming 模式对未闭合 markdown 容错。 */}
       {/* MessageResponse 只消费自身声明的 props，不会把 data-* 透传到真实 DOM，

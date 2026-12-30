@@ -15,6 +15,8 @@ import {
   providerModelTarget,
 } from "../../providers/base-url.js";
 import { createAgentTeamRepository } from "../agent-teams/repository.js";
+import { usesAgentModel } from "../code-ui/input-intents.js";
+import { createStreamingEventFlusher } from "../code-ui/stream-flush.js";
 import { DEFAULT_DISCOVER_BASE_URLS } from "../model-providers/discover-models.js";
 import type { ResolvedInstanceCredentials } from "../model-providers/model-provider-service.js";
 import {
@@ -136,6 +138,7 @@ class GroupConcurrencyLimiter {
 function buildGroupRoleInstructions(input: {
   member: import("@kenfutwork/shared").GroupMember;
   members: readonly import("@kenfutwork/shared").GroupMember[];
+  recentGroupHistory?: string | undefined;
 }): string {
   const roster = input.members
     .map(
@@ -143,13 +146,68 @@ function buildGroupRoleInstructions(input: {
         `- ${item.displayName} (${item.agentRef}${item.role === "admin" ? ", 管理员" : ""})`,
     )
     .join("\n");
-  return [
+  const sections = [
     `你是当前多智能体群聊的成员「${input.member.displayName}」（${input.member.agentRef}，角色：${input.member.role === "admin" ? "管理员" : "成员"}）。`,
     `群聊成员列表：\n${roster}`,
     input.member.role === "admin"
       ? "你可以统筹任务并通过 dispatch_group_member 将子任务派发给指定成员，同时可使用 team_task_* / team_message_* 共享任务板与消息板协同。"
       : "请专注完成分派给你的任务，并可使用 team_task_* / team_message_* 与其他成员同步进度与结果。",
-  ].join("\n\n");
+  ];
+  if (input.recentGroupHistory?.trim()) {
+    sections.push(`## 群聊近期记录\n${input.recentGroupHistory.trim()}`);
+  }
+  return sections.join("\n\n");
+}
+
+async function resolveHostModelForMember(
+  ctx: {
+    tryGet: <K extends keyof import("../../kernel/types.js").ServiceMap>(
+      key: K,
+    ) => import("../../kernel/types.js").ServiceMap[K] | undefined;
+  },
+  actor: import("../local-instance/types.js").LocalActor,
+  conversationId: string,
+  agentRef: string,
+): Promise<{
+  model?: string;
+  modelInvocation?: import("../../providers/types.js").ModelInvocationSnapshot;
+}> {
+  if (usesAgentModel(agentRef)) return {};
+  const codeUi = ctx.tryGet("codeUi");
+  if (codeUi?.resolveGroupMemberModel) {
+    try {
+      const resolved = await codeUi.resolveGroupMemberModel(
+        actor,
+        conversationId,
+      );
+      if (resolved.model) return resolved;
+    } catch {
+      /* 回退到实例目录默认模型 */
+    }
+  }
+  const settingsService = ctx.tryGet("settings");
+  const catalogService = ctx.tryGet("modelCatalog");
+  const providerService = ctx.tryGet("modelProviders");
+  if (settingsService) {
+    const settings = await settingsService
+      .getInstanceSettings(actor, actor.instanceId)
+      .catch(() => null);
+    if (settings?.defaultModel) {
+      return { model: settings.defaultModel };
+    }
+  }
+  if (catalogService && providerService) {
+    const catalog = await catalogService.listCatalog(actor).catch(() => []);
+    const firstChat = catalog.find(
+      (entry) => entry.capability === "chat" && entry.model.enabled !== false,
+    );
+    if (firstChat) {
+      return {
+        model: `${firstChat.provider.instanceId}:${firstChat.id}`,
+      };
+    }
+  }
+  return {};
 }
 
 export function localAgentHostProvider(
@@ -406,6 +464,17 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                   let runId: string | undefined;
                   let outcomeSummary: MemberRunOutcome | undefined;
                   if (agentRuns) {
+                    const codeUi = ctx.tryGet("codeUi");
+                    const recentGroupHistory =
+                      (await codeUi
+                        ?.readGroupChatHistory(actor, rootTaskId)
+                        .catch(() => "")) ?? "";
+                    const hostModel = await resolveHostModelForMember(
+                      ctx,
+                      actor,
+                      rootTaskId,
+                      member.agentRef,
+                    );
                     const created = agentRuns.createRun(
                       {
                         sessionId: rootTaskId,
@@ -415,6 +484,7 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                         prompt: input.prompt,
                         preset: "code",
                         agentRef: member.agentRef,
+                        ...(hostModel.model ? { model: hostModel.model } : {}),
                       },
                       {
                         actor,
@@ -422,12 +492,18 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                         threadId: `${rootTaskId}:member:${member.agentRef}`,
                         harnessId: member.agentRef,
                         delegationDepth: currentDepth + 1,
+                        workContext: { preset: "code" },
+                        ...(hostModel.model ? { model: hostModel.model } : {}),
+                        ...(hostModel.modelInvocation
+                          ? { modelInvocation: hostModel.modelInvocation }
+                          : {}),
                         eventSink: async (event) => {
                           publishEvent(event);
                         },
                         roleInstructions: buildGroupRoleInstructions({
                           member,
                           members: conversation.groupMembers,
+                          ...(recentGroupHistory ? { recentGroupHistory } : {}),
                         }),
                         sender: {
                           agentRef: member.agentRef,
@@ -631,6 +707,7 @@ export function createLocalAgentsPlugin(): PluginDefinition {
         dispatchTargets: async ({
           actor,
           conversationId,
+          messageId,
           targets,
           content,
         }) => {
@@ -646,14 +723,25 @@ export function createLocalAgentsPlugin(): PluginDefinition {
             .get("settings")
             .getInstanceSettings(actor, actor.instanceId);
           const limit = settings.groupChatMaxActiveMembers;
+          const flushIntervalMs = settings.agentStreamFlushIntervalMs;
           // 真实 Task 作用域不可用或授权撤销时直接 fail-fast，禁止无作用域裸跑成员。
           const scopeHandle = await executionScopes.openTask(
             actor,
             conversationId,
           );
           const ws = ctx.tryGet("ws");
+          const codeUi = ctx.tryGet("codeUi");
+          const recentGroupHistory =
+            (await codeUi
+              ?.readGroupChatHistory(actor, conversationId)
+              .catch(() => "")) ?? "";
           const teamRepo = createAgentTeamRepository(ctx.get("persistence"));
-          const runIds: string[] = [];
+          const runEntries: Array<{
+            runId: string;
+            targetRef: string;
+            member: import("@kenfutwork/shared").GroupMember | undefined;
+            flusher: ReturnType<typeof createStreamingEventFlusher>;
+          }> = [];
           const multipleTargets = targets.length > 1;
           for (const targetRef of targets) {
             const member = conversation.groupMembers.find(
@@ -670,11 +758,38 @@ export function createLocalAgentsPlugin(): PluginDefinition {
               : typeof scopeHandle.derive === "function"
                 ? scopeHandle.derive("worker", targetRef)
                 : scopeHandle;
+            const hostModel = await resolveHostModelForMember(
+              ctx,
+              actor,
+              conversationId,
+              targetRef,
+            );
             const publishEvent = (
               event: import("@kenfutwork/shared").StreamEvent,
             ) => {
               ws?.connectionManager.pushToInstance(actor.instanceId, event);
             };
+            let ordinal = 0;
+            const flusher = createStreamingEventFlusher({
+              flushIntervalMs,
+              sink: async (event) => {
+                if (!codeUi?.recordGroupChatRunEvent) return;
+                await codeUi.recordGroupChatRunEvent(
+                  actor,
+                  conversationId,
+                  messageId,
+                  event,
+                  ++ordinal,
+                );
+              },
+            });
+            const sender = member
+              ? {
+                  agentRef: member.agentRef,
+                  displayName: member.displayName,
+                  iconKind: member.iconKind,
+                }
+              : undefined;
             const created = agentRuns.createRun(
               {
                 sessionId: conversationId,
@@ -684,40 +799,93 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                 prompt: content,
                 preset: "code",
                 agentRef: targetRef,
+                ...(hostModel.model ? { model: hostModel.model } : {}),
               },
               {
                 actor,
                 scopeHandle: targetScope,
                 threadId: `${conversationId}:member:${targetRef}`,
                 harnessId: targetRef,
+                workContext: { preset: "code" },
+                ...(hostModel.model ? { model: hostModel.model } : {}),
+                ...(hostModel.modelInvocation
+                  ? { modelInvocation: hostModel.modelInvocation }
+                  : {}),
                 eventSink: async (event) => {
-                  publishEvent(event);
+                  const enriched: import("@kenfutwork/shared").StreamEvent =
+                    sender &&
+                    (event.type === "message.delta" ||
+                      event.type === "tool.started" ||
+                      event.type === "tool.completed")
+                      ? { ...event, sender }
+                      : event;
+                  publishEvent(enriched);
+                  await flusher.handle(enriched).catch((err: unknown) => {
+                    console.warn(
+                      `[local-agents] 群聊事件持久化失败（${targetRef}）：`,
+                      err instanceof Error ? err.message : String(err),
+                    );
+                  });
                 },
                 ...(member
                   ? {
                       roleInstructions: buildGroupRoleInstructions({
                         member,
                         members: conversation.groupMembers,
+                        ...(recentGroupHistory ? { recentGroupHistory } : {}),
                       }),
-                      sender: {
-                        agentRef: member.agentRef,
-                        displayName: member.displayName,
-                        iconKind: member.iconKind,
-                      },
+                      ...(sender ? { sender } : {}),
                     }
                   : {}),
               },
             );
-            runIds.push(created.runId);
+            runEntries.push({
+              runId: created.runId,
+              targetRef,
+              member,
+              flusher,
+            });
+          }
+          const runIds = runEntries.map((entry) => entry.runId);
+          const runSenders: Record<
+            string,
+            { agentRef: string; displayName: string; iconKind?: string }
+          > = {};
+          for (const entry of runEntries) {
+            if (entry.member) {
+              runSenders[entry.runId] = {
+                agentRef: entry.member.agentRef,
+                displayName: entry.member.displayName,
+                iconKind: entry.member.iconKind,
+              };
+            }
+          }
+          // 用户消息与 turnHeader 必须严格先于任何成员流事件写入并通知前端。
+          await codeUi
+            ?.recordGroupChatMessage(actor, conversationId, {
+              turnId: messageId,
+              content,
+              runIds,
+              ...(Object.keys(runSenders).length ? { runSenders } : {}),
+            })
+            .catch((err: unknown) => {
+              console.warn(
+                "[local-agents] 群聊用户消息持久化失败：",
+                err instanceof Error ? err.message : String(err),
+              );
+            });
+          for (const entry of runEntries) {
+            const { runId, targetRef, flusher } = entry;
             // 按群聊并发上限排队拉起真实流消费（事件由 eventSink 单源推送），结算前复核群聊未删除。
             void groupLimiter
               .run(conversationId, limit, () =>
                 consumeGroupMemberRun({
                   agentRuns,
-                  runId: created.runId,
+                  runId,
                 }),
               )
               .then(async (summary) => {
+                await flusher.flush().catch(() => {});
                 const stillAlive = await service.getConversation(
                   actor,
                   conversationId,
@@ -742,11 +910,22 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                   )
                   .catch(() => {});
               })
-              .catch((err: unknown) => {
+              .catch(async (err: unknown) => {
+                const message =
+                  err instanceof Error ? err.message : String(err);
                 console.warn(
                   `[local-agents] 群聊成员执行异常（${targetRef}）：`,
-                  err instanceof Error ? err.message : String(err),
+                  message,
                 );
+                await flusher
+                  .handle({
+                    type: "run.failed",
+                    runId,
+                    timestamp: new Date().toISOString(),
+                    error: { code: "run_failed", message },
+                  })
+                  .catch(() => {});
+                await flusher.flush().catch(() => {});
               });
           }
           return runIds;

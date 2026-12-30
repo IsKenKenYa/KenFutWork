@@ -90,7 +90,18 @@ export type CodeUiCompletedTurnView = Pick<
   frozenRows?: Row[];
 };
 
+export interface GroupTurnState {
+  turnId: string;
+  activeRunIds: string[];
+  completedRunIds: string[];
+  failedRunIds: string[];
+  canceledRunIds: string[];
+  errors: string[];
+  runSenders?: Record<string, protocol.RowSender>;
+}
+
 export interface CodeUiConversationState {
+  groupTurns?: GroupTurnState[];
   runApprovalCeilings?: Array<[string, CodeApprovalMode]>;
   /** Run 冻结的执行方式；旧状态没有该表时按输入记录或默认 agent 处理。 */
   runExecutionModes?: Array<
@@ -425,6 +436,9 @@ export function createCodeUiConversation(input: {
   const snapshots = new Map<string, Snapshot>();
   const childByDispatch = new Map<string, string>();
   const closedRuns = new Set(input.state?.closedRuns ?? []);
+  const groupTurns: GroupTurnState[] = structuredClone(
+    input.state?.groupTurns ?? [],
+  );
   const detachedChildren = new Set(input.state?.detachedChildSessionIds ?? []);
   const inputs = structuredClone(input.state?.inputs ?? []);
   let inputOwner = input.state?.inputOwner;
@@ -646,6 +660,7 @@ export function createCodeUiConversation(input: {
         snapshots: [...snapshots.values()],
         dispatches: [...childByDispatch.entries()],
         closedRuns: [...closedRuns],
+        ...(groupTurns.length ? { groupTurns } : {}),
         detachedChildSessionIds: [...detachedChildren],
         inputs,
         runUsage: [...runUsage],
@@ -1791,6 +1806,283 @@ export function createCodeUiConversation(input: {
           );
       }
     },
+    recordGroupMessage(inputMessage: {
+      turnId: string;
+      text: string;
+      runIds: readonly string[];
+      runSenders?: Record<string, protocol.RowSender>;
+      at?: number;
+    }) {
+      const at = inputMessage.at ?? clock();
+      if (groupTurns.some((turn) => turn.turnId === inputMessage.turnId)) {
+        return;
+      }
+      const uniqueRunIds = [...new Set(inputMessage.runIds)];
+      const makeBase = (entityId: string) => ({
+        rowId: (root.rows.window.at(-1)?.rowId ?? 0) + 1,
+        turnId: inputMessage.turnId,
+        productTurnId: inputMessage.turnId,
+        entityId,
+        createdAt: at,
+        createdAtSeq: root.seq,
+      });
+      root.seq += 1;
+      root.revision += 1;
+      appendRow(root, {
+        ...makeBase(`turn:${inputMessage.turnId}`),
+        kind: "turnHeader",
+        origin: "userInput",
+        executionKind: "agent",
+        state: uniqueRunIds.length > 0 ? "running" : "completedSuccess",
+        startedAt: at,
+        ...(uniqueRunIds.length === 0 ? { endedAt: at } : {}),
+      });
+      appendRow(root, {
+        ...makeBase(`user:${inputMessage.turnId}`),
+        kind: "userInput",
+        origin: "realUser",
+        text: inputMessage.text,
+      });
+      if (uniqueRunIds.length > 0) {
+        groupTurns.push({
+          turnId: inputMessage.turnId,
+          activeRunIds: uniqueRunIds,
+          completedRunIds: [],
+          failedRunIds: [],
+          canceledRunIds: [],
+          errors: [],
+          ...(inputMessage.runSenders
+            ? { runSenders: structuredClone(inputMessage.runSenders) }
+            : {}),
+        });
+        root.control = {
+          ...root.control,
+          phase: "running",
+          sessionEnded: false,
+          lastError: null,
+          canStop: true,
+          stopState: "stoppable",
+          stopTargetKind: "assistant",
+          activeWorks: uniqueRunIds.map((memberRunId) => ({
+            kind: "primaryTurn" as const,
+            foregroundExecutionId: memberRunId,
+            startedAt: at,
+          })),
+        };
+        root.inputRouting = { mode: "enqueue" };
+      }
+    },
+    recordGroupEvent(turnId: string, event: StreamEvent) {
+      const turn = groupTurns.find((entry) => entry.turnId === turnId);
+      if (!turn) return;
+      if (
+        event.type === "run.started" ||
+        event.type === "run.usage" ||
+        event.type === "run.hook" ||
+        event.type === "run.compacted"
+      ) {
+        return;
+      }
+      if (
+        !turn.activeRunIds.includes(event.runId) &&
+        (turn.completedRunIds.includes(event.runId) ||
+          turn.failedRunIds.includes(event.runId) ||
+          turn.canceledRunIds.includes(event.runId))
+      ) {
+        return;
+      }
+      const at = Date.parse(event.timestamp) || clock();
+      const makeBase = (entityId: string) => ({
+        rowId: (root.rows.window.at(-1)?.rowId ?? 0) + 1,
+        turnId,
+        productTurnId: turnId,
+        entityId,
+        createdAt: at,
+        createdAtSeq: root.seq,
+      });
+      const sender =
+        "sender" in event && event.sender
+          ? {
+              agentRef: event.sender.agentRef,
+              displayName: event.sender.displayName,
+              iconKind: event.sender.iconKind,
+            }
+          : turn.runSenders?.[event.runId];
+      if (
+        event.type === "run.completed" ||
+        event.type === "run.failed" ||
+        event.type === "run.canceled"
+      ) {
+        root.seq += 1;
+        root.revision += 1;
+        const runPrefix = `:${event.runId}/`;
+        for (const row of root.rows.window) {
+          if (!row.entityId?.includes(runPrefix)) continue;
+          if (row.kind === "assistantText" && row.state === "streaming") {
+            row.state =
+              event.type === "run.completed"
+                ? "complete"
+                : event.type === "run.failed"
+                  ? "failed"
+                  : "interrupted";
+          } else if (row.kind === "reasoning" && row.state === "streaming") {
+            row.state =
+              event.type === "run.completed" ? "complete" : "interrupted";
+          } else if (
+            row.kind === "toolCall" &&
+            ["running", "inputStreaming", "pendingApproval"].includes(
+              row.status,
+            )
+          ) {
+            row.status = event.type === "run.failed" ? "error" : "cancelled";
+            row.endedAt = at;
+          }
+        }
+        if (event.type === "run.failed") {
+          turn.failedRunIds.push(event.runId);
+          turn.errors.push(event.error.message);
+          appendRow(root, {
+            ...makeBase(`assistantText:${event.runId}/error`),
+            kind: "assistantText",
+            assistantResponseId: `${event.runId}/error`,
+            ...(sender ? { sender } : {}),
+            state: "failed",
+            text: `执行失败：${event.error.message}`,
+          });
+        } else if (event.type === "run.canceled") {
+          turn.canceledRunIds.push(event.runId);
+        } else {
+          turn.completedRunIds.push(event.runId);
+        }
+        turn.activeRunIds = turn.activeRunIds.filter(
+          (id) => id !== event.runId,
+        );
+        closedRuns.add(event.runId);
+        runOutcomes.set(
+          event.runId,
+          event.type === "run.failed"
+            ? "failed"
+            : event.type === "run.canceled"
+              ? "canceled"
+              : "completed",
+        );
+        const remainingActiveWorks = groupTurns.flatMap((entry) =>
+          entry.activeRunIds.map((memberRunId) => ({
+            kind: "primaryTurn" as const,
+            foregroundExecutionId: memberRunId,
+            startedAt: at,
+          })),
+        );
+        if (turn.activeRunIds.length === 0) {
+          const allFailed =
+            turn.failedRunIds.length > 0 && turn.completedRunIds.length === 0;
+          const hasCanceled =
+            turn.canceledRunIds.length > 0 && turn.failedRunIds.length === 0;
+          const turnHeader = root.rows.window.find(
+            (row) => row.kind === "turnHeader" && row.turnId === turnId,
+          );
+          if (turnHeader?.kind === "turnHeader") {
+            turnHeader.state = allFailed
+              ? "failed"
+              : hasCanceled
+                ? "completedInterrupted"
+                : "completedSuccess";
+            turnHeader.endedAt = at;
+          }
+          if (remainingActiveWorks.length === 0) {
+            root.control = {
+              ...root.control,
+              phase: allFailed
+                ? "error"
+                : hasCanceled
+                  ? "completedInterrupted"
+                  : "completedSuccess",
+              sessionEnded: !allFailed,
+              canStop: false,
+              stopState: "idle",
+              activeWorks: [],
+              lastError: allFailed
+                ? {
+                    code: "run_failed",
+                    message: turn.errors.join("；") || "群聊成员执行失败。",
+                    recoverable: true,
+                    at,
+                    source: "runtime",
+                  }
+                : null,
+            };
+            root.inputRouting = codeInputRouting(root);
+          } else {
+            root.control = {
+              ...root.control,
+              activeWorks: remainingActiveWorks,
+            };
+          }
+        } else {
+          root.control = {
+            ...root.control,
+            activeWorks: remainingActiveWorks,
+          };
+        }
+        return;
+      }
+      if (event.type === "tool.started") {
+        const toolCallId = `${event.runId}/${event.toolCallId}`;
+        if (
+          root.rows.window.some(
+            (row) => row.kind === "toolCall" && row.toolCallId === toolCallId,
+          )
+        ) {
+          return;
+        }
+        root.seq += 1;
+        root.revision += 1;
+        appendRow(root, {
+          ...makeBase(`tool:${toolCallId}`),
+          kind: "toolCall",
+          toolCallId,
+          toolName: event.toolName,
+          ...(sender ? { sender } : {}),
+          status: "running",
+          inputText: JSON.stringify(event.input ?? {}),
+          input: event.input,
+          startedAt: at,
+        });
+        return;
+      }
+      if (event.type === "tool.completed") {
+        root.seq += 1;
+        root.revision += 1;
+        completeTool(root, event, at, toolOutputPreviewBytes);
+        return;
+      }
+      if (event.type === "message.delta" || event.type === "thinking.delta") {
+        const kind =
+          event.type === "thinking.delta" ? "reasoning" : "assistantText";
+        const entityId = `${kind}:${event.runId}/${event.messageId}`;
+        root.seq += 1;
+        root.revision += 1;
+        const existing = root.rows.window.find(
+          (row) => row.entityId === entityId && row.kind === kind,
+        );
+        if (
+          existing?.kind === "assistantText" ||
+          existing?.kind === "reasoning"
+        ) {
+          existing.text += event.delta;
+          if (sender && !existing.sender) existing.sender = sender;
+        } else {
+          appendRow(root, {
+            ...makeBase(entityId),
+            kind,
+            assistantResponseId: event.messageId,
+            ...(sender ? { sender } : {}),
+            state: "streaming",
+            text: event.delta,
+          });
+        }
+      }
+    },
     getSnapshot(sessionId = input.sessionId): Snapshot {
       const snapshot = requireSnapshot(sessionId);
       return protocol.conversationSnapshotSchema.parse(
@@ -1811,4 +2103,35 @@ export function createCodeUiConversation(input: {
       );
     },
   };
+}
+
+/** 提取群聊最近对话记录，供后续被 @ 或被派发的成员共享上下文。 */
+export function formatGroupConversationHistory(
+  state: CodeUiConversationState | null | undefined,
+  maxEntries = 24,
+  maxEntryChars = 2_000,
+): string {
+  const rootSnapshot = state?.snapshots?.[0];
+  const rows = rootSnapshot?.rows?.window ?? [];
+  const entries: string[] = [];
+  for (const row of rows) {
+    if (row.kind === "userInput" && row.origin === "realUser") {
+      const text = row.text.trim();
+      if (!text) continue;
+      const clipped =
+        text.length > maxEntryChars ? `${text.slice(0, maxEntryChars)}…` : text;
+      entries.push(`[用户]: ${clipped}`);
+    } else if (
+      row.kind === "assistantText" &&
+      row.state === "complete" &&
+      row.text.trim()
+    ) {
+      const text = row.text.trim();
+      const clipped =
+        text.length > maxEntryChars ? `${text.slice(0, maxEntryChars)}…` : text;
+      const speaker = row.sender?.displayName?.trim() || "成员";
+      entries.push(`[${speaker}]: ${clipped}`);
+    }
+  }
+  return entries.slice(-Math.max(1, maxEntries)).join("\n\n");
 }
