@@ -243,7 +243,10 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["COMMAND_CODE_API_KEY"]) ||
       hasJsonField(join(homeOf(env), ".commandcode", "auth.json"), "apiKey"),
-    loginHint: "请先运行 cmd login 登录。",
+    loginHint:
+      process.platform === "win32"
+        ? "请先在终端运行 cmdc login 登录（Command Code 的 ACP 模式暂要求先登录账号，无法跳过登录直接注入模型）。"
+        : "请先运行 cmd login 登录（Command Code 的 ACP 模式暂要求先登录账号，无法跳过登录直接注入模型）。",
     authModes: ["native"],
     credentialEnv: ["COMMAND_CODE_API_KEY"],
     nativeConfigDirs: [".commandcode"],

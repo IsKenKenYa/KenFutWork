@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RegisteredHarnessProviderSummary } from "@kenfutwork/shared";
 import { render, screen } from "@testing-library/react";
+import type {
+  AssistantTextRow,
+  ReasoningRow,
+  UserInputRow,
+} from "@zcode/shared/zcode-protocol-v4";
+import { buildConversationTurnWorkSegments } from "@zui/v4/conversationTurnWorkSegments";
 import { describe, expect, it } from "vitest";
 import { GroupChatCreateDialog } from "@/components/workbench/zcode/host/GroupChatCreateDialog";
 
@@ -117,5 +123,205 @@ describe("智能体团队与卸载后保留历史 UI 校验", () => {
       "if (!pluginEnabled && groups.length === 0) return null;",
     );
     expect(source).toContain("{pluginEnabled ? (");
+  });
+
+  it("群聊同一轮次内多位成员的最终正文均保持外置可见，仅思考与工具行进入折叠历史", () => {
+    const userRow: UserInputRow = {
+      kind: "userInput",
+      rowId: 1,
+      turnId: "turn-group-1",
+      createdAt: 1000,
+      createdAtSeq: 1,
+      origin: "realUser",
+      text: "@内置 @DeepSeek Harness 打个招呼",
+    };
+    const builtinReply: AssistantTextRow = {
+      kind: "assistantText",
+      rowId: 2,
+      turnId: "turn-group-1",
+      createdAt: 1100,
+      createdAtSeq: 2,
+      state: "complete",
+      text: "内置：你好！我在。",
+      sender: {
+        agentRef: "first-party",
+        displayName: "内置",
+        iconKind: "first-party",
+      },
+    };
+    const deepseekThinking: ReasoningRow = {
+      kind: "reasoning",
+      rowId: 3,
+      turnId: "turn-group-1",
+      createdAt: 1200,
+      createdAtSeq: 3,
+      state: "complete",
+      text: "准备简短问候",
+      sender: {
+        agentRef: "deepseek:default",
+        displayName: "DeepSeek Harness",
+        iconKind: "deepseek",
+      },
+    };
+    const deepseekReply: AssistantTextRow = {
+      kind: "assistantText",
+      rowId: 4,
+      turnId: "turn-group-1",
+      createdAt: 1300,
+      createdAtSeq: 4,
+      state: "complete",
+      text: "你好，我是 DeepSeek Harness！",
+      sender: {
+        agentRef: "deepseek:default",
+        displayName: "DeepSeek Harness",
+        iconKind: "deepseek",
+      },
+    };
+
+    const [segment] = buildConversationTurnWorkSegments({
+      key: "turn-group-1",
+      orderedRows: [userRow, builtinReply, deepseekThinking, deepseekReply],
+      assistantTailRows: [],
+      latestAssistantTextRow: deepseekReply,
+      isRunning: false,
+      isLastTurn: true,
+      isInterrupted: false,
+      forceOpenHistory: false,
+      timelineOnly: false,
+    });
+
+    expect(segment).toBeDefined();
+    // 只有思考行进入折叠历史，内置的正式回复不能被埋进「已工作」折叠区
+    expect(segment?.assistantHistoryRows.map((row) => row.rowId)).toEqual([3]);
+    const visibleTextIds = (segment?.flowItems ?? [])
+      .filter((item) => item.kind === "assistantText")
+      .map((item) => item.row.rowId);
+    expect(visibleTextIds).toEqual([2, 4]);
+  });
+
+  it("群聊成员若在工具调用前有中间正文，只保留该成员的最终正文外置；单聊仍按单锚点折叠中间正文", () => {
+    const memberIntermediate: AssistantTextRow = {
+      kind: "assistantText",
+      rowId: 10,
+      turnId: "turn-group-2",
+      createdAt: 2000,
+      createdAtSeq: 10,
+      state: "complete",
+      text: "先查一下目录",
+      sender: {
+        agentRef: "opencode:default",
+        displayName: "OpenCode",
+        iconKind: "opencode",
+      },
+    };
+    const memberFinal: AssistantTextRow = {
+      kind: "assistantText",
+      rowId: 11,
+      turnId: "turn-group-2",
+      createdAt: 2100,
+      createdAtSeq: 11,
+      state: "complete",
+      text: "OpenCode 最终结论",
+      sender: {
+        agentRef: "opencode:default",
+        displayName: "OpenCode",
+        iconKind: "opencode",
+      },
+    };
+    const peerFinal: AssistantTextRow = {
+      kind: "assistantText",
+      rowId: 12,
+      turnId: "turn-group-2",
+      createdAt: 2200,
+      createdAtSeq: 12,
+      state: "complete",
+      text: "内置最终结论",
+      sender: {
+        agentRef: "first-party",
+        displayName: "内置",
+        iconKind: "first-party",
+      },
+    };
+
+    const [groupSegment] = buildConversationTurnWorkSegments({
+      key: "turn-group-2",
+      orderedRows: [memberIntermediate, memberFinal, peerFinal],
+      assistantTailRows: [],
+      latestAssistantTextRow: peerFinal,
+      isRunning: false,
+      isLastTurn: true,
+      isInterrupted: false,
+      forceOpenHistory: false,
+      timelineOnly: false,
+    });
+    expect(groupSegment?.assistantHistoryRows.map((row) => row.rowId)).toEqual([
+      10,
+    ]);
+    expect(
+      (groupSegment?.flowItems ?? [])
+        .filter((item) => item.kind === "assistantText")
+        .map((item) => item.row.rowId),
+    ).toEqual([11, 12]);
+
+    // 单聊（无 sender）保持原有行为：中间正文收进折叠历史，只外置最终一条
+    const singleIntermediate: AssistantTextRow = {
+      kind: "assistantText",
+      rowId: 20,
+      turnId: "turn-single-1",
+      createdAt: 3000,
+      createdAtSeq: 20,
+      state: "complete",
+      text: "正在处理中...",
+    };
+    const singleFinal: AssistantTextRow = {
+      kind: "assistantText",
+      rowId: 21,
+      turnId: "turn-single-1",
+      createdAt: 3100,
+      createdAtSeq: 21,
+      state: "complete",
+      text: "处理完成。",
+    };
+    const [singleSegment] = buildConversationTurnWorkSegments({
+      key: "turn-single-1",
+      orderedRows: [singleIntermediate, singleFinal],
+      assistantTailRows: [],
+      latestAssistantTextRow: singleFinal,
+      isRunning: false,
+      isLastTurn: true,
+      isInterrupted: false,
+      forceOpenHistory: false,
+      timelineOnly: false,
+    });
+    expect(singleSegment?.assistantHistoryRows.map((row) => row.rowId)).toEqual(
+      [20],
+    );
+    expect(
+      (singleSegment?.flowItems ?? [])
+        .filter((item) => item.kind === "assistantText")
+        .map((item) => item.row.rowId),
+    ).toEqual([21]);
+  });
+
+  it("群聊输入框关闭通用 @ 文件提及面板，避免与群聊成员候选弹层重叠", () => {
+    const source = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/components/workbench/zcode/v4/ConversationComposer.tsx",
+      ),
+      "utf8",
+    );
+    expect(source).toContain("enableMentionPanel={!activeGroupChat}");
+    expect(source).toContain("showMentionButton={!activeGroupChat}");
+  });
+
+  it("智能体团队配置弹窗对不支持模型接管的驱动展示明确原因说明", () => {
+    const panelJs = readFileSync(
+      resolve(process.cwd(), "../../plugins/local-agents/assets/panel.js"),
+      "utf8",
+    );
+    expect(panelJs).toContain(
+      "该智能体上游 ACP 协议暂不支持由 KenFutWork 接管模型",
+    );
   });
 });

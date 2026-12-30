@@ -536,6 +536,15 @@
     seg.appendChild(nativeBtn);
     seg.appendChild(hostBtn);
     modeField.appendChild(seg);
+    if (!supportsHost) {
+      modeField.appendChild(
+        el(
+          "span",
+          "field-hint",
+          "该智能体上游 ACP 协议暂不支持由 KenFutWork 接管模型，需使用自带配置登录（支持接管的驱动：DeepSeek Harness、OpenCode、Claude Code、Codex）。",
+        ),
+      );
+    }
     body.appendChild(modeField);
 
     // 选用 KenFutWork 模型时展示供应商与模型选择

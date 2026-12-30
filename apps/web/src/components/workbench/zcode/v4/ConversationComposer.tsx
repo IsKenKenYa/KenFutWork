@@ -2869,7 +2869,9 @@ function ConversationComposerImpl({
           showSlashButton={true}
           // @ 是 Plugin / 文件 / 对话 / 画板主入口；# 会话与 $ / ¥ / ￥ Skills
           // 仍由 MentionPlugin 保留兼容触发，但不在 + 菜单重复展示。
-          showMentionButton={true}
+          // 群聊中 `@` 专用于 GroupMentionPicker 选成员，关闭通用文件/上下文提及面板，
+          // 避免两套弹层重叠以及多词成员名（如 @DeepSeek Harness）被拆成错误 chip。
+          showMentionButton={!activeGroupChat}
           topContent={topContentNode}
           attachmentAction={attachmentAction}
           inputTestId={TID_V4_COMPOSER_INPUT}
@@ -2881,7 +2883,7 @@ function ConversationComposerImpl({
             suppressGoalCommands ? ["goal"] : undefined
           }
           appSlashCommands={appSlashCommands}
-          enableMentionPanel={true}
+          enableMentionPanel={!activeGroupChat}
           leadingActions={leadingActionsNode}
           submitControl={submitControlNode}
           className="p-0"
