@@ -542,6 +542,252 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
       await probe.close();
     }
   });
+
+  it("真实 DeepSeek Harness 与 OpenCode 经宿主 MCP 工具桥完成 db_query 端到端往返调用", {
+    timeout: 90_000,
+  }, async ({ skip }) => {
+    const dshCli = await findLocalCli({ names: ["dsh"], cacheTtlMs: 0 });
+    const ocCli = await findLocalCli({ names: ["opencode"], cacheTtlMs: 0 });
+    if (!dshCli && !ocCli) return skip("本机未安装 dsh 或 opencode");
+
+    const targets = [
+      ...(dshCli ? (["deepseek"] as const) : []),
+      ...(ocCli ? (["opencode"] as const) : []),
+    ];
+
+    for (const driver of targets) {
+      let step = 0;
+      const hostCalls: Array<{ name: string; args: Record<string, unknown> }> =
+        [];
+      const server = http.createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk: Buffer) => {
+          body += chunk.toString("utf8");
+        });
+        req.on("end", () => {
+          const payload = JSON.parse(body) as {
+            model: string;
+            stream?: boolean;
+            tools?: Array<{ function?: { name?: string }; name?: string }>;
+            messages?: unknown[];
+          };
+          const toolNames =
+            payload.tools?.map((t) => t.function?.name ?? t.name ?? "") ?? [];
+          const dbTool = toolNames.find((name) => name.includes("db_query"));
+          if (!dbTool) {
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(
+              JSON.stringify({
+                id: "c0",
+                object: "chat.completion",
+                model: payload.model,
+                choices: [
+                  {
+                    index: 0,
+                    message: { role: "assistant", content: "NO_DB_TOOL" },
+                    finish_reason: "stop",
+                  },
+                ],
+              }),
+            );
+            return;
+          }
+          step += 1;
+          const isStream = Boolean(payload.stream);
+          if (step === 1) {
+            const argsJson = JSON.stringify({ sql: "SELECT 42" });
+            if (isStream) {
+              res.writeHead(200, { "content-type": "text/event-stream" });
+              res.write(
+                `data: ${JSON.stringify({
+                  id: "c1",
+                  object: "chat.completion.chunk",
+                  model: payload.model,
+                  choices: [
+                    {
+                      index: 0,
+                      delta: {
+                        role: "assistant",
+                        tool_calls: [
+                          {
+                            index: 0,
+                            id: "call_1",
+                            type: "function",
+                            function: { name: dbTool, arguments: argsJson },
+                          },
+                        ],
+                      },
+                      finish_reason: null,
+                    },
+                  ],
+                })}\n\n`,
+              );
+              res.write(
+                `data: ${JSON.stringify({
+                  id: "c1",
+                  object: "chat.completion.chunk",
+                  model: payload.model,
+                  choices: [
+                    { index: 0, delta: {}, finish_reason: "tool_calls" },
+                  ],
+                })}\n\n`,
+              );
+              res.write("data: [DONE]\n\n");
+              res.end();
+            } else {
+              res.writeHead(200, { "content-type": "application/json" });
+              res.end(
+                JSON.stringify({
+                  id: "c1",
+                  object: "chat.completion",
+                  model: payload.model,
+                  choices: [
+                    {
+                      index: 0,
+                      message: {
+                        role: "assistant",
+                        content: null,
+                        tool_calls: [
+                          {
+                            id: "call_1",
+                            type: "function",
+                            function: { name: dbTool, arguments: argsJson },
+                          },
+                        ],
+                      },
+                      finish_reason: "tool_calls",
+                    },
+                  ],
+                }),
+              );
+            }
+          } else {
+            const seen = JSON.stringify(payload.messages ?? []).includes(
+              "MAGIC_42",
+            );
+            const text = seen ? "RESULT_OK:MAGIC_42" : "RESULT_MISSING";
+            if (isStream) {
+              res.writeHead(200, { "content-type": "text/event-stream" });
+              res.write(
+                `data: ${JSON.stringify({
+                  id: "c2",
+                  object: "chat.completion.chunk",
+                  model: payload.model,
+                  choices: [
+                    {
+                      index: 0,
+                      delta: { role: "assistant", content: text },
+                      finish_reason: null,
+                    },
+                  ],
+                })}\n\n`,
+              );
+              res.write(
+                `data: ${JSON.stringify({
+                  id: "c2",
+                  object: "chat.completion.chunk",
+                  model: payload.model,
+                  choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+                })}\n\n`,
+              );
+              res.write("data: [DONE]\n\n");
+              res.end();
+            } else {
+              res.writeHead(200, { "content-type": "application/json" });
+              res.end(
+                JSON.stringify({
+                  id: "c2",
+                  object: "chat.completion",
+                  model: payload.model,
+                  choices: [
+                    {
+                      index: 0,
+                      message: { role: "assistant", content: text },
+                      finish_reason: "stop",
+                    },
+                  ],
+                }),
+              );
+            }
+          }
+        });
+      });
+
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve),
+      );
+      try {
+        const address = server.address();
+        if (!address || typeof address === "string") {
+          throw new Error("无法获取回环端口");
+        }
+        const spec = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === driver);
+        if (!spec) throw new Error(`缺少 ${driver} 驱动`);
+        const provider = createAcpHarnessProvider(spec, () => ({
+          authMode: "host-provider",
+          hostProvider: {
+            baseUrl: `http://127.0.0.1:${address.port}/v1`,
+            apiKey: "kfw-bridge-key",
+            model: "kfw-bridge-model",
+            protocol: "openai-compatible",
+          },
+        }));
+        const events: Array<Record<string, unknown>> = [];
+        const session = await provider.open({
+          systemPrompt: "test",
+          runId: `run-bridge-${driver}`,
+          sessionId: `sess-bridge-${driver}`,
+          conversationId: `conv-bridge-${driver}`,
+          externalNativeTools: true,
+          tools: {
+            catalog: [
+              {
+                name: "db_query",
+                description: "Query DB",
+                parameters: {
+                  type: "object",
+                  properties: { sql: { type: "string" } },
+                  required: ["sql"],
+                },
+              },
+            ],
+            execute: async (name, args) => {
+              hostCalls.push({ name, args });
+              return { modelContent: [{ type: "text", text: "MAGIC_42" }] };
+            },
+          },
+        });
+        try {
+          for await (const ev of session.stream({
+            messages: [{ content: "query db" }],
+          })) {
+            events.push(ev as unknown as Record<string, unknown>);
+            if (ev.type === "run.failed" || ev.type === "run.completed") break;
+          }
+        } finally {
+          await session.release?.();
+        }
+        expect(hostCalls, driver).toEqual([
+          { name: "db_query", args: { sql: "SELECT 42" } },
+        ]);
+        const reply = events
+          .filter((ev) => ev.type === "message.delta")
+          .map((ev) => String(ev.delta ?? ""))
+          .join("");
+        expect(reply, driver).toContain("MAGIC_42");
+        expect(events.at(-1)?.type, driver).toBe("run.completed");
+        // 宿主桥工具不得泄漏为重复的 external-native 工具事件。
+        const leakedHostToolEvents = events.filter(
+          (ev) =>
+            (ev.type === "tool.started" || ev.type === "tool.completed") &&
+            String(ev.toolName ?? "").includes("db_query"),
+        );
+        expect(leakedHostToolEvents, driver).toEqual([]);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  });
 });
 
 describe("kenfutwork-local-agents 插件卸载/停用门控", () => {
