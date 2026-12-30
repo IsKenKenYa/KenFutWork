@@ -149,6 +149,43 @@ describe("影子 git（Code 模式检查点核心）", () => {
       expect(lines.some((l) => l.includes("node_modules"))).toBe(false);
       expect(lines.some((l) => l.endsWith("app.ts"))).toBe(true);
     });
+
+    it("已初始化且配置一致时二次 ensureRepo 仅执行单次探测，配置漂移时仅回写漂移键", async () => {
+      const scope = makeScope();
+      const recordedCalls: string[][] = [];
+      const countingClient = createShadowGitClient({
+        exec: async (args, directory, input) => {
+          recordedCalls.push([...args]);
+          return exec(args, directory, input);
+        },
+        writeTextFile: async (path, content) => {
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, content, "utf8");
+        },
+      });
+
+      await countingClient.ensureRepo({ ...scope, excludes: SHADOW_EXCLUDES });
+      recordedCalls.length = 0;
+
+      // 二次调用：关键配置均未变化，应仅做一次 config --get-regexp 探测
+      await countingClient.ensureRepo({ ...scope, excludes: SHADOW_EXCLUDES });
+      expect(recordedCalls).toHaveLength(1);
+      expect(recordedCalls[0]?.[0]).toBe("config");
+      expect(recordedCalls[0]).toContain("--get-regexp");
+
+      // 模拟外部把 core.autocrlf 改歪：仅重设该键，不触发 init 或其它键重设
+      execFileSync("git", [
+        "config",
+        "--file",
+        join(scope.gitDir, "config"),
+        "core.autocrlf",
+        "true",
+      ]);
+      recordedCalls.length = 0;
+      await countingClient.ensureRepo({ ...scope, excludes: SHADOW_EXCLUDES });
+      expect(recordedCalls).toHaveLength(2);
+      expect(recordedCalls[1]).toEqual(["config", "core.autocrlf", "false"]);
+    });
   });
 
   describe("commitSnapshot", () => {

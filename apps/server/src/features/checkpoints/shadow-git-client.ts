@@ -206,9 +206,29 @@ export function createShadowGitClient(deps: {
     }
   };
 
+  const normalizeConfigPath = (value: string): string =>
+    value.replaceAll("\\", "/");
+
+  /**
+   * 解析 `git config --local --get-regexp` 的键值对输出（键名统一小写，值保留空格）。
+   */
+  const parseLocalConfig = (stdout: string): Map<string, string> => {
+    const entries = new Map<string, string>();
+    for (const rawLine of stdout.split(/\r?\n/u)) {
+      if (!rawLine) continue;
+      const spaceIndex = rawLine.indexOf(" ");
+      if (spaceIndex <= 0) continue;
+      entries.set(
+        rawLine.slice(0, spaceIndex).toLowerCase(),
+        rawLine.slice(spaceIndex + 1),
+      );
+    }
+    return entries;
+  };
+
   /**
    * 确保影子仓库存在并配好忽略清单。幂等：重复调用不报错、无副作用
-   * （已初始化时连 init 都不再跑，config/excludes 重写为相同内容）。
+   * （已初始化且关键配置一致时单次探测即返回，减少每轮 pre/post 的重复子进程开销）。
    */
   const ensureRepo = async (
     input: ShadowGitScope & { excludes: readonly string[] },
@@ -217,21 +237,43 @@ export function createShadowGitClient(deps: {
     // 写入器先创建精确私有根；沙箱启动任何 Git 命令前都会 realpath 此目录。
     // 不能依赖 git init 建目录，否则首次 probe 尚未执行就会被 ENOENT 阻断。
     await writeTextFile(excludesPath, `${[...input.excludes].join("\n")}\n`);
-    const probe = await exec(["rev-parse", "--git-dir"], input);
-    if (probe.code !== 0) {
-      // 注意不能用 `--bare`：git 拒绝在 GIT_WORK_TREE 存在时做 bare init（实测 fatal）。
-      // 非 bare 仓库目录在 GIT_DIR+GIT_WORK_TREE env 双指定下行为完全一致；
-      const init = await exec(["init", input.gitDir], input);
-      if (init.code !== 0) {
-        throw new Error(init.stderr.trim() || "初始化影子仓库失败。");
-      }
-    }
-    const config = await exec(
-      ["config", "core.excludesFile", excludesPath],
+
+    const existing = await exec(
+      [
+        "config",
+        "--local",
+        "--get-regexp",
+        "^core\\.(excludesfile|autocrlf|worktree)$",
+      ],
       input,
     );
-    if (config.code !== 0) {
-      throw new Error(config.stderr.trim() || "配置影子仓库忽略清单失败。");
+    let currentConfig = new Map<string, string>();
+    if (existing.code === 0) {
+      currentConfig = parseLocalConfig(existing.stdout);
+    } else {
+      const probe = await exec(["rev-parse", "--git-dir"], input);
+      if (probe.code !== 0) {
+        // 注意不能用 `--bare`：git 拒绝在 GIT_WORK_TREE 存在时做 bare init（实测 fatal）。
+        // 非 bare 仓库目录在 GIT_DIR+GIT_WORK_TREE env 双指定下行为完全一致；
+        const init = await exec(["init", input.gitDir], input);
+        if (init.code !== 0) {
+          throw new Error(init.stderr.trim() || "初始化影子仓库失败。");
+        }
+      }
+    }
+
+    const expectedExcludes = normalizeConfigPath(excludesPath);
+    if (
+      normalizeConfigPath(currentConfig.get("core.excludesfile") ?? "") !==
+      expectedExcludes
+    ) {
+      const config = await exec(
+        ["config", "core.excludesFile", excludesPath],
+        input,
+      );
+      if (config.code !== 0) {
+        throw new Error(config.stderr.trim() || "配置影子仓库忽略清单失败。");
+      }
     }
     /**
      * 行尾转换必须关掉：影子仓库要**逐字节**还原用户文件，而 Git for Windows 的全局
@@ -239,9 +281,11 @@ export function createShadowGitClient(deps: {
      * 行尾变 `\r\n`，内容算「被改过」，锁字节的回归测试全红）。写进影子仓库的**本地**
      * config——本地覆盖全局，用户自己的 git 配置不受影响。
      */
-    const autocrlf = await exec(["config", "core.autocrlf", "false"], input);
-    if (autocrlf.code !== 0) {
-      throw new Error(autocrlf.stderr.trim() || "配置影子仓库行尾转换失败。");
+    if (currentConfig.get("core.autocrlf")?.toLowerCase() !== "false") {
+      const autocrlf = await exec(["config", "core.autocrlf", "false"], input);
+      if (autocrlf.code !== 0) {
+        throw new Error(autocrlf.stderr.trim() || "配置影子仓库行尾转换失败。");
+      }
     }
     /**
      * 工作树写进仓库**本地 config**：影子仓库是「GIT_DIR 独立仓库 + 外部工作区」，
@@ -249,12 +293,18 @@ export function createShadowGitClient(deps: {
      * 这里再写一次本地 config 作为不依赖执行层传参的兜底通道；`root-binding.ts` 的
      * 数据目录重绑本就在读/改这个键。本地 config 覆盖全局，不影响用户自己的 git 配置。
      */
-    const worktree = await exec(
-      ["config", "core.worktree", input.workTree],
-      input,
-    );
-    if (worktree.code !== 0) {
-      throw new Error(worktree.stderr.trim() || "配置影子仓库工作树失败。");
+    const expectedWorkTree = normalizeConfigPath(input.workTree);
+    if (
+      normalizeConfigPath(currentConfig.get("core.worktree") ?? "") !==
+      expectedWorkTree
+    ) {
+      const worktree = await exec(
+        ["config", "core.worktree", input.workTree],
+        input,
+      );
+      if (worktree.code !== 0) {
+        throw new Error(worktree.stderr.trim() || "配置影子仓库工作树失败。");
+      }
     }
   };
 

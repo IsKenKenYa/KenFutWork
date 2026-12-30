@@ -66,7 +66,10 @@ export function createCheckpointsPlugin(): PluginDefinition {
                   maxOutputBytes: settings.processMaxOutputBytes,
                   previewMaxChars: settings.processPreviewMaxChars,
                   yieldMs: settings.processYieldMs,
-                  killGraceMs: settings.processKillGraceMs,
+                  // 检查点仅执行短命单条 git 命令（无后台常驻子进程），退出后无需等待
+                  // 长交互命令默认的 2000ms killGraceMs（Windows 原生 broker 会按该窗口轮询 Job），
+                  // 收敛到 100ms 仍保留完整沙箱隔离与 rangeEmpty 校验。
+                  killGraceMs: Math.min(settings.processKillGraceMs, 100),
                 },
               }),
               writeTextFile: async (path, text) => {
