@@ -4,6 +4,7 @@ import {
   type WorkOfficeToolsResponse,
   workOfficeToolsResponseSchema,
 } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { useCallback, useEffect, useState } from "react";
 import { surfaceFetch, surfaceJson } from "./surfaceApi";
 
@@ -236,24 +237,26 @@ function OfficeToolRow({
                 />
               </button>
             </label>
-            <button
+            <Button
+              bare
               type="button"
               disabled={busy}
               onClick={onRemove}
               className="rounded-md border border-border px-2 py-1 text-xs text-foreground-subtle transition-colors hover:border-foreground/30 hover:text-foreground disabled:opacity-50"
             >
               删除
-            </button>
+            </Button>
           </>
         ) : tool.pinned ? (
-          <button
+          <Button
+            bare
             type="button"
             disabled={busy || snapshot.state === "installing"}
             onClick={onInstall}
             className="rounded-lg border border-border px-3 py-1.5 text-xs transition-colors hover:border-foreground/30 disabled:opacity-50"
           >
             {snapshot.state === "error" ? "重试" : "安装"}
-          </button>
+          </Button>
         ) : null}
       </span>
     </div>

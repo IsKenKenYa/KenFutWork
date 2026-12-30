@@ -71,7 +71,8 @@ export function RemoteConnectionKindStep({
           const selected = kind === value;
 
           return (
-            <button
+            <Button
+              bare
               key={value}
               type="button"
               onClick={() => onKindChange(value)}
@@ -109,7 +110,7 @@ export function RemoteConnectionKindStep({
                   })}
                 </p>
               </div>
-            </button>
+            </Button>
           );
         })}
       </div>

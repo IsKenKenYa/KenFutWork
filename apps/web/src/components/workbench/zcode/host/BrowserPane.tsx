@@ -930,7 +930,8 @@ export function BrowserPane({
           navigate(draftValue);
         }}
       >
-        <button
+        <Button
+          bare
           type="button"
           aria-label="后退"
           disabled={!canBack}
@@ -939,8 +940,9 @@ export function BrowserPane({
           className={navButtonClass}
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           aria-label="前进"
           disabled={!canForward}
@@ -949,8 +951,9 @@ export function BrowserPane({
           className={navButtonClass}
         >
           <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           aria-label="刷新"
           disabled={!hasTarget}
@@ -959,7 +962,7 @@ export function BrowserPane({
           className={navButtonClass}
         >
           <RotateCw className="h-3.5 w-3.5" />
-        </button>
+        </Button>
         <Input
           aria-label="地址"
           value={draftValue}
@@ -974,7 +977,8 @@ export function BrowserPane({
           className="h-7 min-w-0 flex-1 border-transparent bg-hover/40 px-2 text-xs focus-visible:bg-transparent"
         />
         {/* 自由尺寸开关：点一下打开、再点一下取消（旧版口径） */}
-        <button
+        <Button
+          bare
           type="button"
           aria-label={freeSizeOn ? "退出自由尺寸" : "自由尺寸"}
           aria-pressed={freeSizeOn}
@@ -988,8 +992,9 @@ export function BrowserPane({
           data-active={freeSizeOn}
         >
           <PictureInPicture2 className="h-3.5 w-3.5" />
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           aria-label="选择网页元素加入聊天"
           disabled={!url}
@@ -998,7 +1003,7 @@ export function BrowserPane({
           className={`${navButtonClass} ${picking ? "bg-hover text-foreground" : ""}`}
         >
           <MousePointerSquareDashed className="h-3.5 w-3.5" />
-        </button>
+        </Button>
         <DropdownMenu presentation="stretch">
           <DropdownMenuTrigger asChild>
             <Button
@@ -1144,13 +1149,14 @@ export function BrowserPane({
                   className="absolute inset-x-0 top-0 z-10 flex items-center justify-center gap-2 bg-amber-500/90 px-2 py-1 text-xs text-white"
                 >
                   <span>画面已卡住</span>
-                  <button
+                  <Button
+                    bare
                     type="button"
                     onClick={() => setReloadToken((token) => token + 1)}
                     className="rounded border border-white/70 px-1.5 py-0.5 hover:bg-white/20"
                   >
                     重新加载
-                  </button>
+                  </Button>
                 </div>
               ) : null}
               {state.status === "live" ? (

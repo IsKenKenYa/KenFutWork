@@ -17,6 +17,7 @@ import {
   imageThumbnailTriggerClassName,
 } from "@zui/components/ai-elements/image-thumbnail-gallery.js";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { useOptionalServices } from "@zui/hooks/useServices.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { isImagePreviewPath } from "@zui/lib/codeViewer.js";
@@ -323,7 +324,8 @@ export function MarkdownImage({
 
   return (
     <>
-      <button
+      <Button
+        bare
         ref={previewTriggerRef}
         type="button"
         aria-label={intl.formatMessage({ id: "chat.attachments.preview.open" })}
@@ -379,7 +381,7 @@ export function MarkdownImage({
           src={displaySrc ?? undefined}
           {...props}
         />
-      </button>
+      </Button>
       <ImagePreviewDialog
         initialIndex={previewIndex}
         items={previewItems}

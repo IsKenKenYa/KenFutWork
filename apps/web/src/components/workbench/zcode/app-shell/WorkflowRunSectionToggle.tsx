@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 
 /**
  * workflow run 详情页里可折叠分区的表头栏。
@@ -38,7 +39,8 @@ export function WorkflowRunSectionToggle({
   trailing?: ReactNode;
 }) {
   return (
-    <button
+    <Button
+      bare
       aria-expanded={expanded}
       aria-label={label}
       className="flex w-full items-center gap-1.5 px-4 py-2 text-left outline-none transition-colors hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/40"
@@ -56,6 +58,6 @@ export function WorkflowRunSectionToggle({
         {title}
       </span>
       {trailing}
-    </button>
+    </Button>
   );
 }

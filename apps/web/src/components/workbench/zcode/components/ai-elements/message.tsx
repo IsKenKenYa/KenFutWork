@@ -1153,7 +1153,8 @@ function MessageExternalLink({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           className={cn(
             messageLinkClassName,
@@ -1167,7 +1168,7 @@ function MessageExternalLink({
           onClick={handleClick}
         >
           {children}
-        </button>
+        </Button>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-44">
         <ContextMenuItem onSelect={() => handleOpen({ forceInApp: true })}>
@@ -1199,7 +1200,8 @@ const MessageFileLinkButton = forwardRef<
   ref,
 ) {
   return (
-    <button
+    <Button
+      bare
       ref={ref}
       type="button"
       className={cn(messageFileLinkClassName, "cursor-pointer", className)}
@@ -1213,7 +1215,7 @@ const MessageFileLinkButton = forwardRef<
         className="ml-0.5 shrink-0 self-center"
       />
       <span className="min-w-0 self-baseline truncate">{children}</span>
-    </button>
+    </Button>
   );
 });
 

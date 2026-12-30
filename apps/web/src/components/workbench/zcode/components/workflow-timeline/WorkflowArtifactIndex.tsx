@@ -9,6 +9,7 @@ import {
 } from "@zui/app-shell/workflow-artifacts/artifactPresentation.js";
 import type { PresetLabels } from "@zui/app-shell/workflow-artifacts/presets/index.js";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { WorkflowCompletionArtifact } from "./WorkflowArtifactTile";
 import { PILL_STAGGER_MS } from "./WorkflowTimeline";
@@ -67,7 +68,8 @@ function WorkflowArtifactLine({
   const showVersion = version >= 2;
 
   return (
-    <button
+    <Button
+      bare
       aria-label={
         openable
           ? `${intl.formatMessage({ id: "chat.toolCall.workflow.run.artifacts.open" })}: ${title}`
@@ -129,7 +131,7 @@ function WorkflowArtifactLine({
           ) : null}
         </span>
       ) : null}
-    </button>
+    </Button>
   );
 }
 
@@ -151,7 +153,8 @@ function WorkflowArtifactMoreLine({
   const { intl } = useZCodeIntl();
   const openable = onOpen !== undefined;
   return (
-    <button
+    <Button
+      bare
       className={cn(LINE_CLASS, openable ? "wf-line-open cursor-pointer" : "cursor-default")}
       data-testid={testId}
       data-variant="more"
@@ -180,7 +183,7 @@ function WorkflowArtifactMoreLine({
           </span>
         </span>
       ) : null}
-    </button>
+    </Button>
   );
 }
 

@@ -1,3 +1,4 @@
+import { Button } from "@zui/components/ui/button.js";
 import { ScopedErrorBoundary } from "@zui/ErrorBoundary.js";
 import {
   createContext,
@@ -43,9 +44,9 @@ export function ContextInspectionProvider({
       {taskId && failed ? (
         <div role="alert" className="context-inspection-loading">
           <p>分析界面加载失败</p>
-          <button type="button" onClick={() => setTaskId(null)}>
+          <Button bare type="button" onClick={() => setTaskId(null)}>
             关闭分析
-          </button>
+          </Button>
         </div>
       ) : null}
       {taskId && !failed ? (

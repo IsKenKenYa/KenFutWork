@@ -46,6 +46,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zui/components/ui/collapsible.js";
+import { Button } from "@zui/components/ui/button.js";
 import { TooltipProvider } from "@zui/components/ui/tooltip.js";
 import { ToolLayout } from "@zui/ToolCallBlocks/ToolLayout.js";
 import { ConversationUserInputBody } from "@zui/v4/ConversationUserInputBody.js";
@@ -493,13 +494,14 @@ const ArtifactPresentation = memo(function ArtifactPresentation({
             data-share-preview-button="true"
             className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
           >
-            <button
+            <Button
+              bare
               type="button"
               className="flex h-7 items-center gap-1 px-2 text-ui-sm text-foreground"
               onClick={() => window.open(url, "_blank", "noopener,noreferrer")}
             >
               {previewLabel}
-            </button>
+            </Button>
           </div>
         ) : previewSource && OpenAction ? (
           <OpenAction
@@ -801,7 +803,8 @@ function ReadonlyHistoryStatus({
   return (
     <div className="flex w-full border-b border-border/50 pb-2">
       <CollapsibleTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           data-conversation-share-history-trigger="true"
           data-history-open={String(open)}
@@ -814,7 +817,7 @@ function ReadonlyHistoryStatus({
               className={`size-4 shrink-0 text-foreground-subtlest opacity-70 transition-transform ${open ? "rotate-90" : "rotate-0"}`}
             />
           ) : null}
-        </button>
+        </Button>
       </CollapsibleTrigger>
     </div>
   );

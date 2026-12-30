@@ -2040,7 +2040,8 @@ export function OpenDesignPane({
         key={file.name}
         className="group/row flex min-w-0 items-center rounded-lg border border-border bg-surface hover:bg-surface-hover"
       >
-        <button
+        <Button
+          bare
           type="button"
           data-open-design-resource="file"
           className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-ui-base"
@@ -2048,7 +2049,7 @@ export function OpenDesignPane({
         >
           <FileText className="size-4 shrink-0 text-foreground-subtle" />
           <span className="min-w-0 truncate">{resourceTitle(file.name)}</span>
-        </button>
+        </Button>
         {isRenameableFile(file.name) ? (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
@@ -2614,7 +2615,8 @@ export function OpenDesignPane({
                     </span>
                     <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2">
                       {sketches.map((sketch) => (
-                        <button
+                        <Button
+                          bare
                           key={sketch.id}
                           type="button"
                           data-open-design-resource="sketch"
@@ -2632,7 +2634,7 @@ export function OpenDesignPane({
                           <span className="min-w-0 truncate">
                             {sketch.name}
                           </span>
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   </section>
@@ -2816,7 +2818,8 @@ export function OpenDesignPane({
                         className="flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-foreground-subtle"
                       >
                         <span className="max-w-56 truncate">{url}</span>
-                        <button
+                        <Button
+                          bare
                           type="button"
                           aria-label={`移除 ${url}`}
                           title={`移除 ${url}`}
@@ -2829,7 +2832,7 @@ export function OpenDesignPane({
                           }
                         >
                           <X className="size-3" />
-                        </button>
+                        </Button>
                       </span>
                     ))}
                   </div>
@@ -2914,7 +2917,8 @@ export function OpenDesignPane({
                 data-open-design-system-list=""
               >
                 {designSystems.items.map((system) => (
-                  <button
+                  <Button
+                    bare
                     key={system.id}
                     type="button"
                     data-open-design-system={system.id}
@@ -2942,7 +2946,7 @@ export function OpenDesignPane({
                         </span>
                       ) : null}
                     </span>
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}

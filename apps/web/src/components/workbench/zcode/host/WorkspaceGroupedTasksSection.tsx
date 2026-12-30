@@ -320,7 +320,8 @@ export function WorkspaceGroupedTasksSection({
               {intl.formatMessage({ id: "workspaceSidebar.groupedUngrouped" })}
             </div>
             {rootTasks.map((task) => (
-              <button
+              <Button
+                bare
                 key={task.taskId}
                 type="button"
                 data-active={task.taskId === activeTaskId}
@@ -328,7 +329,7 @@ export function WorkspaceGroupedTasksSection({
                 className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-ui-base text-foreground-subtle hover:bg-surface-hover hover:text-foreground data-[active=true]:bg-selected data-[active=true]:text-foreground"
               >
                 <span className="min-w-0 truncate">{task.title}</span>
-              </button>
+              </Button>
             ))}
           </section>
         ) : null}
@@ -445,7 +446,8 @@ function SortableGroupRow({
   return (
     <section ref={setNodeRef} style={style} className="group/row space-y-0.5">
       <div className="flex items-center gap-1">
-        <button
+        <Button
+          bare
           type="button"
           aria-label={dragHandleLabel}
           className="shrink-0 cursor-grab rounded-md p-1 text-foreground-subtlest opacity-0 hover:text-foreground active:cursor-grabbing group-hover/row:opacity-100"
@@ -453,7 +455,7 @@ function SortableGroupRow({
           {...listeners}
         >
           <GripVertical className="size-3.5" aria-hidden />
-        </button>
+        </Button>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">{children}</div>
       </div>
     </section>
@@ -497,7 +499,8 @@ function GroupRowBody({
   return (
     <>
       <div className="flex items-center gap-1">
-        <button
+        <Button
+          bare
           type="button"
           onClick={onToggle}
           aria-expanded={!isCollapsed}
@@ -517,7 +520,7 @@ function GroupRowBody({
           />
           <span className="min-w-0 truncate">{group.title}</span>
           <span className="ml-auto shrink-0 text-ui-sm">{members.length}</span>
-        </button>
+        </Button>
         <Button
           type="button"
           variant="ghost"
@@ -558,7 +561,8 @@ function GroupRowBody({
           />
           <div className="flex shrink-0 items-center gap-1">
             {GROUP_COLORS.map((color) => (
-              <button
+              <Button
+                bare
                 key={color}
                 type="button"
                 aria-label={color}
@@ -584,7 +588,8 @@ function GroupRowBody({
       {isCollapsed
         ? null
         : members.map((task) => (
-            <button
+            <Button
+              bare
               key={task.taskId}
               type="button"
               data-active={task.taskId === activeTaskId}
@@ -592,7 +597,7 @@ function GroupRowBody({
               className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 pr-2 pl-6 text-left text-ui-base text-foreground-subtle hover:bg-surface-hover hover:text-foreground data-[active=true]:bg-selected data-[active=true]:text-foreground"
             >
               <span className="min-w-0 truncate">{task.title}</span>
-            </button>
+            </Button>
           ))}
     </>
   );

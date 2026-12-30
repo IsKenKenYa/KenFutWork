@@ -7,6 +7,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zui/components/ui/collapsible.js";
+import { Button } from "@zui/components/ui/button.js";
 
 export function WorkspacePurposeSection({
   title,
@@ -58,7 +59,8 @@ export function WorkspacePurposeSection({
           <CollapsibleTrigger asChild>
             {/* purpose 分组标题之前使用 13px，比同级“已置顶”更小。
                 这里统一为 section title 的 text-ui-base，避免可折叠能力改变标题层级。 */}
-            <button
+            <Button
+              bare
               type="button"
               className="flex h-7 min-w-0 flex-1 items-center gap-1 px-2.5 text-left text-ui-base font-medium text-foreground-subtlest outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
             >
@@ -76,10 +78,11 @@ export function WorkspacePurposeSection({
                   className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 [@media(hover:none)]:opacity-100"
                 />
               )}
-            </button>
+            </Button>
           </CollapsibleTrigger>
           <div className="flex shrink-0 items-center pr-1.5 opacity-0 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
-            <button
+            <Button
+              bare
               ref={setActivatorNodeRef}
               type="button"
               aria-label={dragHandleLabel}
@@ -89,7 +92,7 @@ export function WorkspacePurposeSection({
               {...listeners}
             >
               <GripVertical aria-hidden="true" className="size-3.5" />
-            </button>
+            </Button>
             {action}
           </div>
         </div>

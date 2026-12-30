@@ -279,7 +279,8 @@ export function WhiteboardPane({
                 key={swatch}
                 title={intl.formatMessage({ id: "whiteboard.color" })}
               >
-                <button
+                <Button
+                  bare
                   type="button"
                   aria-label={intl.formatMessage({ id: "whiteboard.color" })}
                   aria-pressed={color === swatch}

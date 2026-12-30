@@ -332,7 +332,8 @@ export function CodingPlanUsageRemainingPanel({
                   const active = provider.id === state.displayedProviderId;
                   const label = provider.label;
                   return (
-                    <button
+                    <Button
+                      bare
                       key={provider.id}
                       type="button"
                       aria-pressed={active}
@@ -354,7 +355,7 @@ export function CodingPlanUsageRemainingPanel({
                         resolveCodingPlanTabProviderIcon(provider.providerId),
                         "size-3.5",
                       )}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>

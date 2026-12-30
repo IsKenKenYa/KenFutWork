@@ -19,6 +19,7 @@ import {
   testId,
 } from "@zcode/shared";
 import { Alert, AlertDescription } from "@zui/components/ui/alert.js";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@zui/lib/fileDisplay.js";
 import { PluginScopeMenu } from "@zui/settings/PluginScopeMenu.js";
@@ -195,7 +196,8 @@ export function MemorySettingsViewer({
                     </span>
                     <span className="min-w-0 flex-1">
                       {readFile ? (
-                        <button
+                        <Button
+                          bare
                           type="button"
                           onClick={() => {
                             if (!selectedWorkspace) return;
@@ -225,7 +227,7 @@ export function MemorySettingsViewer({
                           className="block max-w-full truncate text-ui-base font-medium text-foreground hover:underline"
                         >
                           {file.name}
-                        </button>
+                        </Button>
                       ) : (
                         <span
                           data-testid={testId(TID_SETTINGS_MEMORY_FILE_NAME, file.name)}
@@ -274,13 +276,14 @@ export function MemorySettingsViewer({
                 <h3 className="min-w-0 truncate text-ui-base font-medium text-foreground">
                   {preview.fileName}
                 </h3>
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setPreview(null)}
                   className="shrink-0 rounded-md border border-border px-2.5 py-1 text-ui-sm text-foreground hover:bg-hover"
                 >
                   {intl.formatMessage({ id: "common.close" })}
-                </button>
+                </Button>
               </div>
               <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words px-4 py-3 font-mono text-ui-sm leading-6 text-foreground">
                 {preview.content}

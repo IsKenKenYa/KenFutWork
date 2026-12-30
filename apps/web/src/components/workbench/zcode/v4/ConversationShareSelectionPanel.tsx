@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { Checkbox } from "@zui/components/ui/checkbox.js";
 import { ScrollArea } from "@zui/components/ui/scroll-area.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
@@ -174,7 +175,8 @@ function ConversationShareSelectionPanelImpl({
                             />
                           </label>
                         </div>
-                        <button
+                        <Button
+                          bare
                           type="button"
                           disabled={item.isRunning}
                           aria-label={item.userPreview}
@@ -202,7 +204,7 @@ function ConversationShareSelectionPanelImpl({
                           >
                             {item.assistantPreview}
                           </span>
-                        </button>
+                        </Button>
                       </div>
                     );
                   })

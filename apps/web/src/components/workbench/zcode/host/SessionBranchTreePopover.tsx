@@ -176,7 +176,7 @@ export function SessionBranchTreePopover({
     : (syncedGitBranch ?? "main");
 
   return (
-    <Popover presentation="morph" open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"

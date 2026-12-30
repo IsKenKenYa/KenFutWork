@@ -133,7 +133,6 @@ export function SidePaneTabOverview({
 
   return (
     <Popover
-      presentation="morph"
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);

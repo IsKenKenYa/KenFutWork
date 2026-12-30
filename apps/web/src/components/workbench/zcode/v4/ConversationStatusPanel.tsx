@@ -262,7 +262,8 @@ function StatusSectionHeader({
   return (
     <div className="mb-0.5 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-2 pr-8">
       <CollapsibleTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           aria-expanded={isOpen}
           data-status-section-trigger={section}
@@ -276,7 +277,7 @@ function StatusSectionHeader({
           ) : (
             <ChevronRightIcon className="size-3.5 shrink-0 text-[var(--color-foreground-subtle)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
           )}
-        </button>
+        </Button>
       </CollapsibleTrigger>
       {children ? (
         <div className="inline-flex min-w-0 max-w-full shrink items-center gap-1.5 text-ui-sm text-[var(--color-foreground-subtlest)]">
@@ -408,7 +409,8 @@ function GitStatusSection({
       <div className="space-y-0">
         {/* V4 状态面板迁移时只保留了 Changes 的静态展示，
             没有继续透传旧版 Git review 回调，导致规范中的审阅入口不可点击。 */}
-        <button
+        <Button
+          bare
           type="button"
           disabled={!canOpenReview}
           className={cn(
@@ -429,7 +431,7 @@ function GitStatusSection({
             <span className="text-[var(--color-diff-added)]">+{git.added}</span>{" "}
             <span className="text-[var(--color-diff-removed)]">-{git.removed}</span>
           </span>
-        </button>
+        </Button>
         <GitBranchSwitcher
           workspacePath={workspacePath}
           gitSummary={gitSummary}
@@ -687,7 +689,8 @@ const TodoPreviewTrigger = forwardRef<
   }
 >(function TodoPreviewTrigger({ group, label, onClick, onTouchOpen, open, ...buttonProps }, ref) {
   return (
-    <button
+    <Button
+      bare
       {...buttonProps}
       ref={ref}
       type="button"
@@ -709,7 +712,7 @@ const TodoPreviewTrigger = forwardRef<
     >
       <ChevronLeftIcon className="size-3.5 shrink-0" />
       <span className="min-w-0 truncate">{label}</span>
-    </button>
+    </Button>
   );
 });
 
@@ -838,7 +841,8 @@ function SessionPlansStatusSection({
           const canOpen = Boolean(parentSessionId && onOpenPlanDetail);
           return (
             <li key={item.toolCallId}>
-              <button
+              <Button
+                bare
                 type="button"
                 data-plan-directory-tool-call-id={item.toolCallId}
                 disabled={!canOpen}
@@ -854,7 +858,7 @@ function SessionPlansStatusSection({
               >
                 <ListChecksIcon className="size-4 shrink-0 text-[var(--color-foreground-subtle)]" />
                 <span className="min-w-0 flex-1 truncate">{title}</span>
-              </button>
+              </Button>
             </li>
           );
         })}
@@ -993,7 +997,8 @@ function RunningStatusItem({
       className="group relative flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-[var(--color-hover)]"
     >
       {onOpenBackgroundBash ? (
-        <button
+        <Button
+          bare
           type="button"
           className="absolute inset-0 rounded-lg focus-visible:outline-ring"
           aria-label={intl.formatMessage({ id: "bashOutput.open" }, { title: work.title })}
@@ -1238,7 +1243,8 @@ function WorkflowStatusSection({
               {openTarget ? (
                 // 与 Agent 行同款：行里已经有 Stop 这个嵌套交互，整行 button 会套出嵌套按钮。
                 // 透明同级按钮承接「打开详情页」，Stop 保持独立交互层并阻止冒泡。
-                <button
+                <Button
+                  bare
                   type="button"
                   data-workflow-run-details-trigger="true"
                   data-workflow-run-id={run.runId}
@@ -1417,7 +1423,8 @@ function SubagentStatusSection({
               {canOpenSubagentSession ? (
                 // Agent 行同时包含“打开详情”和 Stop，不能用整行 button 包住
                 // Stop 形成嵌套按钮。透明同级按钮承接详情，Stop 保持独立交互层且阻止冒泡。
-                <button
+                <Button
+                  bare
                   type="button"
                   data-running-subagent-session-trigger="true"
                   data-child-session-id={subagent.childSessionId}
@@ -1490,7 +1497,8 @@ function EndedDirectoryRow({
   if (count <= 0 || !onOpen) return null;
   return (
     <div className={cn(separated && "border-t border-[var(--color-border)] pt-2")}>
-      <button
+      <Button
+        bare
         type="button"
         data-testid={testId}
         className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-ui-base text-[var(--color-foreground)] hover:bg-[var(--color-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-input-border-focused)]"
@@ -1500,7 +1508,7 @@ function EndedDirectoryRow({
         <span>{label}</span>
         <span className="ml-auto text-[var(--color-foreground-subtle)]">{count}</span>
         <ChevronRightIcon className="size-4 text-[var(--color-foreground-subtle)]" />
-      </button>
+      </Button>
     </div>
   );
 }
@@ -1698,14 +1706,15 @@ function StatusSummaryRow({
 
   return (
     <ControlHintTooltip title={expandLabel} sideOffset={4} side="left">
-      <button
+      <Button
+        bare
         type="button"
         aria-label={expandLabel}
         className="group inline-flex w-max max-w-80 cursor-pointer flex-col items-stretch text-left text-[var(--color-foreground)] transition-colors hover:bg-[var(--color-menu-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-input-border-focused)]"
         onClick={() => onVariantChange?.("panel")}
       >
         {summaryMetric}
-      </button>
+      </Button>
     </ControlHintTooltip>
   );
 }

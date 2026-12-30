@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRightIcon, CircleHelpIcon } from "lucide-react";
 import type { WorkflowRunPendingQuestion, WorkflowRunState } from "@zcode/shared/zcode-protocol-v4";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { laneDisplayName } from "@zui/components/workflow-graph/lane-name.js";
 import { phaseDisplayName } from "@zui/components/workflow-graph/phase-name.js";
 import type { WorkflowCausalityGraphData } from "@zui/components/workflow-graph/types.js";
@@ -331,7 +332,8 @@ export const WorkflowRunPhaseList = memo(function WorkflowRunPhaseList({
             key={station.id}
           >
             <SpinePieces section={spine} />
-            <button
+            <Button
+              bare
               aria-expanded={expanded}
               aria-label={intl.formatMessage(
                 {
@@ -378,7 +380,7 @@ export const WorkflowRunPhaseList = memo(function WorkflowRunPhaseList({
                   className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
                 />
               </span>
-            </button>
+            </Button>
             {expanded ? (
               <div
                 className="wf-unfold flex flex-col gap-1.5 pb-3 pl-[39px] pr-3 pt-0.5"

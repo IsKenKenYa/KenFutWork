@@ -150,7 +150,8 @@ function DriverVideoPlayer({ src }: { src: string }) {
         <track kind="captions" />
       </video>
       <div className="flex items-center gap-2.5 border-t border-white/10 bg-zinc-950 px-3 py-2 text-white">
-        <button
+        <Button
+          bare
           type="button"
           aria-label={playing ? "暂停视频" : "播放视频"}
           onClick={togglePlay}
@@ -161,7 +162,7 @@ function DriverVideoPlayer({ src }: { src: string }) {
           ) : (
             <PlayIcon className="size-3.5" aria-hidden="true" />
           )}
-        </button>
+        </Button>
         <RangeInput
           min={0}
           max={duration > 0 ? duration : 0}
@@ -177,7 +178,8 @@ function DriverVideoPlayer({ src }: { src: string }) {
         <span className="shrink-0 font-mono text-ui-xs tabular-nums text-white/85">
           {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
         </span>
-        <button
+        <Button
+          bare
           type="button"
           aria-label={muted ? "取消静音" : "静音"}
           onClick={toggleMute}
@@ -188,15 +190,16 @@ function DriverVideoPlayer({ src }: { src: string }) {
           ) : (
             <Volume2Icon className="size-3.5" aria-hidden="true" />
           )}
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           aria-label="全屏播放"
           onClick={handleFullscreen}
           className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-white transition-colors hover:bg-white/15"
         >
           <Maximize2Icon className="size-3.5" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
     </div>
   );

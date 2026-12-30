@@ -28,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@zui/components/ui/dropdown-menu.js";
+import { Button } from "@zui/components/ui/button.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
@@ -274,7 +275,8 @@ export function OffPeakTaskList({
 
             <div className="absolute right-3 top-3 flex items-center gap-1">
               {task.sessionId ? (
-                <button
+                <Button
+                  bare
                   type="button"
                   className="flex size-6 items-center justify-center rounded-md opacity-100 transition-colors hover:bg-white/10 md:opacity-0 md:group-hover:opacity-100"
                   aria-label={intl.formatMessage({
@@ -289,11 +291,12 @@ export function OffPeakTaskList({
                     className="size-4 text-foreground-subtle"
                     aria-hidden="true"
                   />
-                </button>
+                </Button>
               ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button
+                  <Button
+                    bare
                     type="button"
                     className="flex size-6 items-center justify-center rounded-md opacity-100 transition-colors hover:bg-white/10 md:opacity-0 md:group-hover:opacity-100 data-[state=open]:bg-white/10 data-[state=open]:opacity-100"
                     data-testid={TID_OFFPEAK_CARD_MENU}
@@ -307,7 +310,7 @@ export function OffPeakTaskList({
                       className="size-4 text-foreground-subtle"
                       aria-hidden="true"
                     />
-                  </button>
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="end"

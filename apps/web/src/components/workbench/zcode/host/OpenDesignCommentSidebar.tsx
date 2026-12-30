@@ -62,7 +62,8 @@ export function OpenDesignCommentSidebar({
                       : "border-border bg-surface"
                   } ${comment.status === "resolved" ? "opacity-60" : ""}`}
                 >
-                  <button
+                  <Button
+                    bare
                     type="button"
                     className="block w-full text-left"
                     onClick={() => onSelect(comment.id)}
@@ -75,7 +76,7 @@ export function OpenDesignCommentSidebar({
                         {comment.anchor.excerpt}
                       </span>
                     ) : null}
-                  </button>
+                  </Button>
                   <div className="mt-1.5 flex items-center gap-1">
                     <Button
                       type="button"

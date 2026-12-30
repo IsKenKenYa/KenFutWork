@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import {
   RUN_STATUS_DOT,
   RUN_STATUS_TEXT,
@@ -71,7 +72,8 @@ const DirectoryRow = memo(function DirectoryRow({
   const stopReason = readWorkflowRunStopReason(row);
 
   return (
-    <button
+    <Button
+      bare
       type="button"
       data-run-id={row.runId}
       data-run-status={row.status}
@@ -107,7 +109,7 @@ const DirectoryRow = memo(function DirectoryRow({
         </span>
       )}
       <ChevronRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-foreground-subtlest" />
-    </button>
+    </Button>
   );
 });
 

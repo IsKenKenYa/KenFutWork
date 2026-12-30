@@ -8,6 +8,7 @@
 import { memo, useCallback, useState, type ReactNode } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { useWorkflowRunNodeResult } from "@zui/hooks/useWorkflowRunNodeResult.js";
 import {
@@ -81,7 +82,8 @@ function CopyButton({ text }: { text: string }) {
     });
   }, [text]);
   return (
-    <button
+    <Button
+      bare
       className="inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-1.5 font-sans text-foreground-subtle transition-colors hover:bg-surface-hover hover:text-foreground"
       data-testid="workflow-workspace-copy"
       onClick={copy}
@@ -91,7 +93,7 @@ function CopyButton({ text }: { text: string }) {
       {intl.formatMessage({
         id: copied ? "chat.toolCall.copyError.copied" : "chat.toolCall.copyError",
       })}
-    </button>
+    </Button>
   );
 }
 

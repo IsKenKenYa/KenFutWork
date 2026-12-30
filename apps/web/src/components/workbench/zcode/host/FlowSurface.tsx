@@ -16,6 +16,7 @@ import {
   parseFlowInbound,
   resolveFlowEntry,
 } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import {
   Select,
   SelectContent,
@@ -269,7 +270,8 @@ export function HostFlowSurface({ active = true }: { active?: boolean }) {
           )}
           {directory.snapshot?.flow &&
           directory.snapshot.flow.phase !== "available" ? (
-            <button
+            <Button
+              bare
               type="button"
               disabled={directory.busy}
               onClick={() => {
@@ -282,7 +284,7 @@ export function HostFlowSurface({ active = true }: { active?: boolean }) {
               {directory.snapshot.flow.phase === "idle"
                 ? "重新关联"
                 : "继续恢复"}
-            </button>
+            </Button>
           ) : null}
           {directory.snapshot?.flow?.receipt ? (
             <span>
@@ -297,13 +299,14 @@ export function HostFlowSurface({ active = true }: { active?: boolean }) {
           className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-sm text-foreground-subtle"
         >
           <span>{entry.reason}</span>
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => setFlowSurfaceView("engine")}
             className="rounded-lg border border-border px-3 py-1.5 text-xs transition-colors hover:border-foreground/30 hover:text-foreground"
           >
             打开引擎页
-          </button>
+          </Button>
         </div>
       ) : (
         <div
@@ -501,13 +504,14 @@ function FlowCanvasEmbed({
           <ZCodeStartupLogoBadge />
           <ZCodeStartupSpinner />
           {loadTimedOut ? (
-            <button
+            <Button
+              bare
               type="button"
               onClick={() => setFlowSurfaceView("engine")}
               className="rounded-lg bg-primary px-3 py-1.5 text-xs text-primary-foreground transition-opacity hover:opacity-90"
             >
               去引擎页安装
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}
@@ -659,14 +663,15 @@ function EngineLogsView() {
   return (
     <div className="flex h-full min-h-0 flex-col px-6 py-5">
       <header className="flex items-center gap-3">
-        <button
+        <Button
+          bare
           type="button"
           aria-label="返回引擎"
           onClick={() => setFlowSurfaceView("engine")}
           className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-foreground-subtle transition-colors hover:border-foreground/30 hover:text-foreground"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-        </button>
+        </Button>
         <h1 className="text-lg font-semibold">日志</h1>
         {log ? (
           <span className="min-w-0 truncate text-xs text-foreground-subtle">
@@ -674,7 +679,8 @@ function EngineLogsView() {
           </span>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => {
               void loadInfo();
@@ -686,8 +692,9 @@ function EngineLogsView() {
             className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-foreground-subtle transition-colors hover:border-foreground/30 hover:text-foreground disabled:opacity-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             onClick={() => void exportLog()}
             disabled={exporting || !log}
@@ -695,7 +702,7 @@ function EngineLogsView() {
           >
             <Download className="h-3.5 w-3.5" />
             导出
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -871,7 +878,8 @@ function EngineView() {
             {loading && !info ? "读取中…" : meta.label}
           </span>
           <div className="ml-auto flex items-center gap-2">
-            <button
+            <Button
+              bare
               type="button"
               onClick={() => void refresh()}
               disabled={loading}
@@ -880,26 +888,29 @@ function EngineView() {
               className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-foreground-subtle transition-colors hover:border-foreground/30 hover:text-foreground disabled:opacity-50"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               onClick={() => setFlowSurfaceView("logs")}
               className="rounded-lg border border-border px-2.5 py-1 text-xs text-foreground-subtle transition-colors hover:border-foreground/30 hover:text-foreground"
             >
               日志
-            </button>
+            </Button>
             {engineState === "installing" ? (
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() => void stop({ deleteData: false })}
                 className="rounded-lg border border-border px-3 py-1.5 text-xs text-foreground-subtle transition-colors hover:border-foreground/30 hover:text-foreground"
               >
                 取消安装
-              </button>
+              </Button>
             ) : engineState === "ready" ? (
               stopAsk ? (
                 <>
-                  <button
+                  <Button
+                    bare
                     type="button"
                     onClick={() => {
                       setStopAsk(false);
@@ -908,8 +919,9 @@ function EngineView() {
                     className="rounded-lg border border-border px-3 py-1.5 text-xs transition-colors hover:border-foreground/30"
                   >
                     停止并保留数据
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    bare
                     type="button"
                     onClick={() => {
                       setStopAsk(false);
@@ -918,37 +930,41 @@ function EngineView() {
                     className="rounded-lg border border-destructive/40 px-3 py-1.5 text-xs text-destructive transition-colors hover:border-destructive"
                   >
                     停止并删除数据
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    bare
                     type="button"
                     onClick={() => setStopAsk(false)}
                     className="px-2 py-1.5 text-xs text-foreground-subtle transition-colors hover:text-foreground"
                   >
                     返回
-                  </button>
+                  </Button>
                 </>
               ) : (
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setStopAsk(true)}
                   className="rounded-lg border border-border px-3 py-1.5 text-xs text-foreground transition-colors hover:border-foreground/30"
                 >
                   停止引擎
-                </button>
+                </Button>
               )
             ) : engineState === "unreachable" ? null : (
               <>
                 {wslUsable ? (
                   <div className="flex items-center gap-1 rounded-full bg-hover/60 p-1">
-                    <button
+                    <Button
+                      bare
                       type="button"
                       aria-pressed={activeLaunch.kind === "host"}
                       onClick={() => setLaunchChoice({ kind: "host" })}
                       className="rounded-full px-2.5 py-1 text-xs text-foreground-subtle transition-colors aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
                     >
                       本机容器
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      bare
                       type="button"
                       aria-pressed={activeLaunch.kind === "wsl2"}
                       onClick={() =>
@@ -960,16 +976,17 @@ function EngineView() {
                       className="rounded-full px-2.5 py-1 text-xs text-foreground-subtle transition-colors aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
                     >
                       WSL2 · {wslPath?.distro}
-                    </button>
+                    </Button>
                   </div>
                 ) : null}
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => void install(activeLaunch)}
                   className="rounded-lg bg-primary px-3 py-1.5 text-xs text-primary-foreground transition-opacity hover:opacity-90"
                 >
                   {engineState === "error" ? "重试安装" : "安装引擎栈"}
-                </button>
+                </Button>
               </>
             )}
           </div>

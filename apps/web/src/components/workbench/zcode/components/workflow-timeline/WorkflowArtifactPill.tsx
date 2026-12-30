@@ -8,6 +8,7 @@ import {
   truncateArtifactChipTitle,
 } from "@zui/app-shell/workflow-artifacts/artifactPresentation.js";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 
 /**
@@ -86,7 +87,8 @@ export function WorkflowArtifactPill({
   // 通知摘要复用 Read 链接语法，避免工具行中出现厚重的产物药丸。
   if (variant === "link")
     return (
-      <button
+      <Button
+        bare
         type="button"
         disabled={!openable}
         onClick={openable ? () => onOpen(artifact.id) : undefined}
@@ -102,10 +104,11 @@ export function WorkflowArtifactPill({
         {showVersion ? (
           <span data-testid="workflow-run-artifact-version">{versionLabel}</span>
         ) : null}
-      </button>
+      </Button>
     );
   return (
-    <button
+    <Button
+      bare
       aria-label={
         openable
           ? `${intl.formatMessage({ id: "chat.toolCall.workflow.run.artifacts.open" })}: ${fullTitle}`
@@ -176,6 +179,6 @@ export function WorkflowArtifactPill({
           ) : null}
         </span>
       ) : null}
-    </button>
+    </Button>
   );
 }

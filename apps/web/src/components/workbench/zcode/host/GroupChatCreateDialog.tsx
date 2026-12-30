@@ -3,6 +3,7 @@ import type {
   GroupMember,
   RegisteredHarnessProviderSummary,
 } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import {
   createGroupChat,
   inferAgentIconKind,
@@ -117,14 +118,15 @@ export function GroupChatCreateDialog({
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-foreground">新建群聊</h2>
-          <button
+          <Button
+            bare
             type="button"
             aria-label="关闭"
             onClick={onClose}
             className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <X className="size-4" />
-          </button>
+          </Button>
         </div>
 
         <label className="block space-y-1.5">
@@ -173,7 +175,8 @@ export function GroupChatCreateDialog({
                     </span>
                   </label>
                   {checked ? (
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={() => setAdminRef(ref)}
                       className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
@@ -183,7 +186,7 @@ export function GroupChatCreateDialog({
                       }`}
                     >
                       {adminRef === ref ? "管理员" : "设为管理员"}
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               );
@@ -201,20 +204,22 @@ export function GroupChatCreateDialog({
         ) : null}
 
         <div className="flex justify-end gap-2 pt-1">
-          <button
+          <Button
+            bare
             type="button"
             onClick={onClose}
             className="h-8 rounded-lg border border-border px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
           >
             取消
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="submit"
             disabled={submitting}
             className="h-8 rounded-lg bg-foreground px-4 text-xs font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {submitting ? "创建中…" : "创建群聊"}
-          </button>
+          </Button>
         </div>
       </form>
     </div>

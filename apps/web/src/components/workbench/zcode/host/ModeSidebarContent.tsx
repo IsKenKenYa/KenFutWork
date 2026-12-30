@@ -1,3 +1,4 @@
+import { Button } from "@zui/components/ui/button.js";
 import { Input } from "@zui/components/ui/input.js";
 import {
   Select,
@@ -182,7 +183,8 @@ function FlowNavSidebar() {
           </Select>
         )}
         {renaming ? null : (
-          <button
+          <Button
+            bare
             type="button"
             aria-label="重命名项目"
             disabled={!selectedProject}
@@ -190,9 +192,10 @@ function FlowNavSidebar() {
             className="rounded-md p-1 text-foreground-subtle hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
           >
             <Pencil className="h-3.5 w-3.5" />
-          </button>
+          </Button>
         )}
-        <button
+        <Button
+          bare
           type="button"
           aria-label="创建 Flow 项目"
           disabled={creating}
@@ -200,7 +203,7 @@ function FlowNavSidebar() {
           className="rounded-md p-1"
         >
           <Plus className="h-3.5 w-3.5" />
-        </button>
+        </Button>
       </div>
       {renameError ? (
         <p role="alert" className="pb-1 text-xs text-destructive">
@@ -216,7 +219,8 @@ function FlowNavSidebar() {
       {FLOW_NAV_ITEMS.map((item) => {
         const disabled = !selectedProjectId;
         return (
-          <button
+          <Button
+            bare
             key={item.path}
             type="button"
             disabled={disabled}
@@ -225,11 +229,12 @@ function FlowNavSidebar() {
           >
             <item.icon className="h-4 w-4 shrink-0" />
             {item.label}
-          </button>
+          </Button>
         );
       })}
       {/* 引擎（FORM-11 托管）：独立信息页——状态 / 承载路径 / 地址 / 栈容器事实。 */}
-      <button
+      <Button
+        bare
         type="button"
         data-active={view === "engine" || view === "logs" ? "true" : undefined}
         onClick={() => setFlowSurfaceView("engine")}
@@ -237,7 +242,7 @@ function FlowNavSidebar() {
       >
         <Cpu className="h-4 w-4 shrink-0" />
         引擎
-      </button>
+      </Button>
     </nav>
   );
 }
@@ -247,7 +252,8 @@ function ProjectDirectoryOpen({ path }: { path: string | null }) {
   if (!path || !localCuaDesktopInvoke()) return null;
   return (
     <>
-      <button
+      <Button
+        bare
         type="button"
         className="rounded-md px-2 py-1.5 text-left text-xs text-foreground-subtle hover:bg-surface-hover"
         onClick={() => {
@@ -263,7 +269,7 @@ function ProjectDirectoryOpen({ path }: { path: string | null }) {
         }}
       >
         打开目录
-      </button>
+      </Button>
       {error ? (
         <p role="alert" className="px-2 py-1 text-xs text-destructive">
           {error}

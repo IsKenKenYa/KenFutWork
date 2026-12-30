@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { ProviderModelDraftCommitResult } from "@zui/settings/model-provider-section/ProviderModelMetadata.js";
 
@@ -54,7 +55,8 @@ export function ModelEditorAdvanced({
   }, [open, expanded, errorField, validationAttempt]);
   return (
     <div ref={ref} data-model-advanced="true">
-      <button
+      <Button
+        bare
         type="button"
         data-model-advanced-trigger="true"
         aria-expanded={expanded}
@@ -67,7 +69,7 @@ export function ModelEditorAdvanced({
           aria-hidden="true"
         />
         {intl.formatMessage({ id: "settings.modelProvider.advancedConfig" })}
-      </button>
+      </Button>
       {/* 保持控件挂载，保留推理等级编辑器的局部草稿；收起时退出键盘及读屏导航。 */}
       <div
         id={contentId}

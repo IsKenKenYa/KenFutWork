@@ -126,7 +126,8 @@ export const WebRemoteControlDialog = memo(function WebRemoteControlDialogCompon
                     );
 
                     return (
-                      <button
+                      <Button
+                        bare
                         key={entry.provider}
                         type="button"
                         className="flex min-h-0 cursor-pointer items-start gap-3 rounded-lg border border-transparent bg-surface px-3 py-3 text-left transition-colors hover:border-input-border-focused hover:bg-surface-hover focus-visible:border-input-border-focused"
@@ -162,7 +163,7 @@ export const WebRemoteControlDialog = memo(function WebRemoteControlDialogCompon
                             })}
                           </span>
                         </span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>

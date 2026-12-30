@@ -2,6 +2,7 @@ import { Hourglass, MessageCircleQuestion, Workflow } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { WorkflowNotificationMeta } from "@zcode/shared/zcode-protocol-v4";
 import { CodeBlock, CodeBlockHeader } from "@zui/components/ai-elements/code-block.js";
+import { Button } from "@zui/components/ui/button.js";
 import { ToolLayout } from "@zui/ToolCallBlocks/ToolLayout.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { Theme } from "@zui/useTheme.js";
@@ -121,13 +122,14 @@ export function WorkflowNotificationToolRow({
   }, []);
 
   const openRunLink = onOpenRun ? (
-    <button
+    <Button
+      bare
       type="button"
       onClick={onOpenRun}
       className="text-ui-sm text-foreground-subtle decoration-dotted underline-offset-2 hover:text-foreground hover:underline"
     >
       {intl.formatMessage({ id: "chat.toolCall.workflow.openRunDetails" })}
-    </button>
+    </Button>
   ) : null;
 
   const isEscalation = notification.kind === "escalation";

@@ -206,7 +206,8 @@ export function MigrationCandidatesCard({
               const isSelected = selectedSessionIds.includes(candidate.sessionId);
 
               return (
-                <button
+                <Button
+                  bare
                   key={candidate.sessionId}
                   type="button"
                   disabled={isImporting}
@@ -264,7 +265,7 @@ export function MigrationCandidatesCard({
                       </div>
                     </div>
                   </div>
-                </button>
+                </Button>
               );
             })}
           </div>

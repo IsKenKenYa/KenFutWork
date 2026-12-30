@@ -1480,7 +1480,8 @@ function ImportSelectionList({
                   disabled ? "opacity-70" : "hover:bg-surface-hover/50",
                 )}
               >
-                <button
+                <Button
+                  bare
                   type="button"
                   disabled={disabled}
                   aria-label={intl.formatMessage({
@@ -1505,8 +1506,9 @@ function ImportSelectionList({
                     {checked && !disabled ? <CheckIcon className="size-3.5" /> : null}
                     {partiallyChecked && !disabled ? <MinusIcon className="size-3.5" /> : null}
                   </span>
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   onClick={() => onToggleExpanded(sourceKey)}
                   className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 text-left"
@@ -1525,7 +1527,7 @@ function ImportSelectionList({
                       )}
                     </span>
                   ) : null}
-                </button>
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -1592,7 +1594,8 @@ function ResourceSelectionRow({
   const checked = selected.has(itemKey);
 
   return (
-    <button
+    <Button
+      bare
       type="button"
       onClick={() => onToggleSelection(itemKey)}
       className="flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface-hover/50"
@@ -1616,6 +1619,6 @@ function ResourceSelectionRow({
           </Badge>
         ) : null}
       </span>
-    </button>
+    </Button>
   );
 }

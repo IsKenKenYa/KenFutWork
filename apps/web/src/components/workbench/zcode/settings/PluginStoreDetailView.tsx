@@ -259,7 +259,8 @@ function HeroSection({
   const prompts = examplePrompts.map((prompt) => {
     const documentIcon = resolveExamplePromptDocumentIcon(prompt);
     return (
-      <button
+      <Button
+        bare
         key={prompt}
         type="button"
         data-testid="plugin-store-example-prompt"
@@ -282,7 +283,7 @@ function HeroSection({
         >
           <ArrowRight className="size-4" />
         </span>
-      </button>
+      </Button>
     );
   });
 
@@ -446,7 +447,8 @@ function InfoSection({
           <div key={row.key} className="grid grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-3">
             <dt className="text-ui-base text-foreground-subtle">{row.label}</dt>
             <dd className="min-w-0">
-              <button
+              <Button
+                bare
                 type="button"
                 title={row.url}
                 aria-label={`${row.label}: ${row.url}`}
@@ -454,7 +456,7 @@ function InfoSection({
                 onClick={() => platform?.openExternal(row.url)}
               >
                 <ExternalLink className="size-3.5" aria-hidden="true" />
-              </button>
+              </Button>
             </dd>
           </div>
         ))}

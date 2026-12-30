@@ -178,14 +178,15 @@ export function ComputerUsePermissionCard({
     const badge = <PermissionStatusPill tone={view.tone} text={view.text} />;
     if (!clickable) return badge;
     return (
-      <button
+      <Button
+        bare
         type="button"
         className="cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={view.text}
         onClick={() => onOpenPermissionSettings(kind)}
       >
         {badge}
-      </button>
+      </Button>
     );
   };
 

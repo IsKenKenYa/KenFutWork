@@ -148,7 +148,8 @@ function ProviderTemplateCard({
 }) {
   return (
     <ControlHintTooltip title={label}>
-      <button
+      <Button
+        bare
         type="button"
         data-testid={cardTestId}
         disabled={disabled}
@@ -158,7 +159,7 @@ function ProviderTemplateCard({
         {icon}
         <span className="min-w-0 flex-1 break-words text-ui-base font-medium">{label}</span>
         <ChevronRightIcon className="size-4 shrink-0 text-foreground-subtlest" aria-hidden="true" />
-      </button>
+      </Button>
     </ControlHintTooltip>
   );
 }

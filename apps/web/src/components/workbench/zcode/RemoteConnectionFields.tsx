@@ -381,7 +381,8 @@ export function RemoteConnectionFields({
                   const selected = sshAuthMethod === value;
 
                   return (
-                    <button
+                    <Button
+                      bare
                       key={value}
                       type="button"
                       onClick={() => setSshAuthMethod(value)}
@@ -396,7 +397,7 @@ export function RemoteConnectionFields({
                       )}
                     >
                       {intl.formatMessage({ id: `ssh.auth.${value}` })}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -488,7 +489,8 @@ export function RemoteConnectionFields({
                 const selected = assetInstallMode === value;
 
                 return (
-                  <button
+                  <Button
+                    bare
                     key={value}
                     type="button"
                     onClick={() => setAssetInstallMode(value)}
@@ -504,7 +506,7 @@ export function RemoteConnectionFields({
                         id: `ssh.assetInstallMode.${value}`,
                       })}
                     </span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>

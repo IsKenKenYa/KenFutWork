@@ -5,6 +5,7 @@ import {
   TID_RESOURCE_MANAGER_STORAGE_ROOT,
   testId,
 } from "@zcode/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { formatBytes } from "@zui/resource-manager/resourceUsageView.js";
@@ -116,7 +117,8 @@ export function StorageDiskCard({
     selected && selectable && "bg-card-selected border-brand",
   );
   return selectable ? (
-    <button
+    <Button
+      bare
       type="button"
       data-testid={testId(TID_RESOURCE_MANAGER_STORAGE_DISK_CARD, String(index))}
       data-selected={selected ? "true" : "false"}
@@ -124,7 +126,7 @@ export function StorageDiskCard({
       onClick={onSelect}
     >
       {body}
-    </button>
+    </Button>
   ) : (
     <div
       data-testid={testId(TID_RESOURCE_MANAGER_STORAGE_DISK_CARD, String(index))}

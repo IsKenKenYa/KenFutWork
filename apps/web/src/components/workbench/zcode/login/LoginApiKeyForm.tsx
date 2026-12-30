@@ -222,7 +222,8 @@ export function LoginApiKeyForm({ onCancel, onSaved, onSkipped }: LoginApiKeyFor
               }}
             />
             {showApiKeyLink ? (
-              <button
+              <Button
+                bare
                 type="button"
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ui-base font-medium text-brand underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                 disabled={busy}
@@ -233,7 +234,7 @@ export function LoginApiKeyForm({ onCancel, onSaved, onSkipped }: LoginApiKeyFor
                 }}
               >
                 {intl.formatMessage({ id: "login.apiKey.getApiKey" })}
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>

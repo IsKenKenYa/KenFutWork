@@ -5,6 +5,7 @@ import {
   imageThumbnailClassName,
   imageThumbnailTriggerClassName,
 } from "@zui/components/ai-elements/image-thumbnail-gallery.js";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { NodeReplDisplayModel } from "@zui/lib/nodeReplToolDisplay.js";
 
@@ -43,7 +44,8 @@ export function NodeReplImageGrid({
     <>
       <ImageThumbnailGallery data-node-repl-image-gallery="" grouped={previewItems.length >= 2}>
         {previewItems.map((item, index) => (
-          <button
+          <Button
+            bare
             ref={(node) => {
               triggerRefs.current[index] = node;
             }}
@@ -64,7 +66,7 @@ export function NodeReplImageGrid({
               loading="lazy"
               src={item.src}
             />
-          </button>
+          </Button>
         ))}
       </ImageThumbnailGallery>
       <ImagePreviewDialog

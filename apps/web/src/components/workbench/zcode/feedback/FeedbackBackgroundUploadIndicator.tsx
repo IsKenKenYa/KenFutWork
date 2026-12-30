@@ -185,7 +185,8 @@ function FeedbackBackgroundUploadIndicatorView({
           // 否则会被误读成独立按钮，也会和外层浮层圆角形成重复层级。
           className={cn("mt-0.5 shrink-0", expanded ? "size-4" : "size-3.5", statusTone)}
         />
-        <button
+        <Button
+          bare
           type="button"
           onClick={onOpen}
           className="min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -217,7 +218,7 @@ function FeedbackBackgroundUploadIndicatorView({
               </span>
             </div>
           ) : null}
-        </button>
+        </Button>
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
             type="button"

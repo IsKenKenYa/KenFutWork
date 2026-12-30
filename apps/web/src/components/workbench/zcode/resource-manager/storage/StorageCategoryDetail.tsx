@@ -129,7 +129,8 @@ export function StorageCategoryDetail({
                   {formatBytes(entry.bytes)}
                 </span>
                 {isMore ? null : (
-                  <button
+                  <Button
+                    bare
                     type="button"
                     className="flex size-8 shrink-0 items-center justify-center rounded-md text-foreground-subtlest hover:bg-surface-hover"
                     title={intl.formatMessage({ id: "resourceManager.storage.reveal" })}
@@ -137,7 +138,7 @@ export function StorageCategoryDetail({
                     onClick={() => void onReveal(joinStoragePath(root.path, entry.relativePath))}
                   >
                     <FolderOpen className="size-4" aria-hidden="true" />
-                  </button>
+                  </Button>
                 )}
               </div>
             );

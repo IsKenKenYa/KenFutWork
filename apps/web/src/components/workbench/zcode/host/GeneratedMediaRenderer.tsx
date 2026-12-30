@@ -2,6 +2,7 @@ import {
   type GeneratedMediaDisplay,
   generatedMediaDisplaySchema,
 } from "@zcode/shared/zcode-protocol-v4";
+import { Button } from "@zui/components/ui/button.js";
 import type { ToolCallRendererContribution } from "@zui/ToolCallBlocks/contributedRenderers.js";
 import { FallbackToolCallBlock } from "@zui/ToolCallBlocks/renderers/fallback.js";
 import type { ToolCallBlockRenderContext } from "@zui/ToolCallBlocks/shared.js";
@@ -75,9 +76,13 @@ function GeneratedMediaPreview({
     return (
       <div role="alert">
         {mediaPreviewErrorMessage}{" "}
-        <button type="button" onClick={() => setVersion((value) => value + 1)}>
+        <Button
+          bare
+          type="button"
+          onClick={() => setVersion((value) => value + 1)}
+        >
           重试
-        </button>
+        </Button>
       </div>
     );
   const title =
@@ -99,7 +104,8 @@ function GeneratedMediaPreview({
           className="max-h-96 w-full"
         />
       ) : onOpen ? (
-        <button
+        <Button
+          bare
           type="button"
           aria-label="打开图片"
           onClick={() => {
@@ -114,7 +120,7 @@ function GeneratedMediaPreview({
             onError={fail}
             className="max-h-96 w-full object-contain"
           />
-        </button>
+        </Button>
       ) : (
         // biome-ignore lint/performance/noImgElement: 授权预览地址由本机服务动态解析。
         <img

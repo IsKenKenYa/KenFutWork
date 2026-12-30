@@ -250,7 +250,8 @@ export function ConversationDraftSuggestedPrompts({
             >
               <li>
                 <PopoverAnchor asChild>
-                  <button
+                  <Button
+                    bare
                     type="button"
                     data-draft-suggested-prompt={item.id}
                     disabled={!onSelect || disabled}
@@ -272,7 +273,7 @@ export function ConversationDraftSuggestedPrompts({
                     <span className="min-w-0 flex-1 break-words">
                       {resolveDraftSuggestedPromptText(item.label, locale)}
                     </span>
-                  </button>
+                  </Button>
                 </PopoverAnchor>
                 {pluginActionPopover?.anchorItemId === item.id ? (
                   <DraftSuggestedPluginActionPopoverContent state={pluginActionPopover} />

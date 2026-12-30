@@ -26,8 +26,9 @@ import {
   TID_MODEL_PROVIDER_NAV_ITEM,
   testId,
 } from "@zcode/shared";
-import { ProviderNavigationSummary } from "@zui/host/ModelSettingsSummary.js";
+import { Button } from "@zui/components/ui/button.js";
 import { Input } from "@zui/components/ui/input.js";
+import { ProviderNavigationSummary } from "@zui/host/ModelSettingsSummary.js";
 import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import type { ModelProviderNavGroup, ModelProviderNavItem } from "./constants";
@@ -102,7 +103,8 @@ function ModelProviderNavigationButton({
 
   return (
     <ControlHintTooltip title={label} side="right">
-      <button
+      <Button
+        bare
         type="button"
         disabled={isLoadingItem}
         aria-label={label}
@@ -132,7 +134,7 @@ function ModelProviderNavigationButton({
             provider={item.type === "preset" ? item.statusProvider : item.provider}
           />
         ) : null}
-      </button>
+      </Button>
     </ControlHintTooltip>
   );
 }

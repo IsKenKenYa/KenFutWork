@@ -3,6 +3,7 @@ import {
   type HostWorkbenchNavigation,
   parseLocalWorkspaceIdentity,
 } from "@zcode/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import { useTabStoreApi } from "@zui/store/TabStoreProvider.js";
 import {
@@ -511,9 +512,9 @@ export function SharedProjectNavigation() {
     <div className="flex flex-col gap-1 px-3 py-1 text-xs">
       {context.error ? <p role="alert">{context.error}</p> : null}
       {context.retryDocument ? (
-        <button type="button" onClick={context.retryDocument}>
+        <Button bare type="button" onClick={context.retryDocument}>
           重试画布
-        </button>
+        </Button>
       ) : null}
     </div>
   );

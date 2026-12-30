@@ -1,6 +1,7 @@
 import { CheckIcon, ChevronRightIcon, InfoIcon, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
+import { Button } from "@zui/components/ui/button.js";
 import { TooltipProvider } from "@zui/components/ui/tooltip.js";
 
 const CONTEXT_USAGE_REFRESH_SUCCESS_MS = 1_000;
@@ -82,7 +83,8 @@ export function CodingPlanUsageHeaderAction({
         </TooltipProvider>
       ) : null}
       {onUsageClick ? (
-        <button
+        <Button
+          bare
           type="button"
           aria-label={openLabel}
           className="inline-flex h-6 shrink-0 items-center gap-0.5 text-ui-sm text-foreground-subtle hover:text-foreground hover:underline"
@@ -94,7 +96,7 @@ export function CodingPlanUsageHeaderAction({
         >
           <span>{openLabel}</span>
           <ChevronRightIcon className="size-3.5" />
-        </button>
+        </Button>
       ) : null}
     </span>
   );

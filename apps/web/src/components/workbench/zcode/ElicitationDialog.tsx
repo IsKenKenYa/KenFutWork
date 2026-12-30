@@ -1094,7 +1094,8 @@ function ElicitationDialogContent({
 
           {!isDialogExpanded ? (
             <div className="hidden min-w-0 items-center justify-between gap-2 max-md:flex">
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() => setIsDialogExpanded(true)}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-0.5 text-left text-ui-base font-medium text-foreground hover:bg-hover"
@@ -1108,7 +1109,7 @@ function ElicitationDialogContent({
                   </Badge>
                 ) : null}
                 <span className="min-w-0 flex-1 truncate">{titleQuestion}</span>
-              </button>
+              </Button>
               {countdownButton}
               <span className="shrink-0 text-ui-base font-medium text-foreground-subtlest">
                 {`${Math.min(questionIndex + 1, Math.max(questions.length, 1))} / ${Math.max(questions.length, 1)}`}

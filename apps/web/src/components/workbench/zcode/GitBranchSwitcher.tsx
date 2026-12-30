@@ -203,7 +203,6 @@ export function GitBranchSwitcher({
         className={cn("flex items-center px-1 pt-2", className)}
       >
         <Popover
-          presentation="morph"
           from={popoverSide === "top" ? "bottom" : "top"}
           open={open}
           onOpenChange={setOpen}

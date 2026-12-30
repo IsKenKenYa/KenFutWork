@@ -66,7 +66,6 @@ export function SessionQueryControls({
 
   return (
     <Popover
-      presentation="morph"
       open={exportOpen}
       onOpenChange={(nextOpen) => {
         setExportOpen(nextOpen);
@@ -102,7 +101,8 @@ export function SessionQueryControls({
         {formats.map((option) => {
           const { format, title, suffix, Icon } = option;
           return (
-            <button
+            <Button
+              bare
               key={format}
               type="button"
               disabled={exporting}
@@ -119,7 +119,7 @@ export function SessionQueryControls({
               <span className="font-mono text-[11px] text-foreground-subtlest">
                 {suffix}
               </span>
-            </button>
+            </Button>
           );
         })}
         {exportError ? (

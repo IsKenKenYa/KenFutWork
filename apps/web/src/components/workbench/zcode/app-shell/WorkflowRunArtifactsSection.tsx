@@ -5,6 +5,7 @@ import {
   TID_WORKFLOW_ARTIFACTS_TOGGLE,
   TID_WORKFLOW_ARTIFACT_CARD,
 } from "@zcode/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { WorkflowArtifactIndex } from "@zui/components/workflow-timeline/WorkflowArtifactIndex.js";
 import { WorkflowArtifactRow } from "@zui/components/workflow-timeline/WorkflowArtifactRow.js";
@@ -94,7 +95,8 @@ export const WorkflowRunArtifactsSection = memo(function WorkflowRunArtifactsSec
       data-artifacts-open={expanded ? "true" : "false"}
       data-testid={TID_WORKFLOW_ARTIFACTS_SECTION}
     >
-      <button
+      <Button
+        bare
         aria-expanded={expanded}
         aria-label={intl.formatMessage({
           id: expanded
@@ -132,7 +134,7 @@ export const WorkflowRunArtifactsSection = memo(function WorkflowRunArtifactsSec
             expanded && "rotate-90",
           )}
         />
-      </button>
+      </Button>
       {expanded && primary !== undefined ? (
         // `@container/wf-artifacts`：交付物行的框按这个容器的宽度选 160 × 100 或 136 × 85。
         <div

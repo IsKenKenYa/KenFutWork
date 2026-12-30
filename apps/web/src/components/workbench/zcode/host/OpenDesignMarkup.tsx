@@ -2,6 +2,7 @@ import type {
   DesignReviewAnnotation,
   DesignReviewComment,
 } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { useEffect, useRef, useState } from "react";
 import {
   type FrameMetrics,
@@ -765,7 +766,8 @@ export function OpenDesignMarkup({
             className="w-full resize-none rounded border border-border bg-surface p-1.5 text-ui-caption outline-none"
           />
           <div className="flex justify-end gap-1">
-            <button
+            <Button
+              bare
               type="button"
               className="rounded px-2 py-1 text-ui-caption text-foreground-subtle hover:bg-hover"
               onClick={() => {
@@ -774,8 +776,9 @@ export function OpenDesignMarkup({
               }}
             >
               取消
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               className="rounded bg-primary px-2 py-1 text-ui-caption text-primary-foreground disabled:opacity-50"
               disabled={!textValue.trim()}
@@ -795,7 +798,7 @@ export function OpenDesignMarkup({
               }}
             >
               添加
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -811,7 +814,8 @@ export function OpenDesignMarkup({
           };
           const spot = frameRectToOverlay(source, box, metrics);
           return (
-            <button
+            <Button
+              bare
               key={comment.id}
               type="button"
               data-design-comment-pin={comment.id}
@@ -821,7 +825,7 @@ export function OpenDesignMarkup({
               style={{ left: spot.left, top: spot.top + spot.height / 2 }}
             >
               {index + 1}
-            </button>
+            </Button>
           );
         })}
     </div>

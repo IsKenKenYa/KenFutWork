@@ -41,7 +41,8 @@ export function StorageCategoryList({
             key={category.id}
             className="flex items-center gap-3 border-t border-border px-4 py-3 first:border-t-0"
           >
-            <button
+            <Button
+              bare
               type="button"
               data-testid={testId(TID_RESOURCE_MANAGER_STORAGE_CATEGORY_ROW, category.id)}
               className="flex min-w-0 flex-1 items-center gap-3 text-left"
@@ -62,7 +63,7 @@ export function StorageCategoryList({
                   {formatBytes(category.bytes)}
                 </span>
               </span>
-            </button>
+            </Button>
             {cleanable ? (
               <Button
                 type="button"
@@ -80,14 +81,15 @@ export function StorageCategoryList({
                 })}
               </Button>
             ) : null}
-            <button
+            <Button
+              bare
               type="button"
               className="flex size-8 shrink-0 items-center justify-center rounded-md text-foreground-subtlest hover:bg-surface-hover"
               aria-label={intl.formatMessage({ id: storageCategoryTitleId(category.id) })}
               onClick={() => onOpen(category.id)}
             >
               <ChevronRight className="size-4" aria-hidden="true" />
-            </button>
+            </Button>
           </div>
         );
       })}

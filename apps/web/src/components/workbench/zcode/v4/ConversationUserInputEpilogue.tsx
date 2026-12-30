@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 
 /**
@@ -36,7 +37,8 @@ export function ConversationUserInputEpilogue({ text }: { text: string }) {
   const label = intl.formatMessage({ id: "chat.userInput.epilogue.label" });
   return (
     <div data-v4-user-input-epilogue="true" className="flex min-w-0 flex-col gap-1">
-      <button
+      <Button
+        bare
         aria-expanded={open}
         className="flex items-center gap-1 self-start rounded-md text-ui-xs text-foreground-subtlest transition-colors hover:text-foreground"
         onClick={() => setOpen((current) => !current)}
@@ -48,7 +50,7 @@ export function ConversationUserInputEpilogue({ text }: { text: string }) {
           <ChevronRightIcon aria-hidden="true" className="size-3 shrink-0" />
         )}
         {label}
-      </button>
+      </Button>
       {open ? (
         // 尾注里有缩进的 JSON Schema，按等宽预格式排；次级色——它是参考材料，不是消息正文。
         <pre

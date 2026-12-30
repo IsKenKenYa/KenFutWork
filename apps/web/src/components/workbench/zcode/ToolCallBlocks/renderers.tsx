@@ -3,6 +3,7 @@ import {
   getFileDisplayPath,
   resolveFileDisplayDescriptor,
 } from "@zui/lib/fileDisplay.js";
+import { Button } from "@zui/components/ui/button.js";
 import { FlipMetricValue } from "@zui/components/ui/flip-metric-value.js";
 import { getPathLeaf } from "@zui/lib/path.js";
 import { inferEditOperation } from "@zui/ToolCallBlocks/fileSummaries.js";
@@ -82,7 +83,8 @@ export function renderFileChip({
 
   if (clickable) {
     return (
-      <button
+      <Button
+        bare
         type="button"
         className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-foreground-subtle hover:underline"
         title={chipTitle}
@@ -97,7 +99,7 @@ export function renderFileChip({
       >
         <FileDisplayIcon src={descriptor.fileIconSrc} size={16} className="size-4 shrink-0" />
         <span className="min-w-0 truncate text-foreground-subtle">{getPathLeaf(summary.path)}</span>
-      </button>
+      </Button>
     );
   }
 

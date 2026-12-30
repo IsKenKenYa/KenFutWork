@@ -2,6 +2,7 @@ import {
   canvasGetResponseSchema,
   canvasListResponseSchema,
 } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CANVAS_DOCUMENT_UPDATED_EVENT } from "./canvasDocumentNavigation";
@@ -124,7 +125,8 @@ function CanvasRow({
   }
   return (
     <div className="group/row relative flex items-center rounded-lg hover:bg-surface-hover">
-      <button
+      <Button
+        bare
         type="button"
         onClick={() =>
           requestCanvasDocumentOpen({
@@ -141,15 +143,16 @@ function CanvasRow({
             主画布
           </span>
         ) : null}
-      </button>
-      <button
+      </Button>
+      <Button
+        bare
         type="button"
         aria-label={`重命名 ${canvas.name}`}
         onClick={() => setEditing(true)}
         className="absolute right-1 hidden rounded p-1 text-foreground-subtle hover:bg-background hover:text-foreground group-hover/row:flex"
       >
         <Pencil className="h-3 w-3" />
-      </button>
+      </Button>
     </div>
   );
 }

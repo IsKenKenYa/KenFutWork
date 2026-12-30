@@ -436,7 +436,8 @@ export function OffPeakEditView({
           )
         ) : tab !== "history" && !readOnly ? (
           <div className="flex items-center gap-1.5">
-            <button
+            <Button
+              bare
               type="button"
               data-testid={TID_OFFPEAK_EDIT_SUBMIT}
               disabled={!canSubmit}
@@ -444,7 +445,7 @@ export function OffPeakEditView({
               className="inline-flex h-8 items-center rounded-lg border-0 bg-foreground px-3 text-ui-base font-medium text-background shadow-none outline-none transition-colors hover:bg-foreground/90 focus-visible:ring-0 disabled:pointer-events-none disabled:opacity-40"
             >
               {intl.formatMessage({ id: "offPeak.edit.save" })}
-            </button>
+            </Button>
             {editing ? (
               <OffPeakEditActionsMenu
                 task={editing}
@@ -498,7 +499,8 @@ export function OffPeakEditView({
                   )}
                 </span>
                 {onOpenSession ? (
-                  <button
+                  <Button
+                    bare
                     type="button"
                     className="shrink-0 text-foreground-subtle underline-offset-2 hover:underline"
                     onClick={() =>
@@ -512,7 +514,7 @@ export function OffPeakEditView({
                     }
                   >
                     {intl.formatMessage({ id: "offPeak.goToSession" })}
-                  </button>
+                  </Button>
                 ) : null}
               </div>
               <span className="text-ui-base leading-5 text-foreground-subtle">

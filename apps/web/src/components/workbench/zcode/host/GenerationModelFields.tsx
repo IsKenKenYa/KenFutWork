@@ -3,6 +3,7 @@ import {
   type ProviderInstanceModel,
   providerInstanceModelSchema,
 } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { Input } from "@zui/components/ui/input.js";
 import {
   Select,
@@ -113,7 +114,8 @@ function TextField({
           {presets.map((chip) => {
             const active = currentTokens.includes(chip);
             return (
-              <button
+              <Button
+                bare
                 key={chip}
                 type="button"
                 onClick={() => togglePreset(chip)}
@@ -124,7 +126,7 @@ function TextField({
                 }`}
               >
                 {chip}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -288,14 +290,15 @@ function ExtraBodyField({
         {presets.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
             {presets.map((preset) => (
-              <button
+              <Button
+                bare
                 key={preset.label}
                 type="button"
                 onClick={() => mergePreset(preset.patch)}
                 className="rounded border border-border bg-surface px-2 py-0.5 text-ui-xs text-foreground-subtle hover:text-foreground"
               >
                 + {preset.label}
-              </button>
+              </Button>
             ))}
           </div>
         ) : null}

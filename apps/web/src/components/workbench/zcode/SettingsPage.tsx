@@ -261,7 +261,8 @@ function SettingsSidebarButton({
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <ControlHintTooltip title={label} side="right" align="center">
-      <button
+      <Button
+        bare
         {...buttonProps}
         type={buttonProps.type ?? "button"}
         aria-label={label}
@@ -284,7 +285,7 @@ function SettingsSidebarButton({
             </span>
           )}
         </span>
-      </button>
+      </Button>
     </ControlHintTooltip>
   );
 }

@@ -157,7 +157,8 @@ function ConversationShareSelectionDockImpl({
             {statusCount > 0 || checking ? (
               <Popover>
                 <PopoverTrigger asChild>
-                  <button
+                  <Button
+                    bare
                     type="button"
                     data-testid="conversation-share-selection-preflight-status"
                     aria-label={statusLabel}
@@ -175,7 +176,7 @@ function ConversationShareSelectionDockImpl({
                       <Info className="size-4" aria-hidden="true" />
                     )}
                     <span className="sr-only">{statusLabel}</span>
-                  </button>
+                  </Button>
                 </PopoverTrigger>
                 <PopoverContent
                   side="top"
@@ -207,18 +208,20 @@ function ConversationShareSelectionDockImpl({
                             {blockingIssues.includes(issue) &&
                             issue.productTurnId !== undefined &&
                             onDeselectTurn ? (
-                              <button
+                              <Button
+                                bare
                                 type="button"
                                 className="w-fit text-ui-xs font-medium text-foreground underline underline-offset-2"
                                 onClick={() => onDeselectTurn(issue.productTurnId!)}
                               >
                                 {intl.formatMessage({ id: "conversationShare.issue.deselectTurn" })}
-                              </button>
+                              </Button>
                             ) : null}
                             {blockingIssues.includes(issue) &&
                             issue.scope === "transport" &&
                             onRetryPreflight ? (
-                              <button
+                              <Button
+                                bare
                                 type="button"
                                 data-testid="conversation-share-preflight-retry"
                                 className="w-fit text-ui-xs font-medium text-foreground underline underline-offset-2"
@@ -227,7 +230,7 @@ function ConversationShareSelectionDockImpl({
                                 {intl.formatMessage({
                                   id: "conversationShare.issue.retryPreflight",
                                 })}
-                              </button>
+                              </Button>
                             ) : null}
                           </li>
                         ))}

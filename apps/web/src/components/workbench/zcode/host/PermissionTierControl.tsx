@@ -961,7 +961,8 @@ function CommandReviewSection() {
                       key={index}
                       className="grid grid-cols-[minmax(0,1fr)_88px] items-center border-t border-border px-4 py-3 text-center text-ui-base"
                     >
-                      <button
+                      <Button
+                        bare
                         type="button"
                         aria-label={`高危命令前缀 ${pattern}`}
                         onClick={() =>
@@ -970,7 +971,7 @@ function CommandReviewSection() {
                         className="min-w-0 truncate text-left font-mono text-foreground hover:underline"
                       >
                         {pattern}
-                      </button>
+                      </Button>
                       <span className="flex items-center justify-center gap-1">
                         <Button
                           type="button"
@@ -1731,7 +1732,8 @@ function RuleEditor({
                   gridCols,
                 )}
               >
-                <button
+                <Button
+                  bare
                   type="button"
                   disabled={disabled}
                   aria-label={`编辑规则 ${row.value || placeholder}`}
@@ -1739,7 +1741,7 @@ function RuleEditor({
                   className="min-w-0 truncate text-left font-mono text-foreground hover:underline"
                 >
                   {row.value || placeholder}
-                </button>
+                </Button>
                 {showOperation ? (
                   <span className="text-foreground-subtle">
                     {FILE_OPERATIONS.find(

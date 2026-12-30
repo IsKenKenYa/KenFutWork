@@ -463,7 +463,8 @@ export function MagpieConnectPanel({
                 const isGroup = item.id.startsWith("group/");
                 const ctx = formatTokenShort(item.contextWindow);
                 return (
-                  <button
+                  <Button
+                    bare
                     key={item.id}
                     type="button"
                     onClick={() => toggleModel(item.id)}
@@ -505,7 +506,7 @@ export function MagpieConnectPanel({
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>

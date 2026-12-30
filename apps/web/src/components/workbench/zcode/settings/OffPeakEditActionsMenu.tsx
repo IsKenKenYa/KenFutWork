@@ -9,6 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@zui/components/ui/dropdown-menu.js";
+import { Button } from "@zui/components/ui/button.js";
 import {
   AutomationContinueIcon,
   AutomationMoreHorizontalIcon,
@@ -32,14 +33,15 @@ export function OffPeakEditActionsMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           data-testid={TID_OFFPEAK_CARD_MENU}
           aria-label={intl.formatMessage({ id: "automations.moreActions" })}
           className="flex size-8 items-center justify-center rounded-lg border-0 bg-white/[0.06] text-foreground-subtle shadow-none outline-none transition-colors hover:bg-white/10 hover:text-foreground data-[state=open]:bg-white/10 data-[state=open]:text-foreground focus-visible:ring-0"
         >
           <AutomationMoreHorizontalIcon className="size-4" aria-hidden="true" />
-        </button>
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"

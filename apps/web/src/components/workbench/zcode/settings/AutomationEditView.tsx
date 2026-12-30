@@ -252,7 +252,8 @@ function TimeUnitColumn({
     <ScrollArea className="h-52 w-14 shrink-0">
       <div className="flex flex-col gap-0.5 p-1">
         {Array.from({ length: count }, (_, value) => value).map((value) => (
-          <button
+          <Button
+            bare
             key={value}
             ref={value === selected ? selectedRef : undefined}
             type="button"
@@ -265,7 +266,7 @@ function TimeUnitColumn({
             )}
           >
             {pad2(value)}
-          </button>
+          </Button>
         ))}
       </div>
     </ScrollArea>
@@ -291,7 +292,8 @@ function TimeOfDayPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           aria-label={ariaLabel}
           className="inline-flex h-auto items-center gap-1 rounded-full bg-hover py-px pl-2 pr-1.5 text-ui-base leading-5 tabular-nums text-foreground transition-colors hover:bg-selected focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-input-border-focused"
@@ -300,7 +302,7 @@ function TimeOfDayPicker({
           <span className="shrink-0 text-foreground-subtle">
             <AutomationChevronDownIcon />
           </span>
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
@@ -337,7 +339,8 @@ function ScrollNumberColumn({
     <ScrollArea className="h-52 w-14 shrink-0">
       <div className="flex flex-col gap-0.5 p-1">
         {values.map((value) => (
-          <button
+          <Button
+            bare
             key={value}
             ref={value === selected ? selectedRef : undefined}
             type="button"
@@ -351,7 +354,7 @@ function ScrollNumberColumn({
             )}
           >
             {pad2(value)}
-          </button>
+          </Button>
         ))}
       </div>
     </ScrollArea>
@@ -384,7 +387,8 @@ function MonthDayPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           data-testid={TID_AUTOMATION_YEAR_MONTHDAY}
           aria-label={intl.formatMessage({
@@ -399,7 +403,7 @@ function MonthDayPicker({
           <span className="shrink-0 text-foreground-subtle">
             <AutomationChevronDownIcon />
           </span>
-        </button>
+        </Button>
       </PopoverTrigger>
       {/* 与 TimeOfDayPicker 一致：flex-row 覆盖 PopoverContent 默认的 flex-col，月/日两列并排。 */}
       <PopoverContent
@@ -443,7 +447,8 @@ function WeekdayPicker({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           aria-label={intl.formatMessage({
             id: "automations.form.schedule.weekdaysLabel",
@@ -453,13 +458,14 @@ function WeekdayPicker({
         >
           <span className="truncate">{label}</span>
           <AutomationChevronDownIcon />
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={4} className="w-40 p-1">
         {WEEKDAY_ORDER.map((day) => {
           const active = weekdays.includes(day);
           return (
-            <button
+            <Button
+              bare
               key={day}
               type="button"
               onClick={() => {
@@ -477,7 +483,7 @@ function WeekdayPicker({
               <span className="flex size-4 shrink-0 items-center justify-center">
                 {active ? <Check className="size-3.5" aria-hidden="true" /> : null}
               </span>
-            </button>
+            </Button>
           );
         })}
       </PopoverContent>
@@ -539,7 +545,8 @@ function EndDatePicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           disabled={disabled}
           className="inline-flex h-9 w-[135px] items-center justify-center gap-1.5 rounded-lg border border-input-border bg-input pl-3 pr-3.5 text-ui-base font-normal leading-5 tracking-[-0.18px] text-foreground transition-colors hover:border-input-border-hover hover:bg-input/80 data-[state=open]:border-input-border-hover data-[state=open]:bg-input/80 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-input-border disabled:hover:bg-input"
@@ -550,7 +557,7 @@ function EndDatePicker({
               ? `${selectedDate.getFullYear()}/${pad2(selectedDate.getMonth() + 1)}/${pad2(selectedDate.getDate())}`
               : value}
           </span>
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={6} className="w-72 p-3">
         <div className="mb-3 flex h-8 items-center justify-between">
@@ -598,7 +605,8 @@ function EndDatePicker({
             const isToday = dateValue === todayValue;
             const unavailable = dateValue < min;
             return (
-              <button
+              <Button
+                bare
                 key={day}
                 type="button"
                 disabled={unavailable}
@@ -616,7 +624,7 @@ function EndDatePicker({
                 )}
               >
                 {day}
-              </button>
+              </Button>
             );
           })}
           {Array.from({ length: 42 - firstWeekday - daysInMonth }, (_, index) => (
@@ -700,13 +708,14 @@ function CustomRepeatDialog({
             {intl.formatMessage({ id: "automations.customRepeat.title" })}
           </DialogTitle>
           <DialogClose asChild>
-            <button
+            <Button
+              bare
               type="button"
               aria-label={intl.formatMessage({ id: "common.close" })}
               className="absolute right-5 top-5 flex size-6 items-center justify-center rounded-[6px] opacity-80 transition-colors hover:bg-surface-hover hover:opacity-100"
             >
               <X className="size-4" strokeWidth={2} aria-hidden="true" />
-            </button>
+            </Button>
           </DialogClose>
         </DialogHeader>
 
@@ -741,7 +750,8 @@ function CustomRepeatDialog({
                 {/* 原生 number spinner 在系统浏览器与 WebView 的尺寸、主题反馈不一致；
                     使用受控步进按钮，统一桌面与手机 Web 的点击样式。 */}
                 <div className="absolute inset-y-px right-px flex w-8 flex-col overflow-hidden rounded-r-[7px] border-l border-input-border bg-input">
-                  <button
+                  <Button
+                    bare
                     type="button"
                     aria-label="+1"
                     title="+1"
@@ -751,8 +761,9 @@ function CustomRepeatDialog({
                     className="flex flex-1 items-center justify-center border-b border-input-border text-foreground-subtle transition-colors hover:bg-input-focused hover:text-foreground focus-visible:z-10 focus-visible:bg-input-focused focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40"
                   >
                     <ChevronUp className="size-3" strokeWidth={2} aria-hidden="true" />
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    bare
                     type="button"
                     aria-label="-1"
                     title="-1"
@@ -762,7 +773,7 @@ function CustomRepeatDialog({
                     className="flex flex-1 items-center justify-center text-foreground-subtle transition-colors hover:bg-input-focused hover:text-foreground focus-visible:z-10 focus-visible:bg-input-focused focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40"
                   >
                     <ChevronDown className="size-3" strokeWidth={2} aria-hidden="true" />
-                  </button>
+                  </Button>
                 </div>
               </div>
               <Select
@@ -848,7 +859,8 @@ function CustomRepeatDialog({
               {WEEKDAY_ORDER.map((day) => {
                 const active = weekdays.includes(day);
                 return (
-                  <button
+                  <Button
+                    bare
                     key={day}
                     type="button"
                     onClick={() => {
@@ -867,7 +879,7 @@ function CustomRepeatDialog({
                     )}
                   >
                     {intl.formatMessage({ id: `automations.weekday.${day}` })}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -917,7 +929,8 @@ function CustomRepeatDialog({
                   {Array.from({ length: 31 }, (_, index) => index + 1).map((day) => {
                     const active = monthDays.includes(day);
                     return (
-                      <button
+                      <Button
+                        bare
                         key={day}
                         type="button"
                         onClick={() => {
@@ -936,7 +949,7 @@ function CustomRepeatDialog({
                         )}
                       >
                         {day}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -945,7 +958,8 @@ function CustomRepeatDialog({
                   {WEEKDAY_ORDER.map((day) => {
                     const active = weekdays.includes(day);
                     return (
-                      <button
+                      <Button
+                        bare
                         key={day}
                         type="button"
                         onClick={() => setWeekdays([day])}
@@ -959,7 +973,7 @@ function CustomRepeatDialog({
                         {intl.formatMessage({
                           id: `automations.weekday.${day}`,
                         })}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -972,7 +986,8 @@ function CustomRepeatDialog({
               {intl.formatMessage({ id: "automations.customRepeat.ends" })}
             </span>
             <div className="flex flex-wrap items-center gap-4">
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() => setEnds(false)}
                 className="flex h-9 items-center gap-2 rounded-[8px] px-2 text-ui-base leading-5 tracking-[-0.18px] transition-colors hover:bg-surface-hover"
@@ -990,8 +1005,9 @@ function CustomRepeatDialog({
                 {intl.formatMessage({
                   id: "automations.customRepeat.neverEnds",
                 })}
-              </button>
-              <button
+              </Button>
+              <Button
+                bare
                 type="button"
                 onClick={() => setEnds(true)}
                 className="flex h-9 items-center gap-2 rounded-[8px] px-2 text-ui-base leading-5 tracking-[-0.18px] transition-colors hover:bg-surface-hover"
@@ -1009,7 +1025,7 @@ function CustomRepeatDialog({
                 {intl.formatMessage({
                   id: "automations.customRepeat.endsOption",
                 })}
-              </button>
+              </Button>
             </div>
             {/* 原生 date input 会在暗色主题中弹出不可控的系统白色月历。*/}
             <EndDatePicker
@@ -1987,7 +2003,8 @@ export function AutomationEditView({
             {editing ? (
               <>
                 {showEditingSettingsActions ? (
-                  <button
+                  <Button
+                    bare
                     type="submit"
                     form="automation-edit-form"
                     data-testid={TID_AUTOMATION_FORM_SUBMIT}
@@ -1997,10 +2014,11 @@ export function AutomationEditView({
                     {intl.formatMessage({
                       id: saving ? "automations.form.saving" : "automations.form.save",
                     })}
-                  </button>
+                  </Button>
                 ) : null}
                 {showEditingSettingsActions && onRunNow ? (
-                  <button
+                  <Button
+                    bare
                     type="button"
                     data-testid={TID_AUTOMATION_RUN_NOW}
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border-0 bg-white/[0.06] px-3 text-ui-base font-medium text-foreground shadow-none outline-none transition-colors hover:bg-white/10 focus-visible:ring-0 disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-foreground-subtlest disabled:opacity-40"
@@ -2009,11 +2027,12 @@ export function AutomationEditView({
                   >
                     <AutomationRunNowIcon className="size-4" aria-hidden="true" />
                     {intl.formatMessage({ id: "automations.runNow" })}
-                  </button>
+                  </Button>
                 ) : null}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button
+                    <Button
+                      bare
                       type="button"
                       aria-label={intl.formatMessage({
                         id: "automations.moreActions",
@@ -2021,7 +2040,7 @@ export function AutomationEditView({
                       className="flex size-8 items-center justify-center rounded-lg border-0 bg-white/[0.06] text-foreground-subtle shadow-none outline-none transition-colors hover:bg-white/10 hover:text-foreground data-[state=open]:bg-white/10 data-[state=open]:text-foreground focus-visible:ring-0"
                     >
                       <AutomationMoreHorizontalIcon className="size-4" aria-hidden="true" />
-                    </button>
+                    </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" sideOffset={4} className="min-w-[180px]">
                     {/* 终态任务(completed/failed)不展示 pause/resume：Resume 对终态无意义，改存即复活。 */}
@@ -2156,7 +2175,8 @@ export function AutomationEditView({
                   <span className="min-w-0 truncate">
                     {intl.formatMessage({ id: "automations.frequency.custom" })}
                   </span>
-                  <button
+                  <Button
+                    bare
                     type="button"
                     data-testid={TID_AUTOMATION_SCHEDULE_DELETE}
                     onClick={handleRemoveSchedule}
@@ -2164,7 +2184,7 @@ export function AutomationEditView({
                     aria-label={intl.formatMessage({ id: "common.delete" })}
                   >
                     <AutomationTrashIcon />
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -2177,7 +2197,8 @@ export function AutomationEditView({
                 {scheduleRemoved ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <button
+                      <Button
+                        bare
                         type="button"
                         data-testid={TID_AUTOMATION_SCHEDULE_ADD}
                         aria-invalid={scheduleRemoved && validationErrors.has("schedule")}
@@ -2194,7 +2215,7 @@ export function AutomationEditView({
                         {intl.formatMessage({
                           id: "scheduledPreview.addSchedule",
                         })}
-                      </button>
+                      </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start" sideOffset={4} className="w-[148px] p-1.5">
                       {FREQUENCIES.map((frequency) => (
@@ -2328,7 +2349,8 @@ export function AutomationEditView({
 
                       {/* 重复周期曾写死 #F8F8F8 且三段 tag 圆角不一致；统一语义文字色与 pill 圆角。*/}
                       {builder.frequency === "custom" ? (
-                        <button
+                        <Button
+                          bare
                           type="button"
                           // 视觉重构误删了 E2E 稳定选择器，导致保存后无法重新打开 Custom Repeat 验证复原值。
                           data-testid={TID_AUTOMATION_CUSTOM_REPEAT_EDIT}
@@ -2361,7 +2383,7 @@ export function AutomationEditView({
                             )}
                           </span>
                           <AutomationChevronDownIcon />
-                        </button>
+                        </Button>
                       ) : null}
 
                       {builder.frequency !== "custom" && builder.frequency !== "hourly" ? (
@@ -2512,7 +2534,8 @@ export function AutomationEditView({
                           {schedulePreview}
                         </span>
                       ) : null}
-                      <button
+                      <Button
+                        bare
                         type="button"
                         data-testid={TID_AUTOMATION_SCHEDULE_DELETE}
                         onClick={handleRemoveSchedule}
@@ -2520,7 +2543,7 @@ export function AutomationEditView({
                         aria-label={intl.formatMessage({ id: "common.delete" })}
                       >
                         <AutomationTrashIcon />
-                      </button>
+                      </Button>
                     </div>
                   </>
                 )}
@@ -2840,7 +2863,8 @@ export function AutomationEditView({
                               {hasActions ? (
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
-                                    <button
+                                    <Button
+                                      bare
                                       type="button"
                                       aria-label={intl.formatMessage({
                                         id: "automations.moreActions",
@@ -2851,7 +2875,7 @@ export function AutomationEditView({
                                         className="size-4"
                                         aria-hidden="true"
                                       />
-                                    </button>
+                                    </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent
                                     align="end"
@@ -2899,7 +2923,8 @@ export function AutomationEditView({
             )}
             {runs.length > 0 && runsTotalPages > 1 ? (
               <nav className="mt-4 flex items-center justify-between text-ui-base">
-                <button
+                <Button
+                  bare
                   type="button"
                   disabled={runsCurrentPage <= 1}
                   onClick={() => setRunsPage(Math.max(1, runsCurrentPage - 1))}
@@ -2907,7 +2932,7 @@ export function AutomationEditView({
                 >
                   <ArrowLeft className="size-3.5" aria-hidden="true" />
                   {intl.formatMessage({ id: "automations.runs.prevPage" })}
-                </button>
+                </Button>
                 <div className="flex items-center gap-1">
                   {runsPageItems.map((item, index) =>
                     item === "ellipsis" ? (
@@ -2919,7 +2944,8 @@ export function AutomationEditView({
                         …
                       </span>
                     ) : (
-                      <button
+                      <Button
+                        bare
                         key={item}
                         type="button"
                         aria-current={item === runsCurrentPage ? "page" : undefined}
@@ -2932,11 +2958,12 @@ export function AutomationEditView({
                         )}
                       >
                         {item}
-                      </button>
+                      </Button>
                     ),
                   )}
                 </div>
-                <button
+                <Button
+                  bare
                   type="button"
                   disabled={runsCurrentPage >= runsTotalPages}
                   onClick={() => setRunsPage(Math.min(runsTotalPages, runsCurrentPage + 1))}
@@ -2944,7 +2971,7 @@ export function AutomationEditView({
                 >
                   {intl.formatMessage({ id: "automations.runs.nextPage" })}
                   <ArrowRight className="size-3.5" aria-hidden="true" />
-                </button>
+                </Button>
               </nav>
             ) : null}
           </div>

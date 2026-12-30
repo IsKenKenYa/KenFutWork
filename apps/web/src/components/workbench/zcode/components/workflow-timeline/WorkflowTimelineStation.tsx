@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Button } from "@zui/components/ui/button.js";
 import { cn } from "@zui/components/lib/utils.js";
 import type { TimelineRail, TimelineStation } from "./timeline-model";
 import {
@@ -67,7 +68,8 @@ export function StationHead({
       {head}
     </span>
   ) : (
-    <button
+    <Button
+      bare
       className={cn(
         "wf-station wf-station-open flex h-6 min-w-0 shrink cursor-pointer items-center gap-2 rounded-md text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40",
         foldClass,
@@ -77,7 +79,7 @@ export function StationHead({
       type="button"
     >
       {head}
-    </button>
+    </Button>
   );
 }
 

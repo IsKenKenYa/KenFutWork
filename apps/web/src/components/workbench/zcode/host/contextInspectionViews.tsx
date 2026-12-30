@@ -8,6 +8,7 @@ import {
   makeTrendChart,
   makeViewKit,
 } from "@kenfutwork/context-insights-ui";
+import { Button } from "@zui/components/ui/button.js";
 import { useState } from "react";
 import type { buildContextTimeline } from "./contextInspectionModel";
 
@@ -78,7 +79,8 @@ export function ContextInspectionViews({
             <span className="context-inspection-note">同类请求 · 组成估算</span>
           </div>
           {hasMultipleRequests ? (
-            <button
+            <Button
+              bare
               type="button"
               className={
                 delta
@@ -89,7 +91,7 @@ export function ContextInspectionViews({
               onClick={() => setDelta(!delta)}
             >
               变化量
-            </button>
+            </Button>
           ) : null}
         </div>
         {hasMultipleRequests ? (

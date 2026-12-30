@@ -9,6 +9,7 @@
 // 发起不该有两种读法。唯一的差别是它**可点**：工具行是模型这一步的落点，用户从这里回到那条 run。
 
 import type { WorkflowSettingsAmendMeta } from "@zcode/shared/zcode-protocol-v4";
+import { Button } from "@zui/components/ui/button.js";
 import { WorkflowSettingsChangeRow } from "@zui/components/workflow-timeline/WorkflowSettingsChangeRow.js";
 
 /**
@@ -57,7 +58,8 @@ export function WorkflowRetuneRow({
     );
   }
   return (
-    <button
+    <Button
+      bare
       className="flex w-full min-w-0 cursor-pointer rounded-md px-1 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring/40"
       data-testid="workflow-retune-row"
       data-workflow-retune-run-id={runId}
@@ -65,6 +67,6 @@ export function WorkflowRetuneRow({
       type="button"
     >
       {row}
-    </button>
+    </Button>
   );
 }

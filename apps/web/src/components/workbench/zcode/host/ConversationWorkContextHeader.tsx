@@ -1,4 +1,5 @@
 import { parseLocalWorkspaceIdentity } from "@zcode/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import type { ComposerContextHeaderProps } from "@zui/v4/composer/ComposerContext.js";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -119,9 +120,9 @@ export function ConversationWorkContextHeader({
       {contextOverride ? (
         <>
           <span>{contextOverride.preset === "design" ? "Design" : "Code"}</span>
-          <button type="button" onClick={onUseCurrentContext}>
+          <Button bare type="button" onClick={onUseCurrentContext}>
             当前上下文
-          </button>
+          </Button>
         </>
       ) : null}
       {canvasId ? (
@@ -133,25 +134,27 @@ export function ConversationWorkContextHeader({
                 ? referenceName.name
                 : "画布"}
           </span>
-          <button
+          <Button
+            bare
             type="button"
             aria-label="移除画布引用"
             onClick={onRemoveCanvas}
           >
             ×
-          </button>
+          </Button>
         </>
       ) : null}
       {brandKitId ? <span>品牌素材</span> : null}
       {mode === "design" || contextOverride?.preset === "design" ? (
         <>
-          <button
+          <Button
+            bare
             type="button"
             ref={anchorRef}
             onClick={() => setPreferencesOpen(!preferencesOpen)}
           >
             媒体模型
-          </button>
+          </Button>
           <MediaModelPreferencePopover
             open={preferencesOpen}
             onClose={() => setPreferencesOpen(false)}

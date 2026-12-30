@@ -472,7 +472,8 @@ function CodingPlanQuotaCards({
                     })}
                     standalone
                   >
-                    <button
+                    <Button
+                      bare
                       type="button"
                       aria-label={intl.formatMessage({
                         id: "sidebar.usage.plan.zcodeMcpDescription",
@@ -481,7 +482,7 @@ function CodingPlanQuotaCards({
                       data-zcode-mcp-info="usage-stats"
                     >
                       <InfoIcon className="size-3.5" aria-hidden="true" />
-                    </button>
+                    </Button>
                   </ControlHintTooltip>
                 ) : null}
                 {/* 额度标题旁入口只打开统一弹窗；真正核销由弹窗内对应类型按钮触发。 */}
@@ -759,7 +760,8 @@ function CodingPlanUsageDetailSection({ snapshot }: { snapshot: CodingPlanUsageS
           />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3 text-ui-sm">
-          <button
+          <Button
+            bare
             type="button"
             className="flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-ui-sm"
             onClick={() =>
@@ -780,13 +782,14 @@ function CodingPlanUsageDetailSection({ snapshot }: { snapshot: CodingPlanUsageS
               </span>
               {detailUnit ? <span className="text-foreground-subtle">{detailUnit}</span> : null}
             </span>
-          </button>
+          </Button>
           {allSeries.slice(0, 8).map((item) => {
             const hidden = !selectedSeriesNameSet.has(item.name);
             const itemTotal = item.values.reduce((sum, value) => sum + value, 0);
             const seriesColor = item.color;
             return (
-              <button
+              <Button
+                bare
                 key={item.name}
                 type="button"
                 aria-pressed={!hidden}
@@ -811,7 +814,7 @@ function CodingPlanUsageDetailSection({ snapshot }: { snapshot: CodingPlanUsageS
                   </span>
                   {detailUnit ? <span className="text-foreground-subtle">{detailUnit}</span> : null}
                 </span>
-              </button>
+              </Button>
             );
           })}
         </div>

@@ -248,7 +248,8 @@ export function RemoteModelDiscoverDialog({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 {CAPABILITY_FILTERS.map((item) => (
-                  <button
+                  <Button
+                    bare
                     key={item.value}
                     type="button"
                     onClick={() => setCapFilter(item.value)}
@@ -259,7 +260,7 @@ export function RemoteModelDiscoverDialog({
                     }`}
                   >
                     {item.label}
-                  </button>
+                  </Button>
                 ))}
               </div>
               <div className="flex items-center justify-between text-ui-sm text-foreground-subtle">
@@ -267,7 +268,8 @@ export function RemoteModelDiscoverDialog({
                   共 {models.length} 个 · 当前 {visibleModels.length} 个
                 </span>
                 <div className="flex items-center gap-2">
-                  <button
+                  <Button
+                    bare
                     type="button"
                     className="hover:text-foreground"
                     onClick={() =>
@@ -279,8 +281,9 @@ export function RemoteModelDiscoverDialog({
                     }
                   >
                     全选当前
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    bare
                     type="button"
                     className="hover:text-foreground"
                     onClick={() =>
@@ -292,7 +295,7 @@ export function RemoteModelDiscoverDialog({
                     }
                   >
                     取消当前
-                  </button>
+                  </Button>
                 </div>
               </div>
 
@@ -309,7 +312,8 @@ export function RemoteModelDiscoverDialog({
                           ? "新增"
                           : CAPABILITY_LABELS[item.capability];
                   return (
-                    <button
+                    <Button
+                      bare
                       key={item.id}
                       type="button"
                       onClick={() => toggleModel(item.id)}
@@ -338,7 +342,7 @@ export function RemoteModelDiscoverDialog({
                       >
                         {statusLabel}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>

@@ -411,7 +411,8 @@ function AutomationActionsMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           className="flex size-6 items-center justify-center rounded-md opacity-100 transition-colors hover:bg-hover md:opacity-0 md:group-hover:opacity-100 data-[state=open]:bg-hover data-[state=open]:opacity-100"
           data-testid={TID_AUTOMATION_CARD_MENU}
@@ -424,7 +425,7 @@ function AutomationActionsMenu({
             className="size-4 text-foreground-subtle"
             aria-hidden="true"
           />
-        </button>
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
@@ -1519,7 +1520,8 @@ function ConnectedAutomationsSection({
           <div className="flex items-center gap-2" data-testid={TID_OFFPEAK_TAB}>
             {/* 未选中态不强制显示 surface 背景，以便与 hover、选中态形成层级。*/}
             {visibleTabs.map((key) => (
-              <button
+              <Button
+                bare
                 key={key}
                 type="button"
                 className={cn(
@@ -1531,7 +1533,7 @@ function ConnectedAutomationsSection({
                 onClick={() => setTab(key)}
               >
                 {intl.formatMessage({ id: `offPeak.tabs.${key}` })}
-              </button>
+              </Button>
             ))}
           </div>
           <div className="flex items-center gap-3">
@@ -1579,7 +1581,8 @@ function ConnectedAutomationsSection({
           data-testid={TID_AUTOMATIONS_STATUS_FILTER}
         >
           {AUTOMATION_STATUS_FILTERS.map((key) => (
-            <button
+            <Button
+              bare
               key={key}
               type="button"
               aria-pressed={statusFilter === key}
@@ -1592,7 +1595,7 @@ function ConnectedAutomationsSection({
               onClick={() => setStatusFilter(key)}
             >
               {intl.formatMessage({ id: `automations.statusFilter.${key}` })}
-            </button>
+            </Button>
           ))}
         </div>
       ) : null}
@@ -1921,7 +1924,8 @@ function ConnectedAutomationsSection({
                   {automationTemplates.offPeak.map((template) => {
                     const planLocked = offPeakCreateGrey.reason === "plan";
                     const card = (
-                      <button
+                      <Button
+                        bare
                         type="button"
                         onClick={() => {
                           if (planLocked) {
@@ -1982,7 +1986,7 @@ function ConnectedAutomationsSection({
                             id: "offPeak.form.soonestAvailable",
                           })}
                         </div>
-                      </button>
+                      </Button>
                     );
                     return (
                       <div key={template.id} className="h-full">
@@ -2020,7 +2024,8 @@ function ConnectedAutomationsSection({
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {automationTemplates.scheduled.map((template) => {
                     return (
-                      <button
+                      <Button
+                        bare
                         key={template.id}
                         type="button"
                         onClick={() => handleUseTemplate(template)}
@@ -2044,7 +2049,7 @@ function ConnectedAutomationsSection({
                         <div className="text-ui-base font-normal leading-5 text-foreground-subtle">
                           {describeAutomationCardSchedule({ cronExpr: template.cronExpr }, intl)}
                         </div>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>

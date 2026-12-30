@@ -10,6 +10,7 @@ import type {
 } from "@zcode/shared/zcode-protocol-v4";
 import { isSessionWorkflowRunLive } from "@zcode/shared/zcode-protocol-v4";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import {
   STATUS_DOT,
@@ -222,7 +223,8 @@ export function TaskWorkflowRunLines({
         };
         const line =
           interactive && session !== undefined && openRun !== null ? (
-            <button
+            <Button
+              bare
               type="button"
               {...lineProps}
               aria-label={ariaLabel}
@@ -241,7 +243,7 @@ export function TaskWorkflowRunLines({
               }}
             >
               {content}
-            </button>
+            </Button>
           ) : (
             <span {...lineProps} aria-label={ariaLabel}>
               {content}

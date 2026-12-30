@@ -494,7 +494,8 @@ function V4ComposerModeSwitchImpl({
                     <div className="mt-1 flex items-center justify-between gap-1 rounded-md bg-muted px-2 py-1 text-[11px] text-foreground">
                       <span>已有消息</span>
                       {onRequestNewChatWithAgent ? (
-                        <button
+                        <Button
+                          bare
                           type="button"
                           className="font-medium underline"
                           onClick={() => {
@@ -505,7 +506,7 @@ function V4ComposerModeSwitchImpl({
                           }}
                         >
                           新建对话
-                        </button>
+                        </Button>
                       ) : null}
                     </div>
                   ) : null}

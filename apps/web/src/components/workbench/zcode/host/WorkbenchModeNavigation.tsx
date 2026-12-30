@@ -1,5 +1,6 @@
 import type { HostWorkbenchMode, HostWorkbenchNavigation } from "@zcode/shared";
 import appLogoUrl from "@zui/assets/kenfutwork-mark.png";
+import { Button } from "@zui/components/ui/button.js";
 import { NavigationTabs } from "@zui/components/ui/tabs.js";
 
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
@@ -158,7 +159,8 @@ export function HostSidebarRail({
         className="my-1 h-5 w-auto shrink-0 brand-mark"
         draggable={false}
       />
-      <button
+      <Button
+        bare
         type="button"
         aria-label="展开侧栏"
         title="展开侧栏"
@@ -166,7 +168,7 @@ export function HostSidebarRail({
         className="shrink-0 rounded-md p-2 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
       >
         <PanelLeftOpen className="h-4 w-4" />
-      </button>
+      </Button>
       {/* 两条短线用同一个 token（foreground 20%），颜色随主题走：
           此前这条没有轨道底承托，收起后与深色轨道叠在一起读起来像黑色实线。 */}
       <div className="my-1 w-5 shrink-0 border-t border-foreground/20" />

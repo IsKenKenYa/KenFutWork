@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "@zui/components/ui/button.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { AssistantCodeCommentCard } from "@zui/lib/assistantCodeComment.js";
@@ -60,7 +61,8 @@ export function AssistantCodeCommentCards({
         data-testid="assistant-code-comment-header"
         className="flex h-10 items-center gap-2 px-3 transition-colors hover:bg-hover"
       >
-        <button
+        <Button
+          bare
           type="button"
           className="flex h-full min-w-0 flex-1 items-center gap-2 px-1 text-left"
           aria-expanded={isOpen}
@@ -88,7 +90,7 @@ export function AssistantCodeCommentCards({
               { count: cards.length },
             )}
           </h3>
-        </button>
+        </Button>
       </div>
       <div
         data-testid="assistant-code-comment-list"

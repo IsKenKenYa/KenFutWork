@@ -5,6 +5,7 @@
 import { ChevronRight } from "lucide-react";
 import type { ResourceUsageProcess } from "@zcode/shared";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { formatBytes, formatPercent, type ResourceUsageGroupView } from "./resourceUsageView";
 
 export const UNSAMPLED_PLACEHOLDER = "—";
@@ -101,7 +102,8 @@ export function UsageGroup({
       className="overflow-hidden rounded-xl border border-card-border bg-card"
       data-testid={`resource-manager-group-${group.category}`}
     >
-      <button
+      <Button
+        bare
         type="button"
         className="flex h-9 w-full items-center gap-2 px-3 text-left hover:bg-hover"
         aria-expanded={expanded}
@@ -121,7 +123,7 @@ export function UsageGroup({
         <span className="w-24 text-right font-mono text-ui-sm text-foreground-subtle">
           {metric === "cpu" ? formatPercent(group.cpuPercent) : formatBytes(group.memoryBytes)}
         </span>
-      </button>
+      </Button>
       {expanded ? (
         group.processes.length === 0 ? (
           <div className="border-t border-border px-3 py-2 text-ui-sm text-foreground-subtlest">

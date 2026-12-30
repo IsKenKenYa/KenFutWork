@@ -901,7 +901,8 @@ export function MediaDriversPanel({
                 key={driver.id}
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
               >
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => openConfigDialog(driver)}
                   className="min-w-0 flex-[1_1_16rem] space-y-1 text-left wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring/30 rounded-md"
@@ -927,7 +928,7 @@ export function MediaDriversPanel({
                     {manifest.models.length} 个模型 · {statusText} ·{" "}
                     {manifest.origins.join(" · ")}
                   </div>
-                </button>
+                </Button>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     type="button"
@@ -1054,7 +1055,8 @@ export function MediaDriversPanel({
                 ).map((tab) => {
                   const Icon = tab.icon;
                   return (
-                    <button
+                    <Button
+                      bare
                       key={tab.value}
                       type="button"
                       onClick={() => {
@@ -1070,7 +1072,7 @@ export function MediaDriversPanel({
                     >
                       <Icon className="size-4" aria-hidden="true" />
                       {tab.label}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>

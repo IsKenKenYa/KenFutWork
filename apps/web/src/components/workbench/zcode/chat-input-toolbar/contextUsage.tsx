@@ -17,6 +17,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@zui/components/ui/hover-card.js";
+import { Button } from "@zui/components/ui/button.js";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { useOpenContextInspection } from "../host/ContextInspectionProvider";
@@ -174,7 +175,8 @@ export function ChatContextUsage({
       closeDelay={120}
     >
       <HoverCardTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           aria-label={canInspect ? "上下文分析" : "上下文容量"}
           title={view.fineLine ?? view.line ?? "上下文容量"}
@@ -188,7 +190,7 @@ export function ChatContextUsage({
           }}
         >
           <ContextRing percent={view.percent} />
-        </button>
+        </Button>
       </HoverCardTrigger>
       {/* 旧版面板形态（用户点名要的那一版）：浅色卡片、蓝色进度条、来源明细。
           不传 `border`：HoverCardContent 自身已有 ring-1 描边，再叠一层 border 就是
@@ -254,7 +256,8 @@ export function ChatContextUsage({
           </div>
           {canInspect ? (
             <div className="mt-2 border-t border-border/70 pt-1.5">
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() => {
                   if (!sessionId || !openInspection) return;
@@ -268,7 +271,7 @@ export function ChatContextUsage({
                   className="size-3.5 opacity-70"
                   aria-hidden="true"
                 />
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>

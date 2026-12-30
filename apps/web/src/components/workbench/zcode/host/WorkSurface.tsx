@@ -5,6 +5,7 @@ import type {
   WorkHostEditorsResponse,
   WorkHostStatusResponse,
 } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import {
   ZCodeStartupLogoBadge,
   ZCodeStartupSpinner,
@@ -191,7 +192,8 @@ function EditorsInfoView({
       <div className="flex w-full flex-col px-6 py-5">
         <header className="flex items-center gap-3">
           {onBack ? (
-            <button
+            <Button
+              bare
               type="button"
               onClick={onBack}
               aria-label="返回会话"
@@ -199,7 +201,7 @@ function EditorsInfoView({
               className="-ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground"
             >
               <ArrowLeft className="h-4 w-4" />
-            </button>
+            </Button>
           ) : null}
           <h1 className="text-lg font-semibold">Work 引擎</h1>
           <span className="rounded-full bg-hover px-2 py-0.5 text-xs text-foreground-subtle">
@@ -210,7 +212,8 @@ function EditorsInfoView({
                 : "未启用"}
           </span>
           <div className="ml-auto">
-            <button
+            <Button
+              bare
               type="button"
               onClick={onRefresh}
               disabled={loading || installing}
@@ -219,7 +222,7 @@ function EditorsInfoView({
               className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-foreground-subtle transition-colors hover:border-foreground/30 hover:text-foreground disabled:opacity-50"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           </div>
         </header>
 
@@ -278,31 +281,34 @@ function EditorsInfoView({
                     <>
                       <span className="text-destructive">{install.error}</span>
                       {editor.pinned ? (
-                        <button
+                        <Button
+                          bare
                           type="button"
                           onClick={() => void onInstall(editor.id)}
                           className="shrink-0 rounded-lg border border-border px-2 py-1 text-xs transition-colors hover:border-foreground/30"
                         >
                           重试
-                        </button>
+                        </Button>
                       ) : null}
                     </>
                   ) : editor.installed ? (
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={() => onOpen(editor.id)}
                       className="shrink-0 rounded-lg border border-border bg-card px-3 py-1 text-xs text-foreground transition-colors hover:border-foreground/30"
                     >
                       打开
-                    </button>
+                    </Button>
                   ) : editor.pinned ? (
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={() => void onInstall(editor.id)}
                       className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs transition-colors hover:border-foreground/30"
                     >
                       下载
-                    </button>
+                    </Button>
                   ) : (
                     <span className="text-foreground-subtle">未锚定</span>
                   )}
@@ -469,14 +475,15 @@ function WorkFontsSection({ active }: { active: boolean }) {
           >
             <span className="min-w-0 truncate">{family.name}</span>
             <span className="flex items-center justify-center gap-2">
-              <button
+              <Button
+                bare
                 type="button"
                 disabled={busy}
                 onClick={() => void removeAll(family.files)}
                 className="rounded-md border border-border px-2 py-0.5 text-xs text-foreground-subtle transition-colors hover:border-foreground/30 hover:text-foreground disabled:opacity-50"
               >
                 删除
-              </button>
+              </Button>
             </span>
           </div>
         ))
@@ -693,7 +700,8 @@ function EditorFrame({
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2">
-        <button
+        <Button
+          bare
           type="button"
           onClick={onBack}
           aria-label="返回编辑器列表"
@@ -701,7 +709,7 @@ function EditorFrame({
           className="flex h-7 w-7 items-center justify-center rounded-lg text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
-        </button>
+        </Button>
         <span className="truncate text-sm font-medium">{title}</span>
         <div className="ml-auto flex min-w-0 items-center gap-2">
           {saveError ? (

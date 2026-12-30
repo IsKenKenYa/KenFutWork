@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Keyboard, Search, X } from "lucide-react";
+import { Button } from "@zui/components/ui/button.js";
 import { Input } from "@zui/components/ui/input.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { formatShortcutBindingLabel } from "@zui/shortcuts/label.js";
@@ -48,7 +49,8 @@ export function ShortcutSearchBar({
           data-testid="settings-shortcut-search-input"
         />
         {keyLabel !== null ? (
-          <button
+          <Button
+            bare
             type="button"
             aria-label={intl.formatMessage({ id: "settings.shortcuts.keySearchClearAria" })}
             data-testid="settings-shortcut-key-search-clear"
@@ -56,9 +58,10 @@ export function ShortcutSearchBar({
             onClick={keySearch.clear}
           >
             <X className="size-3.5" />
-          </button>
+          </Button>
         ) : null}
-        <button
+        <Button
+          bare
           type="button"
           aria-label={intl.formatMessage({ id: "settings.shortcuts.keySearchAria" })}
           aria-pressed={keySearch.armed}
@@ -74,7 +77,7 @@ export function ShortcutSearchBar({
           }}
         >
           <Keyboard className="size-4" />
-        </button>
+        </Button>
       </div>
       {actions}
     </div>

@@ -447,7 +447,8 @@ function InstalledPluginsStrip({
               sideOffset={8}
             >
               <div className="relative shrink-0">
-                <button
+                <Button
+                  bare
                   type="button"
                   data-testid="plugin-store-installed-item"
                   data-plugin-id={item.id}
@@ -457,9 +458,10 @@ function InstalledPluginsStrip({
                 >
                   {/* Installed Strip 只表达已安装集合，启用态统一在管理视图展示，避免用透明度误伤品牌图标。 */}
                   <PluginStoreAvatar item={item} className="size-10" />
-                </button>
+                </Button>
                 {canUpdatePluginItem(item) ? (
-                  <button
+                  <Button
+                    bare
                     type="button"
                     data-testid="plugin-store-installed-item-update"
                     data-plugin-id={item.id}
@@ -481,7 +483,7 @@ function InstalledPluginsStrip({
                     ) : (
                       <Download className="size-2.5" aria-hidden="true" />
                     )}
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             </ControlHintTooltip>
@@ -519,7 +521,8 @@ export function SegmentPill({
   testId: string;
 }) {
   return (
-    <button
+    <Button
+      bare
       type="button"
       data-testid={testId}
       aria-pressed={active}
@@ -532,7 +535,7 @@ export function SegmentPill({
       onClick={onClick}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -605,7 +608,8 @@ function CollapsibleCardGroup({
     <div>
       <CardGrid items={visible} actions={actions} locale={locale} />
       {hidden.length > 0 ? (
-        <button
+        <Button
+          bare
           type="button"
           data-testid="plugin-store-group-toggle"
           data-group-key={groupKey}
@@ -645,9 +649,10 @@ function CollapsibleCardGroup({
                   },
                 )}
           </span>
-        </button>
+        </Button>
       ) : expanded && items.length > CATEGORY_VISIBLE_LIMIT ? (
-        <button
+        <Button
+          bare
           type="button"
           data-testid="plugin-store-group-toggle"
           data-group-key={groupKey}
@@ -655,7 +660,7 @@ function CollapsibleCardGroup({
           onClick={() => onToggle(groupKey)}
         >
           {intl.formatMessage({ id: "settings.plugins.store.showLess" })}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

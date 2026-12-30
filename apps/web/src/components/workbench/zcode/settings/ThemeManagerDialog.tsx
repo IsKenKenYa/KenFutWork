@@ -450,7 +450,8 @@ export function ThemeManagerDialog({
                           }
                         />
                       </span>
-                      <button
+                      <Button
+                        bare
                         type="button"
                         onClick={() => onSelectTheme(item)}
                         className="flex min-w-0 items-center justify-center gap-2.5 text-center hover:underline"
@@ -466,7 +467,7 @@ export function ThemeManagerDialog({
                             当前
                           </Badge>
                         ) : null}
-                      </button>
+                      </Button>
                       <span className="text-center text-ui-sm text-foreground-subtle">
                         {SOURCE_LABELS[sourceKey]}
                       </span>

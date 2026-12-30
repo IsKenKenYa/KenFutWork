@@ -60,7 +60,8 @@ export function ConversationShareSuccessDock({
             </p>
           </div>
         </div>
-        <button
+        <Button
+          bare
           type="button"
           data-testid="conversation-share-success-dismiss"
           aria-label={intl.formatMessage({ id: "conversationShare.result.dismiss" })}
@@ -68,7 +69,7 @@ export function ConversationShareSuccessDock({
           className="flex size-7 shrink-0 items-center justify-center rounded-lg text-foreground-subtle outline-none transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-input-border-focused"
         >
           <X className="size-4" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
 
       <div className="grid gap-1 px-4 pb-3">

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { GitDiffResult } from "@zcode/shared";
 import { ChevronDownIcon, CopyIcon, FolderOpenIcon, ListTreeIcon } from "lucide-react";
+import { Button } from "@zui/components/ui/button.js";
 import { DiffViewer } from "@zui/components/ui/diff-viewer.js";
 import { cn } from "@zui/components/lib/utils.js";
 import {
@@ -85,7 +86,8 @@ export function GitPaneChangeCard({
     <div className="w-full min-w-0">
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <button
+          <Button
+            bare
             type="button"
             aria-expanded={isExpanded}
             className={cn(
@@ -122,7 +124,7 @@ export function GitPaneChangeCard({
                 )}
               />
             </div>
-          </button>
+          </Button>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-56">
           <ContextMenuItem

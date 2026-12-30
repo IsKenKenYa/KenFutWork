@@ -1035,7 +1035,8 @@ export function AnimatedSidePanePanel({
             {openTabLauncherItems.map((item) => {
               const Icon = item.icon;
               return (
-                <button
+                <Button
+                  bare
                   key={item.id}
                   type="button"
                   data-side-pane-open-tab-item={item.id}
@@ -1046,7 +1047,7 @@ export function AnimatedSidePanePanel({
                   <span className="side-pane-open-tab-button-label min-w-0 flex-1 truncate text-left">
                     {item.label}
                   </span>
-                </button>
+                </Button>
               );
             })}
           </div>

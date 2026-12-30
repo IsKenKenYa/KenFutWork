@@ -71,7 +71,8 @@ const DirectoryRow = memo(function DirectoryRow({
   const { intl } = useZCodeIntl();
   const timestamp = "endedAt" in item ? item.endedAt : item.startedAt;
   return (
-    <button
+    <Button
+      bare
       type="button"
       className="flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left text-ui-base transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
       onClick={() => onOpen(item)}
@@ -97,7 +98,7 @@ const DirectoryRow = memo(function DirectoryRow({
           {formatTaskRelativeTime(timestamp, intl)}
         </span>
       ) : null}
-    </button>
+    </Button>
   );
 });
 

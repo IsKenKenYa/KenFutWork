@@ -184,7 +184,8 @@ export function HostAboutSection({
           {address ? (
             <div className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border/70 bg-background/50 py-1 pr-1.5 pl-3 text-ui-xs text-foreground-subtle">
               <span className="truncate font-mono">{address}</span>
-              <button
+              <Button
+                bare
                 type="button"
                 aria-label="复制服务地址"
                 onClick={() => void handleCopyAddress()}
@@ -198,7 +199,7 @@ export function HostAboutSection({
                 ) : (
                   <Copy className="size-3.5" aria-hidden="true" />
                 )}
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@zui/components/ui/button.js";
 import { FloatingCard, FloatingCardTabs } from "@zui/components/ui/card.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -160,7 +161,8 @@ export function MediaModelPreferencePopover({
             <span className="text-sm font-semibold text-foreground">
               {activeTab === "image" ? "图像模型" : "视频模型"}
             </span>
-            <button
+            <Button
+              bare
               type="button"
               onClick={() =>
                 currentSetMode(
@@ -181,7 +183,7 @@ export function MediaModelPreferencePopover({
                 }`}
               />
               {currentPreference.mode === "auto" ? "自动" : "手动"}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -189,7 +191,8 @@ export function MediaModelPreferencePopover({
           {currentModels.map((m) => {
             const selected = currentPreference.models.includes(m.id);
             return (
-              <button
+              <Button
+                bare
                 key={m.id}
                 type="button"
                 onClick={() => currentToggleModel(m.id)}
@@ -229,7 +232,7 @@ export function MediaModelPreferencePopover({
                     />
                   </svg>
                 )}
-              </button>
+              </Button>
             );
           })}
         </div>

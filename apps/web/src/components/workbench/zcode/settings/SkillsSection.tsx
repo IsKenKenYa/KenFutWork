@@ -779,7 +779,8 @@ export function SkillsSection({
 
       {targetServiceResolution.rpcReady && diagnostics.length > 0 ? (
         <div className="overflow-hidden rounded-lg border border-amber-500/40 bg-amber-500/10 text-ui-base text-foreground">
-          <button
+          <Button
+            bare
             type="button"
             className="flex w-full items-center gap-2 px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
             onClick={() => setDiagnosticsOpen((prev) => !prev)}
@@ -801,7 +802,7 @@ export function SkillsSection({
             )}
             <AlertTriangle className="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
             <span className="flex-1 truncate font-medium">{diagnosticsSummary}</span>
-          </button>
+          </Button>
           {diagnosticsOpen ? (
             <ul className="space-y-1 border-t border-amber-500/30 px-3 py-2">
               {diagnostics.map((diagnostic, index) => (

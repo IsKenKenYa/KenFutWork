@@ -113,7 +113,8 @@ export function ShortcutBindingRow({
   function renderBinding(binding: string, index: number) {
     return (
       <span key={binding} className="flex items-center gap-1.5">
-        <button
+        <Button
+          bare
           type="button"
           disabled={menuChannelUnavailable}
           className="w-fit rounded-lg px-0 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-4 disabled:cursor-not-allowed disabled:opacity-60"
@@ -134,7 +135,7 @@ export function ShortcutBindingRow({
               </Kbd>
             ))}
           </KbdGroup>
-        </button>
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -175,7 +176,8 @@ export function ShortcutBindingRow({
           ? renderRecorder()
           : null}
         {bindings.length === 0 && !isRecording ? (
-          <button
+          <Button
+            bare
             type="button"
             className="w-fit rounded-lg px-0 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-4 disabled:cursor-not-allowed disabled:opacity-60"
             aria-label={intl.formatMessage(
@@ -188,7 +190,7 @@ export function ShortcutBindingRow({
             onClick={() => onRecord(null)}
           >
             <Kbd>{intl.formatMessage({ id: "settings.shortcuts.notSet" })}</Kbd>
-          </button>
+          </Button>
         ) : null}
       </span>
       {/* 作用域独立成列：global = 全局生效；composer = 仅聊天输入框内生效 */}

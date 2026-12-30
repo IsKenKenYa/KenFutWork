@@ -224,7 +224,8 @@ export function GitGraphPane({
                   const commitTime = formatCommitTime(row.commit.authoredAtMs, locale);
 
                   return (
-                    <button
+                    <Button
+                      bare
                       key={row.commit.hash}
                       type="button"
                       className={cn(
@@ -296,7 +297,7 @@ export function GitGraphPane({
                       >
                         {getShortHash(row.commit.hash)}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
                 {hasMore && onLoadMore ? (
@@ -313,7 +314,8 @@ export function GitGraphPane({
                         ? intl.formatMessage({ id: "gitGraph.loadMore.loading" })
                         : intl.formatMessage({ id: "gitGraph.loadMore" })}
                     </Button>
-                    <button
+                    <Button
+                      bare
                       type="button"
                       disabled={loadingMore}
                       className="hidden w-full rounded-md px-2 py-1 text-ui-base text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground disabled:cursor-default disabled:opacity-60 sm:block"
@@ -322,7 +324,7 @@ export function GitGraphPane({
                       {loadingMore
                         ? intl.formatMessage({ id: "gitGraph.loadMore.loading" })
                         : intl.formatMessage({ id: "gitGraph.loadMore" })}
-                    </button>
+                    </Button>
                   </div>
                 ) : null}
               </div>

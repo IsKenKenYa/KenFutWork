@@ -21,6 +21,7 @@ import type {
 import { ChatLoading } from "@zui/components/ai-elements/chat-loading.js";
 import { ChatApiRetryStatus } from "@zui/chat-input-toolbar/display.js";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { Checkbox } from "@zui/components/ui/checkbox.js";
 import { MessageActions } from "@zui/components/ai-elements/message.js";
 import {
@@ -587,7 +588,8 @@ function AssistantHistoryStatus({
   return (
     <div className="flex w-full border-b border-[var(--color-border)]/50 pb-2">
       <CollapsibleTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           data-testid={testId(TID_CHAT_ASSISTANT_HISTORY_TRIGGER, segment.key)}
           data-history-open={String(open)}
@@ -603,7 +605,7 @@ function AssistantHistoryStatus({
               )}
             />
           ) : null}
-        </button>
+        </Button>
       </CollapsibleTrigger>
     </div>
   );

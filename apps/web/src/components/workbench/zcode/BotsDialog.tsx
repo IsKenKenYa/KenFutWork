@@ -1161,7 +1161,8 @@ export function BotsDialog({
                   );
                   const selected = bot.id === selectedBotId;
                   return (
-                    <button
+                    <Button
+                      bare
                       key={bot.id}
                       type="button"
                       onClick={() => {
@@ -1195,7 +1196,7 @@ export function BotsDialog({
                           )}
                         />
                       </div>
-                    </button>
+                    </Button>
                   );
                 })
               )}
@@ -1222,7 +1223,8 @@ export function BotsDialog({
                       creatingProvider === provider.id;
                     const isCreatingAnyProvider = creatingProvider !== null;
                     return (
-                      <button
+                      <Button
+                        bare
                         key={provider.id}
                         type="button"
                         disabled={!implemented || isCreatingAnyProvider}
@@ -1265,7 +1267,7 @@ export function BotsDialog({
                                 })}
                           </span>
                         </span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>

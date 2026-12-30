@@ -8,6 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@zui/components/ui/select.js";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { SettingsRow } from "@zui/settings/SettingsPageParts.js";
 import { cn } from "@zui/components/lib/utils.js";
@@ -89,7 +90,8 @@ export function WorkspaceAccessCard({
               {workspaceRefs.map((workspace) => {
                 const checked = bot.allowedWorkspaces.includes(workspace.id);
                 return (
-                  <button
+                  <Button
+                    bare
                     key={workspace.id}
                     type="button"
                     className="flex min-w-0 items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60"
@@ -119,7 +121,7 @@ export function WorkspaceAccessCard({
                         {workspace.workspacePath}
                       </div>
                     </div>
-                  </button>
+                  </Button>
                 );
               })}
             </div>

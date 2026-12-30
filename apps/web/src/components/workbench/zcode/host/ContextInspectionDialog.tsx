@@ -3,6 +3,7 @@ import type {
   ContextRequestInput,
   ContextRequestSummary,
 } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { RefreshCw, X } from "lucide-react";
 import {
   type RefObject,
@@ -400,7 +401,8 @@ function ContextTrajectoryTimeline({
           role="group"
           aria-label="轨迹展示方式"
         >
-          <button
+          <Button
+            bare
             type="button"
             aria-pressed={mode === "request"}
             className={
@@ -411,8 +413,9 @@ function ContextTrajectoryTimeline({
             onClick={() => onModeChange("request")}
           >
             按请求
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             aria-pressed={mode === "merged"}
             className={
@@ -423,7 +426,7 @@ function ContextTrajectoryTimeline({
             onClick={() => onModeChange("merged")}
           >
             合并全部
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -449,7 +452,8 @@ function ContextTrajectoryTimeline({
                 className="context-inspection-merged-group"
                 data-selected={isSelected ? "true" : "false"}
               >
-                <button
+                <Button
+                  bare
                   type="button"
                   className="context-inspection-merged-head"
                   onClick={() => onSelectRequest(request.summary.id)}
@@ -470,7 +474,7 @@ function ContextTrajectoryTimeline({
                     · 输出{" "}
                     {formatTokenCount(request.summary.usage?.outputTokens)}
                   </span>
-                </button>
+                </Button>
                 <ol className="context-inspection-trajectory-list">
                   {addedSteps.map((step, offset) => (
                     <TrajectoryStepItem
@@ -521,14 +525,15 @@ export function ContextAttemptLinks({
     <nav className="context-inspection-attempts" aria-label="同次调用">
       <span className="context-inspection-attempts-label">同次调用</span>
       {related.map(({ request, number }) => (
-        <button
+        <Button
+          bare
           key={request.id}
           type="button"
           aria-current={request.id === selected.id ? "true" : undefined}
           onClick={() => onSelect(request.id)}
         >
           第 {number} 次 · #{request.sequence}
-        </button>
+        </Button>
       ))}
     </nav>
   );
@@ -633,7 +638,8 @@ export default function ContextInspectionDialog({
             ) : null}
           </div>
           <div className="context-inspection-header-actions">
-            <button
+            <Button
+              bare
               type="button"
               className="context-inspection-icon-btn"
               aria-label="刷新"
@@ -651,8 +657,9 @@ export default function ContextInspectionDialog({
                 }
                 aria-hidden="true"
               />
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               className="context-inspection-icon-btn"
               aria-label="关闭"
@@ -661,7 +668,7 @@ export default function ContextInspectionDialog({
               onClick={onClose}
             >
               <X className="context-inspection-btn-icon" aria-hidden="true" />
-            </button>
+            </Button>
           </div>
         </header>
         <div className="context-inspection-layout">
@@ -686,7 +693,8 @@ export default function ContextInspectionDialog({
                 const preview = previewsById.get(r.id);
                 return (
                   <li key={r.id}>
-                    <button
+                    <Button
+                      bare
                       type="button"
                       className="context-inspection-req-item"
                       data-status={r.status}
@@ -722,20 +730,21 @@ export default function ContextInspectionDialog({
                           <span>第 {r.attempt.number} 次尝试</span>
                         ) : null}
                       </div>
-                    </button>
+                    </Button>
                   </li>
                 );
               })}
             </ol>
             {state.nextBefore ? (
-              <button
+              <Button
+                bare
                 type="button"
                 className="context-inspection-load-more"
                 disabled={state.busy}
                 onClick={() => void state.loadMore()}
               >
                 更早请求
-              </button>
+              </Button>
             ) : null}
           </nav>
           <div className="context-inspection-content lc-root">
@@ -747,13 +756,14 @@ export default function ContextInspectionDialog({
             {state.reading ? (
               <div className="context-inspection-status" role="status">
                 <span>读取上下文…</span>
-                <button
+                <Button
+                  bare
                   type="button"
                   className="context-inspection-btn context-inspection-btn-sm"
                   onClick={state.cancelRead}
                 >
                   停止读取
-                </button>
+                </Button>
               </div>
             ) : null}
             {state.selected ? (

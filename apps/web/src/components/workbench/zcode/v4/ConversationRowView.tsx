@@ -1717,9 +1717,10 @@ function MarkerDividerRow({
     </>
   );
   if (onClick) {
-    // 整行 <button>（对齐旧版 fork divider）：hover 变亮 + 文案下划线示意可点。
+    // 整行 Button bare（对齐旧版 fork divider）：hover 变亮 + 文案下划线示意可点。
     return (
-      <button
+      <Button
+        bare
         type="button"
         data-row-id={rowId}
         data-row-kind="timelineMarker"
@@ -1732,7 +1733,7 @@ function MarkerDividerRow({
         className={`group/marker ${rowClassName} text-left transition-colors hover:text-[var(--color-foreground)]`}
       >
         {inner}
-      </button>
+      </Button>
     );
   }
   return (

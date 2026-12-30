@@ -53,7 +53,8 @@ function SubagentModelSegment({
     );
   }
   return (
-    <button
+    <Button
+      bare
       aria-expanded={configureOpen}
       aria-haspopup="dialog"
       className={`${className ?? ""} cursor-pointer rounded-sm text-left underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/40`}
@@ -63,7 +64,7 @@ function SubagentModelSegment({
       type="button"
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -269,7 +270,8 @@ export const WorkflowRunStatusHeader = memo(function WorkflowRunStatusHeader({
           </span>
         </div>
       ) : (
-        <button
+        <Button
+          bare
           className="mt-1.5 flex min-w-0 cursor-pointer items-baseline gap-2 rounded-md text-left text-ui-xs text-foreground-subtle outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
           data-testid="workflow-run-superseded-by"
           onClick={onOpenSuccessor}
@@ -282,7 +284,7 @@ export const WorkflowRunStatusHeader = memo(function WorkflowRunStatusHeader({
             {supersededBy}
           </span>
           <ArrowUpRightIcon aria-hidden className="size-3 shrink-0 self-center" />
-        </button>
+        </Button>
       )}
 
       {summaryParts !== undefined ? (

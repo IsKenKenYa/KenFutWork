@@ -1219,7 +1219,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
           // 收起侧栏按钮（用户口径：原工作台一直有；浏览器形态没有桌面浮层按钮，
           // 不补会失去可见入口，只剩快捷键）。
           !isMacDesktop && isSidebarVisible ? (
-            <button
+            <Button
+              bare
               type="button"
               aria-label="收起侧栏"
               title="收起侧栏"
@@ -1227,7 +1228,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               className="rounded-md p-1 text-foreground-subtle transition-colors hover:bg-surface-hover hover:text-foreground"
             >
               <PanelLeftClose className="size-4" />
-            </button>
+            </Button>
           ) : undefined
         }
       />

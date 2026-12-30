@@ -999,14 +999,15 @@ function PlanUsageMetricCard({
           <span className="min-w-0 truncate text-ui-base font-medium text-foreground">{label}</span>
           {infoDescription ? (
             <ControlHintTooltip title={infoDescription} standalone>
-              <button
+              <Button
+                bare
                 type="button"
                 aria-label={infoDescription}
                 className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-foreground-subtle transition-colors hover:text-foreground"
                 data-zcode-mcp-info="model-settings"
               >
                 <InfoIcon className="size-3.5" aria-hidden="true" />
-              </button>
+              </Button>
             </ControlHintTooltip>
           ) : null}
           {action ? <span className="shrink-0">{action}</span> : null}

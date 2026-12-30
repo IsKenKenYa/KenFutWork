@@ -1189,7 +1189,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   );
 
   return (
-    <DropdownMenu presentation="grow" open={open} onOpenChange={handlePopoverOpenChange}>
+    <DropdownMenu open={open} onOpenChange={handlePopoverOpenChange}>
       {tooltipTitle ? (
         <ControlHintTooltip
           title={

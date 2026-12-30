@@ -147,7 +147,8 @@ function ProviderListRow({
       data-testid={`provider-row-${provider.providerId}`}
       className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-hover/60"
     >
-      <button
+      <Button
+        bare
         type="button"
         aria-label={name}
         onClick={onSelect}
@@ -178,7 +179,7 @@ function ProviderListRow({
             {metaParts.join(" · ")}
           </span>
         </span>
-      </button>
+      </Button>
 
       <div className="flex shrink-0 items-center gap-1.5">
         <Button

@@ -151,13 +151,14 @@ function ParamLabelWithTooltip({
       )}
       <Tooltip>
         <TooltipTrigger asChild>
-          <button
+          <Button
+            bare
             type="button"
             aria-label={`${label}说明`}
             className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-foreground-subtle transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
           >
             <Info className="size-3.5" aria-hidden="true" />
-          </button>
+          </Button>
         </TooltipTrigger>
         <TooltipContent side="top" align="start" sideOffset={6}>
           <div className="space-y-0.5">

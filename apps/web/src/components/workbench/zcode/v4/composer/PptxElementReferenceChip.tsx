@@ -47,7 +47,8 @@ export function PptxElementReferenceChip({
           className="group/context flex min-h-7 items-start gap-1 rounded-lg px-1 py-0.5 text-ui-base/relaxed hover:bg-menu-hover"
         >
           {onOpen ? (
-            <button
+            <Button
+              bare
               type="button"
               className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
               onClick={() => onOpen(reference)}
@@ -64,7 +65,7 @@ export function PptxElementReferenceChip({
                   </span>
                 ) : null}
               </span>
-            </button>
+            </Button>
           ) : (
             <div className="flex min-w-0 flex-1 items-start gap-2 px-1 py-0.5">
               <PresentationIcon className="mt-1 size-4 shrink-0 text-foreground-subtle" />

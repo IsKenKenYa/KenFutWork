@@ -195,7 +195,8 @@ export function ConversationFileSummaryPanel({
       >
         <div className="flex h-10 items-center justify-between gap-3 px-2 transition-colors hover:bg-hover">
           <CollapsibleTrigger asChild>
-            <button
+            <Button
+              bare
               type="button"
               className="flex h-full min-w-0 flex-1 items-center gap-2 px-1 text-left text-ui-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
               aria-label={intl.formatMessage({
@@ -219,7 +220,7 @@ export function ConversationFileSummaryPanel({
                   {intl.formatMessage({ id: "chat.changeSummary.reverted" })}
                 </span>
               ) : null}
-            </button>
+            </Button>
           </CollapsibleTrigger>
           <Button
             type="button"

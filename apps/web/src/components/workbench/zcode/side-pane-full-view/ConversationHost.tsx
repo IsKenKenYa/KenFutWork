@@ -437,14 +437,15 @@ export function SidePaneFullViewConversationHost({
               anchor.startsWith("top") ? "top-full mt-2" : "bottom-full mb-2",
             )}
           >
-            <button
+            <Button
+              bare
               type="button"
               aria-label={intl.formatMessage({ id: "sidePane.fullView.openAnswer" })}
               className="block w-full rounded-2xl border border-border bg-background px-4 py-3 text-left shadow-lg transition-colors hover:bg-hover"
               onClick={handleOpenAnswer}
             >
               <span className="line-clamp-2 text-ui-base text-foreground">{answerPreview}</span>
-            </button>
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -557,7 +558,8 @@ export function SidePaneFullViewConversationHost({
           </div>
         ) : null}
         {isMinimized ? (
-          <button
+          <Button
+            bare
             type="button"
             data-testid={TID_SIDE_PANE_FULL_VIEW_BUBBLE}
             aria-label={intl.formatMessage({ id: "sidePane.fullView.restore" })}
@@ -575,7 +577,7 @@ export function SidePaneFullViewConversationHost({
             }}
           >
             {statusIcon}
-          </button>
+          </Button>
         ) : null}
         <div
           data-side-pane-full-view-clip=""

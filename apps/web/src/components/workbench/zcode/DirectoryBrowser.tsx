@@ -219,7 +219,8 @@ export function DirectoryBrowser({
       >
         {/* 上级目录 */}
         {currentPath && currentPath !== "/" ? (
-          <button
+          <Button
+            bare
             onClick={handleGoUp}
             // 滚动容器是纵向 flex 布局，子项默认允许 shrink；
             // 当目录很多触发滚动时，首行“返回上级”会被压缩导致高度变化。
@@ -227,7 +228,7 @@ export function DirectoryBrowser({
           >
             <FolderIcon className="size-4 shrink-0 text-foreground-subtle" />
             <span className="text-foreground">..</span>
-          </button>
+          </Button>
         ) : null}
 
         {loading ? (
@@ -246,14 +247,15 @@ export function DirectoryBrowser({
                 : FolderIcon;
 
             return (
-              <button
+              <Button
+                bare
                 key={entry.path}
                 onClick={() => navigateTo(entry.path)}
                 className="flex w-full shrink-0 cursor-pointer items-center gap-2 px-3 py-2 text-left text-ui-base transition hover:bg-hover/50"
               >
                 <EntryIcon className="size-4 shrink-0 text-foreground-subtle" />
                 <span className="truncate">{entry.name}</span>
-              </button>
+              </Button>
             );
           })
         )}

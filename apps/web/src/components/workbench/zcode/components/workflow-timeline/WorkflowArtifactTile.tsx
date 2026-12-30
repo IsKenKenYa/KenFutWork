@@ -6,6 +6,7 @@ import {
   artifactKindMessageId,
 } from "@zui/app-shell/workflow-artifacts/artifactPresentation.js";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { ArtifactPillData } from "./WorkflowArtifactPill";
 
@@ -109,7 +110,8 @@ export function WorkflowArtifactTile({
       >
         {preview ?? <ArtifactSheetGlyph />}
       </div>
-      <button
+      <Button
+        bare
         aria-label={
           openable
             ? `${intl.formatMessage({ id: "chat.toolCall.workflow.run.artifacts.open" })}: ${title}`
@@ -171,7 +173,7 @@ export function WorkflowArtifactTile({
             ) : null}
           </span>
         ) : null}
-      </button>
+      </Button>
     </div>
   );
 }

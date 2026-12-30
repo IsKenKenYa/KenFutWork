@@ -7,6 +7,7 @@ import {
   testId,
 } from "@zcode/shared";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@zui/components/ui/hover-card.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import {
@@ -170,7 +171,8 @@ function ConversationTurnNavigatorImpl({
               >
                 <HoverCard closeDelay={80} openDelay={120}>
                   <HoverCardTrigger asChild>
-                    <button
+                    <Button
+                      bare
                       type="button"
                       aria-current={active ? "location" : undefined}
                       aria-label={intl.formatMessage(
@@ -217,7 +219,7 @@ function ConversationTurnNavigatorImpl({
                           transform: `scaleX(${visualState.scaleX})`,
                         }}
                       />
-                    </button>
+                    </Button>
                   </HoverCardTrigger>
                   <HoverCardContent
                     align="start"

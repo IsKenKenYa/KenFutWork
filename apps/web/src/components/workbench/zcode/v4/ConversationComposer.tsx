@@ -2420,7 +2420,8 @@ function ConversationComposerImpl({
                     </span>
                   ) : null}
                   {attachment.uploadStatus === "failed" ? (
-                    <button
+                    <Button
+                      bare
                       type="button"
                       data-testid={testId(
                         TID_V4_ATTACHMENT_UPLOAD_RETRY,
@@ -2438,7 +2439,7 @@ function ConversationComposerImpl({
                       }}
                     >
                       <RotateCcwIcon className="size-3" />
-                    </button>
+                    </Button>
                   ) : null}
                   <Button
                     type="button"

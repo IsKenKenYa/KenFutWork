@@ -23,6 +23,7 @@ import {
   CommandList,
   CommandShortcut,
 } from "@zui/components/ui/command.js";
+import { Button } from "@zui/components/ui/button.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { toast } from "@zui/components/ui/toast.js";
 import { useGlobalTaskList } from "@zui/hooks/useGlobalTaskList.js";
@@ -346,14 +347,15 @@ function CommandCenterSearchHistory({
     <>
       <div className="flex items-center gap-2 px-3 pt-2 text-ui-sm font-medium text-foreground-subtle">
         <span>{historyLabel}</span>
-        <button
+        <Button
+          bare
           type="button"
           aria-label={clearLabel}
           className="ml-auto inline-grid size-6 place-items-center rounded-md text-foreground-subtlest hover:bg-surface-hover hover:text-foreground"
           onClick={onClear}
         >
           <Trash2Icon className="size-3.5" />
-        </button>
+        </Button>
       </div>
       <div
         className={cn(
@@ -364,7 +366,8 @@ function CommandCenterSearchHistory({
         {entries.map((entry) => {
           const prefix = scopeToPrefix(entry.scope);
           return (
-            <button
+            <Button
+              bare
               key={`${entry.scope}:${entry.query}:${entry.updatedAt}`}
               type="button"
               // text-ui-base 随 --ui-font-size（12–20px）缩放，不能用固定 h-5
@@ -376,11 +379,12 @@ function CommandCenterSearchHistory({
             >
               {prefix ? <span className="font-mono text-ui-xs text-brand">{prefix}</span> : null}
               <span className="min-w-0 truncate">{entry.query}</span>
-            </button>
+            </Button>
           );
         })}
         {canExpand ? (
-          <button
+          <Button
+            bare
             type="button"
             aria-label={expanded ? collapseLabel : expandLabel}
             className="absolute top-1 right-3 inline-grid size-6 place-items-center rounded-md text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
@@ -389,7 +393,7 @@ function CommandCenterSearchHistory({
             <ChevronDownIcon
               className={cn("size-3.5 transition-transform", expanded ? "rotate-180" : "")}
             />
-          </button>
+          </Button>
         ) : null}
       </div>
     </>
@@ -711,14 +715,15 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
     }
 
     return (
-      <button
+      <Button
+        bare
         type="button"
         className="mt-0.5 flex min-h-7 w-full items-center gap-1.5 rounded-xl px-2.5 pl-8 text-left text-ui-base text-foreground-subtle hover:bg-menu-hover hover:text-foreground"
         onClick={() => setExpandedSections((current) => new Set(current).add(sectionId))}
       >
         {intl.formatMessage({ id: "commandCenter.moreResults" })}
         <ChevronDownIcon className="size-3.5" />
-      </button>
+      </Button>
     );
   };
 

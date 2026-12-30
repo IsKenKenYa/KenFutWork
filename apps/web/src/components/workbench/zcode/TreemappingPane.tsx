@@ -2,6 +2,7 @@
 import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { FolderIcon, Loader2Icon } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import {
   FileDisplayInline,
   FileDisplayIcon,
@@ -632,7 +633,8 @@ function FileBox({
   };
 
   return (
-    <button
+    <Button
+      bare
       type="button"
       title={`${node.path} · +${node.added}/-${node.removed} · ${node.views} views`}
       aria-pressed={selected}
@@ -691,6 +693,6 @@ function FileBox({
           </span>
         </span>
       </span>
-    </button>
+    </Button>
   );
 }

@@ -396,7 +396,8 @@ export function McpServerForm({
           )}
 
           <div>
-            <button
+            <Button
+              bare
               type="button"
               className="flex items-center gap-1 text-ui-base text-foreground-subtle hover:text-foreground"
               disabled={form.type !== "stdio" && capabilities?.httpHeaders === false}
@@ -405,7 +406,7 @@ export function McpServerForm({
               {showEnv ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
               {envToggleLabel}
               {form.type !== "stdio" && capabilities?.httpHeaders === false ? " · 未接入" : null}
-            </button>
+            </Button>
             {showEnv && (
               <div className="mt-2 space-y-1.5">
                 <SettingsFormTextarea

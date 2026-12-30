@@ -218,7 +218,8 @@ export function RunTimelineDialog({
                     );
                     return (
                       <li key={row.runId}>
-                        <button
+                        <Button
+                          bare
                           type="button"
                           data-testid={`run-row-${row.runId}`}
                           className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md border border-border px-2 py-1 text-left hover:bg-[var(--color-hover)]"
@@ -256,7 +257,7 @@ export function RunTimelineDialog({
                               {row.errorMessage}
                             </span>
                           ) : null}
-                        </button>
+                        </Button>
                       </li>
                     );
                   })}

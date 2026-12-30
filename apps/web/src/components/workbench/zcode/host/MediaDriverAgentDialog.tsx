@@ -1046,7 +1046,8 @@ export function MediaDriverAgentDialog({
                               {item.title}
                             </span>
                           </div>
-                          <button
+                          <Button
+                            bare
                             type="button"
                             aria-label={`删除对话 ${item.title}`}
                             onClick={(event) => {
@@ -1057,7 +1058,7 @@ export function MediaDriverAgentDialog({
                             className="shrink-0 rounded p-1 text-foreground-subtlest hover:bg-destructive/10 hover:text-destructive"
                           >
                             <Trash2Icon className="size-3" aria-hidden="true" />
-                          </button>
+                          </Button>
                         </DropdownMenuItem>
                       ))
                     )}
@@ -1146,7 +1147,8 @@ export function MediaDriverAgentDialog({
                 {!hasUserTurns && !sending ? (
                   <div className="flex flex-wrap gap-2 pt-1">
                     {QUICK_PROMPTS.map((item) => (
-                      <button
+                      <Button
+                        bare
                         key={item.label}
                         type="button"
                         onClick={() => {
@@ -1156,7 +1158,7 @@ export function MediaDriverAgentDialog({
                         className="rounded-lg border border-border bg-card px-3 py-1.5 text-ui-xs text-foreground-subtle transition-colors hover:border-border-hover hover:bg-hover hover:text-foreground"
                       >
                         {item.label}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 ) : null}

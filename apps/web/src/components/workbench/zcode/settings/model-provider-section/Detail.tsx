@@ -20,6 +20,7 @@ import {
 import { ArrowRightIcon, AstroidIcon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { Button } from "@zui/components/ui/button.js";
 import {
   type CodingPlanStatus,
   type CodingPlanProviderId,
@@ -999,7 +1000,8 @@ function CodingPlanPurchaseChoiceBanners({
   return (
     <div className="space-y-3">
       {bannerItems.map((item) => (
-        <button
+        <Button
+          bare
           key={item.key}
           type="button"
           className={item.className}
@@ -1057,7 +1059,7 @@ function CodingPlanPurchaseChoiceBanners({
               <ArrowRightIcon className="size-4 text-foreground-subtle" />
             </span>
           </span>
-        </button>
+        </Button>
       ))}
     </div>
   );

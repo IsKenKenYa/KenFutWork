@@ -1,3 +1,4 @@
+import { Button } from "@zui/components/ui/button.js";
 import { InfoIcon, RefreshCwIcon } from "lucide-react";
 
 export function CodingPlanUsageNotice({
@@ -17,7 +18,8 @@ export function CodingPlanUsageNotice({
       <InfoIcon className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate text-foreground">{message}</span>
       {onRefresh ? (
-        <button
+        <Button
+          bare
           type="button"
           aria-label={refreshLabel}
           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
@@ -28,7 +30,7 @@ export function CodingPlanUsageNotice({
           }}
         >
           <RefreshCwIcon className="size-3.5" aria-hidden="true" />
-        </button>
+        </Button>
       ) : null}
     </div>
   );

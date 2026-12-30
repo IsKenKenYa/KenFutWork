@@ -834,7 +834,8 @@ export function AddProviderDialog({
                 {ADD_PROVIDER_CHOICES.map((item) => {
                   const Icon = item.icon;
                   return (
-                    <button
+                    <Button
+                      bare
                       key={item.value}
                       type="button"
                       data-testid={`add-provider-choice-${item.value}`}
@@ -856,7 +857,7 @@ export function AddProviderDialog({
                         className="size-4 shrink-0 text-foreground-subtlest"
                         aria-hidden="true"
                       />
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -896,7 +897,8 @@ export function AddProviderDialog({
                         locale,
                       );
                       return (
-                        <button
+                        <Button
+                          bare
                           key={template.templateId}
                           type="button"
                           data-testid={testId(
@@ -919,7 +921,7 @@ export function AddProviderDialog({
                             className="size-4 shrink-0 text-foreground-subtlest"
                             aria-hidden="true"
                           />
-                        </button>
+                        </Button>
                       );
                     })}
                   </div>
@@ -1289,7 +1291,8 @@ export function AddProviderDialog({
                         {visibleDiscovered.map((item) => {
                           const active = selectedModelIds.has(item.id);
                           return (
-                            <button
+                            <Button
+                              bare
                               key={item.id}
                               type="button"
                               onClick={() => toggleDiscoveredModel(item)}
@@ -1300,7 +1303,7 @@ export function AddProviderDialog({
                               }`}
                             >
                               {item.id}
-                            </button>
+                            </Button>
                           );
                         })}
                       </div>

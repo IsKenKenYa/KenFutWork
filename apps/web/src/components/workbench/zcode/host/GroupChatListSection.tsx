@@ -355,7 +355,8 @@ export function GroupChatListSection({
       <Collapsible open={open} onOpenChange={handleOpenChange}>
         <div className="flex h-7 min-w-0 items-center">
           <CollapsibleTrigger asChild>
-            <button
+            <Button
+              bare
               type="button"
               className="flex h-7 min-w-0 flex-1 items-center gap-1 px-2.5 text-left text-ui-base font-medium text-foreground-subtlest outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
             >
@@ -373,7 +374,7 @@ export function GroupChatListSection({
                   className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 [@media(hover:none)]:opacity-100"
                 />
               )}
-            </button>
+            </Button>
           </CollapsibleTrigger>
           {pluginEnabled ? (
             <div className="flex shrink-0 items-center pr-1.5 opacity-65 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
@@ -452,7 +453,8 @@ export function GroupChatListSection({
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2">
                           <span className="relative flex size-4 shrink-0 items-center justify-center">
-                            <button
+                            <Button
+                              bare
                               type="button"
                               aria-label={
                                 isPinned ? "取消置顶群聊" : "置顶群聊"
@@ -464,7 +466,7 @@ export function GroupChatListSection({
                               className="inline-flex size-4 items-center justify-center rounded-sm text-foreground-subtle transition-colors hover:text-foreground"
                             >
                               <Pin className="size-3.5 shrink-0" />
-                            </button>
+                            </Button>
                             {isUnread ? (
                               <span
                                 className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-primary"
@@ -473,7 +475,8 @@ export function GroupChatListSection({
                               />
                             ) : null}
                           </span>
-                          <button
+                          <Button
+                            bare
                             type="button"
                             title={rowTooltip}
                             onClick={() => handleOpenRow(group)}
@@ -487,7 +490,7 @@ export function GroupChatListSection({
                             >
                               {group.title}
                             </span>
-                          </button>
+                          </Button>
                         </div>
                         <span className="mr-1 flex shrink-0 items-center gap-1 text-ui-base text-foreground-subtle tabular-nums group-hover/task-item:hidden group-focus-within/task-item:hidden">
                           <span>{group.groupMembers.length}人</span>
@@ -504,7 +507,8 @@ export function GroupChatListSection({
                           ) : null}
                         </span>
                         <div className="hidden shrink-0 items-center gap-0.5 group-hover/task-item:inline-flex group-focus-within/task-item:inline-flex">
-                          <button
+                          <Button
+                            bare
                             type="button"
                             aria-label="归档群聊"
                             title="归档群聊"
@@ -515,7 +519,7 @@ export function GroupChatListSection({
                             className="inline-flex size-6 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
                           >
                             <Archive className="size-3.5" />
-                          </button>
+                          </Button>
                         </div>
                       </li>
                     </ContextMenuTrigger>

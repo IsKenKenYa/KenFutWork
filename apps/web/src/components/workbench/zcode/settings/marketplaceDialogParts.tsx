@@ -341,7 +341,8 @@ export function MarketplacePaginationBar({
                     …
                   </span>
                 ) : (
-                  <button
+                  <Button
+                    bare
                     key={item}
                     type="button"
                     aria-label={pageNumberLabel(item)}
@@ -355,7 +356,7 @@ export function MarketplacePaginationBar({
                     )}
                   >
                     {item}
-                  </button>
+                  </Button>
                 ),
               )}
             </div>

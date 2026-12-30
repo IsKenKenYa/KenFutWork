@@ -1,4 +1,5 @@
 import type { GroupMember } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { filterMentionCandidates } from "@zui/lib/agentDirectory.js";
 import { AgentIcon } from "@zui/lib/agentIcons.js";
 
@@ -34,14 +35,15 @@ export function GroupMentionPicker({
                   <AgentIcon iconKind={member.iconKind} size="xs" />
                 ) : null}
                 <span>@{member?.displayName ?? ref}</span>
-                <button
+                <Button
+                  bare
                   type="button"
                   aria-label="移除成员"
                   onClick={() => onRemove(ref)}
                   className="text-muted-foreground hover:text-foreground"
                 >
                   ×
-                </button>
+                </Button>
               </span>
             );
           })}

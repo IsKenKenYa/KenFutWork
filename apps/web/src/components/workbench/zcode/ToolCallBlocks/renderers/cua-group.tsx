@@ -1,4 +1,5 @@
 import type { ComputerUseControlStatusResponse } from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import {
   cancelComputerUseControl,
@@ -251,7 +252,8 @@ function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
       </span>
       <span className="inline-flex items-center gap-1.5">
         {paused ? (
-          <button
+          <Button
+            bare
             type="button"
             disabled={pending}
             onClick={() => void onResume()}
@@ -259,9 +261,10 @@ function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
           >
             <Play className="size-3" />
             {intl.formatMessage({ id: "chat.toolCall.cua.control.resume" })}
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
+            bare
             type="button"
             disabled={pending}
             onClick={() => void onPause()}
@@ -269,9 +272,10 @@ function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
           >
             <Pause className="size-3" />
             {intl.formatMessage({ id: "chat.toolCall.cua.control.pause" })}
-          </button>
+          </Button>
         )}
-        <button
+        <Button
+          bare
           type="button"
           disabled={pending}
           onClick={() => void onStop()}
@@ -279,7 +283,7 @@ function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
         >
           <Square className="size-3" />
           {intl.formatMessage({ id: "chat.toolCall.cua.control.stop" })}
-        </button>
+        </Button>
       </span>
     </div>
   );

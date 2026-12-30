@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from "react";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 import { STATUS_DOT } from "@zui/components/workflow-graph/run-status-presentation.js";
 import type { StepRunStatus } from "@zui/components/workflow-graph/types.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
@@ -132,7 +133,8 @@ export function WorkflowLedge({
             width={LEDGE_PITCH - LEDGE_LAMP}
           />
         ) : null}
-        <button
+        <Button
+          bare
           aria-label={label}
           className="wf-ledge-lamp relative flex shrink-0 cursor-pointer items-center justify-center rounded-full outline-none before:absolute before:-inset-1 before:content-[''] focus-visible:ring-2 focus-visible:ring-ring/40"
           data-station-index={index}
@@ -147,7 +149,7 @@ export function WorkflowLedge({
             className={cn(stationLampClass(station.status), "wf-land")}
             data-lamp={station.status ?? "pending"}
           />
-        </button>
+        </Button>
       </span>
     );
   });

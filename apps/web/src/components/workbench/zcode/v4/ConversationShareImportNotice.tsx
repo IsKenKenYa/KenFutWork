@@ -5,6 +5,7 @@ import type { Locale } from "@zcode/shared";
 import type { ConversationRow } from "@zcode/shared/zcode-protocol-v4";
 
 import type { MessageFileLinkTarget } from "@zui/components/ai-elements/message.js";
+import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { CodeViewerSource } from "@zui/lib/codeViewer.js";
 import type { CodePreviewSettings } from "@zui/lib/codePreviewSettings.js";
@@ -77,7 +78,8 @@ export const ConversationShareImportNotice = memo(function ConversationShareImpo
         onOpenCodeViewer={onOpenCodeViewer}
       />
       {onOpenShareUrl ? (
-        <button
+        <Button
+          bare
           type="button"
           data-conversation-share-import-divider="true"
           className="group/share-import flex w-full items-center gap-3 px-4 py-2 text-ui-base text-foreground-subtle hover:text-foreground"
@@ -89,7 +91,7 @@ export const ConversationShareImportNotice = memo(function ConversationShareImpo
             {label}
           </span>
           <span aria-hidden="true" className="h-px min-w-8 flex-1 bg-border/50" />
-        </button>
+        </Button>
       ) : (
         <div
           data-conversation-share-import-divider="true"

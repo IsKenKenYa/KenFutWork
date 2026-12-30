@@ -403,7 +403,8 @@ export function OpenDesignToolbar({
     <div className="flex shrink-0 flex-col">
       {fileName ? (
         <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
-          <button
+          <Button
+            bare
             type="button"
             aria-label="重命名文件"
             title="点击重命名"
@@ -412,7 +413,7 @@ export function OpenDesignToolbar({
           >
             <span className="min-w-0 truncate">{fileName}</span>
             <Pencil className="size-3 shrink-0 text-foreground-subtle" />
-          </button>
+          </Button>
           {markdownMode ? (
             viewMode === "code" && onSaveMarkdown ? (
               <div className="ml-auto flex items-center gap-1">

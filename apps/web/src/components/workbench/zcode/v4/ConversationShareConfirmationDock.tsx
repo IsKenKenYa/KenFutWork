@@ -398,7 +398,8 @@ function ConversationShareConfirmationDockImpl({
                       </span>
                       <Popover>
                         <PopoverTrigger asChild>
-                          <button
+                          <Button
+                            bare
                             type="button"
                             data-testid="conversation-share-disclosure-scope-trigger"
                             className="inline-flex shrink-0 items-center text-ui-xs font-medium leading-5 text-foreground-subtle underline underline-offset-2 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -406,7 +407,7 @@ function ConversationShareConfirmationDockImpl({
                             {intl.formatMessage({
                               id: "conversationShare.disclosure.scope.trigger",
                             })}
-                          </button>
+                          </Button>
                         </PopoverTrigger>
                         <PopoverContent
                           side="top"
@@ -575,14 +576,15 @@ function ConversationShareConfirmationDockImpl({
                 </Popover>
               </p>
               {onDismissError ? (
-                <button
+                <Button
+                  bare
                   type="button"
                   data-testid="conversation-share-error-dismiss"
                   className="shrink-0 text-ui-xs leading-6 text-foreground-subtle underline underline-offset-2"
                   onClick={onDismissError}
                 >
                   {intl.formatMessage({ id: "common.close" })}
-                </button>
+                </Button>
               ) : null}
             </div>
             {error.messageId ? null : (
@@ -607,13 +609,14 @@ function ConversationShareConfirmationDockImpl({
                     >
                       <p className="leading-5">{intl.formatMessage({ id: messageId }, values)}</p>
                       {issue.productTurnId !== undefined && onDeselectTurn ? (
-                        <button
+                        <Button
+                          bare
                           type="button"
                           className="w-fit text-ui-xs font-medium text-foreground underline underline-offset-2"
                           onClick={() => onDeselectTurn?.(issue.productTurnId!)}
                         >
                           {intl.formatMessage({ id: "conversationShare.issue.deselectTurn" })}
-                        </button>
+                        </Button>
                       ) : null}
                     </li>
                   );
@@ -645,13 +648,14 @@ function ConversationShareConfirmationDockImpl({
                 )}
               </p>
               {onDismissWarnings ? (
-                <button
+                <Button
+                  bare
                   type="button"
                   className="shrink-0 text-ui-xs text-foreground-subtle underline underline-offset-2"
                   onClick={onDismissWarnings}
                 >
                   {intl.formatMessage({ id: "common.close" })}
-                </button>
+                </Button>
               ) : null}
             </div>
             <ul className="grid gap-1.5">

@@ -1,6 +1,7 @@
 // 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。归档截图改为沿宿主认证读取，图片地址不携带凭据。
 import { createContext, useContext, useEffect, useState } from "react";
 import { ImageIcon } from "lucide-react";
+import { Button } from "@zui/components/ui/button.js";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@zui/components/ui/dialog.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { CuaScreenshotDetails } from "@zui/ToolCallBlocks/renderers/cuaScreenshotDetails.js";
@@ -67,7 +68,8 @@ export function CuaScreenshotSection({ screenshot }: { screenshot: CuaScreenshot
       {source ? (
         <Dialog>
           <DialogTrigger asChild>
-            <button
+            <Button
+              bare
               type="button"
               className="block w-full overflow-hidden rounded-lg border border-border bg-surface outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -76,7 +78,7 @@ export function CuaScreenshotSection({ screenshot }: { screenshot: CuaScreenshot
                 alt={intl.formatMessage({ id: "chat.toolCall.cua.details.openScreenshot" })}
                 className="max-h-96 w-full object-contain"
               />
-            </button>
+            </Button>
           </DialogTrigger>
           <DialogContent className="rounded-xl max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] overflow-auto p-3">
             <DialogTitle className="sr-only">{intl.formatMessage({ id: titleId })}</DialogTitle>

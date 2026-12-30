@@ -272,14 +272,15 @@ function CodingPlanMetaAction({
   onClick: () => void;
 }) {
   return (
-    <button
+    <Button
+      bare
       type="button"
       className="text-ui-base font-medium text-brand underline-offset-2 hover:text-brand/80 hover:underline disabled:pointer-events-none disabled:opacity-50"
       disabled={loading}
       onClick={onClick}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 

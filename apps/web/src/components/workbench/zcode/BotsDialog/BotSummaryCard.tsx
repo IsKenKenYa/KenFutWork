@@ -107,7 +107,8 @@ export function BotSummaryCard({
           <span className="sr-only">
             {intl.formatMessage({ id: "bots.name" })}
           </span>
-          <button
+          <Button
+            bare
             ref={nameMeasureButtonRef}
             type="button"
             tabIndex={-1}
@@ -117,7 +118,7 @@ export function BotSummaryCard({
             style={{ whiteSpace: "pre" }}
           >
             {nameEditorText}
-          </button>
+          </Button>
           <input
             autoFocus
             className="w-full min-w-0 truncate rounded-sm border-0 bg-transparent px-1 py-0 text-left text-ui-lg font-medium leading-normal text-foreground outline-none hover:bg-hover focus-visible:ring-1 focus-visible:ring-input-border-focused"
@@ -132,7 +133,8 @@ export function BotSummaryCard({
           />
         </label>
       ) : (
-        <button
+        <Button
+          bare
           type="button"
           className="min-w-0 max-w-md truncate rounded-sm px-1 text-left text-ui-lg font-medium hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-input-border-focused"
           onClick={onStartRename}
@@ -143,7 +145,7 @@ export function BotSummaryCard({
           }}
         >
           {selectedBotDisplayName}
-        </button>
+        </Button>
       )}
     </div>
   );

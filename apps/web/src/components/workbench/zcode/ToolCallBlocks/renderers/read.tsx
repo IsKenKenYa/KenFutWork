@@ -6,6 +6,7 @@ import {
   resolveFileDisplayDescriptor,
 } from "@zui/lib/fileDisplay.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { Button } from "@zui/components/ui/button.js";
 import { ToolLayout } from "../ToolLayout";
 import { ToolSnapshotFieldNotice } from "@zui/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import type { ToolCallBlockRenderContext } from "../shared";
@@ -221,7 +222,8 @@ export function ReadFileChip({
 }) {
   if (clickable) {
     return (
-      <button
+      <Button
+        bare
         type="button"
         className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-foreground-subtle hover:underline"
         title={summary.path}
@@ -236,7 +238,7 @@ export function ReadFileChip({
       >
         <FileDisplayIcon src={summary.fileIconSrc} size={16} className="size-4 shrink-0" />
         <span className="min-w-0 truncate">{summary.fileName}</span>
-      </button>
+      </Button>
     );
   }
 

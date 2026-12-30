@@ -524,7 +524,8 @@ function PluginList({
             data-testid="plugin-settings-plugin-row"
             data-plugin-id={plugin.id}
           >
-            <button
+            <Button
+              bare
               type="button"
               className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
               onClick={() => actions.onOpenDetail(plugin.id)}
@@ -550,7 +551,7 @@ function PluginList({
                   </div>
                 ) : null}
               </div>
-            </button>
+            </Button>
             <PluginStoreUpdateButton item={storeItemById.get(plugin.id)} actions={actions} />
             {plugin.packageStatus === "missing" ? null : (
               <DropdownMenu>

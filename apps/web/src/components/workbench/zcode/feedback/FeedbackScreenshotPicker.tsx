@@ -165,7 +165,8 @@ function ScreenshotThumb({
 }) {
   return (
     <li className="group relative min-w-0 overflow-hidden rounded-lg border border-border bg-background">
-      <button
+      <Button
+        bare
         type="button"
         onClick={onPreview}
         className="block aspect-square w-full text-left outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary/50"
@@ -176,8 +177,9 @@ function ScreenshotThumb({
           alt={item.filename}
           className="size-full object-cover"
         />
-      </button>
-      <button
+      </Button>
+      <Button
+        bare
         type="button"
         onClick={onRemove}
         className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full border border-border bg-popover text-foreground-subtle opacity-90 shadow-sm transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
@@ -185,7 +187,7 @@ function ScreenshotThumb({
         title={removeLabel}
       >
         <XIcon className="size-3" />
-      </button>
+      </Button>
     </li>
   );
 }
