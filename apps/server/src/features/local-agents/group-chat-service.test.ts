@@ -213,4 +213,40 @@ describe("group-chat-service mention resolution", () => {
       executedSql.some((s) => s.includes("pin_revision = pin_revision + 1")),
     ).toBe(true);
   });
+
+  it("createGroupChat 缺省 projectId 时过滤已归档项目并优先绑定启用 code 模式的项目", async () => {
+    const projectQueries: string[] = [];
+    const persistence = {
+      forInstance: () => ({
+        query: async () => [],
+        queryOne: async (sql: string) => {
+          if (sql.includes("from public.projects")) {
+            projectQueries.push(sql);
+            return {
+              id: "22222222-2222-4222-8222-222222222222",
+              work_dir: process.cwd(),
+            };
+          }
+          return null;
+        },
+        execute: async () => 1,
+      }),
+    };
+    const service = createGroupChatService({
+      persistence: persistence as never,
+    });
+    const created = await service.createGroupChat(
+      { instanceId: "inst-1", accessClientId: "client-1" },
+      {
+        title: "研发群",
+        adminAgentRef: "deepseek:default",
+        members: MEMBERS,
+      },
+    );
+    expect(created.projectId).toBe("22222222-2222-4222-8222-222222222222");
+    expect(projectQueries).toHaveLength(1);
+    expect(projectQueries[0]).toContain("archived_at is null");
+    expect(projectQueries[0]).toContain("archive_state = 'open'");
+    expect(projectQueries[0]).toContain("'code' = any(enabled_modes)");
+  });
 });

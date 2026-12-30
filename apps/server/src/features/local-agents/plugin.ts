@@ -447,6 +447,7 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                     .get("settings")
                     .getInstanceSettings(actor, actor.instanceId);
                   const limit = settings.groupChatMaxActiveMembers;
+                  const flushIntervalMs = settings.agentStreamFlushIntervalMs;
                   // 派生非 main 的 worker 作用域：避免与主会话前景租约（foreground_busy）冲突，
                   // 同时将成员的共享任务板/消息板身份绑定为真实 member.agentRef。
                   const memberScope =
@@ -460,6 +461,11 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                       actor.instanceId,
                       event,
                     );
+                  };
+                  const memberSender = {
+                    agentRef: member.agentRef,
+                    displayName: member.displayName,
+                    iconKind: member.iconKind,
                   };
                   let runId: string | undefined;
                   let outcomeSummary: MemberRunOutcome | undefined;
@@ -475,6 +481,22 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                       rootTaskId,
                       member.agentRef,
                     );
+                    let targetTurnId: string | null = null;
+                    let ordinal = 0;
+                    const flusher = createStreamingEventFlusher({
+                      flushIntervalMs,
+                      sink: async (event) => {
+                        if (!targetTurnId || !codeUi?.recordGroupChatRunEvent)
+                          return;
+                        await codeUi.recordGroupChatRunEvent(
+                          actor,
+                          rootTaskId,
+                          targetTurnId,
+                          event,
+                          ++ordinal,
+                        );
+                      },
+                    });
                     const created = agentRuns.createRun(
                       {
                         sessionId: rootTaskId,
@@ -498,21 +520,41 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                           ? { modelInvocation: hostModel.modelInvocation }
                           : {}),
                         eventSink: async (event) => {
-                          publishEvent(event);
+                          const enriched: import("@kenfutwork/shared").StreamEvent =
+                            event.type === "message.delta" ||
+                            event.type === "thinking.delta" ||
+                            event.type === "tool.started" ||
+                            event.type === "tool.completed"
+                              ? { ...event, sender: memberSender }
+                              : event;
+                          publishEvent(enriched);
+                          await flusher
+                            .handle(enriched)
+                            .catch((err: unknown) => {
+                              console.warn(
+                                `[local-agents] 群聊派发成员事件持久化失败（${member.agentRef}）：`,
+                                err instanceof Error
+                                  ? err.message
+                                  : String(err),
+                              );
+                            });
                         },
                         roleInstructions: buildGroupRoleInstructions({
                           member,
                           members: conversation.groupMembers,
                           ...(recentGroupHistory ? { recentGroupHistory } : {}),
                         }),
-                        sender: {
-                          agentRef: member.agentRef,
-                          displayName: member.displayName,
-                          iconKind: member.iconKind,
-                        },
+                        sender: memberSender,
                       },
                     );
                     runId = created.runId;
+                    targetTurnId =
+                      (await codeUi
+                        ?.attachGroupChatRun?.(actor, rootTaskId, {
+                          runId: created.runId,
+                          sender: memberSender,
+                        })
+                        .catch(() => null)) ?? null;
                     if (input.background) {
                       void groupLimiter
                         .run(rootTaskId, limit, () =>
@@ -522,6 +564,7 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                           }),
                         )
                         .then(async (summary) => {
+                          await flusher.flush().catch(() => {});
                           // 墓碑保护：成员运行期间群聊已被删除时丢弃迟到消息，防止复活数据。
                           const stillAlive = await groupService.getConversation(
                             actor,
@@ -550,23 +593,38 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                             )
                             .catch(() => {});
                         })
-                        .catch((err: unknown) => {
+                        .catch(async (err: unknown) => {
+                          const message =
+                            err instanceof Error ? err.message : String(err);
                           console.warn(
                             `[local-agents] 群聊成员后台任务异常（${member.agentRef}）：`,
-                            err instanceof Error ? err.message : String(err),
+                            message,
                           );
+                          await flusher
+                            .handle({
+                              type: "run.failed",
+                              runId: created.runId,
+                              timestamp: new Date().toISOString(),
+                              error: { code: "run_failed", message },
+                            })
+                            .catch(() => {});
+                          await flusher.flush().catch(() => {});
                         });
                     } else {
-                      outcomeSummary = await groupLimiter.run(
-                        rootTaskId,
-                        limit,
-                        () =>
-                          consumeGroupMemberRun({
-                            agentRuns,
-                            runId: created.runId,
-                            signal: context.signal,
-                          }),
-                      );
+                      try {
+                        outcomeSummary = await groupLimiter.run(
+                          rootTaskId,
+                          limit,
+                          () =>
+                            consumeGroupMemberRun({
+                              agentRuns,
+                              runId: created.runId,
+                              signal: context.signal,
+                            }),
+                        );
+                      } finally {
+                        await flusher.flush().catch(() => {});
+                      }
                     }
                   }
                   return {
@@ -815,6 +873,7 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                   const enriched: import("@kenfutwork/shared").StreamEvent =
                     sender &&
                     (event.type === "message.delta" ||
+                      event.type === "thinking.delta" ||
                       event.type === "tool.started" ||
                       event.type === "tool.completed")
                       ? { ...event, sender }

@@ -280,13 +280,23 @@ export function createGroupChatService(deps: {
         ? await persistence
             .forInstance(actor.instanceId)
             .queryOne<{ id: string; work_dir: string | null }>(
-              `select id, work_dir from public.projects where instance_id = :instance and id = $1`,
+              `select id, work_dir from public.projects
+                where instance_id = :instance
+                  and id = $1
+                  and archived_at is null
+                  and archive_state = 'open'`,
               [input.projectId],
             )
         : await persistence
             .forInstance(actor.instanceId)
             .queryOne<{ id: string; work_dir: string | null }>(
-              `select id, work_dir from public.projects where instance_id = :instance order by created_at asc limit 1`,
+              `select id, work_dir from public.projects
+                where instance_id = :instance
+                  and archived_at is null
+                  and archive_state = 'open'
+                order by (case when 'code' = any(enabled_modes) then 0 else 1 end) asc,
+                         created_at asc
+                limit 1`,
             );
       if (!projectRow) {
         throw new GroupChatError(

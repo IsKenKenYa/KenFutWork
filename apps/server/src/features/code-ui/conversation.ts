@@ -1855,6 +1855,13 @@ export function createCodeUiConversation(input: {
             ? { runSenders: structuredClone(inputMessage.runSenders) }
             : {}),
         });
+        const allActiveWorks = groupTurns.flatMap((entry) =>
+          entry.activeRunIds.map((memberRunId) => ({
+            kind: "primaryTurn" as const,
+            foregroundExecutionId: memberRunId,
+            startedAt: at,
+          })),
+        );
         root.control = {
           ...root.control,
           phase: "running",
@@ -1863,14 +1870,90 @@ export function createCodeUiConversation(input: {
           canStop: true,
           stopState: "stoppable",
           stopTargetKind: "assistant",
-          activeWorks: uniqueRunIds.map((memberRunId) => ({
-            kind: "primaryTurn" as const,
-            foregroundExecutionId: memberRunId,
-            startedAt: at,
-          })),
+          activeWorks: allActiveWorks,
         };
         root.inputRouting = { mode: "enqueue" };
       }
+    },
+    /** 将管理员经 `dispatch_group_member` 派发的成员 Run 挂到当前活跃群聊 turn，使前端实时可见并受停止按钮统一管控。 */
+    attachGroupRun(inputAttach: {
+      runId: string;
+      sender?: protocol.RowSender;
+      turnId?: string;
+      at?: number;
+    }): string {
+      const at = inputAttach.at ?? clock();
+      let targetTurn = inputAttach.turnId
+        ? groupTurns.find((entry) => entry.turnId === inputAttach.turnId)
+        : undefined;
+      if (!targetTurn) {
+        for (let index = groupTurns.length - 1; index >= 0; index -= 1) {
+          const candidate = groupTurns[index];
+          if (candidate && candidate.activeRunIds.length > 0) {
+            targetTurn = candidate;
+            break;
+          }
+        }
+      }
+      if (!targetTurn) {
+        const fallbackTurnId =
+          inputAttach.turnId ?? `delegation:${inputAttach.runId}`;
+        root.seq += 1;
+        root.revision += 1;
+        appendRow(root, {
+          rowId: (root.rows.window.at(-1)?.rowId ?? 0) + 1,
+          turnId: fallbackTurnId,
+          productTurnId: fallbackTurnId,
+          entityId: `turn:${fallbackTurnId}`,
+          createdAt: at,
+          createdAtSeq: root.seq,
+          kind: "turnHeader",
+          origin: "backgroundResult",
+          executionKind: "agent",
+          state: "running",
+          startedAt: at,
+        });
+        targetTurn = {
+          turnId: fallbackTurnId,
+          activeRunIds: [],
+          completedRunIds: [],
+          failedRunIds: [],
+          canceledRunIds: [],
+          errors: [],
+        };
+        groupTurns.push(targetTurn);
+      } else {
+        root.seq += 1;
+        root.revision += 1;
+      }
+      if (!targetTurn.activeRunIds.includes(inputAttach.runId)) {
+        targetTurn.activeRunIds.push(inputAttach.runId);
+      }
+      if (inputAttach.sender) {
+        targetTurn.runSenders = {
+          ...(targetTurn.runSenders ?? {}),
+          [inputAttach.runId]: structuredClone(inputAttach.sender),
+        };
+      }
+      const allActiveWorks = groupTurns.flatMap((entry) =>
+        entry.activeRunIds.map((memberRunId) => ({
+          kind: "primaryTurn" as const,
+          foregroundExecutionId: memberRunId,
+          startedAt: at,
+        })),
+      );
+      root.control = {
+        ...root.control,
+        phase: "running",
+        sessionEnded: false,
+        lastError: null,
+        canStop: true,
+        stopState: "stoppable",
+        stopTargetKind: "assistant",
+        activeWorks: allActiveWorks,
+      };
+      root.inputRouting = { mode: "enqueue" };
+      return targetTurn.turnId;
     },
     recordGroupEvent(turnId: string, event: StreamEvent) {
       const turn = groupTurns.find((entry) => entry.turnId === turnId);

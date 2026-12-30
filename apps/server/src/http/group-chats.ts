@@ -220,6 +220,7 @@ export function registerGroupChatRoutes(
       });
     }
     const { id } = request.params as { id: string };
+    await deps.stopConversation?.(id);
     const deleted = await deps.service.deleteGroupChat(actor, id);
     if (!deleted) {
       return reply.code(404).send({

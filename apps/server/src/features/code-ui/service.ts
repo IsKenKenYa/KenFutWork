@@ -4104,6 +4104,7 @@ export class CodeUiService {
       instanceId,
       workContext,
       selection,
+      firstInput && usesAgentModel(harness) ? harness : null,
     );
     return {
       ...creation,
@@ -4131,6 +4132,7 @@ export class CodeUiService {
     instanceId: string,
     workContext: protocol.ConversationWorkContext,
     selection: protocol.SessionConfigState["modelSelection"],
+    agentRef: string | null = null,
   ) {
     const sessionId = randomUUID();
     const record = await this.deps.projects.getProject(user, project.projectId);
@@ -4182,6 +4184,7 @@ export class CodeUiService {
       } satisfies CodeExecutionScope,
       createdByClientId: user.accessClientId,
       threadId: this.deps.threads.createThreadId(),
+      ...(agentRef ? { agentRef } : {}),
       state: host.exportState(),
     };
   }
@@ -4644,6 +4647,90 @@ export class CodeUiService {
         await this.notifyTask(user, project, sessionId, "user_message_saved");
       }
     }
+  }
+
+  async attachGroupChatRun(
+    user: LocalActor,
+    sessionId: string,
+    input: {
+      runId: string;
+      sender?: protocol.RowSender;
+      turnId?: string;
+    },
+  ): Promise<string | null> {
+    const workspace = await this.deps.localInstance.resolve(user);
+    const root = await this.deps.repository.find(
+      workspace.instanceId,
+      sessionId,
+    );
+    if (!root?.state) return null;
+    const project = (await this.listWorkspaces(user)).find(
+      (entry) => entry.projectId === root.project_id,
+    );
+    const workspacePath =
+      root.root_directory ?? project?.path ?? this.deps.env.sandboxRoot ?? "";
+    let resolvedTurnId: string | null = null;
+    const applied = await this.deps.repository.appendEvent(
+      workspace.instanceId,
+      sessionId,
+      {
+        key: `group-attach/${input.runId}`,
+        fingerprint: createHash("sha256")
+          .update(
+            canonical({ runId: input.runId, turnId: input.turnId ?? null }),
+          )
+          .digest("hex"),
+        event: {
+          type: "group.attach_run",
+          runId: input.runId,
+          ...(input.turnId ? { turnId: input.turnId } : {}),
+        },
+      },
+      (current) => {
+        const rootSnapshot = current.state!.snapshots.find(
+          (entry) => entry.sessionId === current.id,
+        )!;
+        const host = createCodeUiConversation({
+          goals: this.goals,
+          sessionId: current.id,
+          workspacePath,
+          config: rootSnapshot.config,
+          state: current.state!,
+          groupMembers: current.group_members,
+        });
+        resolvedTurnId = host.attachGroupRun({
+          runId: input.runId,
+          ...(input.sender ? { sender: input.sender } : {}),
+          ...(input.turnId ? { turnId: input.turnId } : {}),
+        });
+        const snap = host.getSnapshot();
+        const nextActiveRunId =
+          snap.control.activeWorks.find((work) => work.foregroundExecutionId)
+            ?.foregroundExecutionId ?? input.runId;
+        return {
+          state: host.exportState(),
+          activeRunId: nextActiveRunId,
+        };
+      },
+    );
+    if (applied) {
+      await this.refreshTaskProjection(
+        workspace.instanceId,
+        workspacePath,
+        root.project_id,
+      );
+    }
+    if (!resolvedTurnId) {
+      const latest = await this.deps.repository.find(
+        workspace.instanceId,
+        sessionId,
+      );
+      const matched = latest?.state?.groupTurns?.find((entry) =>
+        entry.activeRunIds.includes(input.runId),
+      );
+      resolvedTurnId = matched?.turnId ?? input.turnId ?? null;
+    }
+    return resolvedTurnId;
   }
 
   async recordGroupChatRunEvent(
