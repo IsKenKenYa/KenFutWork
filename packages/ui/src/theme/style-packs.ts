@@ -2,6 +2,7 @@ import {
   type AppearanceBorderStyle,
   type AppearanceNeutralPalette,
   type AppearanceRadiusScale,
+  type AppearanceThemeSurface,
   normalizeAppearanceHexColor,
   type StylePackId,
 } from "@kenfutwork/shared";
@@ -28,6 +29,8 @@ export interface StylePackDefinition {
   tagline: string;
   defaultRadius: AppearanceRadiusScale;
   defaultBorderStyle: AppearanceBorderStyle;
+  /** 界面材质语义值；驱动根元素 data-kf-surface 与共享壳层材质规则。 */
+  surface: AppearanceThemeSurface;
   /** [background, sidebar, card, accent] 四色预览。 */
   swatches: {
     light: readonly [string, string, string, string];
@@ -54,6 +57,7 @@ export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
       tagline: "精密中性材质与钴蓝强调（默认）",
       defaultRadius: "default",
       defaultBorderStyle: "hairline",
+      surface: "solid",
       swatches: {
         light: ["#f7f8fa", "#eff1f5", "#ffffff", "#2e63fa"],
         dark: ["#111317", "#15181f", "#1b2029", "#7ea2ff"],
@@ -92,6 +96,7 @@ export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
       tagline: "低眩光暖石纸面与琥珀强调",
       defaultRadius: "default",
       defaultBorderStyle: "hairline",
+      surface: "solid",
       swatches: {
         light: ["#f5f2eb", "#ede8dc", "#fcfaf5", "#9a4408"],
         dark: ["#161412", "#1c1916", "#25211c", "#f5a623"],
@@ -130,6 +135,7 @@ export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
       tagline: "零圆角墨线网格与信号红平面秩序",
       defaultRadius: "sharp",
       defaultBorderStyle: "contrast",
+      surface: "solid",
       swatches: {
         light: ["#ffffff", "#f5f5f5", "#ffffff", "#c92a20"],
         dark: ["#0e0e0e", "#141414", "#1a1a1a", "#ff6b57"],
@@ -168,6 +174,7 @@ export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
       tagline: "半透明材质层次与桌面通透景深",
       defaultRadius: "soft",
       defaultBorderStyle: "hairline",
+      surface: "frosted",
       swatches: {
         light: ["#eef3f8", "#e6eef6", "#fafcff", "#0a5ec2"],
         dark: ["#0d131b", "#111924", "#192535", "#6cb6ff"],
@@ -206,6 +213,7 @@ export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
       tagline: "珠光与透镜折射",
       defaultRadius: "soft",
       defaultBorderStyle: "hairline",
+      surface: "liquid",
       swatches: {
         light: ["#eef1f5", "#eaeef4", "#ffffff", "#1c2432"],
         dark: ["#0c0f15", "#11151e", "#1a212e", "#f4f7fb"],
@@ -244,6 +252,7 @@ export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
       tagline: "黑白高克制中性工作台",
       defaultRadius: "compact",
       defaultBorderStyle: "hairline",
+      surface: "solid",
       swatches: {
         light: ["#f8f8f8", "#f0f0f0", "#ffffff", "#171717"],
         dark: ["#161616", "#161616", "#262626", "#f5f5f5"],

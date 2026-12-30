@@ -8,7 +8,12 @@ import {
   type StylePackId,
   stylePackIdSchema,
 } from "@kenfutwork/shared";
-import { inheritsThemeColors, validateComponentChoices, WORKBENCH_THEMES } from "@kenfutwork/ui";
+import {
+  getBuiltinStylePack,
+  inheritsThemeColors,
+  validateComponentChoices,
+  WORKBENCH_THEMES,
+} from "@kenfutwork/ui";
 
 export interface UiThemeSwatches {
   /** [background, sidebar, card, accent] 四色缩略预览。 */
@@ -781,10 +786,21 @@ export function applyUiTheme(
   appliedDynamicTokenKeys = [];
 
   const resolved = getUiTheme(themeId);
+  const engineOwnsSurface = root.hasAttribute("data-kf-pack");
   if (!resolved || resolved.id === DEFAULT_UI_THEME_ID) {
     root.removeAttribute("data-ui-theme");
+    if (!engineOwnsSurface) root.setAttribute("data-kf-surface", "solid");
   } else {
     root.setAttribute("data-ui-theme", resolved.id);
+    const surface =
+      resolved.surface ??
+      (resolved.basePack
+        ? getBuiltinStylePack(resolved.basePack)?.surface
+        : undefined) ??
+      (resolved.id === "liquid-glass" ? "liquid" : "solid");
+    if (!engineOwnsSurface || resolved.surface) {
+      root.setAttribute("data-kf-surface", surface);
+    }
     const overrides = resolved.tokens?.[colorScheme];
     if (overrides) {
       for (const [key, value] of Object.entries(overrides)) {

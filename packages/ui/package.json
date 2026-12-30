@@ -16,6 +16,7 @@
     "./styles/index.css": "./src/styles/index.css",
     "./styles/tokens.css": "./src/styles/tokens.css",
     "./styles/themes.css": "./src/styles/themes.css",
+    "./styles/surfaces.css": "./src/styles/surfaces.css",
     "./styles/variants.css": "./src/styles/variants.css",
     "./styles/motion.css": "./src/styles/motion.css",
     "./styles/bridges.css": "./src/styles/bridges.css",

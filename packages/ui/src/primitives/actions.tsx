@@ -58,6 +58,8 @@ export type ButtonProps = React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
     unstyled?: boolean;
+    /** 保留调用方自身外观类名的按钮，仍经过主题 Button 接口渲染。 */
+    bare?: boolean;
   };
 
 export function Button({
@@ -66,11 +68,21 @@ export function Button({
   size = "default",
   asChild = false,
   unstyled = false,
+  bare = false,
   type,
   ...props
 }: ButtonProps) {
   const theme = useThemeComponents();
   const Comp = asChild ? Slot.Root : (theme.Button ?? "button");
+  if (bare) {
+    return (
+      <Comp
+        {...(type !== undefined ? { type } : {})}
+        className={className}
+        {...props}
+      />
+    );
+  }
   return (
     <Comp
       data-slot="button"

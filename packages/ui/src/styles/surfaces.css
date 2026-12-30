@@ -1,0 +1,123 @@
+/*
+ * KenFut DesignSystem — 语义表面层
+ *
+ * 按根元素 data-kf-surface 的语义材质值组织工作台壳层规则，页面样式不再判断主题 ID。
+ * 当前承载液态材质（liquid）的壳层背景、焦点环、令牌桥接与玻璃未就绪兜底。
+ */
+
+/* 液态材质沿用现有工作台的布局与字体，颜色来自共享主题。 */
+:root[data-kf-root][data-kf-surface="liquid"] {
+  --radius: var(--kf-radius-md);
+  --radius-sm: var(--kf-radius-sm);
+  --radius-md: var(--kf-radius-md);
+  --radius-lg: var(--kf-radius-lg);
+  --radius-xl: var(--kf-radius-xl);
+  --radius-2xl: var(--kf-radius-xl);
+  --background: var(--kf-bg);
+  --color-background: var(--kf-bg);
+  --color-background-win-alt: var(--kf-bg-alt);
+  --sidebar: var(--kf-sidebar);
+  --color-sidebar: var(--kf-sidebar);
+  --sidebar-foreground: var(--kf-fg);
+  --sidebar-border: var(--kf-border);
+  --sidebar-ring: var(--kf-focus-ring);
+  --color-header: var(--kf-panel);
+  --color-panel: var(--kf-panel);
+  --card: var(--kf-card);
+  --color-card: var(--kf-card);
+  --card-foreground: var(--kf-fg);
+  --popover: var(--kf-popover);
+  --color-popover: var(--kf-popover);
+  --color-popover-header: var(--kf-bg-alt);
+  --input: var(--kf-input);
+  --color-input: var(--kf-input);
+  --input-border: var(--kf-input-border);
+  --color-input-border: var(--kf-input-border);
+  --color-surface: var(--kf-surface);
+  --color-surface-hover: var(--kf-surface-hover);
+  --muted: var(--kf-bg-alt);
+  --muted-foreground: var(--kf-fg-muted);
+  --ring: var(--kf-focus-ring);
+  --border: var(--kf-border);
+  --color-border: var(--kf-border);
+  --color-border-hover: var(--kf-border-strong);
+  --color-hover: var(--kf-surface-hover);
+  --color-selected: var(--kf-selected);
+  --accent: var(--kf-accent);
+  --color-accent: var(--kf-accent);
+  --accent-foreground: var(--kf-accent-fg);
+  --primary: var(--kf-primary);
+  --color-primary: var(--kf-primary);
+  --primary-foreground: var(--kf-primary-fg);
+  --color-primary-foreground: var(--kf-primary-fg);
+  --brand: var(--kf-primary);
+  --color-brand: var(--kf-primary);
+  --secondary: var(--kf-bg-alt);
+  --secondary-foreground: var(--kf-fg);
+  --color-secondary: var(--kf-bg-alt);
+  --foreground: var(--kf-fg);
+  --color-foreground: var(--kf-fg);
+  --color-foreground-subtle: var(--kf-fg-muted);
+  --color-foreground-subtlest: var(--kf-fg-subtle);
+  --color-tab: var(--kf-sidebar);
+  --color-tab-active: var(--kf-card);
+  --color-menu: var(--kf-popover);
+  --color-menu-hover: var(--kf-surface-hover);
+  --color-tag: var(--kf-bg-alt);
+  --color-foreground-inverse: var(--kf-fg-inverse);
+  --color-card-border: var(--kf-border);
+  --color-popover-border: var(--kf-border);
+  --color-popover-foreground: var(--kf-fg);
+  --color-input-border-focused: var(--kf-focus-ring);
+}
+
+:root[data-kf-surface="liquid"] .kenfutwork-code-shell :focus-visible {
+  outline: 2px solid var(--kf-focus-ring) !important;
+  outline-offset: 2px;
+}
+
+@media (forced-colors: none) {
+  :root[data-kf-surface="liquid"] :is(.kenfutwork-code-shell, [data-desktop-window-frame]) {
+    background: var(--kf-bg-gradient) var(--kf-bg);
+  }
+
+  :root[data-kf-surface="liquid"] [data-workspace-shell] {
+    background-color: color-mix(in oklab, var(--kf-bg) 42%, transparent);
+  }
+
+  :root[data-kf-surface="liquid"] :is(
+    [data-settings-panel-frame],
+    [data-workspace-conversation-frame],
+    [data-workspace-main-view] > .bg-background,
+    [data-workspace-side-frame],
+    [data-workspace-sidebar-panel] .bg-sidebar
+  ) {
+    background-color: transparent;
+  }
+
+  :root[data-kf-surface="liquid"] [data-workspace-sidebar-panel] {
+    box-shadow: inset -1px 0 var(--kf-border);
+  }
+
+  :root[data-kf-surface="liquid"] :is(
+    [data-slot="input"], [data-slot="textarea"],
+    [data-slot="select-trigger"], [data-slot="settings-group"]
+  ):not([data-glass-ready]) {
+    background-color: color-mix(in oklab, var(--kf-card) var(--kf-surface-alpha), transparent);
+    box-shadow: var(--kf-shadow-sm);
+  }
+
+  :root [data-glass-content-card],
+  :root[data-kf-surface="liquid"] :is(
+    [data-slot="surface"],
+    [data-slot="dialog-content"], [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"],
+    [data-slot="select-content"], [data-slot="sheet-content"]
+  ):not([data-glass-popup]):not([data-glass-ready]):not([data-glass-frameless]) {
+    background-color: color-mix(in oklab, var(--kf-card) var(--kf-surface-alpha), transparent);
+    -webkit-backdrop-filter: saturate(200%) blur(var(--kf-backdrop-blur));
+    backdrop-filter: saturate(200%) blur(var(--kf-backdrop-blur));
+    box-shadow: var(--kf-shadow-sm);
+  }
+}

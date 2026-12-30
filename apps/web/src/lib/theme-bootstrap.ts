@@ -59,11 +59,16 @@ const PACK_BOOT_BACKGROUND: Record<
   ]),
 );
 
+const PACK_BOOT_SURFACE: Record<string, string> = Object.fromEntries(
+  BUILTIN_STYLE_PACKS.map((pack) => [pack.id, pack.surface]),
+);
+
 const COMPONENT_BOOT_THEMES = Object.fromEntries(
-  COMPONENT_THEMES.map(({ id, basePack, swatches }) => [
+  COMPONENT_THEMES.map(({ id, basePack, swatches, surface }) => [
     id,
     {
       basePack,
+      surface: surface ?? PACK_BOOT_SURFACE[basePack] ?? "solid",
       ...(PACK_BOOT_BACKGROUND[id] ?? {
         light: swatches.light[0],
         dark: swatches.dark[0],
@@ -89,15 +94,17 @@ r.classList.toggle("dark",dark);
 r.style.colorScheme=mode;
 r.setAttribute("data-kf-root","true");
 var pb=${JSON.stringify(PACK_BOOT_BACKGROUND)};
+var ps=${JSON.stringify(PACK_BOOT_SURFACE)};
 var ui=${JSON.stringify(COMPONENT_BOOT_THEMES)};
 var pack="zcode-classic";
+var surface=ps["zcode-classic"]||"solid";
 var bg=dark?pb["zcode-classic"].dark:pb["zcode-classic"].light;
 if(ap&&typeof ap==="object"){
 var tid=dark?ap.darkThemeId:ap.lightThemeId;
-if(Object.hasOwn(ui,tid)){pack=ui[tid].basePack;bg=ui[tid][mode];}
-else if(Object.hasOwn(pb,tid)){pack=tid;bg=pb[tid][mode];}
+if(Object.hasOwn(ui,tid)){pack=ui[tid].basePack;surface=ui[tid].surface;bg=ui[tid][mode];}
+else if(Object.hasOwn(pb,tid)){pack=tid;surface=ps[tid]||"solid";bg=pb[tid][mode];}
 else if(typeof tid==="string"&&Array.isArray(ap.customThemes)){
-for(var i=0;i<ap.customThemes.length;i++){var ct=ap.customThemes[i];if(ct&&ct.id===tid){pack=ct.basePack||"zcode-classic";if(ct.swatches&&ct.swatches[mode]&&ct.swatches[mode][0])bg=ct.swatches[mode][0];break;}}
+for(var i=0;i<ap.customThemes.length;i++){var ct=ap.customThemes[i];if(ct&&ct.id===tid){pack=ct.basePack||"zcode-classic";surface=ct.surface||ps[pack]||"solid";if(ct.swatches&&ct.swatches[mode]&&ct.swatches[mode][0])bg=ct.swatches[mode][0];break;}}
 }
 if(ap.neutralPalette&&ap.neutralPalette!=="auto")r.setAttribute("data-kf-neutral",ap.neutralPalette);
 if(ap.geometry){if(ap.geometry.radius&&ap.geometry.radius!=="default")r.setAttribute("data-kf-radius",ap.geometry.radius);if(ap.geometry.borderStyle&&ap.geometry.borderStyle!=="hairline")r.setAttribute("data-kf-border",ap.geometry.borderStyle);if(ap.geometry.motion&&ap.geometry.motion!=="standard")r.setAttribute("data-kf-motion",ap.geometry.motion);}
@@ -109,7 +116,9 @@ var size=Number(localStorage.getItem(${JSON.stringify(UI_FONT_SIZE_STORAGE_KEY)}
 r.style.setProperty("--ui-font-size",(Number.isFinite(size)?Math.min(${MAX_UI_FONT_SIZE_PX},Math.max(${MIN_UI_FONT_SIZE_PX},Math.round(size))):${DEFAULT_UI_FONT_SIZE_PX})+"px");
 if(f){var fp=JSON.parse(f);if(fp&&fp.textFontFamily)r.style.setProperty("--kenfutwork-font-sans",fp.textFontFamily);if(fp&&fp.codeFontFamily)r.style.setProperty("--kenfutwork-font-mono",fp.codeFontFamily);}
 if(l){var lp=JSON.parse(l);if(lp&&lp.radius&&lp.radius!=="default"){r.setAttribute("data-ui-radius",lp.radius);r.setAttribute("data-kf-radius",lp.radius);}if(lp&&lp.density&&lp.density!=="default"){r.setAttribute("data-ui-density",lp.density);r.setAttribute("data-kf-density",lp.density);}}
+surface=ps[pack]||"solid";
 }
 r.setAttribute("data-kf-pack",pack);
+r.setAttribute("data-kf-surface",surface);
 r.style.backgroundColor=bg;
 }catch(e){}})();`;

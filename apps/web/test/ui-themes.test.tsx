@@ -50,6 +50,7 @@ beforeEach(() => {
   document.documentElement.className = "";
   document.documentElement.removeAttribute("data-ui-theme");
   document.documentElement.removeAttribute("data-kf-pack");
+  document.documentElement.removeAttribute("data-kf-surface");
   document.documentElement.removeAttribute("style");
   if (!window.matchMedia) {
     vi.stubGlobal(
@@ -259,11 +260,15 @@ describe("简化主题系统", () => {
   it("首屏引导在无外观快照时默认 ZCode 经典，并恢复自定义主题底色", () => {
     window.localStorage.setItem("theme", "dark");
     document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
     document.documentElement.removeAttribute("style");
     // biome-ignore lint/security/noGlobalEval: 验证首屏引导脚本的默认 ZCode 主题恢复。
     window.eval(THEME_BOOTSTRAP_SCRIPT);
     expect(document.documentElement.getAttribute("data-kf-pack")).toBe(
       "zcode-classic",
+    );
+    expect(document.documentElement.getAttribute("data-kf-surface")).toBe(
+      "solid",
     );
     expect(document.documentElement.style.backgroundColor).toBe(
       "rgb(22, 22, 22)",
@@ -295,6 +300,9 @@ describe("简化主题系统", () => {
     expect(document.documentElement.getAttribute("data-kf-pack")).toBe(
       "zcode-classic",
     );
+    expect(document.documentElement.getAttribute("data-kf-surface")).toBe(
+      "solid",
+    );
     expect(document.documentElement.style.backgroundColor).toBe(
       "rgb(18, 16, 26)",
     );
@@ -325,6 +333,7 @@ describe("简化主题系统", () => {
     await choose("液态玻璃");
     const root = document.documentElement;
     await waitFor(() => expect(root.dataset.kfPack).toBe("liquid-glass"));
+    expect(root.dataset.kfSurface).toBe("liquid");
     expect(readCachedAppearance(window.localStorage)).toMatchObject({
       lightThemeId: "liquid-glass",
       darkThemeId: "liquid-glass",
@@ -336,10 +345,12 @@ describe("简化主题系统", () => {
       ["dark", "rgb(12, 15, 21)"],
     ] as const) {
       root.removeAttribute("data-kf-pack");
+      root.removeAttribute("data-kf-surface");
       window.localStorage.setItem("theme", mode);
       // biome-ignore lint/security/noGlobalEval: 执行产品在首帧使用的原始脚本。
       window.eval(THEME_BOOTSTRAP_SCRIPT);
       expect(root.dataset.kfPack).toBe("liquid-glass");
+      expect(root.dataset.kfSurface).toBe("liquid");
       expect(root.style.backgroundColor).toBe(background);
     }
     openAppearance();
@@ -348,6 +359,7 @@ describe("简化主题系统", () => {
     );
     await choose("ZCode 经典");
     expect(root.dataset.kfPack).toBe("zcode-classic");
+    expect(root.dataset.kfSurface).toBe("solid");
     expect(readCachedAppearance(window.localStorage)).toMatchObject({
       lightThemeId: "zcode-classic",
       darkThemeId: "zcode-classic",

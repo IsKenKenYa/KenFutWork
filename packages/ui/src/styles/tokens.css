@@ -48,6 +48,7 @@
   --kf-radius-xl: 16px;
   --kf-radius-pill: 9999px;
   --kf-border-width: 1px;
+  --kf-bg-gradient: none;
   --kf-backdrop-blur: 0px;
   --kf-surface-alpha: 100%;
 

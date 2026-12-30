@@ -106,6 +106,7 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
 
     expect(root.classList.contains("dark")).toBe(true);
     expect(root.getAttribute("data-kf-pack")).toBe("frosted-glass");
+    expect(root.getAttribute("data-kf-surface")).toBe("frosted");
     expect(root.getAttribute("data-kf-neutral")).toBe("slate");
     expect(root.getAttribute("data-kf-radius")).toBe("sharp");
     expect(root.getAttribute("data-kf-border")).toBe("contrast");
@@ -120,6 +121,7 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
     applyAppearanceToDocument(DEFAULT_APPEARANCE_SETTINGS, "light", root);
     expect(root.classList.contains("dark")).toBe(false);
     expect(root.getAttribute("data-kf-pack")).toBe("kenfut-studio");
+    expect(root.getAttribute("data-kf-surface")).toBe("solid");
     expect(root.getAttribute("data-kf-neutral")).toBeNull();
     expect(root.style.getPropertyValue("--kf-primary")).toBe("");
   });
@@ -133,10 +135,75 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
     for (const scheme of ["light", "dark"] as const) {
       applyAppearanceToDocument(glass, scheme, root);
       expect(root.dataset.kfPack).toBe("liquid-glass");
+      expect(root.dataset.kfSurface).toBe("liquid");
       expect(resolveCanvasThemeId(glass, scheme)).toBe(
         scheme === "light" ? "paper" : "graphite",
       );
     }
+  });
+
+  it("自定义主题显式声明 liquid 表面时写入语义属性，未声明时继承基础风格包", () => {
+    const customThemes = [
+      {
+        schemaVersion: 1 as const,
+        id: "custom-liquid",
+        name: "自定义液态",
+        tagline: "表面材质测试",
+        basePack: "kenfut-studio" as const,
+        surface: "liquid" as const,
+        swatches: {
+          light: ["#eef1f5", "#eaeef4", "#ffffff", "#1c2432"] as const,
+          dark: ["#0c0f15", "#11151e", "#1a212e", "#f4f7fb"] as const,
+        },
+      },
+      {
+        schemaVersion: 1 as const,
+        id: "custom-inherit",
+        name: "继承表面",
+        tagline: "继承基础风格包表面",
+        basePack: "frosted-glass" as const,
+        swatches: {
+          light: ["#eef3f8", "#e6eef6", "#fafcff", "#0a5ec2"] as const,
+          dark: ["#0d131b", "#111924", "#192535", "#6cb6ff"] as const,
+        },
+      },
+    ];
+    const root = document.createElement("div");
+
+    applyAppearanceToDocument(
+      mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
+        lightThemeId: "custom-liquid",
+        darkThemeId: "custom-liquid",
+        customThemes,
+      }),
+      "light",
+      root,
+    );
+    expect(root.getAttribute("data-kf-pack")).toBe("kenfut-studio");
+    expect(root.getAttribute("data-kf-surface")).toBe("liquid");
+
+    applyAppearanceToDocument(
+      mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
+        lightThemeId: "custom-inherit",
+        darkThemeId: "custom-inherit",
+        customThemes,
+      }),
+      "light",
+      root,
+    );
+    expect(root.getAttribute("data-kf-pack")).toBe("frosted-glass");
+    expect(root.getAttribute("data-kf-surface")).toBe("frosted");
+
+    applyAppearanceToDocument(
+      mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
+        lightThemeId: "swiss-grid",
+        darkThemeId: "swiss-grid",
+      }),
+      "light",
+      root,
+    );
+    expect(root.getAttribute("data-kf-pack")).toBe("swiss-grid");
+    expect(root.getAttribute("data-kf-surface")).toBe("solid");
   });
 
   it("支持画布跟随工作台与独立覆写两种模式", () => {

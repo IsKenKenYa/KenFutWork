@@ -1,7 +1,6 @@
 import * as React from "react";
-import { useThemeComponents } from "@kenfutwork/ui";
+import { Button as SharedButton } from "@kenfutwork/ui";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Slot } from "radix-ui";
 
 import { cn } from "../lib/utils";
 
@@ -50,16 +49,28 @@ function Button({
   variant = "default",
   size = "default",
   asChild = false,
+  bare = false,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
+    /** 保留调用方自身外观类名的按钮，仍经过主题 Button 接口渲染。 */
+    bare?: boolean;
   }) {
-  const theme = useThemeComponents();
-  const Comp = asChild ? Slot.Root : (theme.Button ?? "button");
-
+  if (bare) {
+    return (
+      <SharedButton
+        bare
+        asChild={asChild}
+        className={className}
+        {...props}
+      />
+    );
+  }
   return (
-    <Comp
+    <SharedButton
+      bare
+      asChild={asChild}
       data-slot="button"
       data-variant={variant}
       data-size={size}

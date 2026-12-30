@@ -1,6 +1,12 @@
 "use client";
 
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { cva, type VariantProps } from "class-variance-authority";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+} from "lucide-react";
 import {
   DropdownMenu as DropdownMenuPrimitive,
   Select as SelectPrimitive,
@@ -283,52 +289,100 @@ export function Select({
   );
 }
 
-export function SelectGroup(
-  props: React.ComponentProps<typeof SelectPrimitive.Group>,
-) {
+export function SelectGroup({
+  className,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.Group>) {
   const theme = useThemeComponents();
-  return theme.Select ? (
-    <theme.Select.Group {...props} />
-  ) : (
-    <SelectPrimitive.Group {...props} />
+  if (theme.Select)
+    return <theme.Select.Group className={className} {...props} />;
+  return (
+    <SelectPrimitive.Group
+      data-slot="select-group"
+      className={cn("flex flex-col gap-0.5 scroll-my-1 p-1", className)}
+      {...props}
+    />
   );
 }
 
+// resize 大会话时 Select trigger 跟随基础控件批量重排，
+// transition-all 会把布局/滚动条相关属性也动画化；这里限定为颜色过渡。
+export const selectTriggerVariants = cva(
+  "flex w-fit items-center justify-between gap-1.5 border whitespace-nowrap transition-colors outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 data-placeholder:text-foreground-subtlest *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  {
+    variants: {
+      variant: {
+        input:
+          "border-input-border bg-input text-foreground hover:border-input-border-hover focus-visible:border-input-border-focused focus-visible:bg-input-focused focus-visible:ring-0",
+        default:
+          "border-transparent bg-primary text-primary-foreground hover:bg-primary/80",
+        outline:
+          "border-border bg-transparent text-foreground hover:bg-input/50 hover:text-foreground aria-expanded:bg-selected aria-expanded:text-foreground",
+        secondary:
+          "border-transparent bg-secondary text-foreground hover:bg-secondary/80 aria-expanded:bg-secondary aria-expanded:text-foreground",
+        ghost:
+          "border-transparent bg-transparent text-foreground hover:bg-hover hover:text-foreground aria-expanded:bg-hover aria-expanded:text-foreground",
+        destructive:
+          "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 aria-expanded:bg-destructive aria-expanded:text-destructive-foreground",
+      },
+      size: {
+        xs: "h-5 rounded-sm pl-2 pr-1 text-ui-base [&_svg:not([class*='size-'])]:size-2.5",
+        sm: "h-6 rounded-md pl-2 pr-1 text-ui-base/relaxed [&_svg:not([class*='size-'])]:size-3",
+        default:
+          "h-7 rounded-md pl-2 pr-1 text-ui-base/relaxed [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-8 rounded-lg pl-3 pr-2 text-ui-base [&_svg:not([class*='size-'])]:size-4",
+      },
+    },
+    defaultVariants: {
+      variant: "input",
+      size: "default",
+    },
+  },
+);
+
+export type SelectTriggerProps = React.ComponentProps<
+  typeof SelectPrimitive.Trigger
+> &
+  VariantProps<typeof selectTriggerVariants> & {
+    indicator?: React.ReactNode;
+    hideChevron?: boolean;
+    chevronClassName?: string;
+  };
+
 export function SelectTrigger({
   className,
+  variant = "input",
+  size = "default",
   children,
+  indicator,
   hideChevron = false,
   chevronClassName,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
-  hideChevron?: boolean;
-  chevronClassName?: string;
-}) {
+}: SelectTriggerProps) {
   const theme = useThemeComponents();
-  if (theme.Select)
+  if (theme.Select) {
     return (
       <theme.Select.Trigger
-        {...props}
+        data-variant={variant}
+        data-size={size}
         className={cn(
-          "h-auto min-h-[var(--kf-control-h-md)] w-fit gap-2 px-3 py-1.5 text-sm",
+          selectTriggerVariants({ size, variant }),
+          theme.Select.triggerClassName,
           className,
         )}
-        indicator={
-          hideChevron ? null : chevronClassName ? (
-            <ChevronDownIcon aria-hidden="true" className={chevronClassName} />
-          ) : undefined
-        }
+        indicator={indicator}
+        {...props}
       >
         {children}
       </theme.Select.Trigger>
     );
+  }
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
-      className={cn(
-        "flex min-h-[var(--kf-control-h-md)] cursor-pointer items-center justify-between gap-2 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] px-3 py-1.5 text-sm text-[var(--kf-fg)] whitespace-nowrap transition-[border-color,background-color] duration-[var(--kf-duration-fast)] hover:border-[var(--kf-border-strong)] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[var(--kf-fg-subtle)] data-[state=open]:border-[var(--kf-focus-ring)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
-        className,
-      )}
+      data-variant={variant}
+      data-size={size}
+      className={cn(selectTriggerVariants({ variant, size }), className)}
       {...props}
     >
       {props.asChild ? (
@@ -339,7 +393,9 @@ export function SelectTrigger({
           {hideChevron ? null : (
             <SelectPrimitive.Icon asChild>
               <span aria-hidden="true" className={chevronClassName}>
-                <ChevronDownIcon className="size-3.5 text-[var(--kf-fg-muted)]" />
+                {indicator ?? (
+                  <ChevronDownIcon className="pointer-events-none size-3.5 text-foreground-subtle" />
+                )}
               </span>
             </SelectPrimitive.Icon>
           )}
@@ -364,6 +420,12 @@ export function SelectValue({
       : items && currentValue !== undefined
         ? items.find((item) => item.value === currentValue)?.label
         : undefined;
+  // 空串值会被编码成内部占位值交给 Radix，值节点不再自动显示 placeholder；
+  // 调用方未提供选中项时补回 placeholder，保持原生空值语义。
+  const emptyValuePlaceholder =
+    resolvedLabel === undefined && currentValue === ""
+      ? (props as { placeholder?: React.ReactNode }).placeholder
+      : undefined;
 
   if (theme.Select)
     return (
@@ -372,24 +434,26 @@ export function SelectValue({
         className={className}
         {...props}
       >
-        {resolvedLabel}
+        {resolvedLabel ?? emptyValuePlaceholder}
       </theme.Select.Value>
     );
   return (
     <span data-slot="select-value" className={className}>
-      <SelectPrimitive.Value {...props}>{resolvedLabel}</SelectPrimitive.Value>
+      <SelectPrimitive.Value {...props}>
+        {resolvedLabel ?? emptyValuePlaceholder}
+      </SelectPrimitive.Value>
     </span>
   );
 }
 
+// 圆角规范迁移：旧菜单沿用 xl/lg，统一为独立外壳 lg、内部选项 md；子菜单重新起算。
 export function SelectContent({
   className,
   children,
-  align = "start",
-  alignOffset = 0,
-  side = "bottom",
-  sideOffset = 4,
-  position = "popper",
+  position = "item-aligned",
+  align = "center",
+  side,
+  alignOffset,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const theme = useThemeComponents();
@@ -398,85 +462,112 @@ export function SelectContent({
   React.useLayoutEffect(() => {
     if (theme.Select && closeFocus) closeFocus.current = onCloseAutoFocus;
   }, [theme.Select, closeFocus, onCloseAutoFocus]);
-  if (theme.Select)
+  if (theme.Select) {
     return (
       <theme.Select.Content
         align={align}
-        alignOffset={alignOffset}
-        side={side}
+        className={className}
+        {...(alignOffset !== undefined && { alignOffset })}
+        {...(side !== undefined && { side })}
+        {...(props.style !== undefined && { style: props.style })}
+        {...(props.onKeyDown !== undefined && { onKeyDown: props.onKeyDown })}
         {...(typeof collisionPadding === "number" && { collisionPadding })}
-        onKeyDown={props.onKeyDown}
-        style={props.style}
-        className={cn(
-          "z-[60] flex min-w-[max(var(--anchor-width),9rem)] max-w-[calc(100vw-1rem)] flex-col text-sm [app-region:no-drag]",
-          className,
-        )}
       >
         <FloatingSurfaceContext.Provider value={true}>
           <theme.Select.List>{children}</theme.Select.List>
         </FloatingSurfaceContext.Provider>
       </theme.Select.Content>
     );
+  }
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         data-slot="select-content"
-        position={position}
-        align={align}
-        alignOffset={alignOffset}
-        side={side}
-        sideOffset={sideOffset}
+        data-align-trigger={position === "item-aligned"}
         className={cn(
-          "z-50 max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          // 可操作的 Select 必须高于 z-50 tooltip，避免提示遮住选项。
+          "relative z-[60] max-h-(--radix-select-content-available-height) min-w-32 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg border border-popover-border bg-menu p-1 text-foreground shadow-md duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
           className,
         )}
+        position={position}
+        align={align}
         {...props}
       >
-        <SelectPrimitive.Viewport>{children}</SelectPrimitive.Viewport>
+        <SelectScrollUpButton />
+        <SelectPrimitive.Viewport
+          data-position={position}
+          className={cn(
+            // popper 模式下如果把 viewport 高度锁成 trigger 高度，
+            // 会导致菜单可视区域被压成一行，无法完整展开选项。
+            // 这里仅保留宽度对齐，交给内容容器的 max-height 控制可视高度。
+            // Select 选项过去紧贴排列；在真正承载选项的 viewport 统一保留 2px。
+            "flex flex-col gap-0.5 data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)",
+          )}
+        >
+          {children}
+        </SelectPrimitive.Viewport>
+        <SelectScrollDownButton />
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   );
 }
 
-export function SelectItem({
-  className,
-  children,
-  value,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) {
+export type SelectItemProps = React.ComponentProps<
+  typeof SelectPrimitive.Item
+> & {
+  trailing?: React.ReactNode;
+};
+
+export const SelectItem = React.forwardRef<
+  React.ElementRef<typeof SelectPrimitive.Item>,
+  SelectItemProps
+>(({ className, children, trailing, value, ...props }, ref) => {
   const theme = useThemeComponents();
+  const encodedValue = value === "" ? EMPTY_SELECT_VALUE : value;
   if (theme.Select) {
     const { textValue, ...itemProps } = props;
     return (
       <theme.Select.Item
-        value={value}
+        ref={ref}
+        value={encodedValue}
+        className={className}
         label={textValue}
-        className={cn("gap-2", className)}
         {...itemProps}
       >
         {children}
+        {trailing ? (
+          <span className="ml-auto flex items-center">{trailing}</span>
+        ) : null}
       </theme.Select.Item>
     );
   }
   return (
     <SelectPrimitive.Item
+      ref={ref}
       data-slot="select-item"
-      value={value === "" ? EMPTY_SELECT_VALUE : value}
+      value={encodedValue}
       className={cn(
-        "relative flex w-full cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] py-1.5 pr-8 pl-2.5 text-sm outline-none select-none data-[highlighted]:bg-[var(--kf-accent)] data-[highlighted]:text-[var(--kf-accent-fg)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex min-h-7 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-ui-base/relaxed text-foreground outline-hidden select-none data-[highlighted]:bg-menu-hover data-[highlighted]:text-foreground data-disabled:pointer-events-none data-disabled:text-foreground-subtlest data-disabled:opacity-100 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className,
       )}
       {...props}
     >
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-      <span className="absolute right-2 flex items-center">
+      {trailing ? (
+        <span className="pointer-events-auto absolute right-2 flex items-center justify-center">
+          {trailing}
+        </span>
+      ) : null}
+      <span className="pointer-events-none absolute right-2 flex items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <CheckIcon aria-hidden="true" className="size-3.5" />
+          <CheckIcon className="pointer-events-none size-4 text-foreground-subtle" />
         </SelectPrimitive.ItemIndicator>
       </span>
+      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
     </SelectPrimitive.Item>
   );
-}
+});
+
+SelectItem.displayName = "SelectItem";
 
 export function SelectLabel({
   className,
@@ -489,7 +580,7 @@ export function SelectLabel({
     <SelectPrimitive.Label
       data-slot="select-label"
       className={cn(
-        "px-2.5 py-1.5 text-xs text-[var(--kf-fg-muted)]",
+        "px-2 py-1.5 text-ui-base text-foreground-subtlest",
         className,
       )}
       {...props}
@@ -507,12 +598,45 @@ export function SelectSeparator({
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
+      className={cn("pointer-events-none my-1 h-px bg-border", className)}
+      {...props}
+    />
+  );
+}
+
+export function SelectScrollUpButton({
+  className,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.ScrollUpButton>) {
+  return (
+    <SelectPrimitive.ScrollUpButton
+      data-slot="select-scroll-up-button"
       className={cn(
-        "pointer-events-none -mx-1 my-1 h-px bg-[var(--kf-border)]",
+        "z-10 flex cursor-default items-center justify-center bg-menu py-1 text-foreground-subtle [&_svg:not([class*='size-'])]:size-3.5",
         className,
       )}
       {...props}
-    />
+    >
+      <ChevronUpIcon />
+    </SelectPrimitive.ScrollUpButton>
+  );
+}
+
+export function SelectScrollDownButton({
+  className,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.ScrollDownButton>) {
+  return (
+    <SelectPrimitive.ScrollDownButton
+      data-slot="select-scroll-down-button"
+      className={cn(
+        "z-10 flex cursor-default items-center justify-center bg-menu py-1 text-foreground-subtle [&_svg:not([class*='size-'])]:size-3.5",
+        className,
+      )}
+      {...props}
+    >
+      <ChevronDownIcon />
+    </SelectPrimitive.ScrollDownButton>
   );
 }
 
@@ -524,11 +648,12 @@ export function DropdownMenu({
   presentation?: "grow" | "stretch";
 }) {
   const theme = useThemeComponents();
-  const menu = presentation
-    ? presentation === "grow"
-      ? theme.Menu
-      : theme.DropdownMenu
-    : null;
+  const menu =
+    presentation === "grow"
+      ? (theme.Menu ?? theme.DropdownMenu)
+      : presentation === "stretch"
+        ? (theme.DropdownMenu ?? theme.Menu)
+        : (theme.Menu ?? theme.DropdownMenu);
   const Root = menu?.Root ?? DropdownMenuPrimitive.Root;
   return (
     <ActiveMenu.Provider value={menu ?? null}>

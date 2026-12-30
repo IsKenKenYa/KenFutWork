@@ -2,6 +2,7 @@ import {
   APPEARANCE_FONT_SIZE_LIMITS,
   type AppearanceCustomTheme,
   type AppearanceSettings,
+  type AppearanceThemeSurface,
   appearanceCustomThemeSchema,
   DEFAULT_APPEARANCE_SETTINGS,
   DEFAULT_STYLE_PACK_ID,
@@ -135,6 +136,16 @@ export function resolveActiveThemeId(
     : DEFAULT_STYLE_PACK_ID;
 }
 
+/** 解析主题的语义表面材质：显式 surface 优先，未声明时继承基础风格包。 */
+export function resolveThemeSurface(
+  resolved: ReturnType<typeof findThemeById>,
+): AppearanceThemeSurface {
+  if (!resolved) return "solid";
+  if (resolved.kind === "builtin") return resolved.pack.surface;
+  if (resolved.theme.surface) return resolved.theme.surface;
+  return getBuiltinStylePack(resolved.theme.basePack)?.surface ?? "solid";
+}
+
 /** 将五维外观设置单帧同步到目标根元素（默认 document.documentElement）。 */
 export function applyAppearanceToDocument(
   settings: AppearanceSettings,
@@ -161,6 +172,7 @@ export function applyAppearanceToDocument(
   root.style.colorScheme = scheme;
   root.setAttribute("data-kf-root", "true");
   root.setAttribute("data-kf-pack", basePackId);
+  root.setAttribute("data-kf-surface", resolveThemeSurface(resolved));
 
   if (settings.neutralPalette === "auto") {
     root.removeAttribute("data-kf-neutral");
