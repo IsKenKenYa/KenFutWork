@@ -169,6 +169,9 @@ describe("工作台顶栏、置顶/分屏/群聊补全与上下文轨迹弹窗�
     expect(groupSource).toContain("归档群聊");
     expect(groupSource).toContain("重命名群聊");
     expect(groupSource).toContain("在分屏打开");
+    expect(groupSource).toContain("<Users");
+    expect(groupSource).toContain("group-hover/task-item:opacity-0");
+    expect(groupSource).toContain("group-hover/task-item:opacity-100");
 
     const timelineSource = readFileSync(
       resolve(

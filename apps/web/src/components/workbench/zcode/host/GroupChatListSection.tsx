@@ -40,6 +40,7 @@ import {
   PinOff,
   Plus,
   Trash2,
+  Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GroupChatCreateDialog } from "./GroupChatCreateDialog";
@@ -450,8 +451,36 @@ export function GroupChatListSection({
                           isActive ? "bg-selected" : "hover:bg-surface-hover",
                         )}
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <span className="relative flex size-4 shrink-0 items-center justify-center">
+                        <div className="relative flex min-w-0 flex-1 items-center gap-2">
+                          <button
+                            type="button"
+                            title={rowTooltip}
+                            onClick={() => handleOpenRow(group)}
+                            className="flex h-6 min-w-0 flex-1 items-center gap-2 text-left outline-none"
+                          >
+                            <span className="relative flex size-4 shrink-0 items-center justify-center text-foreground-subtle">
+                              <Users
+                                className="size-3.5 shrink-0 transition-opacity group-hover/task-item:opacity-0 group-focus-within/task-item:opacity-0"
+                                aria-hidden="true"
+                              />
+                              {isUnread ? (
+                                <span
+                                  className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-primary"
+                                  title="未读"
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                            </span>
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 truncate text-ui-base text-foreground",
+                                isUnread && "font-semibold",
+                              )}
+                            >
+                              {group.title}
+                            </span>
+                          </button>
+                          <span className="pointer-events-none absolute inset-y-0 left-0 flex w-4 items-center justify-center opacity-0 transition-opacity group-hover/task-item:pointer-events-auto group-hover/task-item:opacity-100 group-focus-within/task-item:pointer-events-auto group-focus-within/task-item:opacity-100">
                             <button
                               type="button"
                               aria-label={
@@ -463,31 +492,13 @@ export function GroupChatListSection({
                               }
                               className="inline-flex size-4 items-center justify-center rounded-sm text-foreground-subtle transition-colors hover:text-foreground"
                             >
-                              <Pin className="size-3.5 shrink-0" />
-                            </button>
-                            {isUnread ? (
-                              <span
-                                className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-primary"
-                                title="未读"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                          </span>
-                          <button
-                            type="button"
-                            title={rowTooltip}
-                            onClick={() => handleOpenRow(group)}
-                            className="flex h-6 min-w-0 flex-1 items-center text-left outline-none"
-                          >
-                            <span
-                              className={cn(
-                                "min-w-0 flex-1 truncate text-ui-base text-foreground",
-                                isUnread && "font-semibold",
+                              {isPinned ? (
+                                <PinOff className="size-3.5 shrink-0" />
+                              ) : (
+                                <Pin className="size-3.5 shrink-0" />
                               )}
-                            >
-                              {group.title}
-                            </span>
-                          </button>
+                            </button>
+                          </span>
                         </div>
                         <span className="mr-1 flex shrink-0 items-center gap-1 text-ui-base text-foreground-subtle tabular-nums group-hover/task-item:hidden group-focus-within/task-item:hidden">
                           <span>{group.groupMembers.length}人</span>
