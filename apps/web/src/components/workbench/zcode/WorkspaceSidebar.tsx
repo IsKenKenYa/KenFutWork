@@ -1748,9 +1748,16 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                   (taskViewMode === "workspace" ||
                     taskViewMode === "timeline") ? (
                     <GroupChatListSection
-                      {...(activeCanvasProjectId
-                        ? { projectId: activeCanvasProjectId }
-                        : {})}
+                      {...(() => {
+                        const resolvedProjectId =
+                          parseLocalWorkspaceIdentity(
+                            workspaceIdentity,
+                            workspacePath,
+                          )?.projectId ?? activeCanvasProjectId;
+                        return resolvedProjectId
+                          ? { projectId: resolvedProjectId }
+                          : {};
+                      })()}
                       activeConversationId={activeTaskId ?? null}
                       resolveWorkspaceScope={(conversation) => {
                         const matchedTab = workspaceTabs.find(

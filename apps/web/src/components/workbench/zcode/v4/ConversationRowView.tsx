@@ -132,6 +132,24 @@ import { formatModelChangeLabel } from "@zui/v4/composer/modelTriggerDisplay.js"
 import { formatMessageTimeLabel } from "@zui/v4/messageTimeLabel.js";
 import { parseConversationShareContext } from "@zui/lib/conversationShareContext.js";
 
+function GroupRowSenderBadge({
+  sender,
+}: {
+  sender?: { agentRef: string; displayName: string; iconKind?: string };
+}) {
+  if (!sender) return null;
+  const senderIconKind = inferAgentIconKind(sender.iconKind ?? sender.agentRef);
+  return (
+    <div
+      data-testid="group-row-sender"
+      className="mb-1 flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle"
+    >
+      <AgentIcon iconKind={senderIconKind} size="sm" decorative />
+      <span className="truncate">{sender.displayName}</span>
+    </div>
+  );
+}
+
 function RowShell({
   rowId,
   children,
@@ -1522,24 +1540,13 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
     [projectsCodeComments, row.text, streaming],
   );
   const visiblePreviewCards = previewCards && previewCards.length > 0 ? previewCards : null;
-  const senderIconKind = row.sender
-    ? inferAgentIconKind(row.sender.iconKind ?? row.sender.agentRef)
-    : null;
   return (
     <RowShell
       rowId={row.rowId}
       chatRole="assistant"
       className="group/assistant-row"
     >
-      {row.sender && senderIconKind ? (
-        <div
-          data-testid="group-row-sender"
-          className="mb-1 flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle"
-        >
-          <AgentIcon iconKind={senderIconKind} size="sm" decorative />
-          <span className="truncate">{row.sender.displayName}</span>
-        </div>
-      ) : null}
+      <GroupRowSenderBadge sender={row.sender} />
       {/* assistant 文本走 streamdown（MessageResponse），
           markdown/代码块正式渲染；streaming 模式对未闭合 markdown 容错。 */}
       {/* MessageResponse 只消费自身声明的 props，不会把 data-* 透传到真实 DOM，
@@ -1633,6 +1640,7 @@ const ReasoningRowView = memo(function ReasoningRowView({
   }
   return (
     <RowShell rowId={row.rowId}>
+      <GroupRowSenderBadge sender={row.sender} />
       <Reasoning
         className="w-full"
         isStreaming={streaming}
@@ -2011,6 +2019,7 @@ const ToolCallRowView = memo(function ToolCallRowView({
   // ConversationAssistantWorkItems 的 gap-4 组容器统一给。
   return (
     <RowShell rowId={row.rowId} className="py-0">
+      <GroupRowSenderBadge sender={row.sender} />
       <div data-conversation-selectable="true">
         <ToolCallBlock
           toolCallNode={toolCallNode}

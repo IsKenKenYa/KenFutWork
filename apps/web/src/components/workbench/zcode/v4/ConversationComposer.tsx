@@ -109,6 +109,7 @@ import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
 import {
   consumePendingDraftAgentRef,
   setPendingDraftAgentRef,
+  subscribeGroupChatsChanged,
   useLocalAgentsPluginStatus,
 } from "@zui/host/localAgentsPluginState.js";
 import {
@@ -683,19 +684,24 @@ function ConversationComposerImpl({
     }
     // 插件停用或卸载时仍读取会话归属真相：避免旧群聊或外部 Agent 对话
     // 退化为普通内置单聊并意外续聊，改为保留历史记录且明确禁止发送。
-    void fetchAgentConversations().then((list) => {
-      if (cancelled) return;
-      const found = list.find((entry) => entry.id === sessionId);
-      setActiveGroupChat(found?.conversationKind === "group" ? found : null);
-      if (found?.conversationKind === "single") {
-        setAgentSelection({
-          scopeKey: configPickerScopeKey,
-          agentRef: found.agentRef || "first-party",
-        });
-      }
-    });
+    const syncConversationAgent = () => {
+      void fetchAgentConversations().then((list) => {
+        if (cancelled) return;
+        const found = list.find((entry) => entry.id === sessionId);
+        setActiveGroupChat(found?.conversationKind === "group" ? found : null);
+        if (found?.conversationKind === "single") {
+          setAgentSelection({
+            scopeKey: configPickerScopeKey,
+            agentRef: found.agentRef || "first-party",
+          });
+        }
+      });
+    };
+    syncConversationAgent();
+    const unsubGroupChats = subscribeGroupChatsChanged(syncConversationAgent);
     return () => {
       cancelled = true;
+      unsubGroupChats();
     };
   }, [configPickerScopeKey, sessionId]);
   const localAgentsDisabledForConversation =
