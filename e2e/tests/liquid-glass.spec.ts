@@ -1618,6 +1618,34 @@ test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({
   }
 });
 
+test("长草稿从外观设置返回时保留阅读位置", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await openWorkbench(page, "/workbench?mode=code");
+  const workspace = await expandSidebar(page);
+  const timeline = workspace
+    .locator('[data-session-id="draft"]')
+    .getByTestId("v4-timeline");
+  const composer = timeline.getByTestId("v4-composer-input");
+  await composer.click();
+  await page.keyboard.insertText(
+    Array(36).fill("检查草稿返回后的位置").join("\n"),
+  );
+  await page.evaluate(() => document.fonts.ready);
+  await expect
+    .poll(() => timeline.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(64);
+  await timeline.evaluate((el) =>
+    el.scrollTo({ top: 64, behavior: "instant" }),
+  );
+  await expect(timeline).toHaveJSProperty("scrollTop", 64);
+  await openSettingsSection(page, "外观");
+  await expect(timeline).toBeHidden();
+  await page.getByTestId("settings-back-button").click();
+  await expect(timeline).toBeVisible();
+  await expect(timeline).toHaveJSProperty("scrollTop", 64);
+  await expect(composer).toContainText("检查草稿返回后的位置");
+});
+
 test("设置覆盖时暂停工作台绘制，返回时保留原会话草稿和玻璃效果", async ({
   page,
 }) => {

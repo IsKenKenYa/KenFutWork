@@ -415,6 +415,9 @@ function createSessionErrorKey(
   ].join(":");
 }
 
+// 时间线根据消息列表的变化调整滚动位置。打开设置时，草稿仍沿用同一份空列表。
+const EMPTY_TIMELINE_ROWS = [] as const;
+
 const EMPTY_SUBAGENT_PROJECTION: NonNullable<
   ConversationSnapshot["subagents"]
 > = {
@@ -5501,9 +5504,11 @@ export function SessionPane({
               scrollToBottomActionRef={timelineScrollToBottomRef}
               scrollToQueryActionRef={timelineScrollToQueryRef}
               selectionPanelLayoutContainerRef={conversationLayoutContainerRef}
-              rows={timelineSnapshot?.rows.window ?? []}
+              rows={timelineSnapshot?.rows.window ?? EMPTY_TIMELINE_ROWS}
               pendingGuides={
-                timelineSnapshot ? pendingGuideProjection?.pendingGuides : []
+                timelineSnapshot
+                  ? pendingGuideProjection?.pendingGuides
+                  : undefined
               }
               apiRetry={timelineSnapshot?.control.apiRetry ?? null}
               totalCount={timelineSnapshot?.rows.totalCount ?? 0}

@@ -90,9 +90,15 @@
   overflow: hidden;
 }
 
-/* 全屏管理页显示后，保留工作台的会话与编辑状态，暂停被遮住的布局和绘制。 */
+/* 保留会话滚动区域，WebKit 返回工作台时才能保持草稿的阅读位置。 */
 .kenfutwork-code-shell[inert]:has(~ .kenfutwork-code-shell:not([hidden])) {
-  display: none;
+  visibility: hidden;
+  content-visibility: hidden;
+
+  /* 设置菜单更新样式时，跳过被遮住的项目列表，保留侧栏宽度。 */
+  & [data-workspace-sidebar-panel] > aside {
+    display: none;
+  }
 }
 
 /* 纯画布折叠态：覆盖 react-resizable-panels 内联 flex 几何，隐藏对话列并让右侧画布占满 100% 宽度 */
