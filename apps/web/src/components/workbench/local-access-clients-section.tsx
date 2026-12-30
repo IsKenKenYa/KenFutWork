@@ -78,7 +78,8 @@ export function LocalAccessClientsSection() {
             令牌仅显示一次 · 请复制保存
           </p>
           <code className="block break-all font-mono text-xs">{created}</code>
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => {
               void navigator.clipboard?.writeText(created);
@@ -87,7 +88,7 @@ export function LocalAccessClientsSection() {
             className="mt-2 rounded-md border px-2 py-1 text-xs"
           >
             复制
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -117,7 +118,8 @@ export function LocalAccessClientsSection() {
               </span>
             </span>
             {!token.revokedAt ? (
-              <button
+              <Button
+                bare
                 type="button"
                 aria-label={`吊销令牌 ${token.label}`}
                 disabled={busy}
@@ -146,7 +148,7 @@ export function LocalAccessClientsSection() {
                 className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             ) : null}
           </li>
         ))}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -302,7 +303,8 @@ export function BrowserSettingsSection({
                   }}
                 />
               </label>
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() => {
                   clearHistory();
@@ -312,7 +314,7 @@ export function BrowserSettingsSection({
                 className="rounded-md border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
               >
                 清除
-              </button>
+              </Button>
             </span>
           </div>
         </div>
@@ -325,23 +327,25 @@ export function BrowserSettingsSection({
             <span className="text-muted-foreground">{cdpLabel}</span>
             <span className="flex items-center gap-2">
               {cdp?.status === "connected" ? (
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => void cdpDisconnect()}
                   disabled={cdpBusy}
                   className="rounded-md border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive disabled:opacity-40"
                 >
                   断开
-                </button>
+                </Button>
               ) : (
-                <button
+                <Button
+                  bare
                   type="button"
                   disabled={cdpBusy || !accessToken}
                   onClick={() => void cdpConnect()}
                   className="rounded-md bg-primary px-2.5 py-1 text-xs text-primary-foreground disabled:opacity-50"
                 >
                   {cdpBusy ? "连接中…" : "连接到 Chrome"}
-                </button>
+                </Button>
               )}
             </span>
           </div>

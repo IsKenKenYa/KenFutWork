@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   fetchInstanceSettings,
   fetchPermissionSettings,
@@ -139,13 +140,14 @@ export function OnboardingSection({
                   </span>
                 ) : (
                   /* h-5 = 序号圆点的高度：尾槽不超过它，已完成行与去处理行才是同一行高 */
-                  <button
+                  <Button
+                    bare
                     type="button"
                     onClick={() => (tab ? onGoToTab(tab) : onLeaveSettings())}
                     className="inline-flex h-5 shrink-0 items-center rounded-md border px-2 text-xs text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
                   >
                     去处理
-                  </button>
+                  </Button>
                 )}
               </li>
             );

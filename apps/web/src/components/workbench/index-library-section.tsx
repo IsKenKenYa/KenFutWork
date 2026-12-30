@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   type CodeIndexStats,
   clearCodeIndex,
@@ -147,22 +148,24 @@ export function IndexLibrarySection({
             <p className="text-muted-foreground">还没有索引</p>
           )}
           <div className="mt-2 flex items-center gap-2">
-            <button
+            <Button
+              bare
               type="button"
               disabled={busy || !taskId}
               onClick={() => void run("rebuild")}
               className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
             >
               {busy ? "处理中…" : "重建索引"}
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               disabled={busy || !taskId || !stats}
               onClick={() => void run("clear")}
               className="rounded-md border px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive disabled:opacity-40"
             >
               清空
-            </button>
+            </Button>
           </div>
         </div>
 

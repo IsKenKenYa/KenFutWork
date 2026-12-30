@@ -13,6 +13,7 @@ import {
 } from "@kenfutwork/shared";
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { getServerBaseUrl } from "@/lib/env";
 import { serverFetch } from "@/lib/local-access";
@@ -280,14 +281,15 @@ export function WorkOfficeSetupDialog({ enabled }: { enabled: boolean }) {
               );
             })}
             <div className="flex justify-end gap-2 pt-2">
-              <button
+              <Button
+                bare
                 type="button"
                 disabled={installing}
                 onClick={() => setStage("closed")}
                 className="rounded-lg bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
               >
                 完成
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
@@ -463,7 +465,8 @@ export function WorkOfficeSetupDialog({ enabled }: { enabled: boolean }) {
               <p className="text-xs text-destructive">{notice}</p>
             ) : null}
             <div className="flex justify-end gap-2">
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() =>
                   void finish(
@@ -480,14 +483,15 @@ export function WorkOfficeSetupDialog({ enabled }: { enabled: boolean }) {
                 className="rounded-lg bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 安装所选
-              </button>
-              <button
+              </Button>
+              <Button
+                bare
                 type="button"
                 onClick={() => void finish({ setupDone: true }, [])}
                 className="rounded-lg border border-border px-3.5 py-1.5 text-xs transition-colors hover:bg-accent"
               >
                 暂不设置
-              </button>
+              </Button>
             </div>
           </div>
         )}

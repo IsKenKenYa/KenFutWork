@@ -5,6 +5,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@zui/components/ui/hover-card.js";
+import { Button } from "@/components/ui/button";
 
 import { contextUsageView, type RunUsageSnapshot } from "@/lib/context-usage";
 
@@ -51,7 +52,8 @@ export function ContextUsageButton({
        不会像手写 Popover 版那样 focus-outside 误关闭） */
     <HoverCard openDelay={0} closeDelay={120}>
       <HoverCardTrigger asChild>
-        <button
+        <Button
+          bare
           type="button"
           aria-label="上下文容量"
           title={view.usageFineLine ?? view.usageLine ?? "上下文容量与缓存命中"}
@@ -62,7 +64,7 @@ export function ContextUsageButton({
             percent={view.percent}
             overThreshold={view.overThreshold}
           />
-        </button>
+        </Button>
       </HoverCardTrigger>
       <HoverCardContent
         role="dialog"

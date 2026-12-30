@@ -8,6 +8,7 @@ import type {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { VOICE_SETTINGS_CHANGED_EVENT } from "@/components/composer-voice";
+import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/components/workbench/index-library-section";
 import { ListLoading } from "@/components/workbench/list-state";
 import {
@@ -308,7 +309,8 @@ export function VoiceSettingsSection({
         <div className="w-full space-y-2">
           <div className="flex w-full items-center gap-2">
             <span className="text-sm text-muted-foreground">性能检测</span>
-            <button
+            <Button
+              bare
               type="button"
               onClick={() =>
                 diagnosing ? diagnoseAbort.current?.abort() : void runDiagnose()
@@ -316,15 +318,16 @@ export function VoiceSettingsSection({
               className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50"
             >
               {diagnosing ? "取消检测" : "重新检测"}
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               disabled={busy === "advice"}
               onClick={() => void applyAdvice()}
               className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
               应用推荐
-            </button>
+            </Button>
           </div>
           {report ? (
             <div className="w-full space-y-1 rounded-lg border px-3 py-2 text-xs text-muted-foreground">
@@ -623,7 +626,8 @@ function DownloadControl({
         ? "删除"
         : "下载";
   return (
-    <button
+    <Button
+      bare
       type="button"
       disabled={busy}
       onClick={(event) => {
@@ -640,6 +644,6 @@ function DownloadControl({
       className="inline-flex h-6 shrink-0 items-center rounded-md border bg-background px-3 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-50"
     >
       {label}
-    </button>
+    </Button>
   );
 }

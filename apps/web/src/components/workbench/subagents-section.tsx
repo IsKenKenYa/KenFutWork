@@ -5,6 +5,7 @@ import { OptionSelect } from "@kenfutwork/ui";
 import { Bot, ExternalLink } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   type AgentSubagentListResponse,
   fetchInstanceSettings,
@@ -223,14 +224,15 @@ export function SubagentsSection({
             })}
           </ul>
 
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => router.push("/workbench")}
             className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             前往 Code 查看子智能体
-          </button>
+          </Button>
         </div>
       )}
     </section>

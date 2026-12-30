@@ -3,6 +3,7 @@
 import type { CompatReport, PluginBundleManifest } from "@kenfutwork/shared";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { getServerBaseUrl } from "@/lib/env";
 import { serverFetch } from "@/lib/local-access";
 import { CompatReportView, hasLifecycleIssue } from "./plugin-compat-report";
@@ -128,7 +129,8 @@ export function PluginInstallByUrl({
           }}
           className="min-w-0 flex-1 rounded-md border bg-transparent px-3 py-1.5 text-sm outline-none"
         />
-        <button
+        <Button
+          bare
           type="button"
           onClick={() => {
             void inspect();
@@ -141,8 +143,9 @@ export function PluginInstallByUrl({
           ) : (
             "校验兼容性"
           )}
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           onClick={() => {
             void install();
@@ -156,7 +159,7 @@ export function PluginInstallByUrl({
           ) : (
             "安装"
           )}
-        </button>
+        </Button>
       </div>
 
       {manifest ? (

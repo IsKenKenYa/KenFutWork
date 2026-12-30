@@ -3,6 +3,7 @@
 import type { PluginExportArtifact } from "@kenfutwork/shared";
 import { Check, Copy, Download, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { triggerDownload } from "@/lib/download";
 import { getServerBaseUrl } from "@/lib/env";
@@ -90,13 +91,14 @@ export function PluginExportDialog({
           <DialogTitle className="text-base font-medium">导出插件</DialogTitle>
           <span className="text-xs text-muted-foreground">{name}</span>
           {artifact ? (
-            <button
+            <Button
+              bare
               type="button"
               onClick={downloadAll}
               className="ml-auto flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs hover:bg-muted"
             >
               <Download className="h-3.5 w-3.5" /> 下载全部
-            </button>
+            </Button>
           ) : null}
         </div>
 
@@ -117,7 +119,8 @@ export function PluginExportDialog({
                   <div key={path} className="rounded-lg border">
                     <div className="flex items-center gap-2 border-b px-3 py-1.5">
                       <code className="text-xs font-medium">{path}</code>
-                      <button
+                      <Button
+                        bare
                         type="button"
                         onClick={() => {
                           void copy(path, content);
@@ -133,7 +136,7 @@ export function PluginExportDialog({
                             <Copy className="h-3 w-3" /> 复制
                           </>
                         )}
-                      </button>
+                      </Button>
                     </div>
                     <pre className="max-h-56 overflow-auto px-3 py-2 text-[11px] leading-relaxed">
                       {content}

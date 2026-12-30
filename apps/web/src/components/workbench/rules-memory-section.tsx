@@ -2,6 +2,7 @@
 
 import { Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   fetchInstanceSettings,
   updateInstanceSettings,
@@ -101,14 +102,15 @@ export function RulesMemorySection({
           disabled={loading || !accessToken}
         />
         <div className="flex items-center gap-2">
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => void handleSaveRules()}
             disabled={loading || !accessToken || rules === savedRules}
             className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
           >
             保存
-          </button>
+          </Button>
           {!accessToken ? (
             <span className="text-xs text-muted-foreground">未登录</span>
           ) : null}
@@ -132,14 +134,15 @@ export function RulesMemorySection({
             className="min-w-0 flex-1 rounded-md border px-3 py-1.5 text-sm"
             disabled={!accessToken}
           />
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => void handleAddEntry()}
             disabled={!accessToken || !newEntry.trim()}
             className="flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" /> 添加
-          </button>
+          </Button>
         </div>
         {entries.length === 0 ? (
           <p className="text-xs text-muted-foreground">还没有规则条目</p>
@@ -148,7 +151,8 @@ export function RulesMemorySection({
             {entries.map((entry) => (
               <li key={entry} className="flex items-center gap-2 px-3 py-1.5">
                 <span className="min-w-0 flex-1 text-sm">{entry}</span>
-                <button
+                <Button
+                  bare
                   type="button"
                   aria-label={`删除规则 ${entry}`}
                   onClick={() =>
@@ -160,7 +164,7 @@ export function RulesMemorySection({
                   className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
                 >
                   <X className="h-3.5 w-3.5" />
-                </button>
+                </Button>
               </li>
             ))}
           </ul>

@@ -3,6 +3,7 @@
 import type { InstanceSettings } from "@kenfutwork/shared";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { SETTINGS_TITLE } from "@/lib/settings-layout";
 
 /**
@@ -125,7 +126,8 @@ export function CommandsSection({
                 placeholder="说明（可选）"
                 className="min-w-0 flex-1 rounded-md border bg-transparent px-2 py-1 text-sm outline-none"
               />
-              <button
+              <Button
+                bare
                 type="button"
                 aria-label={`删除命令 ${index + 1}`}
                 onClick={() => {
@@ -135,7 +137,7 @@ export function CommandsSection({
                 className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             </div>
             <textarea
               aria-label={`命令提示词 ${index + 1}`}
@@ -150,7 +152,8 @@ export function CommandsSection({
       </div>
 
       <div className="mt-2 flex items-center gap-2">
-        <button
+        <Button
+          bare
           type="button"
           onClick={() => {
             setRows((current) => [
@@ -168,15 +171,16 @@ export function CommandsSection({
         >
           <Plus className="h-3.5 w-3.5" />
           新增命令
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           disabled={saving}
           onClick={() => void save()}
           className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
         >
           {saving ? "保存中…" : "保存命令"}
-        </button>
+        </Button>
         {feedback ? (
           <span
             role="status"

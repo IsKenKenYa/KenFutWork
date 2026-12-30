@@ -3,6 +3,7 @@
 import type { InstanceSettings } from "@kenfutwork/shared";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -138,7 +139,8 @@ export function HooksSection({
               placeholder="例如：npx biome check ."
               className="min-w-0 flex-1 rounded-md border bg-transparent px-3 py-1.5 font-mono text-sm outline-none"
             />
-            <button
+            <Button
+              bare
               type="button"
               aria-label={`删除钩子 ${index + 1}`}
               onClick={() =>
@@ -147,13 +149,14 @@ export function HooksSection({
               className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
             >
               <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           </div>
         ))}
       </div>
 
       <div className="mt-2 flex items-center gap-2">
-        <button
+        <Button
+          bare
           type="button"
           onClick={() =>
             setRows((current) => [
@@ -165,15 +168,16 @@ export function HooksSection({
         >
           <Plus className="h-3.5 w-3.5" />
           新增钩子
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           disabled={saving}
           onClick={() => void save()}
           className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
         >
           {saving ? "保存中…" : "保存钩子"}
-        </button>
+        </Button>
         {feedback ? (
           <span
             role="status"

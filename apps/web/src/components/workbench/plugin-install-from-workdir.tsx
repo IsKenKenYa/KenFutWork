@@ -4,6 +4,7 @@ import type { CompatReport, SandboxPluginBundle } from "@kenfutwork/shared";
 import { FolderInput, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { getServerBaseUrl } from "@/lib/env";
 import {
   installSandboxPlugin,
@@ -85,14 +86,15 @@ export function PluginInstallFromWorkdir({
         <h3 className="flex items-center gap-2 text-sm font-medium">
           <FolderInput className="h-4 w-4" /> 从工作目录安装
         </h3>
-        <button
+        <Button
+          bare
           type="button"
           onClick={scan}
           disabled={scanning}
           className="rounded-md border px-2 py-1 text-xs disabled:opacity-40"
         >
           {scanning ? "扫描中…" : "刷新"}
-        </button>
+        </Button>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
         工作目录里的插件会出现在这里
@@ -125,7 +127,8 @@ export function PluginInstallFromWorkdir({
                   {item.path}
                 </div>
               </div>
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() => {
                   void install(item.path);
@@ -138,7 +141,7 @@ export function PluginInstallFromWorkdir({
                 ) : (
                   "安装"
                 )}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { getServerBaseUrl } from "@/lib/env";
 import { bearerHeaders, serverFetch } from "@/lib/local-access";
 import {
@@ -103,7 +104,8 @@ function SegmentedToggle<T extends string | number>({
       className="flex items-center gap-0.5 rounded-md bg-muted p-0.5 text-xs"
     >
       {options.map((option) => (
-        <button
+        <Button
+          bare
           key={String(option.value)}
           type="button"
           aria-pressed={value === option.value}
@@ -112,7 +114,7 @@ function SegmentedToggle<T extends string | number>({
           className="rounded-[5px] px-2 py-0.5 text-muted-foreground transition-colors hover:text-foreground data-[active=true]:bg-card data-[active=true]:font-medium data-[active=true]:text-foreground data-[active=true]:shadow-sm"
         >
           {option.label}
-        </button>
+        </Button>
       ))}
     </fieldset>
   );
