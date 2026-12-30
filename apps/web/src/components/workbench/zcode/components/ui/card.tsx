@@ -2,6 +2,7 @@ import * as React from "react";
 import { useThemeComponents } from "@kenfutwork/ui";
 
 import { cn } from "../lib/utils";
+import { Button } from "./button";
 
 export function FloatingCard({
   variant,
@@ -45,7 +46,8 @@ export function FloatingCardTabs<const T extends string>({
   return (
     <div className={cn("flex p-0.5", floatingTabs?.list ?? "rounded-lg bg-muted")}>
       {options.map((option) => (
-        <button
+        <Button
+          bare
           key={option.value}
           type="button"
           onClick={() => onValueChange(option.value)}
@@ -58,7 +60,7 @@ export function FloatingCardTabs<const T extends string>({
           )}
         >
           {option.label}
-        </button>
+        </Button>
       ))}
     </div>
   );

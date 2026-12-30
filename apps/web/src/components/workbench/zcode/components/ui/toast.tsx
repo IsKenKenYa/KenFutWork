@@ -8,6 +8,7 @@ import { useThemeComponents, type ThemeComponents } from "@kenfutwork/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Info, TriangleAlert, X } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
 
 export type ToastPosition = "top-center" | "top-right" | "bottom-left" | "bottom-center";
 export type ToastVariant = "default" | "update" | "info" | "warning" | "success" | "error";
@@ -383,13 +384,14 @@ export function ToastMessageView({
             ) : null}
           </div>
           {item.actionLabel ? (
-            <button
+            <Button
+              bare
               type="button"
               onClick={onAction ?? item.onAction}
               className="h-7 max-w-14 shrink-0 truncate rounded-md bg-secondary px-2 text-ui-base font-medium text-foreground transition-colors hover:bg-hover"
             >
               {item.actionLabel}
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : isNotice ? (
@@ -411,25 +413,27 @@ export function ToastMessageView({
             </div>
             {/* Toast 继承可缩放 UI 字号，固定 18px 行高会在大字号下压缩操作文案。*/}
             {item.actionLabel ? (
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={onAction ?? item.onAction}
                 // 长团队名等具体目标不能把窄屏 Toast 撑出视口；保留完整名称并允许换行。
                 className="max-w-1/2 self-center shrink-0 whitespace-normal break-words text-left font-medium leading-snug text-foreground underline underline-offset-2 hover:text-foreground-subtle"
               >
                 {item.actionLabel}
-              </button>
+              </Button>
             ) : null}
           </div>
           {item.dismissible ? (
-            <button
+            <Button
+              bare
               type="button"
               onClick={onDismiss}
               aria-label={item.dismissLabel ?? "Close"}
               className="flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
             >
               <X className="size-3.5" aria-hidden="true" />
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : (

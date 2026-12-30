@@ -283,7 +283,8 @@ function RenderedPage({
               ].join(":");
               const selected = isSamePresentationElement(selectedElement, element);
               const elementButton = (
-                <button
+                <Button
+                  bare
                   key={elementKey}
                   type="button"
                   aria-pressed={selected}
@@ -381,7 +382,8 @@ function PptxThumbnail({
 
   const scale = width > 0 ? width / document.pageSize.width : 0;
   return (
-    <button
+    <Button
+      bare
       ref={buttonRef}
       type="button"
       aria-current={selected ? "page" : undefined}
@@ -410,7 +412,7 @@ function PptxThumbnail({
         ) : null}
       </div>
       <span className="tabular-nums">{pageIndex + 1}</span>
-    </button>
+    </Button>
   );
 }
 
