@@ -48,8 +48,29 @@ export interface HostMcpBridge {
   tools: readonly HostMcpToolCatalogItem[];
   /** 已进入宿主工具执行的调用次数（用于判定外部续聊失败前是否已产生真实副作用）。 */
   getInvocationCount(): number;
+  /** 当前仍在执行中的宿主工具调用数（用于长耗时工具/审批等待期间续期外部 CLI 超时）。 */
+  getInFlightCount(): number;
   /** 关闭 HTTP 服务器（幂等）。 */
   close(): Promise<void>;
+}
+
+/** 归一化工具参数为标准 MCP `inputSchema`：移除顶层 `$schema`，确保 `type: "object"` 与 `properties`。 */
+export function normalizeMcpInputSchema(
+  parameters: Record<string, unknown>,
+): Record<string, unknown> {
+  const cloned = structuredClone(parameters);
+  delete cloned.$schema;
+  if (cloned.type !== "object") {
+    cloned.type = "object";
+  }
+  if (
+    !cloned.properties ||
+    typeof cloned.properties !== "object" ||
+    Array.isArray(cloned.properties)
+  ) {
+    cloned.properties = {};
+  }
+  return cloned;
 }
 
 export const HOST_MCP_SECRET_HEADER = "x-kenfutwork-harness";
@@ -216,6 +237,7 @@ export async function startHostMcpBridge(
     AGENT_GOVERNANCE_DEFAULTS.hostMcpBridgeTimeoutMs;
   const serverName = options.serverName ?? "kenfutwork-host";
   let invocationCount = 0;
+  let inFlightCount = 0;
 
   const invokeHostTool = async (
     name: string,
@@ -226,11 +248,16 @@ export async function startHostMcpBridge(
       throw new Error(`工具不属于当前 Harness 目录：${name}`);
     }
     invocationCount += 1;
-    return executeWithTimeout(
-      options.context.tools.execute(name, args, toolCallId),
-      timeoutMs,
-      name,
-    );
+    inFlightCount += 1;
+    try {
+      return await executeWithTimeout(
+        options.context.tools.execute(name, args, toolCallId),
+        timeoutMs,
+        name,
+      );
+    } finally {
+      inFlightCount = Math.max(0, inFlightCount - 1);
+    }
   };
 
   const handleMcpRpc = async (
@@ -273,6 +300,14 @@ export async function startHostMcpBridge(
       return { jsonrpc: "2.0", id: id ?? null, result: {} };
     }
 
+    if (method === "resources/list") {
+      return { jsonrpc: "2.0", id: id ?? null, result: { resources: [] } };
+    }
+
+    if (method === "prompts/list") {
+      return { jsonrpc: "2.0", id: id ?? null, result: { prompts: [] } };
+    }
+
     if (method === "tools/list") {
       return {
         jsonrpc: "2.0",
@@ -281,7 +316,7 @@ export async function startHostMcpBridge(
           tools: tools.map((tool) => ({
             name: tool.name,
             description: tool.description,
-            inputSchema: tool.parameters,
+            inputSchema: normalizeMcpInputSchema(tool.parameters),
           })),
         },
       };
@@ -350,7 +385,7 @@ export async function startHostMcpBridge(
       return;
     }
     if (request.method !== "POST") {
-      response.writeHead(405).end();
+      response.writeHead(405, { allow: "POST, DELETE" }).end();
       return;
     }
 
@@ -450,6 +485,7 @@ export async function startHostMcpBridge(
     port: address.port,
     tools,
     getInvocationCount: () => invocationCount,
+    getInFlightCount: () => inFlightCount,
     async close() {
       if (closed) return;
       closed = true;

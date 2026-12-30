@@ -469,7 +469,10 @@ export function createAcpHarnessProvider(
       };
       const checkBridgeActivity = () => {
         const currentCount = bridge.getInvocationCount();
-        if (currentCount !== lastObservedBridgeInvocations) {
+        if (
+          bridge.getInFlightCount() > 0 ||
+          currentCount !== lastObservedBridgeInvocations
+        ) {
           lastObservedBridgeInvocations = currentCount;
           touchActivePrompt();
         }
@@ -597,17 +600,41 @@ export function createAcpHarnessProvider(
           });
           return;
         }
+        const resolveAcpToolCandidates = (
+          rec: Record<string, unknown>,
+        ): string[] => {
+          const meta =
+            rec._meta && typeof rec._meta === "object"
+              ? (rec._meta as Record<string, unknown>)
+              : undefined;
+          const raw = [
+            rec.name,
+            rec.toolName,
+            meta?.toolName,
+            meta?.name,
+            rec.title,
+          ];
+          const names: string[] = [];
+          for (const candidate of raw) {
+            if (typeof candidate === "string" && candidate.trim()) {
+              names.push(candidate.trim());
+            }
+          }
+          return names;
+        };
         if (kind === "tool_call") {
           touchActivePrompt();
           const toolCallId =
             typeof update.toolCallId === "string" ? update.toolCallId : "";
-          const toolName =
-            typeof update.title === "string" && update.title
-              ? update.title
-              : "tool";
+          const candidates = resolveAcpToolCandidates(update);
+          const toolName = candidates[0] ?? "tool";
           if (!toolCallId) return;
           // 命中宿主 MCP 工具桥的调用由宿主内核发权威回执，此处跳过避免重复渲染。
-          if (isHostBridgeToolName(toolName, bridgeToolNames)) {
+          if (
+            candidates.some((name) =>
+              isHostBridgeToolName(name, bridgeToolNames),
+            )
+          ) {
             bridgeToolCallIds.add(toolCallId);
             return;
           }
@@ -637,12 +664,16 @@ export function createAcpHarnessProvider(
             bridgeToolCallIds.delete(toolCallId);
             return;
           }
+          const candidates = resolveAcpToolCandidates(update);
           const toolName =
-            typeof update.title === "string" && update.title
-              ? update.title
-              : (nativeToolNames.get(toolCallId) ?? "tool");
+            candidates[0] ?? nativeToolNames.get(toolCallId) ?? "tool";
           nativeToolNames.delete(toolCallId);
-          if (isHostBridgeToolName(toolName, bridgeToolNames)) {
+          if (
+            candidates.some((name) =>
+              isHostBridgeToolName(name, bridgeToolNames),
+            ) ||
+            isHostBridgeToolName(toolName, bridgeToolNames)
+          ) {
             return;
           }
           const outputText = Array.isArray(update.content)

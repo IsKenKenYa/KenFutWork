@@ -10,9 +10,12 @@ import type {
   AgentProviderSession,
   AgentRuntimeProvider,
 } from "../provider-contract.js";
+import { findLocalCli } from "./cli-detection.js";
 import {
   HOST_MCP_SECRET_HEADER,
+  normalizeMcpInputSchema,
   startHostMcpBridge,
+  withLoopbackNoProxy,
 } from "./host-mcp-bridge.js";
 
 /**
@@ -85,10 +88,24 @@ const BRIDGE_SECRET = ${JSON.stringify(input.secret)};
 const TOOLS = ${JSON.stringify(input.tools)};
 
 function contentFromResult(result) {
-  const modelContent = Array.isArray(result?.modelContent) ? result.modelContent : [];
-  const content = modelContent
-    .filter((block) => block && block.type === "text" && typeof block.text === "string")
-    .map((block) => ({ type: "text", text: block.text }));
+  const rawBlocks = Array.isArray(result?.modelContent)
+    ? result.modelContent
+    : Array.isArray(result?.content)
+      ? result.content
+      : [];
+  const content = [];
+  for (const block of rawBlocks) {
+    if (!block || typeof block !== "object") continue;
+    if (block.type === "text" && typeof block.text === "string") {
+      content.push({ type: "text", text: block.text });
+    } else if (block.type === "image" && typeof block.data === "string" && block.data) {
+      content.push({
+        type: "image",
+        data: block.data,
+        mimeType: typeof block.mimeType === "string" ? block.mimeType : "image/png",
+      });
+    }
+  }
   if (content.length > 0) return content;
   return [{ type: "text", text: JSON.stringify(result?.canonicalOutput ?? result ?? {}) }];
 }
@@ -216,10 +233,37 @@ function now(context: AgentProviderContext): string {
   return context.now?.() ?? new Date().toISOString();
 }
 
+function killPiTree(child: ChildProcessWithoutNullStreams): void {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === "win32" && child.pid) {
+    try {
+      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+      return;
+    } catch {
+      /* 退回 kill */
+    }
+  }
+  try {
+    child.kill("SIGTERM");
+  } catch {
+    /* 进程已退出 */
+  }
+}
+
 function streamEventBase(context: AgentProviderContext) {
   return {
     runId: context.runId,
     timestamp: now(context),
+  };
+}
+
+function contentEventBase(context: AgentProviderContext) {
+  return {
+    ...streamEventBase(context),
+    ...(context.sender ? { sender: context.sender } : {}),
   };
 }
 
@@ -239,8 +283,29 @@ export function createPiRpcHarnessProvider(
       const tools: PiToolCatalogItem[] = context.tools.catalog.map((tool) => ({
         name: tool.name,
         description: tool.description,
-        parameters: structuredClone(tool.parameters),
+        parameters: normalizeMcpInputSchema(tool.parameters),
       }));
+      let spawnCommand = options.command ?? "pi";
+      let prefixArgs: readonly string[] = [];
+      let detectedExtraEnv: Record<string, string | undefined> | undefined;
+      if (!options.args) {
+        const detected = await findLocalCli({
+          names: [options.command?.trim() || "pi"],
+          ...(options.command?.includes("/") || options.command?.includes("\\")
+            ? { explicitPath: options.command }
+            : {}),
+          probeVersion: false,
+          env: options.env ?? process.env,
+        });
+        if (!detected) {
+          throw new Error(
+            `未找到本机 Pi CLI（${options.command ?? "pi"}）。请先安装或在设置中指定可执行路径。`,
+          );
+        }
+        spawnCommand = detected.command;
+        prefixArgs = detected.prefixArgs;
+        detectedExtraEnv = detected.extraEnv;
+      }
       const bridge = await startHostMcpBridge({
         context,
         tools,
@@ -258,23 +323,32 @@ export function createPiRpcHarnessProvider(
           { encoding: "utf8", mode: 0o600 },
         );
       }
+      const childEnv = withLoopbackNoProxy({
+        ...(options.env ?? process.env),
+        ...(detectedExtraEnv ?? {}),
+        KENFUTWORK_PI_BRIDGE_URL: bridge.toolUrl,
+        KENFUTWORK_PI_BRIDGE_SECRET: secret,
+      });
       const child: ChildProcessWithoutNullStreams = spawn(
-        options.command ?? "pi",
-        resolveSpawnArgs({
-          ...(extensionPath ? { extensionPath } : {}),
-          tools,
-          ...(options.args ? { args: options.args } : {}),
-        }),
+        spawnCommand,
+        [
+          ...prefixArgs,
+          ...resolveSpawnArgs({
+            ...(extensionPath ? { extensionPath } : {}),
+            tools,
+            ...(options.args ? { args: options.args } : {}),
+          }),
+        ],
         {
           cwd: context.workingDirectory || process.cwd(),
           stdio: ["pipe", "pipe", "pipe"],
-          env: {
-            ...(options.env ?? process.env),
-            KENFUTWORK_PI_BRIDGE_URL: bridge.toolUrl,
-            KENFUTWORK_PI_BRIDGE_SECRET: secret,
-          },
+          env: childEnv as NodeJS.ProcessEnv,
+          windowsHide: true,
         },
       );
+      child.stdin.on("error", () => {
+        /* 避免子进程瞬间退出引发未捕获 EPIPE */
+      });
       let released = false;
       let stderr = "";
       child.stderr.on("data", (chunk: Buffer) => {
@@ -283,8 +357,7 @@ export function createPiRpcHarnessProvider(
       const cleanup = async () => {
         if (released) return;
         released = true;
-        if (child.exitCode === null && child.signalCode === null)
-          child.kill("SIGTERM");
+        killPiTree(child);
         await bridge.close();
         if (extensionDirectory)
           await rm(extensionDirectory, { recursive: true, force: true });
@@ -336,9 +409,19 @@ export function createPiRpcHarnessProvider(
             role: "user",
             content: current,
           });
-          const prompt = history
-            ? `[Earlier conversation in this Task]\n${history}\n\n[New user message]\n${current}`
-            : current;
+          const promptParts: string[] = [];
+          if (context.systemPrompt.trim()) {
+            promptParts.push(
+              `[System Instructions]\n${context.systemPrompt.trim()}`,
+            );
+          }
+          if (history) {
+            promptParts.push(`[Earlier conversation in this Task]\n${history}`);
+          }
+          promptParts.push(
+            promptParts.length > 0 ? `[New user message]\n${current}` : current,
+          );
+          const prompt = promptParts.join("\n\n");
           yield {
             type: "run.started",
             runId: context.runId,
@@ -391,14 +474,14 @@ export function createPiRpcHarnessProvider(
                   textSent = true;
                   yield {
                     type: "message.delta",
-                    ...streamEventBase(context),
+                    ...contentEventBase(context),
                     messageId,
                     delta: update.delta,
                   };
                 } else if (update.type === "thinking_delta") {
                   yield {
                     type: "thinking.delta",
-                    ...streamEventBase(context),
+                    ...contentEventBase(context),
                     messageId,
                     delta: update.delta,
                   };
@@ -421,7 +504,7 @@ export function createPiRpcHarnessProvider(
                       textSent = true;
                       yield {
                         type: "message.delta",
-                        ...streamEventBase(context),
+                        ...contentEventBase(context),
                         messageId,
                         delta: text,
                       };
@@ -434,7 +517,7 @@ export function createPiRpcHarnessProvider(
                 if (!record.toolCallId || !record.toolName) continue;
                 yield {
                   type: "tool.started",
-                  ...streamEventBase(context),
+                  ...contentEventBase(context),
                   toolCallId: record.toolCallId,
                   toolName: record.toolName,
                   ...(record.args ? { input: record.args } : {}),
@@ -458,7 +541,7 @@ export function createPiRpcHarnessProvider(
                 });
                 yield {
                   type: "tool.completed",
-                  ...streamEventBase(context),
+                  ...contentEventBase(context),
                   toolCallId: record.toolCallId,
                   toolName: record.toolName,
                   status: record.isError ? "error" : "success",

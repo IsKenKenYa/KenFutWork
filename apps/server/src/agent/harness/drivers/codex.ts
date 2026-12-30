@@ -682,7 +682,10 @@ export function createCodexHarnessProvider(
               };
               const poll = setInterval(() => {
                 const currentCount = bridge.getInvocationCount();
-                if (currentCount !== lastObservedBridgeInvocations) {
+                if (
+                  bridge.getInFlightCount() > 0 ||
+                  currentCount !== lastObservedBridgeInvocations
+                ) {
                   lastObservedBridgeInvocations = currentCount;
                   arm();
                 }

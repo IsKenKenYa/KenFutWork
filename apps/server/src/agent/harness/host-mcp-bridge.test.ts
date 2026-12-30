@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import type { AgentProviderContext } from "../provider-contract.js";
 import {
   buildExternalSessionFingerprint,
   clearAllExternalSessionBindings,
   HOST_MCP_SECRET_HEADER,
+  normalizeMcpInputSchema,
   readExternalSessionBinding,
   saveExternalSessionBinding,
   startHostMcpBridge,
@@ -254,5 +256,120 @@ describe("host-mcp-bridge", () => {
         currentHostMessages: 2,
       }),
     ).toBeUndefined();
+  });
+
+  it("归一化 Zod v4 inputSchema、兼容 resources/prompts 探测、GET 返回 Allow 头并追踪 in-flight 计数", async () => {
+    const emptyStrict = z.toJSONSchema(z.object({}).strict());
+    expect(emptyStrict.$schema).toBeDefined();
+    const normalized = normalizeMcpInputSchema(emptyStrict);
+    expect(normalized.$schema).toBeUndefined();
+    expect(normalized.type).toBe("object");
+    expect(normalized.properties).toEqual({});
+
+    let releaseTool: (() => void) | null = null;
+    const toolEntered = new Promise<void>((resolve) => {
+      releaseTool = resolve;
+    });
+    let resolveBlocked!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      resolveBlocked = resolve;
+    });
+
+    const bridge = await startHostMcpBridge({
+      context: {
+        systemPrompt: "test",
+        runId: "run-in-flight",
+        sessionId: "sess-1",
+        conversationId: "conv-1",
+        tools: {
+          catalog: [
+            {
+              name: "db_list_connections",
+              description: "List DB connections",
+              parameters: emptyStrict as Record<string, unknown>,
+            },
+          ],
+          execute: async () => {
+            releaseTool?.();
+            await blocked;
+            return { modelContent: [{ type: "text", text: "ok" }] };
+          },
+        },
+      },
+    });
+    try {
+      const headers = {
+        "content-type": "application/json",
+        [HOST_MCP_SECRET_HEADER]: bridge.secret,
+      };
+      const getRes = await fetch(bridge.mcpUrl, {
+        method: "GET",
+        headers: { [HOST_MCP_SECRET_HEADER]: bridge.secret },
+      });
+      expect(getRes.status).toBe(405);
+      expect(getRes.headers.get("allow")).toContain("POST");
+
+      const listRes = await fetch(bridge.mcpUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      const listJson = (await listRes.json()) as {
+        result: { tools: Array<{ inputSchema: Record<string, unknown> }> };
+      };
+      expect(listJson.result.tools[0]?.inputSchema.$schema).toBeUndefined();
+      expect(listJson.result.tools[0]?.inputSchema.type).toBe("object");
+      expect(listJson.result.tools[0]?.inputSchema.properties).toEqual({});
+
+      const resourcesRes = await fetch(bridge.mcpUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "resources/list",
+        }),
+      });
+      expect((await resourcesRes.json()) as Record<string, unknown>).toEqual({
+        jsonrpc: "2.0",
+        id: 2,
+        result: { resources: [] },
+      });
+
+      const promptsRes = await fetch(bridge.mcpUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "prompts/list",
+        }),
+      });
+      expect((await promptsRes.json()) as Record<string, unknown>).toEqual({
+        jsonrpc: "2.0",
+        id: 3,
+        result: { prompts: [] },
+      });
+
+      expect(bridge.getInFlightCount()).toBe(0);
+      const pendingCall = fetch(bridge.mcpUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params: { name: "db_list_connections", arguments: {} },
+        }),
+      });
+      await toolEntered;
+      expect(bridge.getInFlightCount()).toBe(1);
+      resolveBlocked();
+      const doneRes = await pendingCall;
+      expect(doneRes.status).toBe(200);
+      expect(bridge.getInFlightCount()).toBe(0);
+    } finally {
+      await bridge.close();
+    }
   });
 });

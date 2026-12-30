@@ -92,6 +92,7 @@ export function createCodeToolsPlugin(): PluginDefinition {
           }),
           access: "read",
           scope: "design",
+          layer: "primitive" as const,
         }),
       });
       tools.registerDynamic({

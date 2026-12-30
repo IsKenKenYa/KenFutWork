@@ -104,3 +104,69 @@ it("Pi RPC 驱动把工具调用回到宿主端口并写入宿主消息事件", 
     "assistant",
   ]);
 });
+
+it("Pi RPC 注入 systemPrompt、回环 NO_PROXY 并在群聊内容事件透传 sender", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "kfw-pi-meta-"));
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  const script = join(directory, "fake-pi-meta.mjs");
+  await writeFile(
+    script,
+    `let buffer = "";
+process.stdin.on("data", (chunk) => {
+  buffer += chunk.toString("utf8");
+  if (!buffer.includes("\\n")) return;
+  const line = buffer.slice(0, buffer.indexOf("\\n"));
+  const record = JSON.parse(line);
+  if (record.type !== "prompt") return;
+  const payload = JSON.stringify({
+    hasSystem: String(record.message).includes("你是群聊成员 Pi"),
+    noProxy: process.env.NO_PROXY || "",
+  });
+  process.stdout.write(JSON.stringify({type:"message_start", message:{role:"assistant", content:[]}}) + "\\n");
+  process.stdout.write(JSON.stringify({type:"message_update", assistantMessageEvent:{type:"thinking_delta", delta:"正在思考"}}) + "\\n");
+  process.stdout.write(JSON.stringify({type:"message_update", assistantMessageEvent:{type:"text_delta", delta:payload}}) + "\\n");
+  process.stdout.write(JSON.stringify({type:"message_end", message:{role:"assistant", content:[{type:"text",text:payload}], stopReason:"stop"}}) + "\\n");
+  process.stdout.write(JSON.stringify({type:"agent_settled", aborted:false}) + "\\n");
+  process.exit(0);
+});
+`,
+  );
+  const provider = createPiRpcHarnessProvider({
+    command: process.execPath,
+    args: [script],
+  });
+  const sender = {
+    agentRef: "pi-rpc",
+    displayName: "Pi",
+    iconKind: "pi" as const,
+  };
+  const session = await provider.open({
+    systemPrompt: "你是群聊成员 Pi",
+    runId: "run-pi-2",
+    sessionId: "session-pi-2",
+    conversationId: "conv-pi-2",
+    sender,
+    tools: { catalog: [], execute: async () => ({}) },
+  });
+  cleanups.push(async () => session.release?.());
+  const events: StreamEvent[] = [];
+  for await (const event of session.stream({
+    messages: [{ content: "hi" }],
+  })) {
+    events.push(event);
+  }
+  const thinking = events.find((e) => e.type === "thinking.delta");
+  const text = events.find((e) => e.type === "message.delta");
+  const done = events.at(-1);
+  expect(
+    thinking && "sender" in thinking ? thinking.sender : undefined,
+  ).toEqual(sender);
+  expect(text && "sender" in text ? text.sender : undefined).toEqual(sender);
+  const parsed = JSON.parse(
+    text && text.type === "message.delta" ? text.delta : "{}",
+  ) as { hasSystem: boolean; noProxy: string };
+  expect(parsed.hasSystem).toBe(true);
+  expect(parsed.noProxy).toContain("127.0.0.1");
+  expect(done?.type).toBe("run.completed");
+  expect("sender" in (done ?? {})).toBe(false);
+});

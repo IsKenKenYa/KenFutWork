@@ -4,6 +4,7 @@ import { LOCAL_AGENTS_PLUGIN_BUNDLE_NAME } from "@kenfutwork/shared";
 import Fastify from "fastify";
 import { load as loadYaml } from "js-yaml";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   createAcpHarnessProvider,
   probeAcpDriverStatus,
@@ -742,13 +743,35 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
           tools: {
             catalog: [
               {
+                name: "db_list_connections",
+                description: "List DB connections",
+                parameters: z.toJSONSchema(z.object({}).strict()) as Record<
+                  string,
+                  unknown
+                >,
+              },
+              {
+                name: "team_task_create",
+                description: "Create team board task",
+                parameters: z.toJSONSchema(
+                  z
+                    .object({
+                      title: z.string().trim().min(1).max(200),
+                      depends_on: z.array(z.uuid()).optional(),
+                    })
+                    .strict(),
+                ) as Record<string, unknown>,
+              },
+              {
                 name: "db_query",
                 description: "Query DB",
-                parameters: {
-                  type: "object",
-                  properties: { sql: { type: "string" } },
-                  required: ["sql"],
-                },
+                parameters: z.toJSONSchema(
+                  z
+                    .object({
+                      sql: z.string().min(1),
+                    })
+                    .strict(),
+                ) as Record<string, unknown>,
               },
             ],
             execute: async (name, args) => {
