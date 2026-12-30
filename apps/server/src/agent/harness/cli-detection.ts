@@ -234,6 +234,13 @@ export async function resolveWindowsShimLaunch(binaryPath: string): Promise<{
     return { command: binaryPath, prefixArgs: [] };
   }
   const lower = binaryPath.toLowerCase();
+  if (
+    lower.endsWith(".js") ||
+    lower.endsWith(".mjs") ||
+    lower.endsWith(".cjs")
+  ) {
+    return { command: process.execPath, prefixArgs: [binaryPath] };
+  }
   if (!lower.endsWith(".cmd") && !lower.endsWith(".bat")) {
     return { command: binaryPath, prefixArgs: [] };
   }

@@ -180,7 +180,8 @@ interface RpcPending {
   method: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
+  resetTimer?: () => void;
 }
 
 /** 解析 `session/prompt` 返回的 token 用量（源自 OpenMausBot prompt-usage.ts）。 */
@@ -431,9 +432,11 @@ export function createAcpHarnessProvider(
       const pending = new Map<number, RpcPending>();
       const startupTimeoutMs =
         AGENT_GOVERNANCE_DEFAULTS.cliDriverStartupTimeoutMs;
-      const requestTimeoutMs =
+      const requestTimeoutMs = Math.max(
         context.limits?.executeTimeoutMs ??
-        AGENT_GOVERNANCE_DEFAULTS.hostMcpBridgeTimeoutMs;
+          AGENT_GOVERNANCE_DEFAULTS.hostMcpBridgeTimeoutMs,
+        context.limits?.streamIdleTimeoutMs ?? 0,
+      );
 
       const eventBase = () => ({
         runId: context.runId,
@@ -450,9 +453,25 @@ export function createAcpHarnessProvider(
 
       const failAll = (error: Error) => {
         for (const [id, entry] of pending) {
-          clearTimeout(entry.timer);
+          if (entry.timer) clearTimeout(entry.timer);
           pending.delete(id);
           entry.reject(error);
+        }
+      };
+
+      let lastObservedBridgeInvocations = bridge.getInvocationCount();
+      const touchActivePrompt = () => {
+        for (const entry of pending.values()) {
+          if (entry.method === "session/prompt") {
+            entry.resetTimer?.();
+          }
+        }
+      };
+      const checkBridgeActivity = () => {
+        const currentCount = bridge.getInvocationCount();
+        if (currentCount !== lastObservedBridgeInvocations) {
+          lastObservedBridgeInvocations = currentCount;
+          touchActivePrompt();
         }
       };
 
@@ -485,19 +504,51 @@ export function createAcpHarnessProvider(
         method: string,
         params: unknown,
         timeoutMs: number,
+        inactivityReset = false,
       ): Promise<unknown> =>
         new Promise((resolve, reject) => {
           const id = nextId++;
-          const timer = setTimeout(() => {
-            pending.delete(id);
-            reject(
-              new Error(
-                `${spec.displayName} 的 ${method} 请求超时（>${timeoutMs}ms）。`,
-              ),
-            );
-          }, timeoutMs);
-          timer.unref?.();
-          pending.set(id, { method, resolve, reject, timer });
+          let pollTimer: ReturnType<typeof setInterval> | undefined;
+          const clearTimers = (entry: RpcPending | undefined) => {
+            if (entry?.timer) clearTimeout(entry.timer);
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = undefined;
+            }
+          };
+          const armTimer = (entry: RpcPending) => {
+            if (entry.timer) clearTimeout(entry.timer);
+            entry.timer = setTimeout(() => {
+              clearTimers(entry);
+              pending.delete(id);
+              reject(
+                new Error(
+                  `${spec.displayName} 的 ${method} 请求超时（>${timeoutMs}ms）。`,
+                ),
+              );
+            }, timeoutMs);
+            entry.timer.unref?.();
+          };
+          const entry: RpcPending = {
+            method,
+            resolve: (value) => {
+              clearTimers(entry);
+              resolve(value);
+            },
+            reject: (err) => {
+              clearTimers(entry);
+              reject(err);
+            },
+          };
+          if (inactivityReset) {
+            entry.resetTimer = () => {
+              if (pending.has(id)) armTimer(entry);
+            };
+            pollTimer = setInterval(checkBridgeActivity, 1_000);
+            pollTimer.unref?.();
+          }
+          armTimer(entry);
+          pending.set(id, entry);
           sendRaw({ jsonrpc: "2.0", id, method, params });
         });
 
@@ -520,6 +571,7 @@ export function createAcpHarnessProvider(
             ? content.text
             : undefined;
         if (kind === "agent_message_chunk" && text) {
+          touchActivePrompt();
           seenTextParts.push(text);
           emit({
             type: "message.delta",
@@ -533,6 +585,7 @@ export function createAcpHarnessProvider(
           return;
         }
         if (kind === "agent_thought_chunk" && text) {
+          touchActivePrompt();
           emit({
             type: "thinking.delta",
             ...eventBase(),
@@ -545,6 +598,7 @@ export function createAcpHarnessProvider(
           return;
         }
         if (kind === "tool_call") {
+          touchActivePrompt();
           const toolCallId =
             typeof update.toolCallId === "string" ? update.toolCallId : "";
           const toolName =
@@ -573,6 +627,7 @@ export function createAcpHarnessProvider(
           return;
         }
         if (kind === "tool_call_update") {
+          touchActivePrompt();
           const toolCallId =
             typeof update.toolCallId === "string" ? update.toolCallId : "";
           const status = update.status;
@@ -748,7 +803,7 @@ export function createAcpHarnessProvider(
             const key = Number(msg.id);
             const entry = pending.get(key);
             if (!entry) continue;
-            clearTimeout(entry.timer);
+            if (entry.timer) clearTimeout(entry.timer);
             pending.delete(key);
             if (msg.error) {
               entry.reject(
@@ -974,6 +1029,7 @@ export function createAcpHarnessProvider(
                 prompt: [{ type: "text", text: promptText }],
               },
               requestTimeoutMs,
+              true,
             )) as { stopReason?: string };
             const usage = parseAcpPromptUsage(result);
             if (usage && context.onUsage) {

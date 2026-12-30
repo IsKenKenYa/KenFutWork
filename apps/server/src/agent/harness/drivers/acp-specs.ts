@@ -212,6 +212,8 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
             models: {
               [effectiveModel]: {
                 name: effectiveModel,
+                tool_call: true,
+                reasoning: true,
                 ...(headers ? { headers } : {}),
               },
             },

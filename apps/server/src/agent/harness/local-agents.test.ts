@@ -1091,4 +1091,80 @@ rl.on("line", async (line) => {
     expect(await realpath(String(newEntry?.cwd))).toBe(realWorkDir);
     expect(entries.some((e) => e.method === "session/load")).toBe(true);
   });
+
+  it("isHostBridgeToolName 识别 OpenCode 单下划线前缀，且 claude-code host-provider 清理旧令牌环境变量", async () => {
+    const { isHostBridgeToolName } = await import("../provider-contract.js");
+    expect(isHostBridgeToolName("kenfutwork-host_db_query")).toBe(true);
+    expect(isHostBridgeToolName("kenfutwork_host_inspect_canvas")).toBe(true);
+    expect(isHostBridgeToolName("mcp__kenfutwork-host__db_query")).toBe(true);
+    expect(isHostBridgeToolName("Read")).toBe(false);
+
+    const { OPENMAUSBOT_ACP_SPECS } = await import("./drivers/acp-specs.js");
+    const opencodeSpec = OPENMAUSBOT_ACP_SPECS.find(
+      (item) => item.id === "opencode",
+    );
+    const prepared = await opencodeSpec?.prepareHostProviderLaunch?.({
+      protocol: "openai-compatible",
+      baseUrl: "http://127.0.0.1:9999/v1",
+      apiKey: "kfw-key",
+      model: "glm-5",
+      env: {},
+    });
+    const parsed = JSON.parse(prepared?.env?.OPENCODE_CONFIG_CONTENT ?? "{}");
+    expect(parsed.provider.kenfutwork.models["glm-5"]).toMatchObject({
+      tool_call: true,
+      reasoning: true,
+    });
+
+    const workDir = await makeTempDir("kfw-claude-env-");
+    const envLog = join(workDir, "env.json");
+    const { scriptPath } = await makeFakeCliScript(
+      "fake-claude-env",
+      `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(envLog)}, JSON.stringify({
+  apiKey: process.env.ANTHROPIC_API_KEY ?? null,
+  baseUrl: process.env.ANTHROPIC_BASE_URL ?? null,
+  authToken: process.env.ANTHROPIC_AUTH_TOKEN ?? null,
+  oauthToken: process.env.CLAUDE_CODE_OAUTH_TOKEN ?? null,
+}));
+process.stdout.write(JSON.stringify({ type: "result", is_error: false }) + "\\n");`,
+    );
+    const provider = createClaudeCodeHarnessProvider(() => ({
+      explicitCliPath: scriptPath,
+      authMode: "host-provider",
+      hostProvider: {
+        apiKey: "sk-host-only",
+        baseUrl: "http://127.0.0.1:12345",
+        model: "claude-test",
+      },
+      env: {
+        ...process.env,
+        ANTHROPIC_AUTH_TOKEN: "stale-auth-token",
+        CLAUDE_CODE_OAUTH_TOKEN: "stale-oauth-token",
+      },
+    }));
+    const session = await provider.open({
+      systemPrompt: "",
+      runId: "run-env-1",
+      sessionId: "sess-env-1",
+      conversationId: "conv-env-1",
+      workingDirectory: workDir,
+      tools: { catalog: [], execute: async () => ({}) },
+    });
+    for await (const _e of session.stream({
+      messages: [{ content: "check env" }],
+    })) {
+      /* drain */
+    }
+    const captured = JSON.parse(await readFile(envLog, "utf8")) as Record<
+      string,
+      string | null
+    >;
+    expect(captured).toEqual({
+      apiKey: "sk-host-only",
+      baseUrl: "http://127.0.0.1:12345",
+      authToken: null,
+      oauthToken: null,
+    });
+  });
 });

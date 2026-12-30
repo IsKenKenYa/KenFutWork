@@ -258,11 +258,14 @@ export function createCodeUiPlugin(): PluginDefinition {
             run.scopeHandle.agentId !== "main"
           )
             return null;
-          return createEnterPlanModeToolDefinition({
-            control: {
-              enter: (context) => ctx.get("codeUi").enterPlanMode(context),
-            },
-          });
+          return {
+            ...createEnterPlanModeToolDefinition({
+              control: {
+                enter: (context) => ctx.get("codeUi").enterPlanMode(context),
+              },
+            }),
+            layer: "primitive" as const,
+          };
         },
       });
       ctx.get("systemPrompt").register(
@@ -285,11 +288,14 @@ export function createCodeUiPlugin(): PluginDefinition {
             run.scopeHandle.agentId !== "main"
           )
             return null;
-          return createExitPlanModeToolDefinition({
-            control: {
-              exit: (context) => ctx.get("codeUi").exitPlanMode(context),
-            },
-          });
+          return {
+            ...createExitPlanModeToolDefinition({
+              control: {
+                exit: (context) => ctx.get("codeUi").exitPlanMode(context),
+              },
+            }),
+            layer: "primitive" as const,
+          };
         },
       });
       ctx.get("tools").registerDynamic({

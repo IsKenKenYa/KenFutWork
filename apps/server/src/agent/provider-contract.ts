@@ -49,7 +49,9 @@ export function isHostBridgeToolName(
     lower.startsWith("kenfutwork-host/") ||
     lower.startsWith("kenfutwork_host/") ||
     lower.startsWith("kenfutwork-host.") ||
-    lower.startsWith("kenfutwork_host.")
+    lower.startsWith("kenfutwork_host.") ||
+    lower.startsWith("kenfutwork-host_") ||
+    lower.startsWith("kenfutwork_host_")
   ) {
     return true;
   }
