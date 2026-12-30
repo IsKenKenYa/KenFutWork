@@ -1,6 +1,7 @@
 "use client";
 
 import type { InstanceContext } from "@kenfutwork/shared";
+import { Button } from "@kenfutwork/ui";
 import {
   createContext,
   type ReactNode,
@@ -109,13 +110,14 @@ export function LocalInstanceBoundary({ children }: { children: ReactNode }) {
             {message}
           </p>
         ) : null}
-        <button
+        <Button
+          bare
           type="button"
           onClick={retry}
           className="rounded-md border px-4 py-2 text-sm"
         >
           重新连接
-        </button>
+        </Button>
       </section>
     </main>
   );

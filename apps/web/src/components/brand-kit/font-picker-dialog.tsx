@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -167,7 +168,8 @@ export function FontPickerDialog({
           className="flex-1 overflow-y-auto min-h-0"
         >
           {visibleFonts.map((font) => (
-            <button
+            <Button
+              bare
               key={font.family}
               type="button"
               onClick={() => setSelected(font)}
@@ -177,7 +179,7 @@ export function FontPickerDialog({
               style={{ fontFamily: `"${font.family}", sans-serif` }}
             >
               {font.family}
-            </button>
+            </Button>
           ))}
           {fonts.length === 0 && (
             <p className="p-4 text-sm text-muted-foreground text-center">
@@ -188,21 +190,23 @@ export function FontPickerDialog({
 
         {/* Footer */}
         <div className="flex justify-end gap-2 p-3 border-t">
-          <button
+          <Button
+            bare
             type="button"
             onClick={onClose}
             className="px-4 py-1.5 text-sm border rounded-lg hover:bg-muted cursor-pointer"
           >
             取消
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             onClick={handleAdd}
             disabled={!selected}
             className="px-4 py-1.5 text-sm bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-40 cursor-pointer"
           >
             添加
-          </button>
+          </Button>
         </div>
       </div>
     </div>

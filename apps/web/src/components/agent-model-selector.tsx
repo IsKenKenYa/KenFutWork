@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Button } from "@/components/ui/button";
 import { useAgentModel } from "@/hooks/use-agent-model";
 import { fetchModels } from "@/lib/server-api";
 
@@ -138,7 +139,8 @@ export function AgentModelSelector({ compact }: { compact?: boolean } = {}) {
 
   return (
     <>
-      <button
+      <Button
+        bare
         ref={btnRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -164,7 +166,7 @@ export function AgentModelSelector({ compact }: { compact?: boolean } = {}) {
         <span className={compact ? "text-[11px]" : "text-xs"}>
           {displayLabel}
         </span>
-      </button>
+      </Button>
       {open &&
         typeof document !== "undefined" &&
         createPortal(
@@ -177,7 +179,8 @@ export function AgentModelSelector({ compact }: { compact?: boolean } = {}) {
               模型
             </div>
             {/* Auto option */}
-            <button
+            <Button
+              bare
               type="button"
               onClick={() => {
                 setModel(null);
@@ -200,7 +203,7 @@ export function AgentModelSelector({ compact }: { compact?: boolean } = {}) {
                   <path d={CHECK_PATH} />
                 </svg>
               )}
-            </button>
+            </Button>
             {/* Group by provider */}
             {providers.map((provider) => {
               const providerModels = models.filter(
@@ -220,7 +223,8 @@ export function AgentModelSelector({ compact }: { compact?: boolean } = {}) {
                           : "我的供应商"}
                   </div>
                   {providerModels.map((m) => (
-                    <button
+                    <Button
+                      bare
                       key={m.id}
                       type="button"
                       onClick={() => {
@@ -244,7 +248,7 @@ export function AgentModelSelector({ compact }: { compact?: boolean } = {}) {
                           <path d={CHECK_PATH} />
                         </svg>
                       )}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               );

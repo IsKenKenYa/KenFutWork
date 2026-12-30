@@ -40,6 +40,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -779,7 +780,8 @@ export function DataGridPanel({
                       className="h-7 w-24 min-w-[56px] shrink rounded-md border border-border/80 bg-background px-2 text-xs outline-none focus:border-foreground/40"
                     />
                   ) : null}
-                  <button
+                  <Button
+                    bare
                     type="button"
                     onClick={() => {
                       if (!filterColumn) return;
@@ -798,9 +800,10 @@ export function DataGridPanel({
                     className="inline-flex h-7 shrink-0 items-center rounded-md border border-border/80 bg-background px-2 hover:bg-accent"
                   >
                     筛选
-                  </button>
+                  </Button>
                   {appliedFilters.length > 0 ? (
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={() => {
                         setPage(1);
@@ -810,25 +813,27 @@ export function DataGridPanel({
                       className="rounded px-1.5 py-1 text-muted-foreground hover:text-foreground"
                     >
                       清空
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
 
                 {canEdit && (showAddInline || showSecondaryEditInline) ? (
                   <div className="flex shrink-0 items-center gap-1 border-l border-border/60 pl-1.5">
                     {showAddInline ? (
-                      <button
+                      <Button
+                        bare
                         type="button"
                         onClick={handleAddInsertRow}
                         className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 whitespace-nowrap hover:bg-accent"
                       >
                         <Plus className="size-3" />
                         新增行
-                      </button>
+                      </Button>
                     ) : null}
                     {showSecondaryEditInline ? (
                       <>
-                        <button
+                        <Button
+                          bare
                           type="button"
                           disabled={!selectedCell}
                           onClick={handleDuplicateSelectedRow}
@@ -837,8 +842,9 @@ export function DataGridPanel({
                         >
                           <CopyPlus className="size-3" />
                           复制行
-                        </button>
-                        <button
+                        </Button>
+                        <Button
+                          bare
                           type="button"
                           disabled={!(editingCell?.col || selectedCell?.col)}
                           onMouseDown={(e) => {
@@ -851,8 +857,9 @@ export function DataGridPanel({
                         >
                           <Eraser className="size-3" />
                           设为 NULL
-                        </button>
-                        <button
+                        </Button>
+                        <Button
+                          bare
                           type="button"
                           disabled={!selectedCell}
                           onClick={handleDeleteSelectedRow}
@@ -861,8 +868,9 @@ export function DataGridPanel({
                         >
                           <Trash2 className="size-3" />
                           删除行
-                        </button>
-                        <button
+                        </Button>
+                        <Button
+                          bare
                           type="button"
                           disabled={stagedChangeList.length === 0}
                           onClick={clearStaged}
@@ -871,7 +879,7 @@ export function DataGridPanel({
                         >
                           <RotateCcw className="size-3" />
                           撤销
-                        </button>
+                        </Button>
                       </>
                     ) : null}
                   </div>
@@ -922,32 +930,36 @@ export function DataGridPanel({
           <div className="flex shrink-0 items-center gap-1">
             {showExportInline ? (
               <div className="flex items-center gap-0.5">
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => handleExport("csv")}
                   className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <Download className="size-3" />
                   CSV
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   onClick={() => handleExport("json")}
                   className="inline-flex h-7 items-center rounded-md px-1.5 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   JSON
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   onClick={() => handleExport("sql")}
                   className="inline-flex h-7 items-center rounded-md px-1.5 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   SQL
-                </button>
+                </Button>
               </div>
             ) : null}
             <ToolbarOverflowMenu items={toolbarOverflowItems} />
-            <button
+            <Button
+              bare
               type="button"
               disabled={isLoading}
               onClick={() => {
@@ -960,7 +972,7 @@ export function DataGridPanel({
               <RefreshCw
                 className={`size-3.5 ${isLoading ? "animate-spin" : ""}`}
               />
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -1033,7 +1045,8 @@ export function DataGridPanel({
                         #
                       </span>
                     ) : (
-                      <button
+                      <Button
+                        bare
                         type="button"
                         disabled={mode !== "table"}
                         onClick={() => {
@@ -1065,7 +1078,7 @@ export function DataGridPanel({
                             <ArrowDown className="size-3 shrink-0 text-primary" />
                           )
                         ) : null}
-                      </button>
+                      </Button>
                     )}
                     {header.id !== "__row_actions" &&
                     header.column.getCanResize() ? (
@@ -1150,7 +1163,8 @@ export function DataGridPanel({
                                 <span className="rounded bg-emerald-500/15 px-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
                                   新
                                 </span>
-                                <button
+                                <Button
+                                  bare
                                   type="button"
                                   title="移除待新增行"
                                   onClick={(e) => {
@@ -1164,7 +1178,7 @@ export function DataGridPanel({
                                   className="text-muted-foreground hover:text-destructive"
                                 >
                                   <X className="size-3" />
-                                </button>
+                                </Button>
                               </div>
                             ) : (
                               <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
@@ -1172,7 +1186,8 @@ export function DataGridPanel({
                                   {(page - 1) * pageSize + item.index + 1}
                                 </span>
                                 {canEdit ? (
-                                  <button
+                                  <Button
+                                    bare
                                     type="button"
                                     title={
                                       isRowDeleted
@@ -1198,7 +1213,7 @@ export function DataGridPanel({
                                     }`}
                                   >
                                     <Trash2 className="size-3" />
-                                  </button>
+                                  </Button>
                                 ) : null}
                               </div>
                             )}
@@ -1298,7 +1313,8 @@ export function DataGridPanel({
                               >
                                 {formatted.text}
                               </span>
-                              <button
+                              <Button
+                                bare
                                 type="button"
                                 aria-label={`查看列 ${colId} 完整值`}
                                 onClick={(e) => {
@@ -1313,7 +1329,7 @@ export function DataGridPanel({
                                 className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100"
                               >
                                 <Eye className="size-3" />
-                              </button>
+                              </Button>
                             </div>
                           )}
                         </div>
@@ -1339,23 +1355,26 @@ export function DataGridPanel({
             （双击单元格可继续编辑）
           </span>
           <div className="flex items-center gap-2">
-            <button
+            <Button
+              bare
               type="button"
               onClick={clearStaged}
               className="inline-flex items-center gap-1 rounded border border-border bg-background px-2.5 py-1 hover:bg-accent"
             >
               <RotateCcw className="size-3" />
               撤销全部
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               disabled={committing}
               onClick={() => void handleCommitStaged(true)}
               className="rounded border border-border bg-background px-2.5 py-1 hover:bg-accent disabled:opacity-50"
             >
               预览 SQL
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               disabled={committing}
               onClick={() => void handleCommitStaged(false)}
@@ -1363,7 +1382,7 @@ export function DataGridPanel({
             >
               {committing ? <Loader2 className="size-3 animate-spin" /> : null}
               提交更改
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -1392,7 +1411,8 @@ export function DataGridPanel({
               ]}
               className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground"
             />
-            <button
+            <Button
+              bare
               type="button"
               disabled={page <= 1 || isLoading}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -1400,8 +1420,9 @@ export function DataGridPanel({
               aria-label="上一页"
             >
               <ChevronLeft className="size-3.5" />
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               disabled={
                 isLoading ||
@@ -1414,7 +1435,7 @@ export function DataGridPanel({
               aria-label="下一页"
             >
               <ChevronRight className="size-3.5" />
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -1439,33 +1460,36 @@ export function DataGridPanel({
                 <h3 className="text-sm font-semibold">
                   预览 SQL（{previewSqls.length} 条）
                 </h3>
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setPreviewSqls(null)}
                   className="rounded p-1 text-muted-foreground hover:bg-accent"
                 >
                   <X className="size-4" />
-                </button>
+                </Button>
               </div>
               <pre className="flex-1 overflow-auto bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap [scrollbar-gutter:stable]">
                 {`BEGIN;\n${previewSqls.map((s) => s.replace(/;\s*$/u, "")).join(";\n")};\nCOMMIT;`}
               </pre>
               <div className="flex justify-end gap-2 border-t border-border px-4 py-2.5">
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setPreviewSqls(null)}
                   className="rounded border border-border px-3 py-1 text-xs hover:bg-accent"
                 >
                   关闭
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   disabled={committing}
                   onClick={() => void handleCommitStaged(false)}
                   className="rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
                 >
                   确认提交
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -1486,7 +1510,8 @@ export function DataGridPanel({
                 {inspectCell.column}
               </span>
               <div className="flex items-center gap-1">
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => {
                     const text =
@@ -1507,14 +1532,15 @@ export function DataGridPanel({
                     <Copy className="size-3" />
                   )}
                   {copiedCell ? "已复制" : "复制"}
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   onClick={() => setInspectCell(null)}
                   className="rounded p-1 text-muted-foreground hover:bg-accent"
                 >
                   <X className="size-4" />
-                </button>
+                </Button>
               </div>
             </div>
             <pre className="flex-1 overflow-auto p-4 font-mono text-xs whitespace-pre-wrap break-all [scrollbar-gutter:stable]">

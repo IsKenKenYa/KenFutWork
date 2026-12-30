@@ -2,6 +2,7 @@
 
 import type { PermissionTier } from "@kenfutwork/shared";
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -236,7 +237,8 @@ export function PermissionSection({
                 className="mt-1 w-full rounded-md border px-2 py-1 font-mono text-xs"
               />
             </label>
-            <button
+            <Button
+              bare
               type="button"
               disabled={saving}
               onClick={() =>
@@ -253,7 +255,7 @@ export function PermissionSection({
               className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
             >
               保存规则
-            </button>
+            </Button>
           </fieldset>
         ) : null}
       </div>
@@ -305,14 +307,15 @@ export function PermissionSection({
               ))}
             </SelectContent>
           </Select>
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => void handleApprove()}
             disabled={saving}
             className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
           >
             批准
-          </button>
+          </Button>
         </div>
         {settings && settings.approvedForever.length > 0 ? (
           <p className="mt-2 text-xs text-muted-foreground">

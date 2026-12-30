@@ -4,6 +4,7 @@ import type { BrandKitAsset } from "@kenfutwork/shared";
 import { Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "../../lib/utils";
 import { FontPickerDialog } from "./font-picker-dialog";
 import { InlineInput } from "./inline-input";
@@ -98,7 +99,8 @@ export function FontSection({
                   Ag
                 </span>
               </div>
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() => onDeleteFont(font.id)}
                 className={cn(
@@ -109,7 +111,7 @@ export function FontSection({
                 aria-label={`删除字体 ${font.display_name}`}
               >
                 <X className="h-3 w-3 text-muted-foreground" />
-              </button>
+              </Button>
             </div>
             <InlineInput
               value={font.display_name}
@@ -123,18 +125,20 @@ export function FontSection({
         {/* Add button with dropdown menu */}
         <div className="flex flex-col items-center gap-1.5">
           <div ref={menuRef} className="relative">
-            <button
+            <Button
+              bare
               type="button"
               onClick={() => setMenuOpen((prev) => !prev)}
               className="w-[150px] h-[113px] rounded-xl border-2 border-dashed border-muted-foreground/30 flex items-center justify-center hover:border-muted-foreground/50 transition-colors cursor-pointer"
               aria-label="添加字体"
             >
               <Plus className="h-5 w-5 text-muted-foreground/60" />
-            </button>
+            </Button>
 
             {menuOpen && (
               <div className="absolute left-0 top-full mt-1 z-50 w-[180px] rounded-xl border bg-popover p-1.5 shadow-lg">
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
@@ -143,14 +147,15 @@ export function FontSection({
                   className="flex w-full items-center rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted transition-colors cursor-pointer"
                 >
                   从字体库选择
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   onClick={handleManualInput}
                   className="flex w-full items-center rounded-lg px-3 py-2 text-sm text-foreground hover:bg-muted transition-colors cursor-pointer"
                 >
                   手动输入字体名称
-                </button>
+                </Button>
               </div>
             )}
           </div>

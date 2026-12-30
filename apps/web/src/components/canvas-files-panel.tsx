@@ -4,6 +4,7 @@ import type { CanvasStoreApi, NodeOutputItem } from "@kenfut/canvas";
 import type { CanvasNodeAssetSummary } from "@kenfutwork/shared";
 import { memo, useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/toast";
+import { Button } from "@/components/ui/button";
 import { triggerDownload } from "@/lib/download";
 import {
   ApiApplicationError,
@@ -114,7 +115,8 @@ const FileRow = memo(function FileRow({
           {file.name}
         </div>
       </div>
-      <button
+      <Button
+        bare
         type="button"
         onClick={handleDownload}
         className="flex h-4 w-4 shrink-0 items-center justify-center text-foreground transition-colors hover:text-muted-foreground"
@@ -122,7 +124,7 @@ const FileRow = memo(function FileRow({
         aria-label={`下载 ${file.name}`}
       >
         <DownloadIcon className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   );
 });
@@ -370,14 +372,15 @@ export function CanvasFilesPanel({
           ) ? (
             <div className="rounded-md border border-border p-2 text-xs">
               <span>素材索引需恢复</span>
-              <button
+              <Button
+                bare
                 type="button"
                 disabled={restoringAssets}
                 onClick={() => void handleRestoreAssets()}
                 className="ml-2 rounded border border-border px-2 py-1"
               >
                 恢复素材索引
-              </button>
+              </Button>
               {restoreError ? (
                 <div role="alert" className="mt-1 text-destructive">
                   {restoreError}
@@ -418,20 +421,22 @@ export function CanvasFilesPanel({
                 }
               />
               <div className="flex gap-2">
-                <button
+                <Button
+                  bare
                   type="button"
                   disabled={!!busyAsset || asset.status !== "available"}
                   onClick={() => void mutateAsset(asset, false)}
                 >
                   移动
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   disabled={!!busyAsset || asset.status !== "missing"}
                   onClick={() => void mutateAsset(asset, true)}
                 >
                   重新关联
-                </button>
+                </Button>
               </div>
             </div>
           ))}

@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { DatabaseDialogPortal } from "./DatabaseActionDialog";
 import { databaseApi, parseConnectionUri } from "./database-api";
 
@@ -418,14 +419,15 @@ export function ConnectionFormDialog({
                 默认只读 · 创建后可调整
               </p>
             </div>
-            <button
+            <Button
+              bare
               type="button"
               onClick={onClose}
               aria-label="关闭弹窗"
               className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <X className="size-4" />
-            </button>
+            </Button>
           </div>
 
           {/* 表单主体 */}
@@ -436,14 +438,15 @@ export function ConnectionFormDialog({
                 <span className="text-xs font-medium text-foreground/80">
                   数据库类型
                 </span>
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setShowUriImport((v) => !v)}
                   className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 >
                   <Link2 className="size-3" />
                   {showUriImport ? "收起连接串导入" : "从连接串导入"}
-                </button>
+                </Button>
               </div>
               {showUriImport ? (
                 <div className="space-y-1.5 rounded-xl border border-border/70 bg-muted/30 p-3">
@@ -465,13 +468,14 @@ export function ConnectionFormDialog({
                       placeholder="postgres://user:pass@127.0.0.1:5432/mydb 或 jdbc:dm://127.0.0.1:5236/SYSDBA"
                       className="h-8 flex-1 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/50"
                     />
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={handleParseUri}
                       className="h-8 shrink-0 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground hover:bg-accent"
                     >
                       解析填充
-                    </button>
+                    </Button>
                   </div>
                   {uriError ? (
                     <p className="text-xs text-destructive">{uriError}</p>
@@ -482,7 +486,8 @@ export function ConnectionFormDialog({
                 {DATABASE_ENGINES.map((item) => {
                   const active = engine === item;
                   return (
-                    <button
+                    <Button
+                      bare
                       key={item}
                       type="button"
                       onClick={() => handleEngineSwitch(item)}
@@ -495,7 +500,7 @@ export function ConnectionFormDialog({
                       <span className="truncate">
                         {ENGINE_BUTTON_LABEL[item]}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -528,7 +533,8 @@ export function ConnectionFormDialog({
                     const meta = ENVIRONMENT_META[env];
                     const active = environment === env;
                     return (
-                      <button
+                      <Button
+                        bare
                         key={env}
                         type="button"
                         onClick={() => setEnvironment(env)}
@@ -542,7 +548,7 @@ export function ConnectionFormDialog({
                           className={`size-1.5 shrink-0 rounded-full ${meta.dotClass}`}
                         />
                         <span>{meta.label}</span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -835,7 +841,8 @@ export function ConnectionFormDialog({
                     连接方式
                   </span>
                   <div className="flex gap-1.5 text-xs">
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={() =>
                         setDriverMode(
@@ -849,8 +856,9 @@ export function ConnectionFormDialog({
                       }`}
                     >
                       {engine === "dameng" ? "官方驱动" : "内置驱动"}
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      bare
                       type="button"
                       onClick={() => setDriverMode("jdbc")}
                       className={`rounded border px-2 py-0.5 ${
@@ -860,7 +868,7 @@ export function ConnectionFormDialog({
                       }`}
                     >
                       JDBC 桥接
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 {driverMode === "jdbc" ? (
@@ -873,7 +881,8 @@ export function ConnectionFormDialog({
                         placeholder="JDBC JAR 文件路径"
                         className="min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1 text-xs"
                       />
-                      <button
+                      <Button
+                        bare
                         type="button"
                         onClick={() => {
                           void databaseApi
@@ -888,7 +897,7 @@ export function ConnectionFormDialog({
                         className="shrink-0 rounded-md border border-border bg-background px-2 py-1 text-xs hover:bg-accent"
                       >
                         浏览
-                      </button>
+                      </Button>
                     </div>
                     <input
                       type="text"
@@ -912,7 +921,8 @@ export function ConnectionFormDialog({
             {/* 安全与隧道（合并为单一分隔卡片，对齐设置页分组风格） */}
             <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/70">
               <div>
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setShowSsl((v) => !v)}
                   className="flex h-10 w-full items-center justify-between px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/40"
@@ -931,7 +941,7 @@ export function ConnectionFormDialog({
                   ) : (
                     <ChevronRight className="size-3.5 text-muted-foreground" />
                   )}
-                </button>
+                </Button>
                 {showSsl ? (
                   <div className="space-y-2 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
                     <label className="flex items-center gap-2">
@@ -968,7 +978,8 @@ export function ConnectionFormDialog({
               </div>
 
               <div>
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setShowSsh((v) => !v)}
                   className="flex h-10 w-full items-center justify-between px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/40"
@@ -987,7 +998,7 @@ export function ConnectionFormDialog({
                   ) : (
                     <ChevronRight className="size-3.5 text-muted-foreground" />
                   )}
-                </button>
+                </Button>
                 {showSsh ? (
                   <div className="space-y-2.5 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
                     <label className="flex items-center gap-2">
@@ -1144,7 +1155,8 @@ export function ConnectionFormDialog({
 
           {/* 底部按钮 */}
           <div className="flex items-center justify-between border-t border-border/70 px-6 py-3.5">
-            <button
+            <Button
+              bare
               type="button"
               disabled={testing || saving}
               onClick={handleTest}
@@ -1152,16 +1164,18 @@ export function ConnectionFormDialog({
             >
               {testing ? <Loader2 className="size-3.5 animate-spin" /> : null}
               测试连接
-            </button>
+            </Button>
             <div className="flex items-center gap-2">
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={onClose}
                 className="inline-flex h-9 items-center rounded-lg px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
                 取消
-              </button>
-              <button
+              </Button>
+              <Button
+                bare
                 type="button"
                 disabled={saving}
                 onClick={handleSave}
@@ -1169,7 +1183,7 @@ export function ConnectionFormDialog({
               >
                 {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
                 {editing ? "保存修改" : "创建连接"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

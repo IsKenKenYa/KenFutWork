@@ -51,6 +51,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/ui/button";
 import { ENVIRONMENT_META } from "./ConnectionFormDialog";
 import { DatabaseDialogPortal } from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
@@ -953,7 +954,8 @@ export function DatabaseObjectTree({
               : "text-foreground hover:bg-accent/60"
           }`}
         >
-          <button
+          <Button
+            bare
             type="button"
             aria-label={
               connExpanded ? `折叠连接 ${conn.name}` : `展开连接 ${conn.name}`
@@ -966,8 +968,9 @@ export function DatabaseObjectTree({
             className="inline-flex size-3.5 shrink-0 items-center justify-center rounded hover:bg-accent"
           >
             <TreeChevron expanded={connExpanded} loading={rootLoading} />
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             onClick={() => onSelectConnection(conn.id)}
             className="flex min-w-0 flex-1 items-center gap-1 text-left"
@@ -988,8 +991,9 @@ export function DatabaseObjectTree({
             >
               {subtitle}
             </span>
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             aria-label={`连接 ${conn.name} 更多操作`}
             onClick={(e) => {
@@ -999,7 +1003,7 @@ export function DatabaseObjectTree({
             className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:w-5 group-hover:opacity-100 focus:w-5 focus:opacity-100"
           >
             <MoreHorizontal className="size-3.5" />
-          </button>
+          </Button>
         </div>
 
         {connExpanded ? (
@@ -1011,7 +1015,8 @@ export function DatabaseObjectTree({
                     redisDbByConnection[conn.id] ?? conn.options.redisDb ?? 0;
                   const isSel = isActiveConn && activeDb === db;
                   return (
-                    <button
+                    <Button
+                      bare
                       key={db}
                       type="button"
                       onClick={() => onSelectRedisDb(conn, db)}
@@ -1024,14 +1029,15 @@ export function DatabaseObjectTree({
                     >
                       <Database className="size-3 shrink-0 opacity-70" />
                       <span className="font-mono">db{db}</span>
-                    </button>
+                    </Button>
                   );
                 },
               )
             ) : rootError && !rootOverview ? (
               <div className="my-1 mr-1 ml-6 rounded border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
                 <div>{rootError}</div>
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() =>
                     void ensureSchemaOverview(conn, undefined, true)
@@ -1039,7 +1045,7 @@ export function DatabaseObjectTree({
                   className="mt-1 underline hover:opacity-80"
                 >
                   重试
-                </button>
+                </Button>
               </div>
             ) : rootLoading && !rootOverview ? (
               <div
@@ -1052,7 +1058,8 @@ export function DatabaseObjectTree({
             ) : (
               <>
                 {/* 模式 / 数据库分组 */}
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => toggleTreeKey(schemasGroupKey)}
                   style={{ paddingLeft: 10 }}
@@ -1072,7 +1079,7 @@ export function DatabaseObjectTree({
                       ({sortedSchemas.length})
                     </span>
                   ) : null}
-                </button>
+                </Button>
 
                 {schemasGroupExpanded ? (
                   <div className="space-y-px">
@@ -1154,7 +1161,8 @@ export function DatabaseObjectTree({
                             style={{ paddingLeft: 18 }}
                             className="group flex h-[26px] items-center gap-1 rounded-md pr-1 text-xs hover:bg-accent/60"
                           >
-                            <button
+                            <Button
+                              bare
                               type="button"
                               onClick={() => handleToggleSchema(conn, schema)}
                               className="flex min-w-0 flex-1 items-center gap-1 text-left"
@@ -1183,15 +1191,16 @@ export function DatabaseObjectTree({
                               >
                                 {schema}
                               </span>
-                            </button>
-                            <button
+                            </Button>
+                            <Button
+                              bare
                               type="button"
                               aria-label={`模式 ${schema} 更多操作`}
                               onClick={(e) => openMenuAtButton(e, schemaMenu)}
                               className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:w-5 group-hover:opacity-100 focus:w-5 focus:opacity-100"
                             >
                               <MoreHorizontal className="size-3" />
-                            </button>
+                            </Button>
                           </div>
 
                           {sExpanded ? (
@@ -1226,7 +1235,8 @@ export function DatabaseObjectTree({
                                 style={{ paddingLeft: 26 }}
                                 className="group flex h-[25px] items-center gap-1 rounded-md pr-1 text-xs hover:bg-accent/60"
                               >
-                                <button
+                                <Button
+                                  bare
                                   type="button"
                                   onClick={() => {
                                     const opening =
@@ -1249,8 +1259,9 @@ export function DatabaseObjectTree({
                                       ({tables.length})
                                     </span>
                                   ) : null}
-                                </button>
-                                <button
+                                </Button>
+                                <Button
+                                  bare
                                   type="button"
                                   title="新建表"
                                   aria-label={`在 ${schema} 中新建表`}
@@ -1261,7 +1272,7 @@ export function DatabaseObjectTree({
                                   className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:w-5 group-hover:opacity-100 focus:w-5 focus:opacity-100"
                                 >
                                   <Plus className="size-3" />
-                                </button>
+                                </Button>
                               </div>
 
                               {tablesExpanded ? (
@@ -1355,7 +1366,8 @@ export function DatabaseObjectTree({
                                                 : "text-foreground hover:bg-accent/60"
                                             }`}
                                           >
-                                            <button
+                                            <Button
+                                              bare
                                               type="button"
                                               aria-label={
                                                 tExpanded
@@ -1376,8 +1388,9 @@ export function DatabaseObjectTree({
                                                 expanded={tExpanded}
                                                 loading={tLoading}
                                               />
-                                            </button>
-                                            <button
+                                            </Button>
+                                            <Button
+                                              bare
                                               type="button"
                                               onClick={() =>
                                                 onOpenTable(
@@ -1398,8 +1411,9 @@ export function DatabaseObjectTree({
                                               <span className="truncate font-mono">
                                                 {t.name}
                                               </span>
-                                            </button>
-                                            <button
+                                            </Button>
+                                            <Button
+                                              bare
                                               type="button"
                                               aria-label={`表 ${t.name} 更多操作`}
                                               onClick={(e) =>
@@ -1408,13 +1422,14 @@ export function DatabaseObjectTree({
                                               className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:w-5 group-hover:opacity-100 focus:w-5 focus:opacity-100"
                                             >
                                               <MoreHorizontal className="size-3" />
-                                            </button>
+                                            </Button>
                                           </div>
 
                                           {tExpanded && tDetail ? (
                                             <div className="space-y-px">
                                               {/* 列 */}
-                                              <button
+                                              <Button
+                                                bare
                                                 type="button"
                                                 onClick={() =>
                                                   toggleTreeKey(colsSubKey)
@@ -1430,7 +1445,7 @@ export function DatabaseObjectTree({
                                                 <span className="text-[10px]">
                                                   ({tDetail.columns.length})
                                                 </span>
-                                              </button>
+                                              </Button>
                                               {colsExpanded
                                                 ? (isSearching &&
                                                   !matchesText(t.name) &&
@@ -1462,7 +1477,8 @@ export function DatabaseObjectTree({
                                                 : null}
 
                                               {/* 索引 */}
-                                              <button
+                                              <Button
+                                                bare
                                                 type="button"
                                                 onClick={() =>
                                                   toggleTreeKey(idxsSubKey)
@@ -1480,7 +1496,7 @@ export function DatabaseObjectTree({
                                                 <span className="text-[10px]">
                                                   ({tDetail.indexes.length})
                                                 </span>
-                                              </button>
+                                              </Button>
                                               {expandedSet.has(idxsSubKey)
                                                 ? tDetail.indexes.map((idx) => (
                                                     <div
@@ -1502,7 +1518,8 @@ export function DatabaseObjectTree({
                                                 : null}
 
                                               {/* 外键 */}
-                                              <button
+                                              <Button
+                                                bare
                                                 type="button"
                                                 onClick={() =>
                                                   toggleTreeKey(fksSubKey)
@@ -1520,7 +1537,7 @@ export function DatabaseObjectTree({
                                                 <span className="text-[10px]">
                                                   ({tDetail.foreignKeys.length})
                                                 </span>
-                                              </button>
+                                              </Button>
                                               {expandedSet.has(fksSubKey)
                                                 ? tDetail.foreignKeys.map(
                                                     (fk) => (
@@ -1552,7 +1569,8 @@ export function DatabaseObjectTree({
                               ) : null}
 
                               {/* 视图目录 */}
-                              <button
+                              <Button
+                                bare
                                 type="button"
                                 onClick={() => {
                                   const opening =
@@ -1573,7 +1591,7 @@ export function DatabaseObjectTree({
                                     ({views.length})
                                   </span>
                                 ) : null}
-                              </button>
+                              </Button>
 
                               {viewsExpanded ? (
                                 <div className="space-y-px">
@@ -1613,7 +1631,8 @@ export function DatabaseObjectTree({
                                               : "text-foreground hover:bg-accent/60"
                                           }`}
                                         >
-                                          <button
+                                          <Button
+                                            bare
                                             type="button"
                                             onClick={() =>
                                               onOpenTable(
@@ -1630,8 +1649,9 @@ export function DatabaseObjectTree({
                                             <span className="truncate font-mono">
                                               {v.name}
                                             </span>
-                                          </button>
-                                          <button
+                                          </Button>
+                                          <Button
+                                            bare
                                             type="button"
                                             aria-label={`视图 ${v.name} 更多操作`}
                                             onClick={(e) =>
@@ -1640,7 +1660,7 @@ export function DatabaseObjectTree({
                                             className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:w-5 group-hover:opacity-100 focus:w-5 focus:opacity-100"
                                           >
                                             <MoreHorizontal className="size-3" />
-                                          </button>
+                                          </Button>
                                         </div>
                                       );
                                     })
@@ -1679,7 +1699,8 @@ export function DatabaseObjectTree({
 
                                 return (
                                   <div key={folder.kind}>
-                                    <button
+                                    <Button
+                                      bare
                                       type="button"
                                       onContextMenu={(e) => {
                                         e.preventDefault();
@@ -1726,7 +1747,7 @@ export function DatabaseObjectTree({
                                           ({items.length})
                                         </span>
                                       ) : null}
-                                    </button>
+                                    </Button>
                                     {fExpanded ? (
                                       <div className="space-y-px">
                                         {fError ? (
@@ -1857,7 +1878,8 @@ export function DatabaseObjectTree({
                                                     : "text-foreground/90 hover:bg-accent/50"
                                                 }`}
                                               >
-                                                <button
+                                                <Button
+                                                  bare
                                                   type="button"
                                                   aria-current={
                                                     isSelectedObject
@@ -1886,8 +1908,9 @@ export function DatabaseObjectTree({
                                                       {obj.detail}
                                                     </span>
                                                   ) : null}
-                                                </button>
-                                                <button
+                                                </Button>
+                                                <Button
+                                                  bare
                                                   type="button"
                                                   aria-label={`${folder.label} ${obj.name} 更多操作`}
                                                   onClick={(e) =>
@@ -1899,7 +1922,7 @@ export function DatabaseObjectTree({
                                                   className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:w-5 group-hover:opacity-100 focus:w-5 focus:opacity-100"
                                                 >
                                                   <MoreHorizontal className="size-3" />
-                                                </button>
+                                                </Button>
                                               </div>
                                             );
                                           })
@@ -1926,7 +1949,8 @@ export function DatabaseObjectTree({
                     expandedSet.has(tablespacesKey) || tablespaceHasMatch;
                   return (
                     <div>
-                      <button
+                      <Button
+                        bare
                         type="button"
                         onClick={() =>
                           handleToggleObjectsFolder(
@@ -1950,7 +1974,7 @@ export function DatabaseObjectTree({
                             ({matchedTablespaces.length})
                           </span>
                         ) : null}
-                      </button>
+                      </Button>
                       {tsExpanded ? (
                         <div className="space-y-px">
                           {tsLoading && cachedTablespaces === undefined ? (
@@ -2023,7 +2047,8 @@ export function DatabaseObjectTree({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <button
+          <Button
+            bare
             type="button"
             data-testid="db-new-connection-btn"
             title="新建连接"
@@ -2032,8 +2057,9 @@ export function DatabaseObjectTree({
             className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <Plus className="size-3.5" />
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             title="全部折叠"
             aria-label="全部折叠"
@@ -2041,8 +2067,9 @@ export function DatabaseObjectTree({
             className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <ChevronsDownUp className="size-3.5" />
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             title="刷新全部"
             aria-label="刷新全部"
@@ -2065,9 +2092,10 @@ export function DatabaseObjectTree({
             <RefreshCw
               className={`size-3.5 ${loading ? "animate-spin" : ""}`}
             />
-          </button>
+          </Button>
           {onCollapseSidebar ? (
-            <button
+            <Button
+              bare
               type="button"
               data-testid="db-sidebar-collapse-btn"
               title="收起侧栏"
@@ -2076,7 +2104,7 @@ export function DatabaseObjectTree({
               className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <PanelLeftClose className="size-3.5" />
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
@@ -2094,14 +2122,15 @@ export function DatabaseObjectTree({
             className="h-7 w-full rounded-md border border-border/80 bg-background pr-6 pl-6.5 text-xs outline-none focus:border-foreground/40"
           />
           {searchQuery ? (
-            <button
+            <Button
+              bare
               type="button"
               aria-label="清空搜索"
               onClick={() => setSearchQuery("")}
               className="absolute top-1/2 right-1.5 inline-flex size-4 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <X className="size-3" />
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>

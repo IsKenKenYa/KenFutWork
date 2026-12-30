@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -359,7 +360,8 @@ export function PluginPanelOverlay({
               {panel.title}
             </DialogTitle>
             {panel.configurable ? (
-              <button
+              <Button
+                bare
                 type="button"
                 className="absolute right-18 top-1/2 -translate-y-1/2 rounded-md border px-2.5 py-1 text-sm text-foreground hover:bg-accent"
                 onClick={() => {
@@ -370,9 +372,10 @@ export function PluginPanelOverlay({
                 }}
               >
                 配置
-              </button>
+              </Button>
             ) : null}
-            <button
+            <Button
+              bare
               type="button"
               aria-label="最大化"
               title={chrome === "max" ? "还原" : "最大化"}
@@ -380,7 +383,7 @@ export function PluginPanelOverlay({
               onClick={() => setChrome(chrome === "max" ? "normal" : "max")}
             >
               <Square className={icon} strokeWidth={1.5} aria-hidden="true" />
-            </button>
+            </Button>
             <DialogClose
               className={`${centeredBtn} right-2`}
               aria-label="关闭"
@@ -455,7 +458,8 @@ function KnowledgePreviewDialog({
           <DialogTitle className="flex min-w-0 items-center gap-2 text-base font-medium">
             <span className="min-w-0 truncate">{target?.name ?? "预览"}</span>
           </DialogTitle>
-          <button
+          <Button
+            bare
             type="button"
             aria-label="最大化"
             title={chrome === "max" ? "还原" : "最大化"}
@@ -463,7 +467,7 @@ function KnowledgePreviewDialog({
             onClick={() => setChrome(chrome === "max" ? "normal" : "max")}
           >
             <Square className="size-4" strokeWidth={1.5} aria-hidden="true" />
-          </button>
+          </Button>
           <DialogClose
             className={`${centeredBtn} right-2`}
             aria-label="关闭"

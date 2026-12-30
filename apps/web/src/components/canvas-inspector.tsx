@@ -4,6 +4,7 @@ import type { CanvasNode, CanvasStoreApi } from "@kenfut/canvas";
 import { ButtonGroupSeparator } from "@zui/components/ui/button-group.js";
 import { Eye, EyeOff, FolderOpen, Layers, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   CanvasInspectorAction,
   CanvasInspectorBar,
@@ -67,7 +68,8 @@ function NodeLayersPanel({
                   : "hover:bg-accent/60"
               }`}
             >
-              <button
+              <Button
+                bare
                 type="button"
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
                 onClick={() => {
@@ -86,8 +88,9 @@ function NodeLayersPanel({
                   {node.type}
                 </span>
                 <span className="truncate">{title}</span>
-              </button>
-              <button
+              </Button>
+              <Button
+                bare
                 type="button"
                 aria-label={node.hidden ? "显示节点" : "隐藏节点"}
                 className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -104,7 +107,7 @@ function NodeLayersPanel({
                 ) : (
                   <Eye className="h-3.5 w-3.5" />
                 )}
-              </button>
+              </Button>
             </div>
           );
         })}

@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -386,7 +387,8 @@ export function RedisBrowserPanel({
       if (child.entry) {
         const active = selectedKey === child.entry.key;
         return (
-          <button
+          <Button
+            bare
             key={child.entry.key}
             type="button"
             onClick={() => void loadKeyDetail(child.entry!.key)}
@@ -408,14 +410,15 @@ export function RedisBrowserPanel({
             >
               {child.entry.type}
             </span>
-          </button>
+          </Button>
         );
       }
 
       const expanded = expandedDirs.has(child.fullPath);
       return (
         <div key={child.fullPath}>
-          <button
+          <Button
+            bare
             type="button"
             onClick={() =>
               setExpandedDirs((prev) => {
@@ -435,7 +438,7 @@ export function RedisBrowserPanel({
             )}
             <Folder className="size-3 shrink-0 text-amber-500" />
             <span className="truncate font-mono">{child.name}</span>
-          </button>
+          </Button>
           {expanded ? renderTree(child, depth + 1) : null}
         </div>
       );
@@ -494,7 +497,8 @@ export function RedisBrowserPanel({
             className="h-7 w-full rounded-md border border-border/80 bg-background pr-2.5 pl-8 font-mono text-xs outline-none focus:border-foreground/40"
           />
         </div>
-        <button
+        <Button
+          bare
           type="button"
           disabled={scanning}
           onClick={() => void runScan(false, "0")}
@@ -502,15 +506,16 @@ export function RedisBrowserPanel({
         >
           <RefreshCw className={`size-3 ${scanning ? "animate-spin" : ""}`} />
           扫描
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           onClick={() => setShowCreate(true)}
           className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-primary-foreground hover:bg-primary/90"
         >
           <Plus className="size-3" />
           新建 Key
-        </button>
+        </Button>
         <span className="ml-auto text-muted-foreground">
           已加载 {keys.length} / 约 {dbSize} 个
         </span>
@@ -541,14 +546,15 @@ export function RedisBrowserPanel({
             )}
           </div>
           {!done ? (
-            <button
+            <Button
+              bare
               type="button"
               disabled={scanning}
               onClick={() => void runScan(true, cursor)}
               className="border-t border-border bg-muted/40 py-1.5 text-xs font-medium text-primary hover:bg-accent"
             >
               {scanning ? "加载中..." : `加载更多（cursor=${cursor}）`}
-            </button>
+            </Button>
           ) : null}
         </div>
 
@@ -580,14 +586,15 @@ export function RedisBrowserPanel({
                   className="min-w-[160px] flex-1 rounded border border-border bg-background px-2 py-1 font-mono text-xs"
                 />
                 {renameInput.trim() !== detail.key ? (
-                  <button
+                  <Button
+                    bare
                     type="button"
                     disabled={mutating}
                     onClick={() => void handleRenameKey()}
                     className="rounded border border-border px-2 py-1 hover:bg-accent"
                   >
                     重命名
-                  </button>
+                  </Button>
                 ) : null}
                 <div className="flex items-center gap-1">
                   <Clock className="size-3.5 text-muted-foreground" />
@@ -598,16 +605,18 @@ export function RedisBrowserPanel({
                     className="w-20 rounded border border-border bg-background px-1.5 py-1 font-mono"
                     title="过期秒数（-1 永不过期）"
                   />
-                  <button
+                  <Button
+                    bare
                     type="button"
                     disabled={mutating}
                     onClick={() => void handleUpdateTtl()}
                     className="rounded border border-border px-2 py-1 hover:bg-accent"
                   >
                     设 TTL
-                  </button>
+                  </Button>
                 </div>
-                <button
+                <Button
+                  bare
                   type="button"
                   disabled={mutating}
                   onClick={() => void handleDeleteKey()}
@@ -615,7 +624,7 @@ export function RedisBrowserPanel({
                 >
                   <Trash2 className="size-3" />
                   删除
-                </button>
+                </Button>
               </div>
 
               <div className="mb-2 flex items-center justify-between text-[11px] text-muted-foreground">
@@ -635,7 +644,8 @@ export function RedisBrowserPanel({
                     </label>
                   ) : null}
                   {detail.type !== "stream" ? (
-                    <button
+                    <Button
+                      bare
                       type="button"
                       disabled={mutating}
                       onClick={() => void handleSaveValue()}
@@ -643,7 +653,7 @@ export function RedisBrowserPanel({
                     >
                       <Save className="size-3" />
                       保存修改
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               </div>
@@ -659,7 +669,8 @@ export function RedisBrowserPanel({
 
           {/* 底部 Redis 命令控制台 */}
           <div className="border-t border-border bg-muted/20">
-            <button
+            <Button
+              bare
               type="button"
               onClick={() => setShowConsole((v) => !v)}
               className="flex w-full items-center justify-between px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
@@ -673,7 +684,7 @@ export function RedisBrowserPanel({
               ) : (
                 <ChevronRight className="size-3.5" />
               )}
-            </button>
+            </Button>
             {showConsole ? (
               <div className="space-y-2 border-t border-border p-2.5">
                 <div className="flex gap-2">
@@ -687,7 +698,8 @@ export function RedisBrowserPanel({
                     placeholder="Redis 命令（如 GET mykey）"
                     className="flex-1 rounded border border-border bg-background px-2.5 py-1 font-mono text-xs"
                   />
-                  <button
+                  <Button
+                    bare
                     type="button"
                     disabled={cmdRunning}
                     onClick={() => void handleRunCommand()}
@@ -695,7 +707,7 @@ export function RedisBrowserPanel({
                   >
                     <Play className="size-3" />
                     执行
-                  </button>
+                  </Button>
                 </div>
                 {cmdOutput ? (
                   <pre className="max-h-28 overflow-auto rounded border border-border bg-background p-2 font-mono text-[11px] whitespace-pre-wrap [scrollbar-gutter:stable]">
@@ -722,13 +734,14 @@ export function RedisBrowserPanel({
                 <h3 className="text-sm font-semibold">
                   新建 Redis Key（db{dbIndex}）
                 </h3>
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setShowCreate(false)}
                   className="rounded p-1 text-muted-foreground hover:bg-accent"
                 >
                   <X className="size-4" />
-                </button>
+                </Button>
               </div>
               <div className="space-y-2.5">
                 <input
@@ -781,21 +794,23 @@ export function RedisBrowserPanel({
                 />
               </div>
               <div className="mt-3 flex justify-end gap-2">
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setShowCreate(false)}
                   className="rounded border border-border px-3 py-1 hover:bg-accent"
                 >
                   取消
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   disabled={mutating || !newKeyName.trim()}
                   onClick={() => void handleCreateKey()}
                   className="rounded bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   创建
-                </button>
+                </Button>
               </div>
             </div>
           </div>

@@ -36,6 +36,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -771,7 +772,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         {/* 右侧：发给 AI + 无边框三态布局切换器 + 关闭（仅非右侧停靠态显示） */}
         <div className="flex shrink-0 items-center gap-0.5">
           {activeConnection ? (
-            <button
+            <Button
+              bare
               type="button"
               onClick={handleSendContextToAi}
               title="将当前内容发给 AI"
@@ -779,7 +781,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
             >
               <Sparkles className="size-3.5" />
               <span>发给 AI</span>
-            </button>
+            </Button>
           ) : null}
 
           {activeConnection ? (
@@ -791,7 +793,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
             aria-label="切换数据库窗口布局"
             className="flex items-center gap-0.5"
           >
-            <button
+            <Button
+              bare
               type="button"
               data-testid="db-layout-modal"
               onClick={() =>
@@ -815,8 +818,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               ) : (
                 <Maximize2 className="size-3.5" />
               )}
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               data-testid="db-layout-side-pane"
               onClick={() => setPlacement("side-pane")}
@@ -828,8 +832,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               }`}
             >
               <PanelRight className="size-3.5" />
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               data-testid="db-layout-main-full"
               onClick={() => setPlacement("main-full")}
@@ -841,11 +846,12 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               }`}
             >
               <LayoutPanelLeft className="size-3.5" />
-            </button>
+            </Button>
           </div>
 
           {!isSidePane ? (
-            <button
+            <Button
+              bare
               type="button"
               data-testid="db-layout-close"
               onClick={closeWorkbench}
@@ -854,7 +860,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               className="ml-0.5 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <X className="size-4" />
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
@@ -980,7 +986,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
             <div className="flex h-full min-w-0 items-center gap-5">
               {!sidebarOpen ? (
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <button
+                  <Button
+                    bare
                     type="button"
                     data-testid="db-sidebar-expand-btn"
                     onClick={() => setSidebarOpen(true)}
@@ -989,7 +996,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     className="-ml-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
                     <PanelLeft className="size-3.5" />
-                  </button>
+                  </Button>
                   {activeConnection ? (
                     <div className="flex min-w-0 items-center gap-1 text-xs">
                       <span
@@ -1038,7 +1045,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                 </div>
               ) : null}
               {isRedis ? (
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setActiveTab("redis")}
                   className={underlineTabClass(
@@ -1046,37 +1054,41 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                   )}
                 >
                   Redis 浏览器
-                </button>
+                </Button>
               ) : (
                 <>
-                  <button
+                  <Button
+                    bare
                     type="button"
                     onClick={() => setActiveTab("sql")}
                     className={underlineTabClass(activeTab === "sql")}
                   >
                     SQL 查询
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    bare
                     type="button"
                     onClick={() => setActiveTab("table")}
                     className={underlineTabClass(activeTab === "table")}
                   >
                     表数据
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    bare
                     type="button"
                     onClick={() => setActiveTab("schema")}
                     className={underlineTabClass(activeTab === "schema")}
                   >
                     表结构
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    bare
                     type="button"
                     onClick={() => setActiveTab("object")}
                     className={underlineTabClass(activeTab === "object")}
                   >
                     对象定义
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
@@ -1086,17 +1098,19 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                 ref={manageMenuRef}
                 className="relative flex h-full items-center"
               >
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setShowManageMenu((v) => !v)}
                   className={underlineTabClass(isManageTab)}
                 >
                   <span>{manageTabLabel}</span>
                   <ChevronDown className="size-3 opacity-70" />
-                </button>
+                </Button>
                 {showManageMenu ? (
                   <div className="absolute top-full right-0 z-30 mt-1 w-32 rounded-lg border border-border bg-popover p-1 shadow-lg">
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={() => {
                         setActiveTab("policy");
@@ -1110,8 +1124,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     >
                       <Shield className="size-3.5" />
                       AI 权限
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      bare
                       type="button"
                       onClick={() => {
                         setActiveTab("audit");
@@ -1125,8 +1140,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     >
                       <History className="size-3.5" />
                       审计
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      bare
                       type="button"
                       onClick={() => {
                         setActiveTab("drivers");
@@ -1140,33 +1156,36 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     >
                       <HardDrive className="size-3.5" />
                       驱动
-                    </button>
+                    </Button>
                   </div>
                 ) : null}
               </div>
             ) : (
               <div className="flex h-full items-center gap-5">
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => setActiveTab("policy")}
                   className={underlineTabClass(activeTab === "policy")}
                 >
                   AI 权限
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   onClick={() => setActiveTab("audit")}
                   className={underlineTabClass(activeTab === "audit")}
                 >
                   审计
-                </button>
-                <button
+                </Button>
+                <Button
+                  bare
                   type="button"
                   onClick={() => setActiveTab("drivers")}
                   className={underlineTabClass(activeTab === "drivers")}
                 >
                   驱动
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -1187,7 +1206,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     支持 6 种常用数据库 · 数据编辑 · SQL · AI 权限
                   </p>
                 </div>
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => {
                     setEditingConn(null);
@@ -1197,7 +1217,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                 >
                   <Plus className="size-4" />
                   新建第一个数据库连接
-                </button>
+                </Button>
               </div>
             ) : activeTab === "policy" ? (
               <PolicyEditorPanel
@@ -1328,14 +1348,16 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                               : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                           }`}
                         >
-                          <button
+                          <Button
+                            bare
                             type="button"
                             onClick={() => setActiveSqlTabId(tab.id)}
                             className="max-w-[120px] truncate"
                           >
                             {tab.title}
-                          </button>
-                          <button
+                          </Button>
+                          <Button
+                            bare
                             type="button"
                             aria-label={`关闭 ${tab.title}`}
                             onClick={() => closeSqlTab(tab.id)}
@@ -1346,11 +1368,12 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                             }`}
                           >
                             <X className="size-3" />
-                          </button>
+                          </Button>
                         </div>
                       );
                     })}
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={() => addSqlTab()}
                       title="新建查询标签"
@@ -1358,11 +1381,12 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                       className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >
                       <Plus className="size-3.5" />
-                    </button>
+                    </Button>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1">
-                    <button
+                    <Button
+                      bare
                       type="button"
                       data-testid="db-dry-run-sql-btn"
                       disabled={
@@ -1376,8 +1400,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     >
                       <FlaskConical className="size-3.5" />
                       <span>试跑</span>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      bare
                       type="button"
                       onClick={() =>
                         updateSqlTab(activeSqlTab.id, {
@@ -1392,8 +1417,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     >
                       <Wand2 className="size-3.5" />
                       <span className="hidden sm:inline">格式化</span>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      bare
                       type="button"
                       disabled={!activeSqlTab.sql.trim()}
                       onClick={() => void handleSaveCurrentQuery()}
@@ -1402,16 +1428,17 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     >
                       <Bookmark className="size-3.5" />
                       <span className="hidden sm:inline">收藏</span>
-                    </button>
+                    </Button>
                     {savedQueries.length > 0 ? (
                       <div ref={savedMenuRef} className="relative">
-                        <button
+                        <Button
+                          bare
                           type="button"
                           onClick={() => setShowSavedMenu((v) => !v)}
                           className="inline-flex h-7 items-center rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                         >
                           已收藏 ({savedQueries.length})
-                        </button>
+                        </Button>
                         {showSavedMenu ? (
                           <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-lg border border-border bg-popover p-1 shadow-lg">
                             {savedQueries.map((q) => (
@@ -1419,7 +1446,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                                 key={q.id}
                                 className="flex items-center justify-between gap-1 rounded px-2 py-1 hover:bg-accent"
                               >
-                                <button
+                                <Button
+                                  bare
                                   type="button"
                                   onClick={() => {
                                     updateSqlTab(activeSqlTab.id, {
@@ -1431,8 +1459,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                                   className="min-w-0 flex-1 truncate text-left"
                                 >
                                   {q.name}
-                                </button>
-                                <button
+                                </Button>
+                                <Button
+                                  bare
                                   type="button"
                                   onClick={() => {
                                     void databaseApi
@@ -1448,7 +1477,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                                   className="text-muted-foreground hover:text-destructive"
                                 >
                                   <Trash2 className="size-3" />
-                                </button>
+                                </Button>
                               </div>
                             ))}
                           </div>
@@ -1456,7 +1485,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                       </div>
                     ) : null}
                     {activeSqlTab.running ? (
-                      <button
+                      <Button
+                        bare
                         type="button"
                         data-testid="db-cancel-sql-btn"
                         onClick={cancelActiveSql}
@@ -1465,9 +1495,10 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                       >
                         <Square className="size-3 fill-current" />
                         停止
-                      </button>
+                      </Button>
                     ) : (
-                      <button
+                      <Button
+                        bare
                         type="button"
                         data-testid="db-run-sql-btn"
                         disabled={!activeSqlTab.sql.trim()}
@@ -1479,7 +1510,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                       >
                         <Play className="size-3" />
                         运行
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>

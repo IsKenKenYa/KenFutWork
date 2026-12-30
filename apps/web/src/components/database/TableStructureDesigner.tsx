@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -415,14 +416,15 @@ export function TableStructureDesigner({
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-xs text-muted-foreground">
         <span>从左侧选表编辑 · 或新建表</span>
-        <button
+        <Button
+          bare
           type="button"
           onClick={() => onStartCreateTable(targetSchema)}
           className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 font-medium text-foreground hover:bg-accent"
         >
           <Plus className="size-3.5" />
           新建表
-        </button>
+        </Button>
       </div>
     );
   }
@@ -572,26 +574,29 @@ export function TableStructureDesigner({
           {mode === "edit" && detail ? (
             <>
               {showPrimarySecondaryActions ? (
-                <button
+                <Button
+                  bare
                   type="button"
                   onClick={() => onOpenTableData(detail.schema, detail.table)}
                   className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-2 whitespace-nowrap hover:bg-accent"
                 >
                   <Table2 className="size-3" />
                   查看表数据
-                </button>
+                </Button>
               ) : null}
               {showAllDesignerActions ? (
                 <>
-                  <button
+                  <Button
+                    bare
                     type="button"
                     onClick={() => onStartCreateTable(detail.schema)}
                     className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-2 whitespace-nowrap hover:bg-accent"
                   >
                     <Plus className="size-3" />
                     新建表
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    bare
                     type="button"
                     disabled={pendingStatements.length === 0}
                     onClick={handleDiscard}
@@ -599,21 +604,23 @@ export function TableStructureDesigner({
                   >
                     <RotateCcw className="size-3" />
                     丢弃更改
-                  </button>
+                  </Button>
                 </>
               ) : null}
             </>
           ) : showPrimarySecondaryActions ? (
-            <button
+            <Button
+              bare
               type="button"
               onClick={onCancelCreate}
               className="inline-flex h-7 shrink-0 items-center rounded-md border border-border/80 bg-background px-2 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               取消
-            </button>
+            </Button>
           ) : null}
           {showPrimarySecondaryActions ? (
-            <button
+            <Button
+              bare
               type="button"
               disabled={!canSave}
               onClick={openPreviewModal}
@@ -621,10 +628,11 @@ export function TableStructureDesigner({
             >
               <Code2 className="size-3" />
               预览 SQL
-            </button>
+            </Button>
           ) : null}
           <ToolbarOverflowMenu items={designerOverflowItems} />
-          <button
+          <Button
+            bare
             type="button"
             data-testid="designer-save-btn"
             disabled={!canSave}
@@ -639,35 +647,39 @@ export function TableStructureDesigner({
                 {pendingStatements.length}
               </span>
             ) : null}
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* 子标签栏 */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/60 px-3">
         <div className="flex h-full items-center gap-4">
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => setSubTab("columns")}
             className={subTabBtnClass(subTab === "columns")}
           >
             列 ({activeColCount})
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             onClick={() => setSubTab("indexes")}
             className={subTabBtnClass(subTab === "indexes")}
           >
             索引 ({activeIdxCount})
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             onClick={() => setSubTab("fks")}
             className={subTabBtnClass(subTab === "fks")}
           >
             外键 ({activeFkCount})
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             onClick={() => setSubTab("ddl")}
             className={subTabBtnClass(subTab === "ddl")}
@@ -676,7 +688,7 @@ export function TableStructureDesigner({
             {pendingStatements.length > 0 ? (
               <span className="size-1.5 rounded-full bg-amber-500" />
             ) : null}
-          </button>
+          </Button>
         </div>
         {validationError ? (
           <span className="text-[11px] text-amber-600 dark:text-amber-400">
@@ -735,7 +747,8 @@ export function TableStructureDesigner({
                         }
                       >
                         <td className="px-2 py-1.5 text-center">
-                          <button
+                          <Button
+                            bare
                             type="button"
                             disabled={isDeleted}
                             aria-label={`列 ${col.name || index + 1} 主键`}
@@ -754,7 +767,7 @@ export function TableStructureDesigner({
                             }`}
                           >
                             <KeyRound className="size-3" />
-                          </button>
+                          </Button>
                         </td>
                         <td className="px-2 py-1">
                           <input
@@ -832,7 +845,8 @@ export function TableStructureDesigner({
                         <td className="px-2 py-1 text-right">
                           <div className="inline-flex items-center gap-0.5">
                             {isModified ? (
-                              <button
+                              <Button
+                                bare
                                 type="button"
                                 title="撤销修改"
                                 aria-label={`撤销列 ${col.name} 修改`}
@@ -840,9 +854,10 @@ export function TableStructureDesigner({
                                 className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
                               >
                                 <RotateCcw className="size-3" />
-                              </button>
+                              </Button>
                             ) : null}
-                            <button
+                            <Button
+                              bare
                               type="button"
                               title={isDeleted ? "撤销删除" : "删除列"}
                               aria-label={
@@ -862,7 +877,7 @@ export function TableStructureDesigner({
                               ) : (
                                 <Trash2 className="size-3" />
                               )}
-                            </button>
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -871,7 +886,8 @@ export function TableStructureDesigner({
                 </tbody>
               </table>
             </div>
-            <button
+            <Button
+              bare
               type="button"
               data-testid="designer-add-column-btn"
               onClick={handleAddColumn}
@@ -879,7 +895,7 @@ export function TableStructureDesigner({
             >
               <Plus className="size-3" />
               添加列
-            </button>
+            </Button>
           </div>
         ) : subTab === "indexes" ? (
           <div className="space-y-2.5">
@@ -990,7 +1006,8 @@ export function TableStructureDesigner({
                                 —
                               </span>
                             ) : (
-                              <button
+                              <Button
+                                bare
                                 type="button"
                                 title={isDeleted ? "撤销删除" : "删除索引"}
                                 aria-label={
@@ -1026,7 +1043,7 @@ export function TableStructureDesigner({
                                 ) : (
                                   <Trash2 className="size-3" />
                                 )}
-                              </button>
+                              </Button>
                             )}
                           </td>
                         </tr>
@@ -1036,7 +1053,8 @@ export function TableStructureDesigner({
                 </tbody>
               </table>
             </div>
-            <button
+            <Button
+              bare
               type="button"
               data-testid="designer-add-index-btn"
               onClick={handleAddIndex}
@@ -1044,7 +1062,7 @@ export function TableStructureDesigner({
             >
               <Plus className="size-3" />
               添加索引
-            </button>
+            </Button>
           </div>
         ) : subTab === "fks" ? (
           <div className="space-y-2.5">
@@ -1206,7 +1224,8 @@ export function TableStructureDesigner({
                             </Select>
                           </td>
                           <td className="px-2 py-1 text-right">
-                            <button
+                            <Button
+                              bare
                               type="button"
                               title={isDeleted ? "撤销删除" : "删除外键"}
                               aria-label={
@@ -1242,7 +1261,7 @@ export function TableStructureDesigner({
                               ) : (
                                 <Trash2 className="size-3" />
                               )}
-                            </button>
+                            </Button>
                           </td>
                         </tr>
                       );
@@ -1251,7 +1270,8 @@ export function TableStructureDesigner({
                 </tbody>
               </table>
             </div>
-            <button
+            <Button
+              bare
               type="button"
               data-testid="designer-add-fk-btn"
               onClick={handleAddForeignKey}
@@ -1259,7 +1279,7 @@ export function TableStructureDesigner({
             >
               <Plus className="size-3" />
               添加外键
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="space-y-4">
@@ -1269,7 +1289,8 @@ export function TableStructureDesigner({
                   <span className="font-medium text-foreground">
                     待执行 SQL ({pendingStatements.length})
                   </span>
-                  <button
+                  <Button
+                    bare
                     type="button"
                     onClick={() =>
                       void copyDdlText(pendingStatements.join("\n\n"))
@@ -1282,7 +1303,7 @@ export function TableStructureDesigner({
                       <Copy className="size-3" />
                     )}
                     {copiedDdl ? "已复制" : "复制"}
-                  </button>
+                  </Button>
                 </div>
                 <pre className="overflow-auto rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 font-mono text-[11px] whitespace-pre-wrap [scrollbar-gutter:stable]">
                   {pendingStatements.join("\n\n")}
@@ -1297,7 +1318,8 @@ export function TableStructureDesigner({
                     建表 DDL
                   </span>
                   {pendingStatements.length === 0 ? (
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={() => void copyDdlText(detail.ddl ?? "")}
                       className="inline-flex h-6 items-center gap-1 rounded border border-border/80 px-2 text-[11px] hover:bg-accent"
@@ -1308,7 +1330,7 @@ export function TableStructureDesigner({
                         <Copy className="size-3" />
                       )}
                       {copiedDdl ? "已复制" : "复制"}
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
                 <pre className="overflow-auto rounded-lg border border-border/80 bg-muted/30 p-3 font-mono text-[11px] whitespace-pre-wrap [scrollbar-gutter:stable]">
@@ -1344,7 +1366,8 @@ export function TableStructureDesigner({
                 <h3 className="text-sm font-semibold text-foreground">
                   {mode === "create" ? "预览建表 SQL" : "预览变更 SQL"}
                 </h3>
-                <button
+                <Button
+                  bare
                   type="button"
                   disabled={executing}
                   aria-label="关闭预览"
@@ -1352,7 +1375,7 @@ export function TableStructureDesigner({
                   className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
                 >
                   <X className="size-4" />
-                </button>
+                </Button>
               </div>
               <div className="flex min-h-0 flex-1 flex-col gap-3 p-5 text-xs">
                 <p className="text-muted-foreground">
@@ -1374,7 +1397,8 @@ export function TableStructureDesigner({
                 ) : null}
               </div>
               <div className="flex items-center justify-between border-t border-border/70 px-5 py-3">
-                <button
+                <Button
+                  bare
                   type="button"
                   disabled={executing}
                   onClick={() => {
@@ -1385,17 +1409,19 @@ export function TableStructureDesigner({
                 >
                   <RotateCcw className="size-3" />
                   重置
-                </button>
+                </Button>
                 <div className="flex items-center gap-2">
-                  <button
+                  <Button
+                    bare
                     type="button"
                     disabled={executing}
                     onClick={() => setPreviewOpen(false)}
                     className="inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
                   >
                     取消
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    bare
                     type="button"
                     data-testid="designer-ddl-execute-btn"
                     disabled={executing || !editableSql.trim()}
@@ -1406,7 +1432,7 @@ export function TableStructureDesigner({
                       <Loader2 className="size-3.5 animate-spin" />
                     ) : null}
                     确认执行
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

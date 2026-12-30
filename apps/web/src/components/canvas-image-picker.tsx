@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 
 export type CanvasImageItem = {
   kind: "canvas-image";
@@ -198,7 +199,8 @@ export function MessageMentionPicker({
               {sectionItems.map((item) => {
                 const active = visibleItems[activeIndex] === item;
                 return (
-                  <button
+                  <Button
+                    bare
                     key={`${item.kind}:${item.id}`}
                     type="button"
                     data-active={active || undefined}
@@ -235,7 +237,7 @@ export function MessageMentionPicker({
                         </div>
                       )}
                     </div>
-                  </button>
+                  </Button>
                 );
               })}
             </div>

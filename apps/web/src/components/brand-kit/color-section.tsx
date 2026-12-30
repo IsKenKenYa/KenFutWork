@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { Button } from "../ui/button";
 import { ColorPickerPopover } from "./color-picker-popover";
 import { InlineInput } from "./inline-input";
 import { SectionHeader } from "./section-header";
@@ -65,14 +66,16 @@ export function ColorSection({
               className="relative group"
               ref={editingAsset?.id === color.id ? editAnchorRef : undefined}
             >
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() => handleSwatchClick(color)}
                 className="w-[69px] h-[69px] rounded-xl border cursor-pointer transition-shadow hover:shadow-md"
                 style={{ backgroundColor: color.text_content ?? "#888888" }}
                 aria-label={`Edit color ${color.display_name}`}
               />
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={() => onDeleteColor(color.id)}
                 className={cn(
@@ -83,7 +86,7 @@ export function ColorSection({
                 aria-label={`删除颜色 ${color.display_name}`}
               >
                 <X className="h-3 w-3 text-muted-foreground" />
-              </button>
+              </Button>
               {/* Popover anchored to the swatch being edited */}
               {editingAsset?.id === color.id && (
                 <ColorPickerPopover
@@ -109,7 +112,8 @@ export function ColorSection({
         {/* Add button */}
         <div className="flex flex-col items-center gap-1.5">
           <div className="relative">
-            <button
+            <Button
+              bare
               ref={addButtonRef}
               type="button"
               onClick={handleAddClick}
@@ -117,7 +121,7 @@ export function ColorSection({
               aria-label="添加颜色"
             >
               <Plus className="h-5 w-5 text-muted-foreground/60" />
-            </button>
+            </Button>
             {/* Popover anchored to add button */}
             {!editingAsset && (
               <ColorPickerPopover

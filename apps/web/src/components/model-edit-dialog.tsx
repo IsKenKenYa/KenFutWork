@@ -2,6 +2,7 @@
 
 import type { ProviderInstanceModel } from "@kenfutwork/shared";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 
 /**
  * 模型详情编辑弹窗（参考 BYOK 产品形态：供应商详情 → 模型行 → 编辑）。
@@ -115,7 +116,8 @@ function Chip({
   onToggle: () => void;
 }) {
   return (
-    <button
+    <Button
+      bare
       type="button"
       disabled={locked}
       title={title}
@@ -134,7 +136,7 @@ function Chip({
       />
       {label}
       {locked ? "🔒" : null}
-    </button>
+    </Button>
   );
 }
 
@@ -169,14 +171,15 @@ export function ModelEditDialog({
       <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-lg border bg-card p-5 shadow-lg">
         <div className="mb-4 flex items-center justify-between">
           <h4 className="text-base font-medium">编辑模型配置</h4>
-          <button
+          <Button
+            bare
             type="button"
             aria-label="关闭"
             onClick={onClose}
             className="text-muted-foreground"
           >
             ✕
-          </button>
+          </Button>
         </div>
 
         <div className="space-y-4">
@@ -285,7 +288,8 @@ export function ModelEditDialog({
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   {state.reasoningEfforts.map((effort, index) => (
-                    <button
+                    <Button
+                      bare
                       key={effort}
                       type="button"
                       className="rounded-md border px-2.5 py-1.5 text-xs"
@@ -300,7 +304,7 @@ export function ModelEditDialog({
                       }
                     >
                       {effort} ✕
-                    </button>
+                    </Button>
                   ))}
                   <form
                     aria-label="添加思考档位"
@@ -324,12 +328,13 @@ export function ModelEditDialog({
                       placeholder="新档位"
                       className="w-24 rounded-md border px-2 py-1 text-xs"
                     />
-                    <button
+                    <Button
+                      bare
                       type="submit"
                       className="rounded-md border px-2 py-1 text-xs"
                     >
                       +
-                    </button>
+                    </Button>
                   </form>
                 </div>
               </div>
@@ -363,22 +368,25 @@ export function ModelEditDialog({
         </div>
 
         <div className="mt-5 flex items-center justify-between">
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => setState(initialState(model))}
             className="text-xs text-muted-foreground underline"
           >
             重置表单
-          </button>
+          </Button>
           <div className="flex items-center gap-2">
-            <button
+            <Button
+              bare
               type="button"
               onClick={onClose}
               className="rounded-md border px-4 py-2 text-sm"
             >
               取消
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               disabled={saving}
               onClick={() => {
@@ -394,7 +402,7 @@ export function ModelEditDialog({
               className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
             >
               {saving ? "保存中…" : "保存"}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

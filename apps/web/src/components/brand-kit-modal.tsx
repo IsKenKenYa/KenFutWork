@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
 import { BrandKitPage } from "./brand-kit/brand-kit-page";
 
 /**
@@ -34,7 +35,8 @@ export function BrandKitModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
       {/* 点遮罩关闭 */}
-      <button
+      <Button
+        bare
         type="button"
         aria-label="关闭品牌套件"
         onClick={onClose}
@@ -43,7 +45,8 @@ export function BrandKitModal({
       <div className="relative flex h-[85%] w-[90%] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
         <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
           <span className="text-sm font-medium text-foreground">品牌套件</span>
-          <button
+          <Button
+            bare
             type="button"
             onClick={onClose}
             aria-label="关闭"
@@ -62,7 +65,7 @@ export function BrandKitModal({
                 strokeLinecap="round"
               />
             </svg>
-          </button>
+          </Button>
         </div>
         <BrandKitPage embedded />
       </div>

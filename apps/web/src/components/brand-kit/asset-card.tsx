@@ -4,6 +4,7 @@ import type { BrandKitAsset } from "@kenfutwork/shared";
 import { Image as ImageIcon, Plus, X } from "lucide-react";
 
 import { cn } from "../../lib/utils";
+import { Button } from "../ui/button";
 import { InlineInput } from "./inline-input";
 
 // --- AssetCard ---
@@ -30,7 +31,8 @@ export function AssetCard({ asset, onDelete, onUpdateLabel }: AssetCardProps) {
             <ImageIcon className="h-8 w-8 text-muted-foreground/40" />
           )}
         </div>
-        <button
+        <Button
+          bare
           type="button"
           onClick={() => onDelete(asset.id)}
           className={cn(
@@ -41,7 +43,7 @@ export function AssetCard({ asset, onDelete, onUpdateLabel }: AssetCardProps) {
           aria-label={`删除 ${asset.display_name}`}
         >
           <X className="h-3 w-3 text-muted-foreground" />
-        </button>
+        </Button>
       </div>
       <InlineInput
         value={asset.display_name}
@@ -68,7 +70,8 @@ export function AddAssetCard({
 }: AddAssetCardProps) {
   return (
     <div className="flex flex-col items-center gap-1.5">
-      <button
+      <Button
+        bare
         type="button"
         onClick={onClick}
         disabled={disabled}
@@ -82,7 +85,7 @@ export function AddAssetCard({
         aria-label={label}
       >
         <Plus className="h-5 w-5 text-muted-foreground/60" />
-      </button>
+      </Button>
       <span className="text-xs text-muted-foreground/60">{label}</span>
     </div>
   );

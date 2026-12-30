@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -289,7 +290,8 @@ export function PolicyEditorPanel({
                 {savedNotice}
               </span>
             ) : null}
-            <button
+            <Button
+              bare
               type="button"
               disabled={saving}
               onClick={() => void handleSave()}
@@ -297,7 +299,7 @@ export function PolicyEditorPanel({
             >
               {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
               保存
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -323,7 +325,8 @@ export function PolicyEditorPanel({
             {PRESET_CARDS.map((card) => {
               const active = policy.preset === card.id;
               return (
-                <button
+                <Button
+                  bare
                   key={card.id}
                   type="button"
                   onClick={() => applyPreset(card.id)}
@@ -344,7 +347,7 @@ export function PolicyEditorPanel({
                   <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                     {card.desc}
                   </p>
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -445,7 +448,8 @@ export function PolicyEditorPanel({
 
         {/* 操作权限（默认折叠，自定义模式自动展开） */}
         <section className="overflow-hidden rounded-xl border border-border/80 bg-background">
-          <button
+          <Button
+            bare
             type="button"
             data-testid="policy-toggle-rules"
             onClick={() => setShowRules((v) => !v)}
@@ -466,7 +470,7 @@ export function PolicyEditorPanel({
             ) : (
               <ChevronRight className="size-4 text-muted-foreground" />
             )}
-          </button>
+          </Button>
           {showRules ? (
             <div className="divide-y divide-border/70 border-t border-border/70">
               {DATABASE_OPERATION_CATEGORIES.map((cat) => {
@@ -497,7 +501,8 @@ export function PolicyEditorPanel({
                       {(["allow", "ask", "deny"] as const).map((action) => {
                         const active = current === action;
                         return (
-                          <button
+                          <Button
+                            bare
                             key={action}
                             type="button"
                             data-testid={`policy-${cat}-${action}`}
@@ -509,7 +514,7 @@ export function PolicyEditorPanel({
                             }`}
                           >
                             {ACTION_LABEL[action].label}
-                          </button>
+                          </Button>
                         );
                       })}
                     </div>
@@ -522,7 +527,8 @@ export function PolicyEditorPanel({
 
         {/* 高级限制（默认折叠） */}
         <section className="overflow-hidden rounded-xl border border-border/80 bg-background">
-          <button
+          <Button
+            bare
             type="button"
             data-testid="policy-toggle-advanced"
             onClick={() => setShowAdvanced((v) => !v)}
@@ -536,7 +542,7 @@ export function PolicyEditorPanel({
             ) : (
               <ChevronRight className="size-4 text-muted-foreground" />
             )}
-          </button>
+          </Button>
           {showAdvanced ? (
             <div className="space-y-3 border-t border-border/70 p-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -861,7 +867,8 @@ export function AuditLogPanel({
             <span className="leading-none">仅看当前连接</span>
           </label>
         ) : null}
-        <button
+        <Button
+          bare
           type="button"
           onClick={() => void load()}
           disabled={loading}
@@ -869,7 +876,7 @@ export function AuditLogPanel({
         >
           <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />
           刷新
-        </button>
+        </Button>
       </div>
 
       {error ? (
@@ -998,13 +1005,14 @@ export function AuditLogPanel({
                     </div>
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap last:pr-3.5">
-                    <button
+                    <Button
+                      bare
                       type="button"
                       onClick={() => setSelectedEntry(item)}
                       className="inline-flex h-6 items-center rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     >
                       详情
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -1052,7 +1060,8 @@ function AuditCopyButton({
   onCopy: () => void;
 }) {
   return (
-    <button
+    <Button
+      bare
       type="button"
       onClick={onCopy}
       className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -1063,7 +1072,7 @@ function AuditCopyButton({
         <Copy className="size-3" />
       )}
       {copied ? "已复制" : "复制"}
-    </button>
+    </Button>
   );
 }
 
@@ -1147,14 +1156,15 @@ function AuditDetailDialog({
                 {new Date(entry.createdAt).toLocaleString()}
               </p>
             </div>
-            <button
+            <Button
+              bare
               type="button"
               onClick={onClose}
               aria-label="关闭审计详情"
               className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <X className="size-4" />
-            </button>
+            </Button>
           </div>
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4 pr-3 pl-5 text-xs [scrollbar-gutter:stable]">
@@ -1449,7 +1459,8 @@ export function DriverManagerPanel() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <button
+            <Button
+              bare
               type="button"
               onClick={() => void handleOpenDir()}
               className="inline-flex size-8 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -1457,8 +1468,9 @@ export function DriverManagerPanel() {
               title="打开驱动目录"
             >
               <FolderOpen className="size-3.5" />
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               disabled={loading}
               onClick={() => void load()}
@@ -1469,7 +1481,7 @@ export function DriverManagerPanel() {
               <RefreshCw
                 className={`size-3.5 ${loading ? "animate-spin" : ""}`}
               />
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -1546,7 +1558,8 @@ export function DriverManagerPanel() {
                       <span className="text-[11px] text-muted-foreground">
                         {isLinked ? "已绑定" : "已就绪"}
                       </span>
-                      <button
+                      <Button
+                        bare
                         type="button"
                         disabled={isRemoving || installingId !== null}
                         onClick={() =>
@@ -1566,7 +1579,7 @@ export function DriverManagerPanel() {
                           <Trash2 className="size-3" />
                         )}
                         {removeLabel}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 );
@@ -1597,7 +1610,8 @@ export function DriverManagerPanel() {
                       {jar.exists ? "已绑定" : "路径失效"}
                     </span>
                     {jar.source === "registered" ? (
-                      <button
+                      <Button
+                        bare
                         type="button"
                         disabled={removingJar === jar.path}
                         onClick={() =>
@@ -1616,7 +1630,7 @@ export function DriverManagerPanel() {
                           <Trash2 className="size-3" />
                         )}
                         移除
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                 </div>
@@ -1703,7 +1717,8 @@ export function DriverManagerPanel() {
 
                   {isJdbc && !driver.installed ? (
                     <div>
-                      <button
+                      <Button
+                        bare
                         type="button"
                         onClick={() => setShowJdbcHelp((v) => !v)}
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
@@ -1714,7 +1729,7 @@ export function DriverManagerPanel() {
                           <ChevronRight className="size-3" />
                         )}
                         如何启用
-                      </button>
+                      </Button>
                       {showJdbcHelp ? (
                         <div className="mt-2 space-y-1.5 rounded-lg bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground">
                           <p>
@@ -1754,7 +1769,8 @@ export function DriverManagerPanel() {
                       }
                       className="h-8 min-w-[200px] flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs outline-none focus:border-foreground/40"
                     />
-                    <button
+                    <Button
+                      bare
                       type="button"
                       disabled={pickingId !== null}
                       onClick={() => void handleBrowse(driver.id)}
@@ -1766,8 +1782,9 @@ export function DriverManagerPanel() {
                         <FolderOpen className="size-3 text-muted-foreground" />
                       )}
                       浏览
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      bare
                       type="button"
                       disabled={actionDisabled}
                       onClick={() => void handleInstall(driver.id)}
@@ -1777,7 +1794,7 @@ export function DriverManagerPanel() {
                         <Loader2 className="size-3 animate-spin" />
                       ) : null}
                       {actionLabel}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               );

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HexColorPicker } from "react-colorful";
 
 import { cn } from "../../lib/utils";
+import { Button } from "../ui/button";
 
 interface ColorPickerPopoverProps {
   open: boolean;
@@ -131,20 +132,22 @@ export function ColorPickerPopover({
 
       {/* Actions */}
       <div className="flex justify-end gap-2 pt-1">
-        <button
+        <Button
+          bare
           type="button"
           onClick={onClose}
           className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
         >
           Cancel
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           onClick={handleSave}
           className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
         >
           {mode === "create" ? "添加" : "保存"}
-        </button>
+        </Button>
       </div>
     </div>
   );

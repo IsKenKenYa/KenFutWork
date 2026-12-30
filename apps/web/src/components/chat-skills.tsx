@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+
 type Skill = {
   icon: React.ReactNode;
   label: string;
@@ -220,7 +222,8 @@ export function ChatSkills({ onSend }: ChatSkillsProps) {
       <p className="text-sm font-semibold text-foreground">试试这些技能</p>
       <div className="flex max-w-[320px] flex-wrap justify-center gap-2">
         {PRESET_SKILLS.map((skill) => (
-          <button
+          <Button
+            bare
             key={skill.label}
             type="button"
             onClick={() => onSend(skill.prompt)}
@@ -228,7 +231,7 @@ export function ChatSkills({ onSend }: ChatSkillsProps) {
           >
             <span className="shrink-0 text-muted-foreground">{skill.icon}</span>
             <span className="truncate">{skill.label}</span>
-          </button>
+          </Button>
         ))}
       </div>
     </div>

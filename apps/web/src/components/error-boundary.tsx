@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Button } from "@/components/ui/button";
 
 type ErrorBoundaryProps = {
   children: React.ReactNode;
@@ -92,20 +93,22 @@ export class ErrorBoundary extends React.Component<
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <Button
+              bare
               type="button"
               onClick={this.reset}
               className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
             >
               重试
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               onClick={() => window.location.reload()}
               className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               刷新页面
-            </button>
+            </Button>
           </div>
         </div>
       </div>

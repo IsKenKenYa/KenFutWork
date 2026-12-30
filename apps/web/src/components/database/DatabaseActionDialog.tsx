@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { Button } from "@/components/ui/button";
 
 /**
  * 将数据库工作台内部弹窗传送到 `document.body`，避免在 `side-pane`（右侧画布位）等
@@ -135,7 +136,8 @@ export function ToolbarOverflowMenu({
 
   return (
     <>
-      <button
+      <Button
+        bare
         ref={btnRef}
         type="button"
         data-testid="database-toolbar-overflow-btn"
@@ -153,7 +155,7 @@ export function ToolbarOverflowMenu({
         }`}
       >
         <MoreHorizontal className="size-3.5" />
-      </button>
+      </Button>
       {open && pos ? (
         <DatabaseDialogPortal>
           <div
@@ -288,7 +290,8 @@ export function DatabaseActionDialog({
         <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl">
           <div className="flex items-start justify-between gap-2 px-5 pt-4 pb-2">
             <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-            <button
+            <Button
+              bare
               type="button"
               disabled={busy}
               onClick={onCancel}
@@ -296,7 +299,7 @@ export function DatabaseActionDialog({
               className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
             >
               <X className="size-4" />
-            </button>
+            </Button>
           </div>
           <div className="space-y-3 px-5 pb-4 text-xs">
             {description ? (
@@ -328,15 +331,17 @@ export function DatabaseActionDialog({
             ) : null}
           </div>
           <div className="flex items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
-            <button
+            <Button
+              bare
               type="button"
               disabled={busy}
               onClick={onCancel}
               className="inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
             >
               {cancelLabel}
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               disabled={busy || !promptValid}
               onClick={() => void submit()}
@@ -347,7 +352,7 @@ export function DatabaseActionDialog({
               }`}
             >
               {confirmLabel}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

@@ -23,6 +23,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { databaseApi } from "./database-api";
 import type { DatabaseSelectedObject } from "./database-store";
 import { SqlCodeEditor } from "./SqlCodeEditor";
@@ -199,7 +200,8 @@ export function ObjectDefinitionPanel({
           {qualified}
         </span>
         <span className="grow" />
-        <button
+        <Button
+          bare
           type="button"
           data-testid="database-object-definition-refresh"
           aria-label="刷新对象定义"
@@ -211,8 +213,9 @@ export function ObjectDefinitionPanel({
           className="inline-flex size-7 items-center justify-center rounded-md text-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
         >
           <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           data-testid="database-object-definition-copy"
           onClick={() => void copyDefinition()}
@@ -225,8 +228,9 @@ export function ObjectDefinitionPanel({
             <Copy className="size-3.5" />
           )}
           {copied ? "已复制" : "复制"}
-        </button>
-        <button
+        </Button>
+        <Button
+          bare
           type="button"
           data-testid="database-object-definition-open-sql"
           onClick={() => {
@@ -238,10 +242,11 @@ export function ObjectDefinitionPanel({
           className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-foreground/80 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
         >
           <FileCode2 className="size-3.5" />在 SQL 中打开
-        </button>
+        </Button>
         {isEditing ? (
           <>
-            <button
+            <Button
+              bare
               type="button"
               data-testid="database-object-definition-cancel"
               onClick={cancelEditing}
@@ -250,8 +255,9 @@ export function ObjectDefinitionPanel({
             >
               <X className="size-3.5" />
               取消
-            </button>
-            <button
+            </Button>
+            <Button
+              bare
               type="button"
               data-testid="database-object-definition-run"
               onClick={() => void runDefinition()}
@@ -268,10 +274,11 @@ export function ObjectDefinitionPanel({
                 <Play className="size-3.5" />
               )}
               {saving ? "执行中" : "执行"}
-            </button>
+            </Button>
           </>
         ) : (
-          <button
+          <Button
+            bare
             type="button"
             data-testid="database-object-definition-edit"
             onClick={startEditingObject}
@@ -280,7 +287,7 @@ export function ObjectDefinitionPanel({
           >
             <Pencil className="size-3.5" />
             编辑
-          </button>
+          </Button>
         )}
       </div>
 

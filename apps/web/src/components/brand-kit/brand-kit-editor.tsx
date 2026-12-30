@@ -7,7 +7,7 @@ import type {
 } from "@kenfutwork/shared";
 import { Copy, Ellipsis, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
+import { Button } from "@/components/ui/button";
 import { cn } from "../../lib/utils";
 import { ColorSection } from "./color-section";
 import { FontSection } from "./font-section";
@@ -262,18 +262,20 @@ function MoreMenu({
 
   return (
     <div ref={menuRef} className="relative">
-      <button
+      <Button
+        bare
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         className="rounded-lg p-2 text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
         aria-label="更多操作"
       >
         <Ellipsis className="h-5 w-5" />
-      </button>
+      </Button>
 
       {open && (
         <div className="absolute right-0 top-full mt-1 z-50 w-[140px] rounded-xl border bg-popover p-1.5 shadow-lg">
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => {
               onDuplicate();
@@ -283,8 +285,9 @@ function MoreMenu({
           >
             <Copy className="h-4 w-4 text-muted-foreground" />
             复制
-          </button>
-          <button
+          </Button>
+          <Button
+            bare
             type="button"
             onClick={() => {
               onDelete();
@@ -294,7 +297,7 @@ function MoreMenu({
           >
             <Trash2 className="h-4 w-4" />
             删除
-          </button>
+          </Button>
         </div>
       )}
     </div>

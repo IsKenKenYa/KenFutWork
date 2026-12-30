@@ -3,6 +3,7 @@
 import type { BrandKitSummary } from "@kenfutwork/shared";
 import { Plus, Trash2 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "../../lib/utils";
 
 interface BrandKitSidebarProps {
@@ -42,14 +43,15 @@ export function BrandKitSidebar({
 
       {/* Create button */}
       <div className={cn("px-3", embedded ? "pt-3 pb-3" : "pb-3")}>
-        <button
+        <Button
+          bare
           type="button"
           onClick={onCreateKit}
           className="flex w-full items-center gap-2 rounded-xl border-2 border-dashed border-muted-foreground/30 px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-muted-foreground/50 cursor-pointer min-h-[44px] sm:min-h-0"
         >
           <Plus className="h-4 w-4" />
           新建套件
-        </button>
+        </Button>
       </div>
 
       {/* Kit list -- 浮窗内始终竖排并内部滚动；独立页窄屏才横排。 */}
@@ -105,7 +107,8 @@ export function BrandKitSidebar({
               </div>
 
               {/* 浮窗内始终保留删除入口；独立页窄屏才隐藏。 */}
-              <button
+              <Button
+                bare
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -120,7 +123,7 @@ export function BrandKitSidebar({
                 aria-label={`删除 ${kit.name}`}
               >
                 <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-              </button>
+              </Button>
             </div>
           );
         })}

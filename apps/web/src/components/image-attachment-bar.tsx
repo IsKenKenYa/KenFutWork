@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import type { ImageAttachmentState } from "../hooks/use-image-attachments";
 
 type ImageAttachmentBarProps = {
@@ -53,7 +54,8 @@ export function ImageAttachmentBar({
 
           {/* Error overlay with retry */}
           {att.error && (
-            <button
+            <Button
+              bare
               type="button"
               disabled={!onRetry || !att.file}
               className={`absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-red-500/20 ${onRetry && att.file ? "cursor-pointer" : "cursor-default"}`}
@@ -77,11 +79,12 @@ export function ImageAttachmentBar({
                   Retry
                 </span>
               )}
-            </button>
+            </Button>
           )}
 
           {/* Remove button */}
-          <button
+          <Button
+            bare
             type="button"
             onClick={() => onRemove(att.id)}
             className="absolute -right-1 -top-1 hidden h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground group-hover:flex"
@@ -96,7 +99,7 @@ export function ImageAttachmentBar({
             >
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
-          </button>
+          </Button>
         </div>
       ))}
     </div>
