@@ -151,6 +151,8 @@ it("侧栏添加项目菜单选择新建空白项目后打开表单，提交创�
   await user.click(await screen.findByTestId("sidebar-project-create-empty"));
   const dialog = await screen.findByRole("dialog");
   expect(dialog.textContent).toContain("新建项目");
+  // 防止 DialogContent 无默认宽度上限时铺满视口。
+  expect(dialog.className).toContain("sm:max-w-md");
   fireEvent.change(screen.getByLabelText("名称"), {
     target: { value: "验收项目" },
   });

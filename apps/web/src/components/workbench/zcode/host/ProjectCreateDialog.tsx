@@ -50,7 +50,7 @@ export function ProjectCreateDialog({
         if (!submitting) onOpenChange(next);
       }}
     >
-      <DialogContent>
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>新建项目</DialogTitle>
         </DialogHeader>

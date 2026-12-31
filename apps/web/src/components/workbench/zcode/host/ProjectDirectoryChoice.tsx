@@ -71,7 +71,7 @@ export function ProjectDirectoryChoiceProvider({
           if (!open) finish(null);
         }}
       >
-        <DialogContent>
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>目录已关联项目</DialogTitle>
           </DialogHeader>
