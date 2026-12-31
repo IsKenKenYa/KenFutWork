@@ -1,8 +1,10 @@
 "use client";
 
+import { type Popover as RadixPopover, Slot } from "radix-ui";
 import {
   createContext,
   type ComponentProps,
+  isValidElement,
   lazy,
   type ReactNode,
   useContext,
@@ -287,6 +289,73 @@ const menuParts = {
   TriggerSlot,
 };
 
+const popoverTriggerLayout =
+  /^(?:\[app-region:no-drag\]|shrink(?:-\d+)?|grow(?:-\d+)?|flex(?:-\S+)?|gap-\S+|justify-\S+|self-\S+|-?m[xytrbl]?-\S+|min-w-\S+|max-w-\S+)$/;
+
+function WorkbenchPopoverTrigger({
+  asChild,
+  children,
+  className,
+  ...trigger
+}: ComponentProps<typeof RadixPopover.Trigger>) {
+  if (
+    !asChild ||
+    !isValidElement<
+      ComponentProps<"button"> & {
+        size?: string;
+        variant?: string;
+        bare?: boolean;
+      }
+    >(children)
+  ) {
+    return (
+      <GlassPopoverTrigger {...trigger} className={className}>
+        {children}
+      </GlassPopoverTrigger>
+    );
+  }
+  const {
+    size,
+    variant: _variant,
+    bare: _bare,
+    className: layout,
+    ...button
+  } = children.props;
+  const caption = layout?.includes("--windows-caption-control-width");
+  return (
+    <Slot.Root {...trigger}>
+      <GlassPopoverTrigger
+        {...button}
+        className={twMerge(
+          layout?.split(/\s+/).filter((item) => popoverTriggerLayout.test(item)),
+          caption
+            ? "h-full! w-[var(--windows-caption-control-width,46px)]! rounded-none! px-0!"
+            : size?.startsWith("icon")
+              ? "size-8! min-w-8! px-0! text-xs!"
+              : size === "sm" || size === "xs"
+                ? "h-8! px-2.5! text-xs!"
+                : "h-9! px-3! text-xs!",
+          className,
+        )}
+      />
+    </Slot.Root>
+  );
+}
+
+function WorkbenchPopoverContent({
+  sideOffset,
+  ...props
+}: ComponentProps<typeof GlassPopoverContent>) {
+  // 按钮从自身边缘展开，输入框或选区的独立锚点保留指定间距。
+  return (
+    <GlassPopoverContent
+      {...props}
+      over="edge"
+      sideOffset={props.anchor ? (sideOffset ?? 0) : undefined}
+    />
+  );
+}
+
 function WorkbenchSearch(props: ComponentProps<typeof GlassSearch>) {
   return <GlassSearch {...props} arrive tempo="quick" />;
 }
@@ -374,8 +443,8 @@ export const liquidGlassComponents = {
   },
   Popover: {
     Root: GlassPopover,
-    Trigger: GlassPopoverTrigger,
-    Content: GlassPopoverContent,
+    Trigger: WorkbenchPopoverTrigger,
+    Content: WorkbenchPopoverContent,
   },
   Search: WorkbenchSearch,
   Select: {

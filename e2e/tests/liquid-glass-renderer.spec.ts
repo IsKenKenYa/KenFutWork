@@ -689,6 +689,13 @@ test("经典和玻璃浮层均按时间选择器的布局横向排列小时和�
     await trigger.click();
     if (name === "玻璃") await expectGlassPopover(trigger, panel);
     await expect(panel).toHaveCSS("z-index", "60");
+    const button = await trigger.evaluate((el) =>
+      el.getBoundingClientRect().toJSON(),
+    );
+    const top = name === "玻璃" ? button.top : button.bottom + 4;
+    await expect
+      .poll(() => panel.evaluate((el) => el.getBoundingClientRect().top))
+      .toBeCloseTo(top, 0);
     const columns = panel.getByRole("button");
     await expect(columns).toHaveText(["小时", "分钟"]);
     await expect(columns.locator("canvas")).toHaveCount(0);
@@ -731,6 +738,12 @@ test("仅用锚点打开的玻璃浮层按锚点宽度显示内容", async ({ pa
   ).toBeInViewport();
   await expect(panel.locator("canvas").first()).toBeVisible();
   await expect(panel.locator("[data-glass-list]")).toHaveCSS("opacity", "1");
+  const bottom = await page
+    .getByLabel("连接地址")
+    .evaluate((el) => el.getBoundingClientRect().bottom);
+  await expect
+    .poll(() => panel.evaluate((el) => el.getBoundingClientRect().top))
+    .toBeCloseTo(bottom + 4, 0);
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 });

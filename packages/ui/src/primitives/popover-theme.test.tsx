@@ -1,10 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { createRef, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadThemeComponents } from "../theme/component-themes.js";
 import { ThemeComponentsContext } from "../theme/components.js";
+import { Button } from "./actions.js";
 import {
   Popover,
   PopoverAnchor,
@@ -26,6 +27,40 @@ async function liquidTheme() {
 }
 
 describe("主题 Popover 兼容层", () => {
+  it("玻璃浮层保留按钮和触发器各自的引用与点击操作", async () => {
+    const user = userEvent.setup();
+    const theme = await liquidTheme();
+    const trigger = createRef<HTMLButtonElement>();
+    const child = createRef<HTMLButtonElement>();
+    const actions: string[] = [];
+    render(
+      <ThemeComponentsContext.Provider value={theme}>
+        <Popover>
+          <PopoverTrigger
+            asChild
+            ref={trigger}
+            onClick={() => actions.push("触发器")}
+          >
+            <Button bare ref={child} onClick={() => actions.push("按钮")}>
+              对话分支
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent>分支列表</PopoverContent>
+        </Popover>
+      </ThemeComponentsContext.Provider>,
+    );
+    const button = screen.getByRole("button", { name: "对话分支" });
+    expect(trigger.current).toBe(button);
+    expect(child.current).toBe(button);
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const panel = (await screen.findByText("分支列表")).closest(
+      '[role="dialog"]',
+    );
+    expect(panel).toHaveAttribute("id", button.getAttribute("aria-controls"));
+    expect(actions).toEqual(["按钮", "触发器"]);
+  });
+
   it("主题下受控开关只通知一次，并能从内容关闭", async () => {
     const user = userEvent.setup();
     const theme = await liquidTheme();

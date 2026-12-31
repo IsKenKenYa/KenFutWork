@@ -459,8 +459,6 @@ type ActivePopoverValue = {
   callbacks: React.RefObject<ContentCallbacks>;
 };
 const ActivePopover = React.createContext<ActivePopoverValue | null>(null);
-const popoverTriggerLayout =
-  /^(?:\[app-region:no-drag\]|shrink(?:-\d+)?|grow(?:-\d+)?|flex(?:-\S+)?|gap-\S+|justify-\S+|self-\S+|-?m[xytrbl]?-\S+|min-w-\S+|max-w-\S+)$/;
 
 export function usePopoverTheme(): ThemePopover | null {
   return React.useContext(ActivePopover)?.theme ?? null;
@@ -568,53 +566,7 @@ export function PopoverTrigger(
   const popover = usePopoverTheme();
   if (!popover)
     return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
-  const { asChild, children, className, ...trigger } = props;
-  if (
-    asChild &&
-    React.isValidElement<
-      React.ComponentProps<"button"> & {
-        size?: string;
-        variant?: string;
-        bare?: boolean;
-      }
-    >(children)
-  ) {
-    const {
-      size,
-      variant: _variant,
-      bare: _bare,
-      className: layout,
-      ...button
-    } = children.props;
-    const caption = layout?.includes("--windows-caption-control-width");
-    return (
-      <popover.Trigger
-        {...withoutUndefined(button)}
-        {...withoutUndefined(trigger)}
-        className={cn(
-          layout
-            ?.split(/\s+/)
-            .filter((item) => popoverTriggerLayout.test(item)),
-          caption
-            ? "h-full! w-[var(--windows-caption-control-width,46px)]! rounded-none! px-0!"
-            : size?.startsWith("icon")
-              ? "size-8! min-w-8! px-0! text-xs!"
-              : size === "sm" || size === "xs"
-                ? "h-8! px-2.5! text-xs!"
-                : "h-9! px-3! text-xs!",
-          className,
-        )}
-      />
-    );
-  }
-  return (
-    <popover.Trigger
-      {...withoutUndefined(trigger)}
-      {...(className !== undefined ? { className } : {})}
-    >
-      {children}
-    </popover.Trigger>
-  );
+  return <popover.Trigger {...props} />;
 }
 
 export function PopoverAnchor(props: RadixPopoverAnchorProps) {
@@ -692,7 +644,6 @@ function ThemedPopoverContent({
     <Content
       {...withoutUndefined(props)}
       anchor={context?.anchor?.current ?? null}
-      over="edge"
       {...(typeof collisionPadding === "number" ? { collisionPadding } : {})}
       align={align}
       {...(side === "top" || side === "bottom" ? { side } : {})}

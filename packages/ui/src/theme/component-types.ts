@@ -7,7 +7,7 @@ import type {
   ToastRegionProps,
   toast,
 } from "@ui-sdk/react/toast";
-import type { Checkbox, Switch } from "radix-ui";
+import type { Checkbox, Popover as RadixPopover, Switch } from "radix-ui";
 import type {
   ComponentProps,
   ComponentType,
@@ -163,11 +163,10 @@ export type ThemeComponents = Partial<{
     Root: ComponentType<
       ComponentProps<typeof Popover.Popover> & { from?: "top" | "bottom" }
     >;
-    Trigger: Part<typeof Popover.PopoverTrigger>;
+    Trigger: ComponentType<ComponentProps<typeof RadixPopover.Trigger>>;
     Content: Part<
       typeof Popover.PopoverContent,
       {
-        over?: "center" | "edge";
         side?: "top" | "bottom";
       }
     >;
