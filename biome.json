@@ -66,6 +66,12 @@
         "useExhaustiveDependencies": "warn"
       },
       "a11y": {
+        "noLabelWithoutControl": {
+          "level": "error",
+          "options": {
+            "inputComponents": ["CheckboxInput", "Input", "Switch"]
+          }
+        },
         "noSvgWithoutTitle": "warn",
         "noStaticElementInteractions": "warn",
         "useKeyWithClickEvents": "warn",
