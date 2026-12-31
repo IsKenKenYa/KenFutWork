@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { build } from "esbuild";
+import { openWorkbench } from "../support/local-access";
 
 const source = new URL("../../packages/ui/src/", import.meta.url);
 
@@ -311,6 +312,65 @@ test("玻璃输入框保留焦点、表单值、重置和原生特殊类型", as
   await expect(label).toHaveValue("示例");
   await expect(count).toHaveValue("2");
   expect(errors).toEqual([]);
+});
+
+test("电脑控制的两组数字输入框可独立换主题，并保留范围和编辑值", async ({
+  page,
+}) => {
+  // 使用已接入的本机实例读取设置，驱动保持停用。
+  await openWorkbench(page);
+  await page.getByTestId("code-workbench-host").waitFor();
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { ThemeComponentsContext } from "@kenfutwork/ui";
+    import { liquidGlassComponents } from "@kenfutwork/ui/liquid-glass";
+    import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider";
+    import { ComputerUseConfigCards } from "@zui/settings/ComputerUseConfigCards";
+    function Options() {
+      const [themed, setThemed] = useState(false);
+      return <ZCodeIntlProvider initialLocale="zh-CN">
+        <ThemeComponentsContext value={themed ? { Input: liquidGlassComponents.Input } : {}}>
+          <button onClick={() => setThemed(v => !v)}>切换输入框样式</button>
+          <ComputerUseConfigCards isMacDesktop driverAvailable={false} driverConfig={null} />
+        </ThemeComponentsContext>
+      </ZCodeIntlProvider>;
+    }
+    const dialog = document.body.appendChild(document.createElement("dialog"));
+    dialog.showModal();
+    createRoot(dialog).render(<Options />);
+  `,
+  );
+  const dialog = page.getByRole("dialog");
+  const toggle = dialog.getByRole("button", { name: "切换输入框样式" });
+  const driver = dialog.getByRole("spinbutton", { name: "单次元素上限" });
+  const limit = dialog.getByRole("spinbutton", { name: "单轮动作上限" });
+  await expect(driver).toBeDisabled();
+  await expect(limit).toBeEnabled();
+  const fieldClass = await limit.getAttribute("class");
+  const minimum = await limit.getAttribute("min");
+  if (!minimum) throw new Error("未设置动作次数下限");
+  await limit.fill(minimum);
+  await limit.press("ArrowUp");
+  await expect(limit).toHaveValue(String(Number(minimum) + 1));
+  await limit.fill(minimum);
+  await toggle.click();
+  for (const field of [driver, limit]) {
+    await field.scrollIntoViewIfNeeded();
+    await expect(field.locator("..")).toHaveAttribute("data-glass-ready", "");
+    await expect(field).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  }
+  await expect(driver).toBeDisabled();
+  await expect(limit).toHaveValue(minimum);
+  await expect(limit).toHaveAttribute("min", minimum);
+  await limit.press("ArrowUp");
+  await expect(limit).toHaveValue(String(Number(minimum) + 1));
+  await toggle.click();
+  await expect(dialog.locator("[data-glass-host] > input")).toHaveCount(0);
+  await expect(limit).toHaveValue(String(Number(minimum) + 1));
+  expect(await limit.getAttribute("class")).toBe(fieldClass);
 });
 
 test("开关、复选框和滑块首次绘制无需追加下载渲染代码", async () => {

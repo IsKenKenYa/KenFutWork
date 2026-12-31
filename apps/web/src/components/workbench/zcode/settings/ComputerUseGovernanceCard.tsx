@@ -3,6 +3,7 @@ import {
   type InstanceSettings,
   instanceSettingsSchema,
 } from "@kenfutwork/shared";
+import { Input } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   SettingsGroupCard,
@@ -102,7 +103,8 @@ export function ComputerUseGovernanceCard() {
               key={field.key}
               label={field.label}
               control={
-                <input
+                <Input
+                  unstyled
                   aria-label={field.label}
                   type="number"
                   min={min}

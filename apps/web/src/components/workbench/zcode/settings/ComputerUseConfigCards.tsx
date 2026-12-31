@@ -1,3 +1,4 @@
+import { Input } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Select,
@@ -390,7 +391,8 @@ export function ComputerUseConfigCards({
               key={field.key}
               label={field.label}
               control={
-                <input
+                <Input
+                  unstyled
                   aria-label={field.label}
                   type="number"
                   min={field.min}
