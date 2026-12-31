@@ -341,7 +341,7 @@ export function createOpenMausBotLocalDrivers(
     id: "muse-code",
     displayName: "Muse Code",
     iconKind: "muse-code",
-    authModes: ["native", "host-provider"],
+    authModes: ["native"],
     capabilities: museProvider.capabilities ?? {
       context: "host",
       compaction: false,
@@ -368,8 +368,8 @@ export function createOpenMausBotLocalDrivers(
           id: "muse-code",
           displayName: "Muse Code",
           iconKind: "muse-code",
-          authMode: auth.authMode,
-          authModes: ["native", "host-provider"],
+          authMode: "native",
+          authModes: ["native"],
           available: false,
           signedIn: false,
           unavailableReason: detected

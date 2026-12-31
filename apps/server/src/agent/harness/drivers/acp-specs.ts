@@ -58,6 +58,18 @@ function hasDeepSeekCredential(
   }
 }
 
+function tomlString(value: string): string {
+  return JSON.stringify(value);
+}
+
+function normalizeEndpoint(baseUrl: string, protocol?: string): string {
+  const endpoint = baseUrl.trim().replace(/\/+$/, "");
+  if (protocol === "anthropic" && endpoint && !endpoint.endsWith("/v1")) {
+    return `${endpoint}/v1`;
+  }
+  return endpoint;
+}
+
 function deepseekWireValue(model: string, authMode?: string): string {
   if (authMode === "host-provider")
     return JSON.stringify(["kenfutwork", model]);
@@ -267,13 +279,13 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
   },
   {
     id: "antigravity",
-    displayName: "Google Gemini (Antigravity)",
+    displayName: "Google Antigravity",
     iconKind: "antigravity",
     cliNames:
       process.platform === "win32" ? ["agy.exe"] : ["agy", "antigravity"],
-    spawnArgs: () => [],
+    spawnArgs: () => ["acp"],
     requireCompiledOutsideApp: true,
-    loginHint: "请先安装可调用的 Antigravity 命令行程序。",
+    loginHint: "请先安装并运行 agy acp --login 登录。",
     authModes: ["native"],
     nativeConfigDirs: [".gemini/antigravity"],
   },
@@ -323,9 +335,46 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
           : "未安装可用的 GitHub Copilot CLI。",
       };
     },
-    loginHint: "请先完成 GitHub Copilot 登录。",
-    authModes: ["native"],
+    isSignedIn: (env) =>
+      hasNonEmptyEnv(env, [
+        "COPILOT_GITHUB_TOKEN",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "COPILOT_PROVIDER_BASE_URL",
+      ]) || existsSync(join(homeOf(env), ".copilot")),
+    loginHint: "请先完成 GitHub Copilot 登录，或改用 KenFutWork 模型。",
+    authModes: ["native", "host-provider"],
+    credentialEnv: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
     nativeConfigDirs: [".copilot"],
+    // GitHub Copilot CLI 官方 BYOK 环境变量：设置后可直接使用自定义 OpenAI/Anthropic 兼容端点，无需 GitHub 登录。
+    prepareHostProviderLaunch({ apiKey, baseUrl, model, protocol }) {
+      const effectiveModel = model?.trim();
+      if (!effectiveModel) {
+        throw new ClientFacingRunError(
+          "请在智能体设置中为 GitHub Copilot 选择对话模型。",
+        );
+      }
+      if (protocol !== "anthropic" && protocol !== "openai-compatible") {
+        throw new ClientFacingRunError(
+          "请为 GitHub Copilot 选择 OpenAI 或 Anthropic 兼容的聊天模型。",
+        );
+      }
+      if (!baseUrl?.trim()) {
+        throw new ClientFacingRunError("请在供应商设置中填写模型接口地址。");
+      }
+      return {
+        unsetEnv: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
+        env: {
+          COPILOT_PROVIDER_BASE_URL: baseUrl.trim().replace(/\/+$/, ""),
+          COPILOT_PROVIDER_TYPE:
+            protocol === "anthropic" ? "anthropic" : "openai",
+          COPILOT_MODEL: effectiveModel,
+          ...(apiKey?.trim()
+            ? { COPILOT_PROVIDER_API_KEY: apiKey.trim() }
+            : {}),
+        },
+      };
+    },
   },
   {
     id: "devin",
@@ -333,8 +382,8 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "devin",
     cliNames: ["devin"],
     spawnArgs: () => ["--acp"],
-    loginHint: "请先完成 Devin 登录，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先完成 Devin 登录。",
+    authModes: ["native"],
   },
   {
     id: "droid",
@@ -349,14 +398,14 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
   },
   {
     id: "gemini",
-    displayName: "Gemini",
+    displayName: "Gemini CLI",
     iconKind: "gemini",
     cliNames: ["gemini"],
     spawnArgs: ({ model }) => ["--acp", ...(model ? ["-m", model] : [])],
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) ||
       existsSync(join(homeOf(env), ".gemini")),
-    loginHint: "请先完成 Gemini 登录。",
+    loginHint: "请先运行 gemini 完成登录，或设置 GEMINI_API_KEY。",
     authModes: ["native"],
     credentialEnv: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     nativeConfigDirs: [".gemini"],
@@ -367,8 +416,8 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "grok",
     cliNames: ["grok"],
     spawnArgs: () => ["--acp"],
-    loginHint: "请先运行 grok login，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先运行 grok login 完成登录。",
+    authModes: ["native"],
   },
   {
     id: "hermes",
@@ -377,16 +426,79 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     cliNames: ["hermes"],
     spawnArgs: () => ["acp"],
     loginHint: "请先安装并登录 Hermes。",
-    authModes: ["native", "host-provider"],
+    authModes: ["native"],
   },
   {
     id: "kimi",
-    displayName: "Kimi",
+    displayName: "Kimi Code",
     iconKind: "kimi",
     cliNames: ["kimi"],
     spawnArgs: () => ["acp"],
-    loginHint: "请先完成 Kimi 登录，或改用 KenFutWork 模型。",
+    isSignedIn: (env) =>
+      hasNonEmptyEnv(env, ["KIMI_API_KEY", "MOONSHOT_API_KEY"]) ||
+      existsSync(join(homeOf(env), ".kimi-code", "config.toml")) ||
+      existsSync(join(homeOf(env), ".kimi", "config.toml")),
+    loginHint: "请先完成 Kimi Code 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
+    credentialEnv: ["KIMI_API_KEY", "MOONSHOT_API_KEY"],
+    nativeConfigDirs: [".kimi-code", ".kimi"],
+    // Kimi Code CLI 不从普通环境变量读取密钥，需通过隔离的 KIMI_CODE_HOME/config.toml 注入自定义供应商与模型。
+    async prepareHostProviderLaunch({
+      apiKey,
+      baseUrl,
+      headers,
+      model,
+      protocol,
+    }) {
+      const effectiveModel = model?.trim();
+      if (!effectiveModel) {
+        throw new ClientFacingRunError(
+          "请在智能体设置中为 Kimi Code 选择对话模型。",
+        );
+      }
+      if (protocol !== "anthropic" && protocol !== "openai-compatible") {
+        throw new ClientFacingRunError(
+          "请为 Kimi Code 选择 OpenAI 或 Anthropic 兼容的聊天模型。",
+        );
+      }
+      if (!baseUrl?.trim()) {
+        throw new ClientFacingRunError("请在供应商设置中填写模型接口地址。");
+      }
+      const modelAlias = `kenfutwork/${effectiveModel}`;
+      const providerType =
+        protocol === "anthropic" ? "anthropic" : "openai_legacy";
+      const lines = [
+        `default_model = ${tomlString(modelAlias)}`,
+        "",
+        "[providers.kenfutwork]",
+        `type = ${tomlString(providerType)}`,
+        `base_url = ${tomlString(normalizeEndpoint(baseUrl, protocol))}`,
+        `api_key = ${tomlString(apiKey ?? "")}`,
+      ];
+      if (headers && Object.keys(headers).length > 0) {
+        lines.push("", "[providers.kenfutwork.custom_headers]");
+        for (const [headerName, headerValue] of Object.entries(headers)) {
+          lines.push(`${tomlString(headerName)} = ${tomlString(headerValue)}`);
+        }
+      }
+      lines.push(
+        "",
+        `[models.${tomlString(modelAlias)}]`,
+        'provider = "kenfutwork"',
+        `model = ${tomlString(effectiveModel)}`,
+        "max_context_size = 128000",
+        "",
+      );
+      const tempHome = await mkdtemp(join(tmpdir(), "kenfutwork-kimi-"));
+      await writeFile(join(tempHome, "config.toml"), lines.join("\n"), {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+      return {
+        env: { KIMI_CODE_HOME: tempHome },
+        cleanup: () => rm(tempHome, { recursive: true, force: true }),
+      };
+    },
   },
   {
     id: "kiro",
@@ -394,8 +506,8 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "kiro",
     cliNames: ["kiro-cli"],
     spawnArgs: () => ["acp"],
-    loginHint: "请先完成 Kiro 登录，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先完成 Kiro 登录。",
+    authModes: ["native"],
   },
   {
     id: "minimax-code",
@@ -405,6 +517,11 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     spawnArgs: () => ["acp"],
     loginHint: "请先完成 MiniMax Code 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
+    hostProviderEnv: ({ apiKey, baseUrl, model }) => ({
+      ...(apiKey ? { OPENAI_API_KEY: apiKey } : {}),
+      ...(baseUrl ? { OPENAI_BASE_URL: baseUrl } : {}),
+      ...(model ? { OPENAI_MODEL: model } : {}),
+    }),
   },
   {
     id: "mistral-vibe",
@@ -423,8 +540,8 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "omp",
     cliNames: ["omp"],
     spawnArgs: () => ["acp"],
-    loginHint: "请先完成 OMP 配置，或改用 KenFutWork 模型。",
-    authModes: ["native", "host-provider"],
+    loginHint: "请先完成 OMP 配置。",
+    authModes: ["native"],
   },
   {
     id: "qwen",
@@ -432,8 +549,23 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "qwen",
     cliNames: ["qwen"],
     spawnArgs: () => ["--acp"],
+    isSignedIn: (env) =>
+      hasNonEmptyEnv(env, [
+        "OPENAI_API_KEY",
+        "DASHSCOPE_API_KEY",
+        "QWEN_API_KEY",
+      ]) ||
+      existsSync(join(homeOf(env), ".qwen", "settings.json")) ||
+      existsSync(join(homeOf(env), ".qwen", "oauth_creds.json")),
     loginHint: "请先完成 Qwen 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
+    credentialEnv: ["OPENAI_API_KEY", "DASHSCOPE_API_KEY", "QWEN_API_KEY"],
+    nativeConfigDirs: [".qwen"],
+    hostProviderEnv: ({ apiKey, baseUrl, model }) => ({
+      ...(apiKey ? { OPENAI_API_KEY: apiKey } : {}),
+      ...(baseUrl ? { OPENAI_BASE_URL: baseUrl } : {}),
+      ...(model ? { OPENAI_MODEL: model } : {}),
+    }),
   },
   {
     id: "custom-acp",

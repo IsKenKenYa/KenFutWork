@@ -1214,7 +1214,7 @@ export async function probeAcpDriverStatus(
     const verdict = spec.validateDetected(detected, env);
     if (!verdict.ok) {
       return {
-        detected,
+        detected: null,
         signedIn: false,
         available: false,
         unavailableReason: verdict.reason ?? `未安装 ${spec.displayName}`,
