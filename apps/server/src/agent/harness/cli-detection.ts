@@ -7,7 +7,14 @@
  */
 import { execFile } from "node:child_process";
 import { constants, existsSync } from "node:fs";
-import { access, open, readdir, readFile, realpath } from "node:fs/promises";
+import {
+  access,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  stat,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
@@ -178,8 +185,17 @@ export async function buildCliSearchDirs(
   return promise;
 }
 
+async function isDirectoryPath(filePath: string): Promise<boolean> {
+  try {
+    return (await stat(filePath)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 async function isExecutableFile(filePath: string): Promise<boolean> {
   try {
+    if (!(await stat(filePath)).isFile()) return false;
     await access(
       filePath,
       process.platform === "win32" ? constants.F_OK : constants.X_OK,
@@ -349,13 +365,46 @@ export async function findLocalCli(
   const runProbe = async (): Promise<DetectedCli | null> => {
     let foundPath: string | null = null;
     const explicitPath = options.explicitPath?.trim();
-    const searchNames = explicitPath ? [explicitPath] : options.names;
-    if (explicitPath && (await isExecutableFile(explicitPath)))
-      foundPath = explicitPath;
-
-    if (!foundPath) {
+    if (explicitPath) {
+      if (await isDirectoryPath(explicitPath)) {
+        // 用户通过文件夹选择器指定所在目录时，只在该目录内匹配当前驱动的 CLI 文件名，
+        // 不把目录本身当可执行文件，也不静默回落到其他 PATH。
+        outerDir: for (const rawName of options.names) {
+          for (const variant of candidateNames(rawName)) {
+            const candidate = join(explicitPath, variant);
+            if (!(await isExecutableFile(candidate))) continue;
+            if (
+              options.requireCompiledOutsideApp &&
+              !(await isCompiledProgramOutsideApp(candidate))
+            ) {
+              continue;
+            }
+            foundPath = candidate;
+            break outerDir;
+          }
+        }
+      } else if (await isExecutableFile(explicitPath)) {
+        foundPath = explicitPath;
+      } else {
+        const searchDirs = await buildCliSearchDirs(env);
+        outerExplicit: for (const dir of searchDirs) {
+          for (const variant of candidateNames(explicitPath)) {
+            const candidate = join(dir, variant);
+            if (!(await isExecutableFile(candidate))) continue;
+            if (
+              options.requireCompiledOutsideApp &&
+              !(await isCompiledProgramOutsideApp(candidate))
+            ) {
+              continue;
+            }
+            foundPath = candidate;
+            break outerExplicit;
+          }
+        }
+      }
+    } else {
       const searchDirs = await buildCliSearchDirs(env);
-      outer: for (const rawName of searchNames) {
+      outer: for (const rawName of options.names) {
         if (isAbsolute(rawName)) {
           if (await isExecutableFile(rawName)) {
             if (
