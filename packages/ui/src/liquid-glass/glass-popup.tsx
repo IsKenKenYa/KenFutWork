@@ -182,6 +182,7 @@ const CSS = `
 ${TEMPO_CSS}
 ${[...RIDE, '--glass-list-lit'].map((name) => `@property ${name}{syntax:'*';inherits:false}`).join('\n')}
 [data-glass-popup]{isolation:isolate;overflow:visible!important;background:transparent}
+[data-glass-popup][role=dialog]{--radix-popover-trigger-width:var(--anchor-width);--radix-popover-trigger-height:var(--anchor-height);--radix-popover-content-available-width:var(--available-width);--radix-popover-content-available-height:var(--available-height)}
 [data-glass-popup][data-glass-off]{background:rgb(255 255 255 / .86);border:1px solid rgb(0 0 0 / .1);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 :is(.dark,[data-theme=dark]) [data-glass-popup][data-glass-off]{background:rgb(23 23 23 / .86);border-color:rgb(255 255 255 / .14)}
 [data-glass-popup]:not([data-glass-off]) :is([role=listbox],[role=menu],[data-glass-list]){opacity:var(--glass-out,0)}
@@ -237,6 +238,8 @@ type Page = {
 
 const newPage = (): Page => ({ canvas: document.createElement('canvas'), ctx: null, key: '', at: 0, stale: true, fill: '', size: '', left: 0, top: 0, sx: 0, sy: 0, pinned: [], rigid: false, notes: [], scrolled: false, timer: 0 })
 
+type PopupAnchor = { getBoundingClientRect: () => DOMRectInit }
+
 /** The shared physics and shape of one popup: the anchor's canvas and the surface's both draw it. */
 function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: GlassPopupFrom) {
   /** Its own tempo (the `tempo` prop), if it has one; else the page's (see GlassTempo in engine.ts). */
@@ -249,7 +252,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
   const way = from === 'bottom' ? -1 : 1
   let engine: GlassEngine | null = null
   let host: HTMLElement | null = null
-  let classicTrigger: HTMLElement | null = null
+  let classicTrigger: PopupAnchor | null = null
   let content: HTMLElement | null = null
   let holdEl: HTMLElement | null = null
   let triggerView: GlassView | null = null
@@ -580,11 +583,12 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     // A pull moves the control (its box comes with it) and stretches it: the stretch is undone on
     // the canvas with the swell, and drawn here instead, so the glass is still a pill, as long
     // and as thin as the pull makes it, bending what really lies behind it.
-    const r = anchor.getBoundingClientRect()
+    const element = anchor instanceof HTMLElement ? anchor : null
+    const r = element ? element.getBoundingClientRect() : DOMRect.fromRect(anchor.getBoundingClientRect())
     const sc = Math.max(0.5, Number(swScale.x.toFixed(4)))
     const stretch = { x: triggerView?.pulled?.sx ?? 1, y: triggerView?.pulled?.sy ?? 1 }
-    const w = anchor.offsetWidth
-    const h = anchor.offsetHeight
+    const w = element?.offsetWidth ?? r.width
+    const h = element?.offsetHeight ?? r.height
     // A control that measures a px or more off its own size (less is `offsetWidth`'s rounding) is
     // scaled by what it stands in: a panel on its way in. The canvas is scaled with it, so the
     // glass is drawn at the control's own size, as GlassLayer's is. Drawn at the size it measures,
@@ -773,7 +777,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     // Borders and the page's scroll, read here with the rest: after this, a frame only writes.
     // (Even a scroll is answered only once the page is laid out: asked for as each canvas was
     // painted, it had the page laid out again for what had been written since.)
-    const edge = { hostLeft: anchor.clientLeft, hostTop: anchor.clientTop, left: content?.clientLeft ?? 0, top: content?.clientTop ?? 0 }
+    const edge = { hostLeft: element?.clientLeft ?? 0, hostTop: element?.clientTop ?? 0, left: content?.clientLeft ?? 0, top: content?.clientTop ?? 0 }
     const scrolled = { x: scrollX, y: scrollY }
     // Once the surface's canvas has drawn, it carries the whole body: the control's own canvas rests.
     const onPanel = !!morph && panelDrawn && (t >= 0.004 || isOpen())
@@ -1077,7 +1081,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
   const readColours = () => {
     const anchor = host ?? classicTrigger
     if (!anchor || !engine) return
-    const s = engine.resolveColor(surfaceColorOf(anchor.parentElement))
+    const s = engine.resolveColor(surfaceColorOf(anchor instanceof HTMLElement ? anchor.parentElement : content?.parentElement ?? null))
     surface = [s[0], s[1], s[2]]
     let light = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2] > 0.5
     tint = light ? [1, 1, 1] : [0, 0, 0]
@@ -1108,8 +1112,10 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       if (content.dataset.glassTone !== tone) content.dataset.glassTone = tone
       panelRadius = parseFloat(getComputedStyle(content).borderTopLeftRadius) || 24
       // The layout width, not --anchor-width: the surface is exactly as wide as its anchor.
-      const width = `${anchor.offsetWidth}px`
-      if (matchWidth && content.style.width !== width) content.style.width = width
+      if (matchWidth && anchor instanceof HTMLElement) {
+        const width = `${anchor.offsetWidth}px`
+        if (content.style.width !== width) content.style.width = width
+      }
     }
   }
 
@@ -1594,7 +1600,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
   }
 
   let panelPage: Page | null = null
-  const setPanel = (canvas: HTMLCanvasElement | null, hold: HTMLElement | null, cardShadow: HTMLElement | null) => {
+  const setPanel = (canvas: HTMLCanvasElement | null, hold: HTMLElement | null, cardShadow: HTMLElement | null, anchor: PopupAnchor | null) => {
     const el = canvas?.parentElement
     const ctx = canvas?.getContext('2d')
     if (!canvas || !el || !ctx) return () => {}
@@ -1606,9 +1612,9 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     engine = e
     content = el
     holdEl = hold
-    // UI SDK 用 aria-labelledby 关联当前菜单和触发它的按钮。经典按钮不挂载玻璃画布。
+    // 输入建议、选区工具等直接从指定锚点展开，菜单按钮由 UI SDK 的 aria-labelledby 关联。
     const triggerId = !host && el.getAttribute('aria-labelledby')
-    classicTrigger = triggerId ? el.ownerDocument.getElementById(triggerId) : null
+    classicTrigger = anchor ?? (triggerId ? el.ownerDocument.getElementById(triggerId) : null)
     const stepPanel = createStep([])
     const page = (panelPage = newPage())
     const view: GlassView = {
@@ -1832,11 +1838,11 @@ export function renderPopupLayer({ children, ...props }: ComponentProps<'div'>, 
 }
 
 /** The surface's share of the glass: the first child of the popup's content. */
-export function GlassPopupSurface({ popup: morph }: { popup: GlassPopup }) {
+export function GlassPopupSurface({ popup: morph, anchor = null }: { popup: GlassPopup; anchor?: PopupAnchor | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const holdRef = useRef<HTMLSpanElement>(null)
   const shadowRef = useRef<HTMLSpanElement>(null)
-  useEffect(() => morph.setPanel(canvasRef.current, holdRef.current, shadowRef.current), [morph])
+  useEffect(() => morph.setPanel(canvasRef.current, holdRef.current, shadowRef.current, anchor), [morph, anchor])
   return (
     <>
       <style href="liquid-glass-popup" precedence="default">

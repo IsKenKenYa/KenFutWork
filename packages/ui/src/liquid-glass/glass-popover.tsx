@@ -24,6 +24,7 @@
 
 import { Popover, PopoverClose, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger, type PopoverProps } from '@ui-sdk/react/popover'
 import { useContext, type ComponentProps, type ReactNode } from 'react'
+import { twMerge } from 'tailwind-merge'
 
 import type { GlassTempo } from './engine.js'
 import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, OVER_CENTER, OVER_EDGE, renderPopupLayer, spellLabel, useGlassPopup } from './glass-popup.js'
@@ -101,6 +102,7 @@ export function GlassPopoverTrigger({ children, className = '', ...rest }: Glass
 /** The popover, around its button (`over="edge"`: from its edge) and centred on it unless `align` says otherwise. Its children are yours. Pass `sideOffset` to place it yourself. */
 export function GlassPopoverContent({ children, className = '', over = 'center', side = 'bottom', align = 'center', sideOffset, ...rest }: GlassPopoverContentProps) {
   const popup = useContext(GlassPopupContext)
+  const anchor = rest.anchor && typeof rest.anchor === 'object' && 'getBoundingClientRect' in rest.anchor ? rest.anchor : null
   return (
     <PopoverContent
       render={renderPopupLayer}
@@ -109,13 +111,13 @@ export function GlassPopoverContent({ children, className = '', over = 'center',
       side={over === 'center' ? 'bottom' : side}
       align={align}
       sideOffset={sideOffset ?? 0}
-      className={`group/glass w-72 max-w-[calc(100vw-1rem)] rounded-[26px] p-4 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900 ${sideOffset === undefined ? OVER[over] : ''} ${className}`}
+      className={twMerge('group/glass w-72 max-w-[calc(100vw-1rem)] flex-col gap-3 rounded-[26px] p-4 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900', sideOffset === undefined && OVER[over], className)}
       {...rest}
     >
-      {popup && <GlassPopupSurface popup={popup} />}
+      {popup && <GlassPopupSurface popup={popup} anchor={anchor} />}
       {/* A group or a menu of your own inside the popover is not this popover's anchor. */}
       <GlassPopupContext.Provider value={null}>
-        <div data-glass-list="" className="flex flex-col gap-3">
+        <div data-glass-list="" className="flex min-w-0 w-full" style={{ flexDirection: 'inherit', gap: 'inherit' }}>
           {children}
         </div>
       </GlassPopupContext.Provider>

@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { build } from "esbuild";
 
 const source = new URL("../../packages/ui/src/", import.meta.url);
@@ -567,6 +567,173 @@ test("编辑器按钮组共用一块玻璃，方向键移到箭头，菜单关�
   expect(errors).toEqual([]);
 });
 
+async function loadWorkbenchStyles(page: Page) {
+  await page.goto("/loading-preview");
+  const stylesheets = await page
+    .locator('link[rel="stylesheet"]')
+    .evaluateAll((links: HTMLLinkElement[]) => links.map((link) => link.href));
+  await page.setContent('<div id="root"></div>');
+  for (const url of stylesheets) await page.addStyleTag({ url });
+}
+
+async function expectGlassPopover(trigger: Locator, panel: Locator) {
+  await expect(trigger).toHaveAttribute("data-glass-ready", "");
+  await expect(panel).toHaveAttribute("data-glass-popup", "");
+  await expect(panel.locator(":scope > [data-glass-hold]")).toHaveAttribute(
+    "data-glass-hold",
+    "drawn",
+  );
+  await expect(panel.locator(":scope > canvas")).toBeVisible();
+  await expect(panel.locator(":scope > [data-glass-list]")).toHaveCSS(
+    "opacity",
+    "1",
+  );
+}
+
+test("玻璃浮层每次打开后才能聚焦内容，方向键可用，焦点离开后关闭", async ({
+  page,
+}) => {
+  await page.setContent('<div id="root"></div>');
+  await loadRenderer(
+    page,
+    `
+    import { useRef, useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
+    import { Popover, PopoverTrigger, PopoverContent } from "./primitives/overlays";
+    function Menu() {
+      const ref = useRef(null);
+      const [opened, setOpened] = useState(0);
+      const [index, setIndex] = useState(0);
+      return <ThemeComponentsContext.Provider value={{ Popover: liquidGlassComponents.Popover }}>
+        <Popover>
+          <PopoverTrigger>添加上下文</PopoverTrigger>
+          <PopoverContent ref={ref} tabIndex={-1} style={{width:240, height:80}}
+            onOpenAutoFocus={event => {
+              event.preventDefault();
+              setOpened(count => count + 1);
+              if (event.currentTarget === ref.current) ref.current?.focus();
+            }}
+            onKeyDown={event => {
+              if (event.key === "ArrowDown") setIndex(i => i + 1);
+            }}>
+            <button>候选 {index}</button>
+          </PopoverContent>
+        </Popover>
+        <button>外部</button>
+        <output>{opened}</output>
+      </ThemeComponentsContext.Provider>;
+    }
+    createRoot(document.getElementById("root")).render(<Menu />);
+    `,
+  );
+  const trigger = page.getByRole("button", { name: "添加上下文" });
+  const panel = page.getByRole("dialog");
+  const outside = page.getByRole("button", { name: "外部" });
+  await expect(trigger).toHaveAttribute("data-glass-ready", "");
+  await expect(page.locator("output")).toHaveText("0");
+  for (const count of [1, 2]) {
+    await trigger.press("Enter");
+    await expectGlassPopover(trigger, panel);
+    await expect(page.locator("output")).toHaveText(String(count));
+    await expect(panel).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(panel).toHaveText(`候选 ${count}`);
+    await expect(page.locator("output")).toHaveText(String(count));
+    if (count === 1) {
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+    } else {
+      await outside.focus();
+      await expect(outside).toBeFocused();
+      await expect(panel).toBeHidden();
+    }
+  }
+});
+
+test("经典和玻璃浮层均按时间选择器的布局横向排列小时和分钟", async ({
+  page,
+}) => {
+  await loadWorkbenchStyles(page);
+  await loadRenderer(
+    page,
+    `
+    import { createRoot } from "react-dom/client";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
+    import { Button } from "./primitives/actions";
+    import { Popover, PopoverTrigger, PopoverContent } from "./primitives/overlays";
+    function Picker({name}) {
+      return <Popover>
+        <PopoverTrigger asChild><Button bare>{name}</Button></PopoverTrigger>
+        <PopoverContent align="start" sideOffset={4} className="w-29 flex-row gap-0 p-0">
+          <button style={{width:56,height:64}}>小时</button>
+          <button style={{width:56,height:64}}>分钟</button>
+        </PopoverContent>
+      </Popover>;
+    }
+    createRoot(document.getElementById("root")).render(
+      <div style={{padding:128}}>
+        <Picker name="经典" />
+        <ThemeComponentsContext.Provider value={liquidGlassComponents}>
+          <Picker name="玻璃" />
+        </ThemeComponentsContext.Provider>
+      </div>
+    );
+    `,
+  );
+  for (const name of ["经典", "玻璃"]) {
+    const trigger = page.getByRole("button", { name });
+    const panel = page.getByRole("dialog");
+    await trigger.click();
+    if (name === "玻璃") await expectGlassPopover(trigger, panel);
+    await expect(panel).toHaveCSS("z-index", "60");
+    const columns = panel.getByRole("button");
+    await expect(columns).toHaveText(["小时", "分钟"]);
+    // 在同一动画帧测量两列，避免把展开过程中的位移算进列间距。
+    const [first, second] = await columns.evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().toJSON()),
+    );
+    expect(first.top).toBeCloseTo(second.top, 0);
+    expect(first.right).toBeCloseTo(second.left, 0);
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+  }
+});
+
+test("仅用锚点打开的玻璃浮层按锚点宽度显示内容", async ({ page }) => {
+  await loadWorkbenchStyles(page);
+  await loadRenderer(
+    page,
+    `
+    import { createRoot } from "react-dom/client";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
+    import { Popover, PopoverAnchor, PopoverContent } from "./primitives/overlays";
+    createRoot(document.getElementById("root")).render(
+      <ThemeComponentsContext.Provider value={liquidGlassComponents}>
+        <Popover defaultOpen>
+          <PopoverAnchor asChild><input aria-label="连接地址" style={{width:236}} /></PopoverAnchor>
+          <PopoverContent align="start" sideOffset={4} style={{width:"var(--radix-popover-trigger-width)"}}>
+            <button>历史记录</button>
+          </PopoverContent>
+        </Popover>
+      </ThemeComponentsContext.Provider>
+    );
+    `,
+  );
+  const panel = page.getByRole("dialog");
+  await expect(panel).toHaveCSS("width", "236px");
+  await expect(
+    panel.getByRole("button", { name: "历史记录" }),
+  ).toBeInViewport();
+  await expect(panel.locator("canvas").first()).toBeVisible();
+  await expect(panel.locator("[data-glass-list]")).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+});
+
 test("浮层复用自身玻璃并保留表单与分段选择操作", async ({ page }) => {
   await page.setContent('<div id="root"></div>');
   await loadRenderer(
@@ -602,7 +769,7 @@ test("浮层复用自身玻璃并保留表单与分段选择操作", async ({ pa
   for (const name of ["视频", "图像"]) {
     await open.click();
     const panel = page.getByRole("dialog");
-    await expect(panel).toHaveAttribute("data-glass-ready", "");
+    await expectGlassPopover(open, panel);
     await expect(panel.locator("canvas")).toHaveCount(1);
     const field = panel.getByLabel("关键词");
     await field.fill("山");
@@ -618,13 +785,7 @@ test("浮层复用自身玻璃并保留表单与分段选择操作", async ({ pa
 test("已在浮层内及带裁切样式的选择框使用原版动画，弹出的长列表仍可滚动", async ({
   page,
 }) => {
-  // 载入工作台使用的 Tailwind 样式，验证真实的列表滚动容器。
-  await page.goto("/loading-preview");
-  const stylesheets = await page
-    .locator('link[rel="stylesheet"]')
-    .evaluateAll((links: HTMLLinkElement[]) => links.map((link) => link.href));
-  await page.setContent('<div id="root"></div>');
-  for (const url of stylesheets) await page.addStyleTag({ url });
+  await loadWorkbenchStyles(page);
   await loadRenderer(
     page,
     `
@@ -655,11 +816,9 @@ test("已在浮层内及带裁切样式的选择框使用原版动画，弹出�
     );
     `,
   );
-  await page.getByRole("button", { name: "展开" }).click();
-  await expect(page.getByRole("dialog")).toHaveAttribute(
-    "data-glass-ready",
-    "",
-  );
+  const open = page.getByRole("button", { name: "展开" });
+  await open.click();
+  await expectGlassPopover(open, page.getByRole("dialog"));
   for (const name of ["裁切", "透明", "嵌套"]) {
     const select = page.getByRole("combobox", { name });
     await expect(select).toBeVisible();
@@ -669,12 +828,8 @@ test("已在浮层内及带裁切样式的选择框使用原版动画，弹出�
   const nested = page.getByRole("combobox", { name: "嵌套" });
   await nested.click();
   const list = page.getByRole("listbox");
-  await expect(
-    page
-      .locator("[data-glass-popup]")
-      .filter({ has: list })
-      .locator(":scope > canvas"),
-  ).toBeVisible();
+  const popup = list.locator("xpath=ancestor::*[@data-glass-popup][1]");
+  await expect(popup.locator(":scope > canvas")).toBeVisible();
   await expect(list.getByRole("option").first()).toHaveCSS("opacity", "1");
   await page.keyboard.press("End");
   const last = list.getByRole("option").last();

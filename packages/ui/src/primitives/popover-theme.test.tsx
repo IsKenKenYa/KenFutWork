@@ -105,7 +105,11 @@ describe("主题 Popover 兼容层", () => {
     const user = userEvent.setup();
     const theme = await liquidTheme();
     const onOpenChange = vi.fn();
-    const onOpenAutoFocus = vi.fn((event: Event) => event.preventDefault());
+    const focusedPanels: (EventTarget | null)[] = [];
+    function onOpenAutoFocus(event: Event) {
+      focusedPanels.push(event.currentTarget);
+      event.preventDefault();
+    }
     const onInteractOutside = vi.fn((event: Event) => event.preventDefault());
     const onEscapeKeyDown = vi.fn((event: Event) => event.preventDefault());
 
@@ -128,9 +132,7 @@ describe("主题 Popover 兼容层", () => {
     );
 
     const content = await screen.findByText("阻止关闭的内容");
-    expect(onOpenAutoFocus).toHaveBeenCalledTimes(1);
-    const focusEvent = onOpenAutoFocus.mock.calls[0]?.[0];
-    expect(focusEvent?.currentTarget).toBe(content.closest('[role="dialog"]'));
+    expect(focusedPanels).toEqual([content.closest('[role="dialog"]')]);
 
     await user.click(screen.getByRole("button", { name: "外部" }));
     expect(onInteractOutside).toHaveBeenCalled();

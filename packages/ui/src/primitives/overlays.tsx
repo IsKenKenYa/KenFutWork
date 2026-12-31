@@ -1,15 +1,14 @@
 "use client";
 
+import { useComposedRefs } from "@radix-ui/react-compose-refs";
+import { FocusScope } from "@radix-ui/react-focus-scope";
 import type { ChangeDetails } from "@ui-sdk/core";
-import type {
-  PopoverFinalFocus,
-  PopoverInitialFocus,
-  PopoverOpenChangeReason,
-} from "@ui-sdk/core/popover";
+import type { PopoverOpenChangeReason } from "@ui-sdk/core/popover";
 import { XIcon } from "lucide-react";
 import {
   Dialog as DialogPrimitive,
   Popover as PopoverPrimitive,
+  Slot,
   Tooltip as TooltipPrimitive,
 } from "radix-ui";
 import * as React from "react";
@@ -444,66 +443,20 @@ type RadixPopoverContentProps = React.ComponentProps<
   initialFocus?: string;
   finalFocus?: string;
 };
-type ContentCallbacks = {
-  onOpenAutoFocus?:
-    | ((
-        event: Parameters<
-          NonNullable<RadixPopoverContentProps["onOpenAutoFocus"]>
-        >[0],
-      ) => void)
-    | undefined;
-  onCloseAutoFocus?:
-    | ((
-        event: Parameters<
-          NonNullable<RadixPopoverContentProps["onCloseAutoFocus"]>
-        >[0],
-      ) => void)
-    | undefined;
-  onInteractOutside?:
-    | ((
-        event: Parameters<
-          NonNullable<RadixPopoverContentProps["onInteractOutside"]>
-        >[0],
-      ) => void)
-    | undefined;
-  onEscapeKeyDown?:
-    | ((
-        event: Parameters<
-          NonNullable<RadixPopoverContentProps["onEscapeKeyDown"]>
-        >[0],
-      ) => void)
-    | undefined;
-  onFocusOutside?:
-    | ((
-        event: Parameters<
-          NonNullable<RadixPopoverContentProps["onFocusOutside"]>
-        >[0],
-      ) => void)
-    | undefined;
-  onPointerDownOutside?:
-    | ((
-        event: Parameters<
-          NonNullable<RadixPopoverContentProps["onPointerDownOutside"]>
-        >[0],
-      ) => void)
-    | undefined;
-};
-type AnchorSource =
-  | { kind: "element"; element: HTMLElement | null }
-  | {
-      kind: "virtual";
-      ref: React.RefObject<
-        HTMLElement | { getBoundingClientRect: () => DOMRect } | null
-      > | null;
-    };
-type PopoverRuntime = {
-  callbacks: React.MutableRefObject<ContentCallbacks>;
-};
+type ContentCallbacks = Pick<
+  RadixPopoverContentProps,
+  | "onInteractOutside"
+  | "onEscapeKeyDown"
+  | "onFocusOutside"
+  | "onPointerDownOutside"
+>;
+type AnchorSource = NonNullable<RadixPopoverAnchorProps["virtualRef"]>;
 type ActivePopoverValue = {
   theme: ThemePopover | null;
+  open: boolean;
   anchor: AnchorSource | null;
   setAnchor: React.Dispatch<React.SetStateAction<AnchorSource | null>>;
-  runtime: PopoverRuntime;
+  callbacks: React.RefObject<ContentCallbacks>;
 };
 const ActivePopover = React.createContext<ActivePopoverValue | null>(null);
 const popoverTriggerLayout =
@@ -529,134 +482,77 @@ type PopoverRootProps = React.ComponentProps<typeof PopoverPrimitive.Root> & {
   from?: "top" | "bottom";
 };
 
-type ResolvableAnchor = HTMLElement | { getBoundingClientRect: () => DOMRect };
-
-function anchorFromSource(
-  source: AnchorSource | null,
-): ResolvableAnchor | undefined {
-  if (!source) return undefined;
-  if (source.kind === "element") return source.element ?? undefined;
-  const current = source.ref?.current ?? null;
-  if (!current) return undefined;
-  if (current instanceof HTMLElement) return current;
-  if (typeof current.getBoundingClientRect === "function") return current;
-  return undefined;
-}
-
-/** 把 Radix 的外部事件转为可被调用方阻止的独立事件对象。 */
-function syntheticEvent(
-  original: Event | undefined,
-  currentTarget: HTMLElement | null = null,
-  useTargetAsCurrent = false,
-) {
-  let prevented = false;
-  const base = original ?? new Event("synthetic", { cancelable: true });
-  const detail =
-    original &&
-    "detail" in original &&
-    typeof original.detail === "object" &&
-    original.detail !== null &&
-    "originalEvent" in original.detail
-      ? original.detail
-      : { originalEvent: base };
-  return new Proxy(base, {
-    get(target, property) {
-      if (property === "preventDefault") {
-        return () => {
-          prevented = true;
-        };
-      }
-      if (property === "defaultPrevented") return prevented;
-      if (property === "detail") return detail;
-      if (property === "currentTarget") {
-        return currentTarget ?? (target as Event).currentTarget;
-      }
-      if (property === "target" && useTargetAsCurrent && currentTarget) {
-        return currentTarget;
-      }
-      const value = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  }) as unknown as Event & { defaultPrevented: boolean };
-}
-
 function shouldBlockDismissal(
   details: ChangeDetails<PopoverOpenChangeReason>,
   callbacks: ContentCallbacks,
 ): boolean {
-  if (details.reason === "escape-key") {
-    const event = syntheticEvent(details.event);
-    callbacks.onEscapeKeyDown?.(
-      event as Parameters<NonNullable<ContentCallbacks["onEscapeKeyDown"]>>[0],
-    );
+  if (details.reason === "escape-key" && callbacks.onEscapeKeyDown) {
+    // UI SDK 已处理浏览器的 Escape，调用方可单独取消这次关闭。
+    const event = new KeyboardEvent("keydown", details.event);
+    callbacks.onEscapeKeyDown(event);
     return event.defaultPrevented;
   }
-  if (details.reason === "outside-press") {
-    const pointerEvent = syntheticEvent(details.event);
-    callbacks.onPointerDownOutside?.(
-      pointerEvent as Parameters<
-        NonNullable<ContentCallbacks["onPointerDownOutside"]>
-      >[0],
-    );
-    const interactEvent = syntheticEvent(details.event);
-    callbacks.onInteractOutside?.(
-      interactEvent as Parameters<
-        NonNullable<ContentCallbacks["onInteractOutside"]>
-      >[0],
-    );
-    return pointerEvent.defaultPrevented || interactEvent.defaultPrevented;
-  }
-  if (details.reason === "focus-out") {
-    const focusEvent = syntheticEvent(details.event);
-    callbacks.onFocusOutside?.(
-      focusEvent as Parameters<
-        NonNullable<ContentCallbacks["onFocusOutside"]>
-      >[0],
-    );
-    const interactEvent = syntheticEvent(details.event);
-    callbacks.onInteractOutside?.(
-      interactEvent as Parameters<
-        NonNullable<ContentCallbacks["onInteractOutside"]>
-      >[0],
-    );
-    // Radix 非模态浮层默认阻止焦点移到外部关闭，这里保持相同行为。
-    return true;
-  }
-  return false;
+  if (details.reason !== "outside-press" && details.reason !== "focus-out")
+    return false;
+  const handler =
+    details.reason === "outside-press"
+      ? callbacks.onPointerDownOutside
+      : callbacks.onFocusOutside;
+  const target = details.event?.target;
+  if (!target || (!handler && !callbacks.onInteractOutside)) return false;
+  // 与 Radix DismissableLayer 一样，两个回调共享同一个可取消事件。
+  const event = new CustomEvent(`popover.${details.reason}`, {
+    cancelable: true,
+    detail: { originalEvent: details.event },
+  });
+  target.addEventListener(
+    event.type,
+    () => {
+      if (details.reason === "outside-press") {
+        const press = event as CustomEvent<{ originalEvent: PointerEvent }>;
+        callbacks.onPointerDownOutside?.(press);
+        callbacks.onInteractOutside?.(press);
+      } else {
+        const focus = event as CustomEvent<{ originalEvent: FocusEvent }>;
+        callbacks.onFocusOutside?.(focus);
+        callbacks.onInteractOutside?.(focus);
+      }
+    },
+    { once: true },
+  );
+  return !target.dispatchEvent(event);
 }
 
 export function Popover({ from, ...props }: PopoverRootProps) {
   const theme = useThemeComponents();
   const popover = theme.Popover ?? null;
+  const { open, defaultOpen, onOpenChange, ...rootRest } = props;
+  const [localOpen, setLocalOpen] = React.useState(defaultOpen ?? false);
+  const visible = open ?? localOpen;
   const [anchor, setAnchor] = React.useState<AnchorSource | null>(null);
   const callbacks = React.useRef<ContentCallbacks>({});
-  const runtime = React.useMemo<PopoverRuntime>(() => ({ callbacks }), []);
   const value = React.useMemo<ActivePopoverValue>(
-    () => ({ theme: popover, anchor, setAnchor, runtime }),
-    [popover, anchor, runtime],
+    () => ({ theme: popover, open: visible, anchor, setAnchor, callbacks }),
+    [popover, visible, anchor],
   );
-  const { onOpenChange, ...rootRest } = props;
   const handleOpenChange = React.useCallback(
-    (nextOpen: boolean, details?: ChangeDetails<PopoverOpenChangeReason>) => {
-      // UI SDK 的内部状态通知不带 details，直接转发给调用方。
-      if (!details) {
-        onOpenChange?.(nextOpen);
-        return;
-      }
+    (nextOpen: boolean, details: ChangeDetails<PopoverOpenChangeReason>) => {
       if (!nextOpen && shouldBlockDismissal(details, callbacks.current)) {
         details.cancel();
         return;
       }
+      if (open === undefined) setLocalOpen(nextOpen);
       onOpenChange?.(nextOpen);
     },
-    [onOpenChange],
+    [open, onOpenChange],
   );
   return (
     <ActivePopover.Provider value={value}>
       {popover ? (
         <popover.Root
-          {...(withoutUndefined(rootRest) as Record<string, unknown>)}
+          {...withoutUndefined(rootRest)}
           {...(from !== undefined ? { from } : {})}
+          open={visible}
           onOpenChange={handleOpenChange}
         />
       ) : (
@@ -676,12 +572,17 @@ export function PopoverTrigger(
   if (
     asChild &&
     React.isValidElement<
-      React.ComponentProps<"button"> & { size?: string; variant?: string }
+      React.ComponentProps<"button"> & {
+        size?: string;
+        variant?: string;
+        bare?: boolean;
+      }
     >(children)
   ) {
     const {
       size,
       variant: _variant,
+      bare: _bare,
       className: layout,
       ...button
     } = children.props;
@@ -724,309 +625,130 @@ export function PopoverAnchor(props: RadixPopoverAnchorProps) {
   return <ThemedPopoverAnchor {...props} />;
 }
 
-function ThemedPopoverAnchor(props: RadixPopoverAnchorProps) {
-  const context = React.useContext(ActivePopover);
-  const {
-    asChild,
-    children,
-    virtualRef,
-    ref: forwardedRef,
-    className,
-    style,
-    ...rest
-  } = props as RadixPopoverAnchorProps & {
-    virtualRef?: React.RefObject<
-      HTMLElement | { getBoundingClientRect: () => DOMRect } | null
-    >;
-  };
-  const setAnchor = context?.setAnchor;
-  const anchorRef = React.useRef<HTMLElement | null>(null);
-  const childRefRef = React.useRef<React.Ref<HTMLElement> | undefined>(
-    undefined,
-  );
-  const forwardedRefRef = React.useRef(forwardedRef);
-  forwardedRefRef.current = forwardedRef;
-  const handleRef = React.useCallback(
-    (node: HTMLElement | null) => {
-      anchorRef.current = node;
-      setAnchor?.(node ? { kind: "element", element: node } : null);
-      const outRef = forwardedRefRef.current as
-        | React.Ref<HTMLDivElement>
-        | undefined;
-      if (typeof outRef === "function") outRef(node as HTMLDivElement | null);
-      else if (outRef && typeof outRef === "object") {
-        (outRef as React.MutableRefObject<HTMLDivElement | null>).current =
-          node as HTMLDivElement | null;
-      }
-      const childRef = childRefRef.current as
-        | React.Ref<HTMLDivElement>
-        | undefined;
-      if (typeof childRef === "function")
-        childRef(node as HTMLDivElement | null);
-      else if (childRef && typeof childRef === "object") {
-        (childRef as React.MutableRefObject<HTMLDivElement | null>).current =
-          node as HTMLDivElement | null;
-      }
-    },
-    [setAnchor],
-  );
+function ThemedPopoverAnchor({
+  asChild,
+  virtualRef,
+  ref,
+  ...props
+}: RadixPopoverAnchorProps) {
+  const setAnchor = React.useContext(ActivePopover)?.setAnchor;
+  const element = React.useRef<HTMLDivElement>(null);
+  const composedRef = useComposedRefs(ref, element);
   React.useLayoutEffect(() => {
-    if (!virtualRef) return undefined;
-    setAnchor?.({
-      kind: "virtual",
-      ref: virtualRef as React.RefObject<
-        HTMLElement | { getBoundingClientRect: () => DOMRect } | null
-      >,
-    });
+    setAnchor?.(virtualRef ?? element);
     return () => setAnchor?.(null);
   }, [setAnchor, virtualRef]);
-  if (virtualRef) {
-    return null;
-  }
-  if (asChild) {
-    const child = React.Children.only(children) as React.ReactElement<{
-      ref?: React.Ref<HTMLElement>;
-    }>;
-    childRefRef.current = child.props.ref;
-    return React.cloneElement(child, {
-      ...(rest as Record<string, unknown>),
-      ...(className !== undefined ? { className } : {}),
-      ...(style !== undefined ? { style } : {}),
-      ref: handleRef,
-    });
-  }
-  return (
-    <div
-      ref={handleRef}
-      data-slot="popover-anchor"
-      className={className}
-      style={style}
-      {...(rest as React.ComponentProps<"div">)}
-    >
-      {children}
-    </div>
-  );
+  if (virtualRef) return null;
+  const Anchor = asChild ? Slot.Root : "div";
+  return <Anchor ref={composedRef} data-slot="popover-anchor" {...props} />;
+}
+
+// 退出动画期间面板仍在页面中。只在展开时让 FocusScope 持有它，连续打开也能重新聚焦。
+function PopoverFocusTarget({
+  ref,
+  ...props
+}: React.ComponentProps<typeof Slot.Root>) {
+  const open = React.useContext(ActivePopover)?.open;
+  return <Slot.Root {...props} ref={open ? ref : null} />;
 }
 
 function ThemedPopoverContent({
-  popover,
-  align,
+  Content,
+  align = "center",
   side,
   initialFocus,
   finalFocus,
   collisionPadding,
+  avoidCollisions: _avoidCollisions,
   className,
-  content,
   onOpenAutoFocus,
   onCloseAutoFocus,
   onInteractOutside,
   onEscapeKeyDown,
   onFocusOutside,
   onPointerDownOutside,
-}: {
-  popover: ThemePopover;
-  align: "start" | "center" | "end";
-  side?: "top" | "bottom" | "left" | "right" | "start" | "end" | undefined;
-  initialFocus?: string | undefined;
-  finalFocus?: string | undefined;
-  collisionPadding?: number | undefined;
-  className?: string | undefined;
-  content: Omit<
-    React.ComponentProps<typeof PopoverPrimitive.Content>,
-    | "className"
-    | "align"
-    | "side"
-    | "sideOffset"
-    | "collisionPadding"
-    | "onOpenAutoFocus"
-    | "onCloseAutoFocus"
-    | "onInteractOutside"
-    | "onEscapeKeyDown"
-    | "onFocusOutside"
-    | "onPointerDownOutside"
-  >;
-  onOpenAutoFocus: ContentCallbacks["onOpenAutoFocus"];
-  onCloseAutoFocus: ContentCallbacks["onCloseAutoFocus"];
-  onInteractOutside: ContentCallbacks["onInteractOutside"];
-  onEscapeKeyDown: ContentCallbacks["onEscapeKeyDown"];
-  onFocusOutside: ContentCallbacks["onFocusOutside"];
-  onPointerDownOutside: ContentCallbacks["onPointerDownOutside"];
-}) {
+  ...props
+}: RadixPopoverContentProps & { Content: ThemePopover["Content"] }) {
   const context = React.useContext(ActivePopover);
-  const callbacksRef = React.useRef<ContentCallbacks>({});
-  callbacksRef.current = {
-    onOpenAutoFocus,
-    onCloseAutoFocus,
+  React.useLayoutEffect(() => {
+    if (!context) return;
+    context.callbacks.current = withoutUndefined({
+      onInteractOutside,
+      onEscapeKeyDown,
+      onFocusOutside,
+      onPointerDownOutside,
+    });
+    return () => {
+      context.callbacks.current = {};
+    };
+  }, [
+    context,
     onInteractOutside,
     onEscapeKeyDown,
     onFocusOutside,
     onPointerDownOutside,
-  };
-  const lastElementRef = React.useRef<HTMLElement | null>(null);
-  const callerRef = (content as { ref?: React.Ref<HTMLElement> }).ref;
-  const callerRefRef = React.useRef(callerRef);
-  callerRefRef.current = callerRef;
-  const handleContentRef = React.useCallback((node: HTMLElement | null) => {
-    if (node) lastElementRef.current = node;
-    const out = callerRefRef.current;
-    if (typeof out === "function") out(node);
-    else if (out && typeof out === "object") {
-      (out as React.MutableRefObject<HTMLElement | null>).current = node;
-    }
-  }, []);
-  React.useLayoutEffect(() => {
-    if (context) context.runtime.callbacks.current = callbacksRef.current;
-  });
-  React.useLayoutEffect(() => {
-    if (!onOpenAutoFocus) return;
-    const content = lastElementRef.current;
-    const event = syntheticEvent(undefined, content, true);
-    onOpenAutoFocus(
-      event as Parameters<NonNullable<ContentCallbacks["onOpenAutoFocus"]>>[0],
-    );
-    if (event.defaultPrevented || !content) return;
-    const selector = initialFocus ?? "auto";
-    if (selector === "none") return;
-    if (selector === "content") {
-      content.focus({ preventScroll: true });
-      return;
-    }
-    if (selector === "auto") {
-      const focusable = content.querySelector<HTMLElement>(
-        "a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]",
-      );
-      (focusable ?? content).focus({ preventScroll: true });
-      return;
-    }
-    const target = content.querySelector<HTMLElement>(selector);
-    (target ?? content).focus({ preventScroll: true });
-    // 只在内容挂载时触发一次，与 Radix onOpenAutoFocus 一致。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const { ref: _callerRef, ...contentProps } = content as typeof content & {
-    ref?: React.Ref<HTMLElement>;
-  };
-  const anchor = anchorFromSource(context?.anchor ?? null);
-  // 调用方的 onOpenAutoFocus 已在本组件挂载时处理，交给 UI SDK 的初始聚焦必须关闭。
-  const resolvedInitialFocus: PopoverInitialFocus | undefined =
-    onOpenAutoFocus !== undefined
-      ? "none"
-      : initialFocus !== undefined
-        ? initialFocus
-        : undefined;
-  const resolvedFinalFocus: PopoverFinalFocus | undefined =
-    onCloseAutoFocus !== undefined || finalFocus !== undefined
-      ? () => {
-          const handler = callbacksRef.current.onCloseAutoFocus;
-          let prevented = false;
-          if (handler) {
-            const content = lastElementRef.current;
-            const event = syntheticEvent(undefined, content, true);
-            handler(
-              event as Parameters<
-                NonNullable<ContentCallbacks["onCloseAutoFocus"]>
-              >[0],
-            );
-            prevented = event.defaultPrevented;
-          }
-          if (finalFocus !== undefined) {
-            if (finalFocus === "none") return document.body;
-            if (finalFocus === "trigger") return null;
-            return document.querySelector<HTMLElement>(finalFocus);
-          }
-          if (prevented) {
-            // preventDefault 表示不回到触发按钮：停在内容外的当前焦点，否则移出文档焦点。
-            const active = document.activeElement;
-            const content = lastElementRef.current;
-            return active instanceof HTMLElement &&
-              active !== document.body &&
-              !content?.contains(active)
-              ? active
-              : document.body;
-          }
-          return null;
-        }
-      : undefined;
-  const contentPropsWithoutUndefined = withoutUndefined(contentProps);
-  return (
-    <popover.Content
-      {...(contentPropsWithoutUndefined as Record<string, unknown>)}
-      {...(anchor !== undefined ? { anchor: anchor as never } : {})}
-      ref={handleContentRef as never}
+  ]);
+  const content = (
+    <Content
+      {...withoutUndefined(props)}
+      anchor={context?.anchor?.current ?? null}
       over="edge"
       {...(typeof collisionPadding === "number" ? { collisionPadding } : {})}
       align={align}
       {...(side === "top" || side === "bottom" ? { side } : {})}
       className={cn("z-[60]", className)}
-      {...(resolvedInitialFocus !== undefined
-        ? { initialFocus: resolvedInitialFocus }
-        : {})}
-      {...(resolvedFinalFocus !== undefined
-        ? { finalFocus: resolvedFinalFocus }
-        : {})}
+      initialFocus={onOpenAutoFocus ? "none" : (initialFocus ?? "auto")}
+      finalFocus={onCloseAutoFocus ? "none" : (finalFocus ?? "trigger")}
     />
+  );
+  if (!onOpenAutoFocus && !onCloseAutoFocus) return content;
+  // 只在面板实际出现时交给 Radix 调用焦点回调，未指定的方向沿用 UI SDK。
+  return (
+    <FocusScope
+      asChild
+      onMountAutoFocus={(event) => {
+        if (onOpenAutoFocus) onOpenAutoFocus(event);
+        else event.preventDefault();
+      }}
+      onUnmountAutoFocus={(event) => {
+        onCloseAutoFocus?.(event);
+        if (!onCloseAutoFocus || document.activeElement !== document.body)
+          event.preventDefault();
+      }}
+    >
+      <PopoverFocusTarget>{content}</PopoverFocusTarget>
+    </FocusScope>
   );
 }
 
-export function PopoverContent({
-  className,
-  align = "center",
-  sideOffset,
-  initialFocus,
-  finalFocus,
-  ...props
-}: RadixPopoverContentProps) {
+export function PopoverContent(props: RadixPopoverContentProps) {
   const popover = usePopoverTheme();
   if (popover) {
-    const {
-      ref: _contentRef,
-      side,
-      onOpenAutoFocus,
-      onCloseAutoFocus,
-      onInteractOutside,
-      onEscapeKeyDown,
-      onFocusOutside,
-      onPointerDownOutside,
-      collisionPadding,
-      avoidCollisions: _avoidCollisions,
-      ...content
-    } = props as RadixPopoverContentProps & {
-      ref?: React.Ref<HTMLElement>;
-    };
     return (
       <FloatingSurfaceContext.Provider value={true}>
-        <ThemedPopoverContent
-          popover={popover}
-          align={align}
-          side={side}
-          initialFocus={initialFocus}
-          finalFocus={finalFocus}
-          collisionPadding={
-            typeof collisionPadding === "number" ? collisionPadding : undefined
-          }
-          className={className}
-          content={content}
-          onOpenAutoFocus={onOpenAutoFocus}
-          onCloseAutoFocus={onCloseAutoFocus}
-          onInteractOutside={onInteractOutside}
-          onEscapeKeyDown={onEscapeKeyDown}
-          onFocusOutside={onFocusOutside}
-          onPointerDownOutside={onPointerDownOutside}
-        />
+        <ThemedPopoverContent Content={popover.Content} {...props} />
       </FloatingSurfaceContext.Provider>
     );
   }
+  const {
+    className,
+    align = "center",
+    sideOffset = 4,
+    initialFocus: _initialFocus,
+    finalFocus: _finalFocus,
+    ...rest
+  } = props;
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         data-slot="popover-content"
         align={align}
-        sideOffset={sideOffset ?? 6}
+        sideOffset={sideOffset}
         className={cn(
-          "z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-4 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
+          "z-[60] flex w-72 origin-(--radix-popover-content-transform-origin) flex-col gap-4 rounded-xl bg-popover p-2.5 text-ui-base text-popover-foreground shadow-md border border-border overflow-hidden outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
-        {...props}
+        {...rest}
       >
         {withPanelSurface(props)}
       </PopoverPrimitive.Content>
@@ -1041,7 +763,7 @@ export function PopoverHeader({
   return (
     <div
       data-slot="popover-header"
-      className={cn("flex flex-col gap-1 text-sm", className)}
+      className={cn("flex flex-col gap-1 text-ui-base", className)}
       {...props}
     />
   );
@@ -1054,7 +776,7 @@ export function PopoverTitle({
   return (
     <div
       data-slot="popover-title"
-      className={cn("text-sm font-medium", className)}
+      className={cn("text-ui-base font-medium", className)}
       {...props}
     />
   );

@@ -32,7 +32,9 @@
   },
   "dependencies": {
     "@kenfutwork/shared": "workspace:*",
+    "@radix-ui/react-compose-refs": "1.1.5",
     "@radix-ui/react-dismissable-layer": "1.1.19",
+    "@radix-ui/react-focus-scope": "1.1.16",
     "@ui-sdk/core": "0.1.0-beta.13",
     "@ui-sdk/react": "0.1.0-beta.13",
     "class-variance-authority": "^0.7.1",
