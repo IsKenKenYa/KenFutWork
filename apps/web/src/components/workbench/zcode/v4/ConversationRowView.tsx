@@ -1291,6 +1291,7 @@ const UserInputRowView = memo(function UserInputRowView({
                 text={visibleText}
                 attachments={row.attachments}
                 contextAttachmentCount={countComposerPromptContexts(parsedPrompt)}
+                groupMembers={context.groupMembers}
               />
             </ConversationUserInputBody>
           ) : null}

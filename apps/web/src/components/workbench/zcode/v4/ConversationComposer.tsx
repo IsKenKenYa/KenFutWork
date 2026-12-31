@@ -805,10 +805,22 @@ function ConversationComposerImpl({
       setSelectedMentionRefs((prev) =>
         prev.includes(member.agentRef) ? prev : [...prev, member.agentRef],
       );
-      const nextText = text.replace(
-        /@([^\s@]*)$/u,
-        `@${member.displayName} `,
-      );
+      if (inputApiRef.current?.replaceTrailingAtWithMention) {
+        inputApiRef.current.replaceTrailingAtWithMention({
+          id: `group-member:${member.agentRef}`,
+          category: "subagents",
+          label: member.displayName,
+          value: member.agentRef,
+          markdown: `@${member.displayName}`,
+          data: { agentIconKind: member.iconKind },
+        });
+        const nextText = inputApiRef.current.getMarkdown();
+        updateText(nextText);
+        updateComposerContent({ text: nextText });
+        inputApiRef.current.focus();
+        return;
+      }
+      const nextText = text.replace(/@([^\s@]*)$/u, `@${member.displayName} `);
       inputApiRef.current?.setText(nextText);
       updateText(nextText);
       updateComposerContent({ text: nextText });
@@ -816,9 +828,25 @@ function ConversationComposerImpl({
     },
     [text, updateComposerContent, updateText],
   );
-  const handleRemoveGroupMention = useCallback((agentRef: string) => {
-    setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
-  }, []);
+  const handleRemoveGroupMention = useCallback(
+    (agentRef: string) => {
+      const member = activeGroupChat?.groupMembers.find(
+        (item) => item.agentRef === agentRef,
+      );
+      setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
+      if (inputApiRef.current?.removeMentionByValue) {
+        inputApiRef.current.removeMentionByValue(
+          agentRef,
+          member ? `@${member.displayName}` : undefined,
+        );
+        const nextText = inputApiRef.current.getMarkdown();
+        updateText(nextText);
+        updateComposerContent({ text: nextText });
+        inputApiRef.current.focus();
+      }
+    },
+    [activeGroupChat, updateComposerContent, updateText],
+  );
 
   // ── 附件全链路（选择/粘贴/拖拽/画板/预传/门禁）──
   const attachmentsApi = useComposerAttachments({
@@ -1898,11 +1926,27 @@ function ConversationComposerImpl({
     (value: string) => {
       conversationTelemetry?.recordComposerTextChange(value);
       updateText(value);
+      if (activeGroupChat) {
+        const lowerValue = value.toLowerCase();
+        setSelectedMentionRefs((prev) => {
+          if (prev.length === 0) return prev;
+          const next = prev.filter((ref) => {
+            const member = activeGroupChat.groupMembers.find(
+              (item) => item.agentRef === ref,
+            );
+            return member
+              ? lowerValue.includes(`@${member.displayName.toLowerCase()}`)
+              : true;
+          });
+          return next.length === prev.length ? prev : next;
+        });
+      }
       // 正文先进入与 mode/model 相同的内存 Draft；防抖只负责补充最新 Lexical JSON。
       updateComposerContent({ text: value });
       scheduleDraftPersist();
     },
     [
+      activeGroupChat,
       conversationTelemetry,
       scheduleDraftPersist,
       updateComposerContent,

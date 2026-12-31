@@ -22,6 +22,8 @@ export interface MentionItemData {
   pluginId?: string;
   /** Plugin 商店 listing 原始图标；仅用于 UI，必须经 HTTPS 校验后加载。 */
   icon?: string;
+  /** 群聊成员智能体品牌图标标识（first-party / deepseek / opencode 等）。 */
+  agentIconKind?: string;
 }
 
 export interface MentionItem {

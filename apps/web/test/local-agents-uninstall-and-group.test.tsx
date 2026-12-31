@@ -1,12 +1,17 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { RegisteredHarnessProviderSummary } from "@kenfutwork/shared";
+import type {
+  GroupMember,
+  RegisteredHarnessProviderSummary,
+} from "@kenfutwork/shared";
 import { render, screen } from "@testing-library/react";
 import type {
   AssistantTextRow,
   ReasoningRow,
   UserInputRow,
 } from "@zcode/shared/zcode-protocol-v4";
+import { parseMentionMarkdown } from "@zui/mentions/mentionMarkdown";
+import { ConversationUserInputContent } from "@zui/v4/ConversationUserInputContent";
 import { buildConversationTurnWorkSegments } from "@zui/v4/conversationTurnWorkSegments";
 import { describe, expect, it } from "vitest";
 import { GroupChatCreateDialog } from "@/components/workbench/zcode/host/GroupChatCreateDialog";
@@ -322,6 +327,96 @@ describe("智能体团队与卸载后保留历史 UI 校验", () => {
     );
     expect(panelJs).toContain(
       "该智能体上游 ACP 协议暂不支持由 KenFutWork 接管模型",
+    );
+  });
+
+  it("群聊消息气泡完整解析中文与多词 @成员名，不再截断 @DeepSeek Harness 或漏掉 @内置", () => {
+    const members: GroupMember[] = [
+      {
+        agentRef: "first-party",
+        displayName: "内置",
+        iconKind: "first-party",
+        role: "admin",
+      },
+      {
+        agentRef: "deepseek:default",
+        displayName: "DeepSeek Harness",
+        iconKind: "deepseek",
+        role: "member",
+      },
+      {
+        agentRef: "opencode:default",
+        displayName: "OpenCode",
+        iconKind: "opencode",
+        role: "member",
+      },
+    ];
+
+    // 正常路径：中文 + 多词英文名
+    const parsed = parseMentionMarkdown(
+      "@内置 @DeepSeek Harness 请各自只回复一句确认",
+      { groupMembers: members },
+    );
+    expect(parsed).toEqual([
+      {
+        type: "groupMember",
+        label: "内置",
+        agentRef: "first-party",
+        iconKind: "first-party",
+      },
+      { type: "text", text: " " },
+      {
+        type: "groupMember",
+        label: "DeepSeek Harness",
+        agentRef: "deepseek:default",
+        iconKind: "deepseek",
+      },
+      { type: "text", text: " 请各自只回复一句确认" },
+    ]);
+
+    // 边界：大小写不敏感、紧跟中文标点/中文正文、不误伤邮箱与更长 ASCII 词
+    const boundary = parseMentionMarkdown(
+      "mail@deepseek harness 跳过；@deepseek harness，请看 @DeepSeekFoo 和 @OpenCode请回答",
+      { groupMembers: members },
+    );
+    expect(boundary.filter((part) => part.type === "groupMember")).toEqual([
+      {
+        type: "groupMember",
+        label: "DeepSeek Harness",
+        agentRef: "deepseek:default",
+        iconKind: "deepseek",
+      },
+      {
+        type: "groupMember",
+        label: "OpenCode",
+        agentRef: "opencode:default",
+        iconKind: "opencode",
+      },
+    ]);
+
+    // 真实气泡渲染：两个成员都带品牌图标与完整名称，不再出现孤立的 Harness
+    const { container } = render(
+      <ConversationUserInputContent
+        text="@内置 @DeepSeek Harness 请各自只回复一句确认"
+        groupMembers={members}
+      />,
+    );
+    const builtinBadge = container.querySelector(
+      '[data-group-member-mention="first-party"]',
+    );
+    const deepseekBadge = container.querySelector(
+      '[data-group-member-mention="deepseek:default"]',
+    );
+    expect(builtinBadge?.textContent).toBe("@内置");
+    expect(deepseekBadge?.textContent).toBe("@DeepSeek Harness");
+    expect(
+      builtinBadge?.querySelector('[data-agent-icon="first-party"]'),
+    ).not.toBeNull();
+    expect(
+      deepseekBadge?.querySelector('[data-agent-icon="deepseek"]'),
+    ).not.toBeNull();
+    expect(container.textContent).toBe(
+      "@内置 @DeepSeek Harness 请各自只回复一句确认",
     );
   });
 });

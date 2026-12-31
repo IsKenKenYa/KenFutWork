@@ -1,6 +1,7 @@
 // v4 行渲染上下文（ai-elements / ToolCallBlocks 回接所需的宿主注入面）。
 // 注入模式对齐 PermissionDialog（store 耦合剥离）：展示组件不自取 store，
 // theme / codePreviewSettings 在宿主（SessionPane）处取，向下走稳定 props。
+import type { GroupMember } from "@kenfutwork/shared";
 import type { CodePreviewSettings } from "@zui/lib/codePreviewSettings.js";
 import type { CodeViewerSource } from "@zui/lib/codeViewer.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@zui/lib/assistantPreviewCards.js";
@@ -47,6 +48,8 @@ export interface ConversationRowRenderContext {
   codePreviewSettings: CodePreviewSettings;
   /** 当前 pane 绑定的父 session；subagent 右侧 tab 用它做父任务分组。 */
   sessionId?: string | null;
+  /** 群聊成员清单：供用户消息气泡完整识别并渲染 `@成员名` 品牌标签（含中文与多词名称）。 */
+  groupMembers?: readonly GroupMember[];
   /** 当前下钻树的顶层 session；详情 tab 跨嵌套层级按该 id 分组。 */
   rootSessionId?: string | null;
   /** @deprecated 旧内联下钻标记；新的子会话统一打开侧栏详情。 */

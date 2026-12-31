@@ -20,6 +20,11 @@ import { decoratePromptMention } from "@zui/mentions/nodes/promptMentionDecorati
 export * from "@zui/mentions/nodes/mentionIconDom.js";
 
 function displayLabel(payload: PromptMentionPayload): string {
+  // 群聊成员 mention 保留 `@展示名`（含中文与多词名），与上方已选芯片和气泡回显一致。
+  if (payload.data?.agentIconKind) {
+    const clean = payload.label.trim().replace(/^@/u, "");
+    return clean ? `@${clean}` : payload.label;
+  }
   const label = normalizePromptMentionDisplayLabel(
     payload.category,
     payload.label,
@@ -160,7 +165,8 @@ export class PromptMentionNode extends TextNode {
       prevNode.__data?.relativePath !== this.__data?.relativePath ||
       prevNode.__data?.kind !== this.__data?.kind ||
       prevNode.__data?.scope !== this.__data?.scope ||
-      prevNode.__data?.icon !== this.__data?.icon
+      prevNode.__data?.icon !== this.__data?.icon ||
+      prevNode.__data?.agentIconKind !== this.__data?.agentIconKind
     ) {
       decoratePromptMention(dom, this.__category, this.__value, this.__data);
     }

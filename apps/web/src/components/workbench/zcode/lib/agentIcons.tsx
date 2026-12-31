@@ -22,7 +22,7 @@ function resolveLogoSrc(asset: unknown): string {
   return "/logo-mark.png";
 }
 
-const APP_BRAND_LOGO_SRC = resolveLogoSrc(appLogoUrl);
+export const APP_BRAND_LOGO_SRC = resolveLogoSrc(appLogoUrl);
 
 /**
  * 渲染官方品牌矢量图标（通过 DOMParser 挂载静态 SVG，避免手画路径与内联 HTML 注入风险）。
