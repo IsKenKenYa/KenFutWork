@@ -528,6 +528,27 @@ test("仅替换菜单时经典按钮保留外观，玻璃菜单可见并能反�
   });
   const menu = page.getByRole("menu");
   const output = page.getByRole("status");
+  // 菜单刚挂载时选项已有尺寸，列表仍完全透明。
+  const initial = await page.getByRole("button", { name: "grow" }).evaluate(
+    (button: HTMLButtonElement) =>
+      new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+          const list = document.querySelector("[data-glass-list]");
+          const item = list?.querySelector('[role="menuitem"]');
+          if (!list || !item) return;
+          observer.disconnect();
+          resolve([
+            getComputedStyle(list).opacity,
+            getComputedStyle(item).pointerEvents,
+          ]);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        button.click();
+      }),
+  );
+  expect(initial).toEqual(["0", "none"]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
   for (const [name, total] of [
     ["grow", "10"],
     ["stretch", "20"],

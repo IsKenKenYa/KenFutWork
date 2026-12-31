@@ -186,6 +186,7 @@ ${[...RIDE, '--glass-list-lit'].map((name) => `@property ${name}{syntax:'*';inhe
 [data-glass-popup][data-glass-off]{background:rgb(255 255 255 / .86);border:1px solid rgb(0 0 0 / .1);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 :is(.dark,[data-theme=dark]) [data-glass-popup][data-glass-off]{background:rgb(23 23 23 / .86);border-color:rgb(255 255 255 / .14)}
 [data-glass-popup]:not([data-glass-off]) :is([role=listbox],[role=menu],[data-glass-list]){opacity:var(--glass-out,0)}
+[data-glass-popup]:not([data-glass-off],[data-glass-revealed])>[data-glass-list]{pointer-events:none}
 [data-glass-popup]:not([data-glass-off]) :is([role=option],[role=menuitem],[data-glass-item]){--glass-in:clamp(0,calc((var(--glass-items,0) - min(var(--glass-i,0),${LAST_STAGGERED_PLACE}) * var(--glass-gap)) / var(--glass-fade)),1);opacity:calc(var(--glass-base,1) * var(--glass-in));translate:0 calc((1 - var(--glass-in)) * 6px)}
 [data-glass-popup] :is([role=option],[role=menuitem],[data-glass-item])[data-disabled]{--glass-base:.4}
 [data-glass-popup][data-glass-arriving] :is([role=menu],[data-glass-list]){overflow:hidden}
@@ -404,9 +405,14 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     const put = (name: string, value: string) => {
       if (st.getPropertyValue(name) !== value) st.setProperty(name, value)
     }
+    // 完全透明的列表仍占据最终尺寸。按绘制时的透明度同步鼠标命中，键盘操作不受影响。
+    const opacity = out.toFixed(3)
+    if (st.getPropertyValue('--glass-out') !== opacity) {
+      st.setProperty('--glass-out', opacity)
+      content.toggleAttribute('data-glass-revealed', opacity !== '0.000')
+    }
     // grow/morph 形态不使用逐项入场错峰，跳过每帧 querySelectorAll(ITEMS) 与样式遍历。
     if (morphs || grows) {
-      put('--glass-out', out.toFixed(3))
       if ('glassArriving' in content.dataset) delete content.dataset.glassArriving
       return false
     }
@@ -427,7 +433,6 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     const fade = Math.max(TUNE.itemsFade, 0.01)
     const revealEnd = itemRevealEnd(Math.max(lastPlace, count))
     put('--glass-items', (lastPlace < 0 ? reveal : Math.min(reveal, revealEnd)).toFixed(3))
-    put('--glass-out', out.toFixed(3))
     put('--glass-gap', String(TUNE.itemsGap))
     put('--glass-fade', String(fade))
     const arriving = !morphs && !grows && (!!goal || fixed !== undefined) && reveal < revealEnd
