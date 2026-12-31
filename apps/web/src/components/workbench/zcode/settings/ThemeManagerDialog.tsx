@@ -15,13 +15,36 @@ import { SETTINGS_LARGE_DIALOG_CLASSNAME } from "@zui/settings/SettingsPageParts
 import { SettingsSearchInput } from "@zui/settings/SettingsSearchInput.js";
 import { Copy, Download, Trash2, Upload, WandSparkles, X } from "lucide-react";
 import { type ChangeEvent, useMemo, useRef, useState } from "react";
-import { copyTextToClipboard } from "../../../../lib/chat-menu";
 import {
   createThemesZip,
   extractThemeJsonFilesFromZip,
   triggerBrowserDownload,
 } from "../lib/themeZip";
 import { parseUiThemePackJson, type UiThemeDefinition } from "../lib/uiThemes";
+
+/** 复用浏览器剪贴板 API 并在不支持或受限时回落 execCommand（避免越界引用包外源码）。 */
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(area);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
 
 const CONTROL_ADD_BUTTON =
   "bg-black text-white hover:bg-black/85 hover:text-white";
