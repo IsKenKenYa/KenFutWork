@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "celadon",
+  "name": "青瓷",
+  "tagline": "青釉玻璃与经典按钮",
+  "basePack": "liquid-glass",
+  "components": {
+    "Button": "zcode-classic",
+    "ButtonGroup": "zcode-classic",
+    "Switch": "zcode-classic",
+    "Checkbox": "zcode-classic",
+    "Tabs": "zcode-classic"
+  },
+  "swatches": {
+    "light": ["#edf6f1", "#d8e9e2", "#fbfdf7", "#12655a"],
+    "dark": ["#0e1e20", "#13282a", "#1a3436", "#79dbbf"]
+  },
+  "tokens": {
+    "light": {
+      "--kf-bg-gradient": "radial-gradient(ellipse at 85% 12%, #fbefd3, transparent 52%), linear-gradient(145deg, #c3e5d8, #f7faf0 55%, #b8d9d4)",
+      "--glass-tint": "#e4f7ec",
+      "--kf-fg": "#173b36",
+      "--kf-fg-muted": "#395c54",
+      "--kf-fg-subtle": "#506b63",
+      "--kf-surface": "rgba(39, 116, 96, 0.08)",
+      "--kf-surface-hover": "rgba(39, 116, 96, 0.15)"
+    },
+    "dark": {
+      "--kf-bg-gradient": "radial-gradient(ellipse at 85% 12%, #43422e, transparent 52%), linear-gradient(145deg, #14423c, #0b1b20 55%, #1c4042)",
+      "--glass-tint": "#26564f",
+      "--kf-fg": "#ecf8f1",
+      "--kf-fg-muted": "#b2cfc6",
+      "--kf-fg-subtle": "#96b9b0",
+      "--kf-surface": "rgba(122, 217, 192, 0.08)",
+      "--kf-surface-hover": "rgba(122, 217, 192, 0.16)"
+    }
+  }
+}

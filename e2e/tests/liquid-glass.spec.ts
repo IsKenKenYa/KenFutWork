@@ -1412,6 +1412,89 @@ test("导入液态玻璃主题包后复用选择框动画，重新打开仍保�
   }
 });
 
+test("青瓷主题可导入和导出，重开后玻璃输入与经典控件仍然共用一页", async ({
+  page,
+}) => {
+  const file = await readFile(
+    new URL("../../docs/视觉设计/原型/青瓷.json", import.meta.url),
+  );
+  const pack = JSON.parse(file.toString("utf8"));
+  const saved = await settings();
+  const root = page.locator("html");
+  const manager = page.getByRole("button", { name: "管理主题", exact: true });
+  const dialog = page.getByRole("dialog", { name: "管理主题" });
+  const theme = page.getByRole("combobox", { name: "主题选择" });
+  const lineNumbers = settingsRow(page, "显示行号").getByRole("switch");
+  const importTheme = async (buffer: Buffer) => {
+    await manager.click();
+    await page.getByLabel("选择主题文件").setInputFiles({
+      name: "青瓷.json",
+      mimeType: "application/json",
+      buffer,
+    });
+    await expect.poll(appearance).toMatchObject({
+      lightThemeId: pack.id,
+      darkThemeId: pack.id,
+      customThemes: expect.arrayContaining([expect.objectContaining(pack)]),
+    });
+  };
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "界面主题", "浅色");
+    await importTheme(file);
+    const download = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "导出主题 青瓷" }).click();
+    const exported = await readFile(await (await download).path());
+    expect(JSON.parse(exported.toString("utf8"))).toMatchObject(pack);
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(root).toHaveCSS("--kf-primary", pack.swatches.light[3]);
+    const shell = page.locator(".kenfutwork-code-shell").first();
+    await expect(shell).toHaveCSS("background-image", /linear-gradient/);
+    const light = await shell.evaluate(
+      (el) => getComputedStyle(el).backgroundImage,
+    );
+    await expect(theme).toHaveAttribute("data-glass-ready", "");
+    await theme.press("Enter");
+    await expect(page.locator("[data-glass-popup]:visible")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(theme).toBeFocused();
+    await choose(page, "界面主题", "深色");
+    await expect.poll(appearance).toMatchObject({ colorMode: "dark" });
+    await page.reload();
+    await openSettingsSection(page, "外观");
+    await expect(root).toHaveCSS("--kf-primary", pack.swatches.dark[3]);
+    await expect(root).toHaveCSS(
+      "--glass-tint",
+      pack.tokens.dark["--glass-tint"],
+    );
+    await expect(shell).toHaveCSS("background-image", /linear-gradient/);
+    await expect(shell).not.toHaveCSS("background-image", light);
+    await expect(theme).toContainText("青瓷");
+    await expect(theme).toHaveAttribute("data-glass-ready", "");
+    for (const control of [manager, lineNumbers]) {
+      await expect(control).toBeVisible();
+      await expect(control).not.toHaveAttribute("data-glass-host");
+      await expect(control.locator("canvas")).toHaveCount(0);
+    }
+    const nav = page.getByRole("navigation", { name: "主要项" });
+    await nav.getByRole("button", { name: "常规", exact: true }).click();
+    const proxy = page.getByPlaceholder(/127\.0\.0\.1:7890/);
+    await proxy.scrollIntoViewIfNeeded();
+    await expect(proxy.locator("..")).toHaveAttribute("data-glass-ready", "");
+    await expect(proxy).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await nav.getByRole("button", { name: "外观", exact: true }).click();
+    await choose(page, "主题选择", "ZCode 经典");
+    await expect(page.locator("[data-glass-host]")).toHaveCount(0);
+    await importTheme(exported);
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(theme).toHaveAttribute("data-glass-ready", "");
+    await expect(manager.locator("canvas")).toHaveCount(0);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 const selectThemeFile = new URL(
   "../../docs/视觉设计/原型/经典玻璃选择框.json",
   import.meta.url,
