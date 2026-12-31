@@ -1758,6 +1758,84 @@ test("只替换选择框的主题包跨设置工作台和画布生效", async ({
   }
 });
 
+test("键帽副本只换玻璃选择框，复选框、按钮和开关重开后仍保留", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const manager = page.getByRole("button", { name: "管理主题", exact: true });
+  const dialog = page.getByRole("dialog", { name: "管理主题" });
+  const select = dialog.getByRole("combobox", { name: "选择框", exact: true });
+  const theme = page.getByRole("combobox", { name: "主题选择" });
+  const lineNumbers = settingsRow(page, "显示行号").getByRole("switch");
+  const box = dialog.getByRole("checkbox", {
+    name: "选择主题 键帽",
+    exact: true,
+  });
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "主题选择", "键帽");
+    await expect(theme).toHaveAttribute("data-keycap", "select");
+    await expect(lineNumbers).toHaveAttribute("data-keycap", "switch");
+    await expect(page.locator("[data-glass-host]")).toHaveCount(0);
+    await manager.click();
+    await box.press("Space");
+    await expect(box).toBeChecked();
+    await expect(box.locator("[data-slot=checkbox-indicator]")).toHaveCSS(
+      "opacity",
+      "1",
+    );
+    await box.press("Space");
+    await expect(box).not.toBeChecked();
+    await expect(box.locator("[data-slot=checkbox-indicator]")).toHaveCSS(
+      "opacity",
+      "0",
+    );
+    await dialog.getByRole("button", { name: "复制主题 键帽" }).click();
+    await dialog
+      .getByRole("button", { name: /^键帽 副本/ })
+      .last()
+      .click();
+    await expect(select).toContainText("键帽");
+    await select.press("Enter");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(select).toBeFocused();
+    await choose(page, "选择框", "液态玻璃");
+    await expect(select).toHaveAttribute("data-glass-ready", "");
+    await expect.poll(appearance).toMatchObject({
+      customThemes: expect.arrayContaining([
+        expect.objectContaining({
+          components: {
+            Button: "keycap",
+            Select: "liquid-glass",
+            Switch: "keycap",
+            Checkbox: "keycap",
+          },
+        }),
+      ]),
+    });
+    await page.reload();
+    await openSettingsSection(page, "外观");
+    await expect(theme).toContainText("键帽 副本");
+    await expect(theme).toHaveAttribute("data-glass-ready", "");
+    await expect(lineNumbers).toHaveAttribute("data-keycap", "switch");
+    await manager.click();
+    await expect(box).toHaveAttribute("data-keycap", "checkbox");
+    await expect(
+      dialog.getByRole("button", { name: "导入", exact: true }),
+    ).toHaveAttribute("data-keycap", "button");
+    await choose(page, "选择框", "键帽");
+    await expect(select).toHaveAttribute("data-keycap", "select");
+    await expect(page.locator("[data-glass-host]")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await choose(page, "主题选择", "ZCode 经典");
+    await expect(page.locator("[data-keycap]")).toHaveCount(0);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("复制经典主题后可只改选择框，重开后仍可恢复继承", async ({ page }) => {
   const saved = await settings();
   const manager = page.getByRole("button", { name: "管理主题", exact: true });

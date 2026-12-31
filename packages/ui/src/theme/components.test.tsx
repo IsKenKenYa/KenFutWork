@@ -4,6 +4,7 @@ import {
   COMPONENT_THEMES,
   componentThemePreset,
   loadThemeComponents,
+  validateComponentChoices,
 } from "./component-themes.js";
 import { withoutUndefined } from "./components.js";
 import { applyAppearanceToDocument, importThemePackJson } from "./engine.js";
@@ -48,6 +49,40 @@ describe("可组合的工作台组件", () => {
       swatches: classic.swatches,
       components: { Select: "standalone-select" },
     });
+  });
+  it("键帽与经典共用明暗配色，四组控件能单独与玻璃主题组合", async () => {
+    const pack = COMPONENT_THEMES.find((item) => item.id === "keycap");
+    if (!pack) throw new Error("未登记键帽");
+    const preset = componentThemePreset(pack);
+    const copy = importThemePackJson(
+      JSON.stringify({ ...preset, id: "keycap-copy" }),
+    );
+    expect(copy.swatches).toEqual(classic.swatches);
+    expect(copy.basePack).toBe(classic.id);
+    expect(copy.components).toEqual({
+      Button: pack.id,
+      Select: pack.id,
+      Switch: pack.id,
+      Checkbox: pack.id,
+    });
+    const keys = await loadThemeComponents(pack.id);
+    const glass = await loadThemeComponents("liquid-glass");
+    expect(Object.keys(keys).sort()).toEqual([
+      "Button",
+      "Checkbox",
+      "Select",
+      "Switch",
+    ]);
+    for (const group of ["Button", "Select", "Switch", "Checkbox"] as const) {
+      const override = validateComponentChoices({ [group]: pack.id });
+      const single = await loadThemeComponents(classic.id, override);
+      expect(single).toEqual({ [group]: keys[group] });
+      const mixed = await loadThemeComponents("liquid-glass", override);
+      expect(mixed).toEqual({ ...glass, ...single });
+    }
+    expect(() => validateComponentChoices({ Input: pack.id })).toThrow(
+      /输入框/,
+    );
   });
   it("只替换选择框的经典副本沿用两种明暗下的主线配色", () => {
     expect(classic.swatches).toEqual({

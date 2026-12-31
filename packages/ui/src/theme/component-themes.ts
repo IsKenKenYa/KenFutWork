@@ -69,6 +69,10 @@ export interface ComponentTheme {
 }
 
 export const classicComponents: ThemeComponents = {};
+const classicSwatches: StylePackDefinition["swatches"] = {
+  light: ["#f8f8f8", "#f0f0f0", "#ffffff", "#0d0d0d"],
+  dark: ["#161616", "#161616", "#2b2b2b", "#ffffff"],
+};
 const liquidPalette = resolveBuiltinStylePack("liquid-glass");
 
 /** 受信任的组件入口。主题文件只引用已登记的名称，加载路径由应用提供。 */
@@ -79,10 +83,7 @@ export const COMPONENT_THEMES: readonly ComponentTheme[] = [
     tagline: "默认黑白中性工作台",
     basePack: "zcode-classic",
     groups: THEME_COMPONENT_GROUPS,
-    swatches: {
-      light: ["#f8f8f8", "#f0f0f0", "#ffffff", "#0d0d0d"],
-      dark: ["#161616", "#161616", "#2b2b2b", "#ffffff"],
-    },
+    swatches: classicSwatches,
     load: async () => classicComponents,
   },
   {
@@ -95,6 +96,15 @@ export const COMPONENT_THEMES: readonly ComponentTheme[] = [
     groups: THEME_COMPONENT_GROUPS,
     load: async () =>
       (await import("../liquid-glass/index.js")).liquidGlassComponents,
+  },
+  {
+    id: "keycap",
+    name: "键帽",
+    tagline: "立体按键与滑动拨片",
+    basePack: "zcode-classic",
+    swatches: classicSwatches,
+    groups: ["Button", "Select", "Switch", "Checkbox"],
+    load: async () => (await import("../keycap/index.js")).keycapComponents,
   },
 ];
 
