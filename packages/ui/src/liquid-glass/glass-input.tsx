@@ -233,7 +233,8 @@ export function GlassInput({
         readOnly={readOnly}
         onValueChange={(next, details) => {
           onValueChange?.(next, details)
-          queueMicrotask(() => setTyped(field.getValue() !== ''))
+          // 受控输入由 value 决定清空按钮，提前刷新本地状态会覆盖首次按键。
+          if (value === undefined) queueMicrotask(() => setTyped(field.getValue() !== ''))
         }}
         className={`h-full min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:font-normal placeholder:text-current/50 disabled:cursor-not-allowed ${inputClassName}`}
         {...rest}

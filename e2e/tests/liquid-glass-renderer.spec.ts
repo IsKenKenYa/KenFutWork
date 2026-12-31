@@ -219,6 +219,39 @@ test("更换选择框组件后保留已选值和打开的列表，仍可用键�
   });
 });
 
+test("已有内容的玻璃输入框保留首次键入、清空和方向键变更", async ({ page }) => {
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { liquidGlassComponents } from "./liquid-glass";
+    import { ThemeComponentsContext } from "./theme/components";
+    import { Input } from "./primitives/fields";
+    function Fields() {
+      const [name, setName] = useState("本机");
+      const [port, setPort] = useState("5432");
+      return <ThemeComponentsContext value={liquidGlassComponents}>
+        <Input aria-label="名称" value={name} onChange={e => setName(e.target.value)} />
+        <Input aria-label="端口" type="number" value={port} onChange={e => setPort(e.target.value)} />
+        <output>{name}/{port}</output>
+      </ThemeComponentsContext>;
+    }
+    createRoot(document.body).render(<Fields />);
+  `,
+  );
+  const name = page.getByRole("textbox", { name: "名称" });
+  const port = page.getByRole("spinbutton", { name: "端口" });
+  await name.selectText();
+  await name.press("a");
+  await port.press("ArrowUp");
+  await expect(page.locator("output")).toHaveText("a/5433");
+  await name.selectText();
+  await name.press("Backspace");
+  await port.press("ArrowDown");
+  await expect(page.locator("output")).toHaveText("/5432");
+});
+
 test("玻璃输入框保留焦点、表单值、重置和原生特殊类型", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
