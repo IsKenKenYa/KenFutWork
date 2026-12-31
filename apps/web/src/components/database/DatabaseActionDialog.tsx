@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 /**
  * 将数据库工作台内部弹窗传送到 `document.body`，避免在 `side-pane`（右侧画布位）等
@@ -308,7 +309,8 @@ export function DatabaseActionDialog({
               </p>
             ) : null}
             {mode === "prompt" ? (
-              <input
+              <Input
+                unstyled
                 type="text"
                 aria-label={title}
                 ref={(el) => el?.focus()}

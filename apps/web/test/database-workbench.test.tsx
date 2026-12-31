@@ -1,8 +1,10 @@
+import "@testing-library/jest-dom/vitest";
 import {
   createDefaultDatabasePolicy,
   type DatabaseConnectionSummary,
   type DatabaseQueryExecuteResponse,
 } from "@kenfutwork/shared";
+import { COMPONENT_THEMES, ThemeComponentsContext } from "@kenfutwork/ui";
 import {
   cleanup,
   fireEvent,
@@ -13,6 +15,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectionFormDialog } from "@/components/database/ConnectionFormDialog";
+import { DatabaseActionDialog } from "@/components/database/DatabaseActionDialog";
 import { DatabaseWorkbench } from "@/components/database/DatabaseWorkbench";
 import { DataGridPanel } from "@/components/database/DataGridPanel";
 import { parseConnectionUri } from "@/components/database/database-api";
@@ -341,6 +344,82 @@ describe("ConnectionFormDialog URI 一键填表与测试连接", () => {
     cleanup();
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
+  });
+
+  async function glassInputs() {
+    const pack = COMPONENT_THEMES.find((item) => item.id === "liquid-glass");
+    const Input = (await pack?.load())?.Input;
+    if (!Input) throw new Error("未登记液态玻璃输入框");
+    return { Input };
+  }
+
+  it("单独更换输入框后保留连接字段、类型和连接串操作", async () => {
+    const dialog = (
+      <ConnectionFormDialog
+        open
+        editing={null}
+        onClose={() => {}}
+        onSaved={() => {}}
+      />
+    );
+    const view = render(
+      <ThemeComponentsContext value={{}}>{dialog}</ThemeComponentsContext>,
+    );
+    const name = () => screen.getByLabelText(/连接名称/);
+    const port = () => screen.getByRole("spinbutton", { name: /端口/ });
+    const password = () => screen.getByLabelText("密码");
+    fireEvent.change(name(), { target: { value: "本机项目" } });
+    view.rerender(
+      <ThemeComponentsContext value={await glassInputs()}>
+        {dialog}
+      </ThemeComponentsContext>,
+    );
+    expect(name()).toHaveValue("本机项目");
+    for (const input of [name(), port(), password()]) {
+      expect(input.parentElement).toHaveAttribute("data-glass-host");
+    }
+    expect(password()).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByText("从连接串导入"));
+    const uri = screen.getByLabelText(/粘贴连接串自动填表/);
+    expect(uri.parentElement).toHaveAttribute("data-glass-host");
+    fireEvent.change(uri, {
+      target: { value: "postgres://demo@127.0.0.1:5433/example" },
+    });
+    fireEvent.keyDown(uri, { key: "Enter" });
+    expect(port()).toHaveValue(5433);
+    fireEvent.change(password(), { target: { value: "example" } });
+    view.rerender(
+      <ThemeComponentsContext value={{}}>{dialog}</ThemeComponentsContext>,
+    );
+    expect(port().parentElement).not.toHaveAttribute("data-glass-host");
+    expect(port()).toHaveValue(5433);
+    expect(password()).toHaveValue("example");
+  });
+
+  it("确认输入框使用所选主题并仅提交匹配的内容", async () => {
+    const submitted: string[] = [];
+    render(
+      <ThemeComponentsContext value={await glassInputs()}>
+        <DatabaseActionDialog
+          open
+          mode="prompt"
+          title="确认连接名称"
+          requiredMatch="本机项目"
+          onCancel={() => {}}
+          onConfirm={(value) => {
+            submitted.push(value);
+          }}
+        />
+      </ThemeComponentsContext>,
+    );
+    const field = screen.getByRole("textbox", { name: "确认连接名称" });
+    expect(field.parentElement).toHaveAttribute("data-glass-host");
+    expect(field).toHaveFocus();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(submitted).toEqual([]);
+    fireEvent.change(field, { target: { value: "本机项目" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(submitted).toEqual(["本机项目"]));
   });
 
   it("粘贴连接串自动填充字段并调用测试连接展示版本信息", async () => {

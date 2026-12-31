@@ -10,7 +10,7 @@ import {
   type DatabaseEngine,
   type DatabaseEnvironment,
 } from "@kenfutwork/shared";
-import { CheckboxInput, OptionSelect } from "@kenfutwork/ui";
+import { CheckboxInput, Input, OptionSelect } from "@kenfutwork/ui";
 import {
   AlertCircle,
   CheckCircle2,
@@ -431,7 +431,7 @@ export function ConnectionFormDialog({
           </div>
 
           {/* 表单主体 */}
-          <div className="flex-1 space-y-5 overflow-y-auto py-5 pr-3.5 pl-6 text-sm [scrollbar-gutter:stable]">
+          <div className="flex-1 space-y-5 overflow-x-hidden overflow-y-auto py-5 pr-3.5 pl-6 text-sm [scrollbar-gutter:stable]">
             {/* 数据库类型选择 + 轻量「从连接串导入」切换 */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -457,7 +457,8 @@ export function ConnectionFormDialog({
                     粘贴连接串自动填表
                   </label>
                   <div className="flex gap-2">
-                    <input
+                    <Input
+                      unstyled
                       id="db-uri-input"
                       type="text"
                       value={uriText}
@@ -515,7 +516,8 @@ export function ConnectionFormDialog({
                 >
                   连接名称 *
                 </label>
-                <input
+                <Input
+                  unstyled
                   id="db-conn-name"
                   type="text"
                   value={name}
@@ -564,7 +566,8 @@ export function ConnectionFormDialog({
                 >
                   主机地址 *
                 </label>
-                <input
+                <Input
+                  unstyled
                   id="db-host"
                   type="text"
                   value={host}
@@ -580,7 +583,8 @@ export function ConnectionFormDialog({
                 >
                   端口 *
                 </label>
-                <input
+                <Input
+                  unstyled
                   id="db-port"
                   type="number"
                   value={port}
@@ -596,7 +600,8 @@ export function ConnectionFormDialog({
                   >
                     逻辑库 (DB)
                   </label>
-                  <input
+                  <Input
+                    unstyled
                     id="db-redis-db"
                     type="number"
                     min={0}
@@ -614,7 +619,8 @@ export function ConnectionFormDialog({
                   >
                     {engine === "oracle" ? "服务名 / 库" : "默认数据库"}
                   </label>
-                  <input
+                  <Input
+                    unstyled
                     id="db-database"
                     type="text"
                     value={database}
@@ -635,7 +641,8 @@ export function ConnectionFormDialog({
                 >
                   用户名
                 </label>
-                <input
+                <Input
+                  unstyled
                   id="db-username"
                   type="text"
                   value={username}
@@ -651,7 +658,8 @@ export function ConnectionFormDialog({
                 >
                   密码
                 </label>
-                <input
+                <Input
+                  unstyled
                   id="db-password"
                   type="password"
                   value={password}
@@ -673,7 +681,8 @@ export function ConnectionFormDialog({
                   >
                     Key 树分隔符
                   </label>
-                  <input
+                  <Input
+                    unstyled
                     id="db-redis-sep"
                     type="text"
                     value={redisKeySeparator}
@@ -690,7 +699,8 @@ export function ConnectionFormDialog({
                   >
                     默认 Schema
                   </label>
-                  <input
+                  <Input
+                    unstyled
                     id="db-schema"
                     type="text"
                     value={schema}
@@ -712,7 +722,8 @@ export function ConnectionFormDialog({
                   >
                     Service Name（推荐）
                   </label>
-                  <input
+                  <Input
+                    unstyled
                     id="oracle-service"
                     type="text"
                     value={oracleServiceName}
@@ -728,7 +739,8 @@ export function ConnectionFormDialog({
                   >
                     SID（备选）
                   </label>
-                  <input
+                  <Input
+                    unstyled
                     id="oracle-sid"
                     type="text"
                     value={oracleSid}
@@ -744,7 +756,8 @@ export function ConnectionFormDialog({
                   >
                     Instant Client 目录
                   </label>
-                  <input
+                  <Input
+                    unstyled
                     id="oracle-thick"
                     type="text"
                     value={oracleThickLibDir}
@@ -798,7 +811,8 @@ export function ConnectionFormDialog({
                   >
                     默认 Schema
                   </label>
-                  <input
+                  <Input
+                    unstyled
                     id="dm-schema"
                     type="text"
                     value={damengSchema}
@@ -874,7 +888,8 @@ export function ConnectionFormDialog({
                 {driverMode === "jdbc" ? (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div className="flex items-center gap-1.5">
-                      <input
+                      <Input
+                        unstyled
                         type="text"
                         value={jdbcJarPath}
                         onChange={(e) => setJdbcJarPath(e.target.value)}
@@ -899,14 +914,16 @@ export function ConnectionFormDialog({
                         浏览
                       </Button>
                     </div>
-                    <input
+                    <Input
+                      unstyled
                       type="text"
                       value={jdbcDriverClass}
                       onChange={(e) => setJdbcDriverClass(e.target.value)}
                       placeholder="驱动类（留空自动识别）"
                       className="rounded-md border border-border bg-background px-2.5 py-1 text-xs"
                     />
-                    <input
+                    <Input
+                      unstyled
                       type="text"
                       value={jdbcUrlOverride}
                       onChange={(e) => setJdbcUrlOverride(e.target.value)}
@@ -1006,21 +1023,24 @@ export function ConnectionFormDialog({
                     </label>
                     {sshEnabled ? (
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                        <input
+                        <Input
+                          unstyled
                           type="text"
                           value={sshHost}
                           onChange={(e) => setSshHost(e.target.value)}
                           placeholder="跳板机主机"
                           className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
                         />
-                        <input
+                        <Input
+                          unstyled
                           type="number"
                           value={sshPort}
                           onChange={(e) => setSshPort(e.target.value)}
                           placeholder="22"
                           className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
                         />
-                        <input
+                        <Input
+                          unstyled
                           type="text"
                           value={sshUsername}
                           onChange={(e) => setSshUsername(e.target.value)}
@@ -1040,7 +1060,8 @@ export function ConnectionFormDialog({
                           className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
                         />
                         {sshAuthType === "password" ? (
-                          <input
+                          <Input
+                            unstyled
                             type="password"
                             value={sshPassword}
                             onChange={(e) => setSshPassword(e.target.value)}
@@ -1053,7 +1074,8 @@ export function ConnectionFormDialog({
                           />
                         ) : (
                           <>
-                            <input
+                            <Input
+                              unstyled
                               type="password"
                               value={sshPassphrase}
                               onChange={(e) => setSshPassphrase(e.target.value)}
@@ -1088,7 +1110,8 @@ export function ConnectionFormDialog({
               >
                 备注
               </label>
-              <input
+              <Input
+                unstyled
                 id="db-notes"
                 type="text"
                 value={notes}
