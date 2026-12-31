@@ -50,7 +50,7 @@ function BrandSvg({
       .replaceAll("kfw-gem", `kfw-gem-${uid}`)
       .replaceAll("kfw-mm", `kfw-mm-${uid}`)
       .replaceAll("kfw-qwen-grad", `kfw-qwen-grad-${uid}`)
-      .replaceAll("kfw-ag-grad", `kfw-ag-grad-${uid}`);
+      .replaceAll("kfw-ag-", `kfw-ag-${uid}-`);
 
     const parsed = new DOMParser().parseFromString(scoped, "image/svg+xml");
     const svg = parsed.documentElement;

@@ -48,6 +48,8 @@ it("复用跨模式项目须明确选择，选择后才开启工作方式", asyn
     answer = chooseDirectoryProject("/shared", "design");
   });
   expect(api.fetch).not.toHaveBeenCalled();
+  // 防止 DialogContent 无默认宽度上限时铺满视口。
+  expect(screen.getByRole("dialog").className).toContain("sm:max-w-md");
   fireEvent.click(screen.getByRole("button", { name: "现有项目" }));
   expect(await answer).toEqual({ projectId: "project" });
   expect(api.fetch).toHaveBeenCalledWith(

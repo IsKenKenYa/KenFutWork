@@ -1,5 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import http from "node:http";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import {
   LOCAL_AGENTS_PLUGIN_BUNDLE_NAME,
   localAgentChatApis,
@@ -179,6 +182,28 @@ it("指定的 CLI 不存在时不会改用默认程序，取消指定后仍可�
   expect(await findLocalCli(options)).toMatchObject({
     binaryPath: process.execPath,
   });
+
+  // 选择文件夹时只在目标目录内匹配驱动名，不把目录本身当可执行文件也不回落 PATH
+  expect(
+    await findLocalCli({
+      names: [basename(process.execPath)],
+      explicitPath: dirname(process.execPath),
+      cacheTtlMs: 0,
+    }),
+  ).toMatchObject({ binaryPath: process.execPath });
+
+  const emptyDir = await mkdtemp(join(tmpdir(), "kfw-empty-cli-"));
+  try {
+    expect(
+      await findLocalCli({
+        names: [basename(process.execPath)],
+        explicitPath: emptyDir,
+        cacheTtlMs: 0,
+      }),
+    ).toBeNull();
+  } finally {
+    await rm(emptyDir, { recursive: true, force: true });
+  }
 });
 
 describe("Pi 与 Copilot shim 探测修复", () => {

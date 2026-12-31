@@ -117,7 +117,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 上游 | [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons)（`@lobehub/icons-static-svg`）：`cline.svg`、`minimax-color.svg`、`qoder.svg`、`gemini-color.svg` |
+| 上游 | [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons)（`@lobehub/icons-static-svg`）：`antigravity-color.svg`、`cline.svg`、`minimax-color.svg`、`qoder.svg`、`gemini-color.svg` |
 | 许可与版权 | MIT，Copyright (c) 2024 LobeHub |
 | 使用位置 | `apps/web/src/components/workbench/zcode/lib/agentBrandSvgs.ts`、`plugins/local-agents/assets/brand-icons.js`（仅作对应智能体名称旁的指示性标识，修改为内联独立 SVG 字符串并加前缀区分渐变 id） |
 | 商标 | Cline、MiniMax、Qoder、Google Gemini 等商标归各自权利人，MIT 许可仅覆盖图标文件本身，不授予商标权 |
