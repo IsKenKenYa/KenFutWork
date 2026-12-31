@@ -329,6 +329,59 @@ test("开关沿拖动方向切换一次，取消手势保留原选择，复选�
   expect(await formValues()).toEqual({ icons: "on" });
 });
 
+test("单独替换开关时自动化和常规设置同步变化并保留各自的选项", async ({
+  page,
+}) => {
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { ThemeComponentsContext } from "@kenfutwork/ui";
+    import { liquidGlassComponents } from "@kenfutwork/ui/liquid-glass";
+    import { AutomationSwitchToggle } from "@zui/settings/AutomationSwitchToggle";
+    import { Switch } from "@zui/components/ui/switch";
+    function Options() {
+      const [checked, setChecked] = useState(false);
+      const [themed, setThemed] = useState(false);
+      return <ThemeComponentsContext value={themed ? { Switch: liquidGlassComponents.Switch } : {}}>
+        <AutomationSwitchToggle ariaLabel="保持唤醒" color="blue" size="sm" checked={checked} onChange={setChecked} />
+        <Switch aria-label="显示行号" checked disabled />
+        <button onClick={() => setThemed(v => !v)}>切换开关样式</button>
+      </ThemeComponentsContext>;
+    }
+    createRoot(document.body).render(<Options />);
+  `,
+  );
+  const keepAwake = page.getByRole("switch", { name: "保持唤醒" });
+  const numbers = page.getByRole("switch", { name: "显示行号" });
+  const swap = page.getByRole("button", { name: "切换开关样式" });
+  await keepAwake.press("Space");
+  await expect(keepAwake).toBeChecked();
+  const track = await keepAwake.getAttribute("class");
+  const thumb = await keepAwake.locator("span").getAttribute("class");
+  await swap.click();
+  for (const control of [keepAwake, numbers]) {
+    await expect(control.locator("canvas")).toHaveAttribute(
+      "data-glass-ready",
+      "",
+    );
+    await expect(control).toBeChecked();
+  }
+  await expect(numbers).toBeDisabled();
+  await keepAwake.click();
+  await expect(keepAwake).not.toBeChecked();
+  await keepAwake.press("Space");
+  await swap.click();
+  await expect(page.locator("[data-glass-control]")).toHaveCount(0);
+  await expect(keepAwake).toBeChecked();
+  expect(await keepAwake.getAttribute("class")).toBe(track);
+  expect(await keepAwake.locator("span").getAttribute("class")).toBe(thumb);
+});
+
 test("剪辑滑块保留小数步长和零长度区间", async ({ page }) => {
   await page.addStyleTag({
     path: fileURLToPath(new URL("styles/themes.css", source)),

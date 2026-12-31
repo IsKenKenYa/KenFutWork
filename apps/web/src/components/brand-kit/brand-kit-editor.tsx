@@ -5,6 +5,7 @@ import type {
   BrandKitAssetType,
   BrandKitDetail,
 } from "@kenfutwork/shared";
+import { Switch } from "@kenfutwork/ui";
 import { Copy, Ellipsis, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -73,10 +74,6 @@ export function BrandKitEditor({
     (text: string | null) => onUpdateKit({ guidance_text: text }),
     [onUpdateKit],
   );
-
-  const handleToggleDefault = useCallback(() => {
-    onUpdateKit({ is_default: !kit.is_default });
-  }, [kit.is_default, onUpdateKit]);
 
   // Color handlers
   const handleAddColor = useCallback(
@@ -162,23 +159,20 @@ export function BrandKitEditor({
           <span className="text-sm text-muted-foreground whitespace-nowrap">
             应用到新项目
           </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={kit.is_default}
-            onClick={handleToggleDefault}
+          <Switch
+            unstyled
+            aria-label="应用到新项目"
+            checked={kit.is_default}
+            onCheckedChange={(checked) => onUpdateKit({ is_default: checked })}
             className={cn(
               "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer",
               kit.is_default ? "bg-primary" : "bg-muted",
             )}
-          >
-            <span
-              className={cn(
-                "inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform",
-                kit.is_default ? "translate-x-6" : "translate-x-1",
-              )}
-            />
-          </button>
+            thumbClassName={cn(
+              "inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform",
+              kit.is_default ? "translate-x-6" : "translate-x-1",
+            )}
+          />
 
           {/* Divider */}
           <div className="h-5 w-px bg-border" />

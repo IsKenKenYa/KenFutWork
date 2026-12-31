@@ -1,3 +1,4 @@
+import { Switch } from "@kenfutwork/ui";
 import { cn } from "@zui/components/lib/utils.js";
 
 interface AutomationSwitchToggleProps {
@@ -21,30 +22,26 @@ export function AutomationSwitchToggle({
   const isSmall = size === "sm";
 
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
+    <Switch
+      unstyled
+      checked={checked}
       aria-label={ariaLabel}
       data-testid="automation-switch-toggle"
-      onClick={() => onChange(!checked)}
+      onCheckedChange={onChange}
       className={cn(
         "relative inline-flex shrink-0 items-center rounded-full transition-[background-color,box-shadow] hover:ring-2 hover:ring-border-hover focus-visible:ring-2 focus-visible:ring-input-border-focused/30",
         checked ? activeColor : "bg-input",
         isSmall ? "h-4 w-8" : "h-5 w-9",
       )}
-    >
-      <span
-        className={cn(
-          "absolute inline-block size-3.5 rounded-full shadow transition-all duration-200",
-          checked
-            ? color === "blue"
-              ? "bg-foreground-inverse"
-              : "bg-success-foreground"
-            : "bg-primary",
-          checked ? (isSmall ? "left-[17px]" : "left-[18px]") : "left-px",
-        )}
-      />
-    </button>
+      thumbClassName={cn(
+        "absolute inline-block size-3.5 rounded-full shadow transition-all duration-200",
+        checked
+          ? color === "blue"
+            ? "bg-foreground-inverse"
+            : "bg-success-foreground"
+          : "bg-primary",
+        checked ? (isSmall ? "left-[17px]" : "left-[18px]") : "left-px",
+      )}
+    />
   );
 }

@@ -14,6 +14,7 @@ import {
   type DatabasePermissionPolicy,
   type DatabasePolicyPreset,
 } from "@kenfutwork/shared";
+import { Switch } from "@kenfutwork/ui";
 import {
   Bot,
   Check,
@@ -151,23 +152,19 @@ function ToggleSwitch({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <button
+    <Switch
+      unstyled
       id={id}
-      type="button"
-      role="switch"
-      aria-checked={checked}
+      checked={checked}
       aria-label={label}
-      onClick={() => onChange(!checked)}
+      onCheckedChange={onChange}
       className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${
         checked ? "bg-foreground" : "bg-muted-foreground/25"
       }`}
-    >
-      <span
-        className={`block size-4 rounded-full bg-background shadow-xs transition-transform ${
-          checked ? "translate-x-4" : "translate-x-0"
-        }`}
-      />
-    </button>
+      thumbClassName={`block size-4 rounded-full bg-background shadow-xs transition-transform ${
+        checked ? "translate-x-4" : "translate-x-0"
+      }`}
+    />
   );
 }
 

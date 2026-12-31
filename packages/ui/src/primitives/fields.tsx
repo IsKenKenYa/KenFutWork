@@ -185,21 +185,37 @@ export function FormField({
 
 export function Switch({
   className,
+  thumbClassName,
+  unstyled = false,
   ...props
-}: React.ComponentProps<typeof SwitchPrimitive.Root>) {
+}: React.ComponentProps<typeof SwitchPrimitive.Root> & {
+  thumbClassName?: string;
+  unstyled?: boolean;
+}) {
   const Control = useThemeComponents().Switch ?? SwitchPrimitive;
   return (
     <Control.Root
       data-slot="switch"
-      className={cn(
-        "peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-[var(--kf-input-border)] bg-[var(--kf-bg-alt)] p-0.5 transition-[background-color,border-color] duration-[var(--kf-duration-fast)] data-[state=checked]:border-[var(--kf-primary)] data-[state=checked]:bg-[var(--kf-primary)] disabled:cursor-not-allowed disabled:opacity-50",
-        className,
-      )}
+      className={
+        unstyled
+          ? className
+          : cn(
+              "peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-[var(--kf-input-border)] bg-[var(--kf-bg-alt)] p-0.5 transition-[background-color,border-color] duration-[var(--kf-duration-fast)] data-[state=checked]:border-[var(--kf-primary)] data-[state=checked]:bg-[var(--kf-primary)] disabled:cursor-not-allowed disabled:opacity-50",
+              className,
+            )
+      }
       {...props}
     >
       <Control.Thumb
         data-slot="switch-thumb"
-        className="pointer-events-none block size-3.5 rounded-full bg-[var(--kf-fg-muted)] transition-transform duration-[var(--kf-duration-fast)] data-[state=checked]:translate-x-4 data-[state=checked]:bg-[var(--kf-primary-fg)]"
+        className={
+          unstyled
+            ? thumbClassName
+            : cn(
+                "pointer-events-none block size-3.5 rounded-full bg-[var(--kf-fg-muted)] transition-transform duration-[var(--kf-duration-fast)] data-[state=checked]:translate-x-4 data-[state=checked]:bg-[var(--kf-primary-fg)]",
+                thumbClassName,
+              )
+        }
       />
     </Control.Root>
   );
