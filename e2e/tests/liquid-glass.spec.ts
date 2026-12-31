@@ -426,6 +426,26 @@ test("侧栏添加项目保持常显，经典与玻璃菜单都能用键盘打�
       await page.keyboard.press("Escape");
       await expect(menu).toBeHidden();
       await expect(add).toBeFocused();
+      await add.press("Enter");
+      await menu.getByTestId("sidebar-project-create-empty").click();
+      const dialog = page.getByRole("dialog", { name: "新建项目" });
+      const input = dialog.getByRole("textbox", { name: "名称" });
+      await expect(input).toBeFocused();
+      if (name === "液态玻璃") {
+        await expect(dialog).toHaveAttribute("data-glass-ready", "");
+        await expect(input.locator("..")).toHaveAttribute(
+          "data-glass-ready",
+          "",
+        );
+      } else {
+        await expect(dialog.locator("canvas")).toHaveCount(0);
+      }
+      const create = dialog.getByRole("button", { name: "创建", exact: true });
+      await expect(create).toBeDisabled();
+      await input.fill("项目名称");
+      await expect(create).toBeEnabled();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
     }
   } finally {
     await restore(page, saved);

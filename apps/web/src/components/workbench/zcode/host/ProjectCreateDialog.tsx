@@ -1,3 +1,4 @@
+import { Input } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -63,7 +64,8 @@ export function ProjectCreateDialog({
         >
           <div className="flex items-center gap-3 text-sm">
             <label htmlFor="kenfutwork-project-name">名称</label>
-            <input
+            <Input
+              unstyled
               id="kenfutwork-project-name"
               autoFocus
               className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
