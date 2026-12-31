@@ -424,7 +424,7 @@ export function SelectValue({
   // 调用方未提供选中项时补回 placeholder，保持原生空值语义。
   const emptyValuePlaceholder =
     resolvedLabel === undefined && currentValue === ""
-      ? (props as { placeholder?: React.ReactNode }).placeholder
+      ? props.placeholder
       : undefined;
 
   if (theme.Select)
@@ -452,8 +452,6 @@ export function SelectContent({
   children,
   position = "item-aligned",
   align = "center",
-  side,
-  alignOffset,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const theme = useThemeComponents();
@@ -463,6 +461,7 @@ export function SelectContent({
     if (theme.Select && closeFocus) closeFocus.current = onCloseAutoFocus;
   }, [theme.Select, closeFocus, onCloseAutoFocus]);
   if (theme.Select) {
+    const { alignOffset, side } = props;
     return (
       <theme.Select.Content
         align={align}
@@ -523,13 +522,12 @@ export const SelectItem = React.forwardRef<
   SelectItemProps
 >(({ className, children, trailing, value, ...props }, ref) => {
   const theme = useThemeComponents();
-  const encodedValue = value === "" ? EMPTY_SELECT_VALUE : value;
   if (theme.Select) {
     const { textValue, ...itemProps } = props;
     return (
       <theme.Select.Item
         ref={ref}
-        value={encodedValue}
+        value={value}
         className={className}
         label={textValue}
         {...itemProps}
@@ -545,7 +543,7 @@ export const SelectItem = React.forwardRef<
     <SelectPrimitive.Item
       ref={ref}
       data-slot="select-item"
-      value={encodedValue}
+      value={value === "" ? EMPTY_SELECT_VALUE : value}
       className={cn(
         "relative flex min-h-7 w-full cursor-default items-center gap-2 rounded-md px-2 py-1 text-ui-base/relaxed text-foreground outline-hidden select-none data-[highlighted]:bg-menu-hover data-[highlighted]:text-foreground data-disabled:pointer-events-none data-disabled:text-foreground-subtlest data-disabled:opacity-100 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className,

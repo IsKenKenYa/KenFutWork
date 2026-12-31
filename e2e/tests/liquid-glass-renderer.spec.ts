@@ -43,6 +43,41 @@ type GlassWindow = typeof window & {
     >;
 };
 
+test("经典选择框按指定方向和距离展开，关闭后焦点回到按钮", async ({ page }) => {
+  await page.setContent('<div id="root"></div>');
+  await loadRenderer(
+    page,
+    `
+    import { createRoot } from "react-dom/client";
+    import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./primitives/navigation";
+    createRoot(document.getElementById("root")).render(
+      <Select defaultValue="standard">
+        <SelectTrigger aria-label="思考程度" style={{position:"absolute",left:180,top:260,width:144}}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper" side="top" align="start" sideOffset={4} alignOffset={9}>
+          <SelectItem value="standard">标准</SelectItem>
+          <SelectItem value="high">高</SelectItem>
+        </SelectContent>
+      </Select>
+    );
+    `,
+  );
+  const trigger = page.getByRole("combobox", { name: "思考程度" });
+  await expect(trigger).toHaveText("标准");
+  const button = await trigger.boundingBox();
+  if (!button) throw new Error("选择按钮未显示");
+  await trigger.press("Enter");
+  const list = page.getByRole("listbox");
+  await expect(list).toHaveAttribute("data-side", "top");
+  const popup = await list.boundingBox();
+  if (!popup) throw new Error("选项未显示");
+  expect(popup.x).toBeCloseTo(button.x + 9, 0);
+  expect(popup.y + popup.height).toBeCloseTo(button.y - 4, 0);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
 test("分组选择框使用玻璃拉伸动画，键盘跳过禁用项并可选回空值", async ({
   page,
 }) => {
