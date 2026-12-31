@@ -36,7 +36,7 @@ import { useContext, useMemo, useState, type ComponentProps, type CSSProperties,
 import { twMerge } from 'tailwind-merge'
 
 import type { GlassTempo } from './engine.js'
-import { GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, renderPopupLayer, useGlassPopup } from './glass-popup.js'
+import { GlassButtonSurface, GlassPopupAnchor, GlassPopupContext, GlassPopupSurface, useGlassPopup } from './glass-popup.js'
 import type { GlassSurface } from './glass-surface.js'
 
 export type GlassSelectOption = {
@@ -112,15 +112,16 @@ function Content({ children, className, ...props }: ComponentProps<'div'> & Pick
   const popup = useContext(GlassPopupContext)
   return (
     <SelectContent
-      render={renderPopupLayer}
       data-glass-popup=""
       data-glass-skip=""
       sideOffset={12}
       className={twMerge('rounded-3xl p-1.5 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900', className)}
       {...props}
     >
-      {popup && <GlassPopupSurface popup={popup} />}
-      {children}
+      <GlassButtonSurface.Provider value="panel">
+        {popup && <GlassPopupSurface popup={popup} />}
+        {children}
+      </GlassButtonSurface.Provider>
     </SelectContent>
   )
 }

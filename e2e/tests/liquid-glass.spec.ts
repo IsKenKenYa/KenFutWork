@@ -1788,13 +1788,16 @@ test("复制经典主题后可只改选择框，重开后仍可恢复继承", as
         }),
       ]),
     });
-    await select.press("Enter");
-    await expect(page.getByRole("listbox")).toBeVisible();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("listbox")).toBeHidden();
-    await expect(select).toBeFocused();
-    await expect(select).toContainText("液态玻璃");
+    // 在展开动画开始时连续收起列表，不能把外面的管理窗口一起关闭。
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await select.press("Enter");
+      await expect(page.getByRole("listbox")).toBeVisible();
+      if (attempt === 0) await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("listbox")).toBeHidden();
+      await expect(select).toBeFocused();
+      await expect(select).toContainText("液态玻璃");
+    }
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await page.reload();

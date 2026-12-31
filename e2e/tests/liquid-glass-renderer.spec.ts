@@ -189,8 +189,13 @@ test("更换选择框组件后保留已选值和打开的列表，仍可用键�
   await toggle(true);
   await expect(trigger).toHaveAttribute("data-glass-anchor", "");
   await expect(trigger).toHaveText("简体中文");
+  // UI SDK 在内层列表挂载时将 listbox 角色从外框移交给列表。
+  await expect(list).toHaveCount(1);
   await expect(list).toBeVisible();
   await expect(list.getByRole("option", { name: "简体中文" })).toBeFocused();
+  expect(await trigger.getAttribute("aria-controls")).toBe(
+    await list.getAttribute("id"),
+  );
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await expect(trigger).toHaveText("自动");

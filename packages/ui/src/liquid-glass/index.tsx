@@ -7,8 +7,6 @@ import {
   lazy,
   type ReactNode,
   useContext,
-  useLayoutEffect,
-  useState,
 } from "react";
 import { twMerge } from "tailwind-merge";
 import { GlassSlider } from "./controls/lenses.js";
@@ -133,17 +131,6 @@ function StatusBadge({ children, ...props }: ComponentProps<"span">) {
       <GlassLayer material="tinted" swell={false} />
       {children}
     </span>
-  );
-}
-
-function WorkbenchSelect({ open, ...props }: ComponentProps<typeof Select.Root>) {
-  // UI SDK 只在展开时聚焦选项。接手已打开的列表时，先挂载按钮再于首帧前展开。
-  const [mounted, setMounted] = useState(!open);
-  useLayoutEffect(() => {
-    if (!mounted) setMounted(true);
-  }, [mounted]);
-  return (
-    <Select.Root {...props} {...(open !== undefined && { open: mounted && open })} />
   );
 }
 
@@ -456,7 +443,7 @@ export const liquidGlassComponents = {
   Search: WorkbenchSearch,
   Select: {
     triggerClassName: "rounded-full",
-    Root: WorkbenchSelect,
+    Root: Select.Root,
     Trigger: Select.Trigger,
     Content: Select.Content,
     List: Select.List,

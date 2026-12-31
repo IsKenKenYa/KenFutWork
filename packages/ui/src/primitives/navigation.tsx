@@ -1,6 +1,7 @@
 "use client";
 
 import { useComposedRefs } from "@radix-ui/react-compose-refs";
+import { DismissableLayer } from "@radix-ui/react-dismissable-layer";
 import { cva, type VariantProps } from "class-variance-authority";
 import {
   CheckIcon,
@@ -266,11 +267,19 @@ export function Select({
     [items, currentValue, triggerRef],
   );
 
+  // Radix 先登记最上层的控件，再让 UI SDK 把焦点移入列表。
+  // 切换组件时也要等新按钮挂载。关闭仍立即生效。
+  const activeSelect = React.useDeferredValue(
+    rootProps.open && theme.Select ? theme.Select : null,
+    null,
+  );
   if (theme.Select) {
     return (
       <SelectContext.Provider value={contextValue}>
+        {rootProps.open && <DismissableLayer hidden />}
         <theme.Select.Root
           {...rootProps}
+          open={rootProps.open && activeSelect === theme.Select}
           value={currentValue ?? null}
           {...(defaultValue !== undefined && { defaultValue })}
           onValueChange={handleValueChange}
