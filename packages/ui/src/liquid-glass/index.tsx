@@ -2,7 +2,6 @@
 
 import { type Popover as RadixPopover, Slot } from "radix-ui";
 import {
-  createContext,
   type ComponentProps,
   isValidElement,
   lazy,
@@ -184,7 +183,6 @@ function WorkbenchInput({
   );
 }
 
-const TriggerSlot = createContext(false);
 const capsuleSizes = new Set(["lg", "icon", "icon-sm", "icon-md", "icon-lg"]);
 
 function WorkbenchButton(
@@ -196,7 +194,6 @@ function WorkbenchButton(
   const grouped = useContext(Bar);
   const surface = useContext(GlassButtonSurface);
   const popup = useContext(GlassPopupContext);
-  const trigger = useContext(TriggerSlot);
   const variant = props["data-variant"];
   if (grouped)
     return (
@@ -221,7 +218,7 @@ function WorkbenchButton(
       />
     );
   const size = props["data-size"] ?? "default";
-  const anchor = trigger && popup;
+  const anchor = props["aria-haspopup"] === "menu" && popup;
   if (!anchor) {
     // 列表里的普通选项共用面板玻璃，独立按钮与子菜单仍保留各自的动效。
     if (surface === "panel" && !variant) return <button {...props} />;
@@ -286,7 +283,6 @@ const menuParts = {
   Sub: GlassMenuSub,
   SubContent: GlassMenuSubContent,
   SubTrigger: GlassMenuSubTrigger,
-  TriggerSlot,
 };
 
 const popoverTriggerLayout =

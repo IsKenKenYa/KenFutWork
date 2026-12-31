@@ -5,11 +5,29 @@ import {
   componentThemePreset,
   loadThemeComponents,
 } from "./component-themes.js";
+import { withoutUndefined } from "./components.js";
 import { applyAppearanceToDocument, importThemePackJson } from "./engine.js";
 
 describe("可组合的工作台组件", () => {
   const classic = COMPONENT_THEMES.find((pack) => pack.id === "zcode-classic");
   if (!classic) throw new Error("未登记 ZCode 经典");
+
+  it("菜单和浮层省略未指定的参数，保留显式关闭、空值和零间距", () => {
+    expect(
+      withoutUndefined({
+        side: undefined,
+        sideOffset: 0,
+        open: false,
+        anchor: null,
+        className: "",
+      }),
+    ).toStrictEqual({
+      sideOffset: 0,
+      open: false,
+      anchor: null,
+      className: "",
+    });
+  });
 
   it("独立选择框包使用已有配色时只记录自己提供的组件", () => {
     const preset = componentThemePreset({

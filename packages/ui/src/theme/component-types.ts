@@ -11,7 +11,6 @@ import type { Checkbox, Popover as RadixPopover, Switch } from "radix-ui";
 import type {
   ComponentProps,
   ComponentType,
-  Context,
   ElementType,
   ReactElement,
   ReactNode,
@@ -72,7 +71,6 @@ type ThemeMenu = {
   Sub: ComponentType<ComponentProps<typeof Menu.MenuSub>>;
   SubContent: Part<typeof Menu.MenuSubContent>;
   SubTrigger: Part<typeof Menu.MenuSubTrigger>;
-  TriggerSlot: Context<boolean>;
 };
 
 type ThemeSearch = {

@@ -390,15 +390,22 @@ test("仅替换菜单时经典按钮保留外观，玻璃菜单可见并能反�
       const [count, setCount] = useState(0);
       return <ThemeComponentsContext.Provider value={{ Menu, DropdownMenu: Stretch }}>
         <Button onClick={() => setCount(n => n + 1)}>普通按钮</Button>
-        {["grow", "stretch"].map(presentation =>
-          <DropdownMenu key={presentation} presentation={presentation}>
-            <DropdownMenuTrigger asChild>
-              <Button style={{margin: 50, width: 120, height: 36, background: "rgb(16, 80, 160)"}}>{presentation}</Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent style={{width: 200, borderRadius: 16, padding: 12}}>
-              <DropdownMenuItem onSelect={() => setCount(n => n + 10)}>切换视图</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+        {[
+          ["grow", { presentation: "grow" }, { Menu, DropdownMenu: Stretch }],
+          ["stretch", { presentation: "stretch" }, { Menu, DropdownMenu: Stretch }],
+          ["默认", {}, { Menu }],
+          ["仅拉伸", {}, { DropdownMenu: Stretch }],
+        ].map(([name, props, components]) =>
+          <ThemeComponentsContext.Provider key={name} value={components}>
+            <DropdownMenu {...props}>
+              <DropdownMenuTrigger asChild>
+                <Button style={{margin: 50, width: 120, height: 36, background: "rgb(16, 80, 160)"}}>{name}</Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent style={{width: 200, borderRadius: 16, padding: 12}}>
+                <DropdownMenuItem onSelect={() => setCount(n => n + 10)}>切换视图</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </ThemeComponentsContext.Provider>
         )}
         <output>{count}</output>
       </ThemeComponentsContext.Provider>;
@@ -414,6 +421,8 @@ test("仅替换菜单时经典按钮保留外观，玻璃菜单可见并能反�
   for (const [name, total] of [
     ["grow", "10"],
     ["stretch", "20"],
+    ["默认", "30"],
+    ["仅拉伸", "40"],
   ] as const) {
     const trigger = page.getByRole("button", { name });
     await trigger.click();
@@ -435,7 +444,7 @@ test("仅替换菜单时经典按钮保留外观，玻璃菜单可见并能反�
   const ordinary = page.getByRole("button", { name: "普通按钮" });
   await expect(ordinary.locator("canvas")).toHaveCount(0);
   await ordinary.click();
-  await expect(output).toHaveText("21");
+  await expect(output).toHaveText("41");
   expect(errors).toEqual([]);
 });
 

@@ -1,12 +1,9 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import type { ComponentProps, ReactNode } from "react";
-import { createContext } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  type ThemeComponents,
-  ThemeComponentsContext,
-} from "../theme/components.js";
+import { loadThemeComponents } from "../theme/component-themes.js";
+import { ThemeComponentsContext } from "../theme/components.js";
+import { Button } from "./actions.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,161 +14,92 @@ import { Popover, PopoverContent, PopoverTrigger } from "./overlays.js";
 
 afterEach(cleanup);
 
-function MenuRoot({ children }: ComponentProps<"div">) {
-  return <div data-testid="theme-menu-root">{children}</div>;
-}
-
-function MenuTrigger({ children, ...props }: ComponentProps<"button">) {
-  return (
-    <button type="button" {...props}>
-      {children}
-    </button>
-  );
-}
-
-function MenuContent({ children }: ComponentProps<"div">) {
-  return (
-    <div role="menu" data-testid="theme-menu-content">
-      {children}
-    </div>
-  );
-}
-
-function MenuItem({ children }: ComponentProps<"div">) {
-  return (
-    <div role="menuitem" tabIndex={-1}>
-      {children}
-    </div>
-  );
-}
-
-const MenuGroup = ({ children }: { children?: ReactNode }) => (
-  <div>{children}</div>
-);
-
-// 只替换 Root/Trigger/Content/Item，验证未传 presentation 时也会走主题菜单。
-const menuTheme = {
-  Root: MenuRoot,
-  Trigger: MenuTrigger,
-  Content: MenuContent,
-  Item: MenuItem,
-  Group: MenuGroup,
-  Label: MenuGroup,
-  CheckboxItem: MenuItem,
-  RadioGroup: MenuGroup,
-  RadioItem: MenuItem,
-  Separator: MenuGroup,
-  Shortcut: MenuGroup,
-  Sub: MenuRoot,
-  SubContent: MenuContent,
-  SubTrigger: MenuTrigger,
-  TriggerSlot: createContext(false),
-} as unknown as NonNullable<ThemeComponents["Menu"]>;
-
-function PopoverRoot({ children }: { children?: ReactNode }) {
-  return <div data-testid="theme-popover-root">{children}</div>;
-}
-
-function PopoverTriggerPart({ children, ...props }: ComponentProps<"button">) {
-  return (
-    <button type="button" {...props}>
-      {children}
-    </button>
-  );
-}
-
-function PopoverContentPart({ children, ...props }: ComponentProps<"div">) {
-  return (
-    <div data-testid="theme-popover-content" {...props}>
-      {children}
-    </div>
-  );
-}
-
-const popoverTheme = {
-  Root: PopoverRoot,
-  Trigger: PopoverTriggerPart,
-  Content: PopoverContentPart,
-} as unknown as NonNullable<ThemeComponents["Popover"]>;
-
 describe("菜单与浮层默认读取主题组件", () => {
-  it("DropdownMenu 未传 presentation 时使用 theme.Menu", () => {
+  it.each([
+    ["两种菜单", undefined, false],
+    ["两种菜单", "grow", false],
+    ["两种菜单", "stretch", true],
+    ["仅 Menu", "stretch", false],
+    ["仅 DropdownMenu", undefined, true],
+    ["仅 DropdownMenu", "grow", true],
+  ] as const)("%s，展示方式 %s", async (available, presentation, stagger) => {
+    const { Menu, DropdownMenu: Stretch } = await loadThemeComponents(
+      "zcode-classic",
+      { Menu: "liquid-glass" },
+    );
+    if (!Menu || !Stretch) throw new Error("缺少玻璃菜单");
+    const components = {
+      ...(available !== "仅 DropdownMenu" && { Menu }),
+      ...(available !== "仅 Menu" && { DropdownMenu: Stretch }),
+    };
     render(
-      <ThemeComponentsContext.Provider value={{ Menu: menuTheme }}>
-        <DropdownMenu>
-          <DropdownMenuTrigger>打开菜单</DropdownMenuTrigger>
+      <ThemeComponentsContext.Provider value={components}>
+        <Button>普通按钮</Button>
+        <DropdownMenu defaultOpen {...(presentation && { presentation })}>
+          <DropdownMenuTrigger>操作</DropdownMenuTrigger>
           <DropdownMenuContent>
             <DropdownMenuItem>复制</DropdownMenuItem>
+            <DropdownMenuItem>粘贴</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </ThemeComponentsContext.Provider>,
     );
-
-    expect(screen.getByTestId("theme-menu-root")).toBeTruthy();
-    expect(screen.getByRole("menu")).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "复制" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "打开菜单" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "普通按钮" }),
+    ).not.toHaveAttribute("data-glass-host");
+    const trigger = screen.getByRole("button", { name: "操作" });
+    const item = await screen.findByText("粘贴");
+    const menu = item.closest('[role="menu"]');
+    expect(menu).toHaveAttribute("data-glass-popup");
+    expect(menu).toHaveAttribute("id", trigger.getAttribute("aria-controls"));
+    expect(item).toHaveAttribute("role", "menuitem");
+    // 拉伸菜单依次显示各项，普通菜单整体展开。
+    expect(item.style.getPropertyValue("--glass-i")).toBe(stagger ? "1" : "");
   });
 
-  it("DropdownMenu 同时提供 Menu 和 DropdownMenu 时按 presentation 选择并默认回退", () => {
-    const dropdownRoot = ({ children }: ComponentProps<"div">) => (
-      <div data-testid="theme-dropdown-root">{children}</div>
-    );
-    const dropdownTheme = { ...menuTheme, Root: dropdownRoot };
-
-    const { rerender } = render(
-      <ThemeComponentsContext.Provider
-        value={{ Menu: menuTheme, DropdownMenu: dropdownTheme }}
-      >
-        <DropdownMenu>
-          <DropdownMenuTrigger>默认</DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem>项</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </ThemeComponentsContext.Provider>,
-    );
-    expect(screen.getByTestId("theme-menu-root")).toBeTruthy();
-
-    rerender(
-      <ThemeComponentsContext.Provider
-        value={{ Menu: menuTheme, DropdownMenu: dropdownTheme }}
-      >
-        <DropdownMenu presentation="stretch">
-          <DropdownMenuTrigger>拉伸</DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem>项</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </ThemeComponentsContext.Provider>,
-    );
-    expect(screen.getByTestId("theme-dropdown-root")).toBeTruthy();
-
-    rerender(
-      <ThemeComponentsContext.Provider value={{ Menu: menuTheme }}>
-        <DropdownMenu presentation="stretch">
-          <DropdownMenuTrigger>回退</DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem>项</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </ThemeComponentsContext.Provider>,
-    );
-    expect(screen.getByTestId("theme-menu-root")).toBeTruthy();
-  });
-
-  it("Popover 未传 presentation 时使用 theme.Popover", () => {
+  it("同一菜单只有触发按钮连接到面板，旁边的操作保留自己的样式", async () => {
+    const components = await loadThemeComponents("liquid-glass");
     render(
-      <ThemeComponentsContext.Provider value={{ Popover: popoverTheme }}>
-        <Popover>
+      <ThemeComponentsContext.Provider value={components}>
+        <DropdownMenu>
+          <Button variant="ghost">刷新</Button>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost">更多</Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>导出</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </ThemeComponentsContext.Provider>,
+    );
+    const trigger = screen.getByRole("button", { name: "更多" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveAttribute("data-glass-host");
+    expect(screen.getByRole("button", { name: "刷新" })).not.toHaveAttribute(
+      "data-glass-host",
+    );
+  });
+
+  it("只替换浮层时使用玻璃面板并保留经典按钮", async () => {
+    const components = await loadThemeComponents("zcode-classic", {
+      Popover: "liquid-glass",
+    });
+    render(
+      <ThemeComponentsContext.Provider value={components}>
+        <Button>普通按钮</Button>
+        <Popover defaultOpen>
           <PopoverTrigger>打开浮层</PopoverTrigger>
           <PopoverContent>浮层内容</PopoverContent>
         </Popover>
       </ThemeComponentsContext.Provider>,
     );
-
-    expect(screen.getByTestId("theme-popover-root")).toBeTruthy();
-    expect(screen.getByTestId("theme-popover-content")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "打开浮层" })).toBeTruthy();
+    const trigger = screen.getByRole("button", { name: "打开浮层" });
+    const content = await screen.findByText("浮层内容");
+    const panel = content.closest('[role="dialog"]');
+    expect(panel).toHaveAttribute("data-glass-popup");
+    expect(panel).toHaveAttribute("id", trigger.getAttribute("aria-controls"));
+    expect(
+      screen.getByRole("button", { name: "普通按钮" }),
+    ).not.toHaveAttribute("data-glass-host");
   });
 });

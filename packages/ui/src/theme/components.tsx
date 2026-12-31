@@ -78,6 +78,18 @@ export function useThemeComponents(): ThemeComponents {
   return useContext(ThemeComponentsContext);
 }
 
+type DefinedProps<T extends object> = {
+  [Key in keyof T]?: Exclude<T[Key], undefined>;
+};
+
+export function withoutUndefined<T extends object>(props: T): DefinedProps<T> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(props)) {
+    if (value !== undefined) result[key] = value;
+  }
+  return result as DefinedProps<T>;
+}
+
 // 菜单内表单由所在面板提供背景，子菜单仍有自己的表面。
 export const FloatingSurfaceContext = createContext(false);
 

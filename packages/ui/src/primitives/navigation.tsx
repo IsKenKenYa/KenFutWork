@@ -17,6 +17,7 @@ import { cn } from "../lib/cn.js";
 import {
   FloatingSurfaceContext,
   useThemeComponents,
+  withoutUndefined,
   withPanelSurface,
 } from "../theme/components.js";
 
@@ -34,18 +35,6 @@ const MenuRadioGroup = React.createContext<{
   value: string | undefined;
   handlers: Map<string, (event: Event) => void>;
 } | null>(null);
-
-type DefinedProps<T extends object> = {
-  [Key in keyof T]?: Exclude<T[Key], undefined>;
-};
-
-function withoutUndefined<T extends object>(props: T): DefinedProps<T> {
-  const result: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(props)) {
-    if (value !== undefined) result[key] = value;
-  }
-  return result as DefinedProps<T>;
-}
 
 /* ── 标签页（Tabs） ── */
 const TabsValue = React.createContext<{
@@ -647,11 +636,9 @@ export function DropdownMenu({
 }) {
   const theme = useThemeComponents();
   const menu =
-    presentation === "grow"
-      ? (theme.Menu ?? theme.DropdownMenu)
-      : presentation === "stretch"
-        ? (theme.DropdownMenu ?? theme.Menu)
-        : (theme.Menu ?? theme.DropdownMenu);
+    presentation === "stretch"
+      ? (theme.DropdownMenu ?? theme.Menu)
+      : (theme.Menu ?? theme.DropdownMenu);
   const Root = menu?.Root ?? DropdownMenuPrimitive.Root;
   return (
     <ActiveMenu.Provider value={menu ?? null}>
@@ -674,29 +661,21 @@ export function DropdownMenuTrigger(
 ) {
   const menu = React.useContext(ActiveMenu);
   if (menu) {
-    const { className, ...triggerProps } = props;
     return (
-      <menu.TriggerSlot.Provider value={true}>
-        <menu.Trigger
-          {...withoutUndefined({
-            ...triggerProps,
-            ...(className !== undefined ? { className } : {}),
-            onPointerDownCapture: (
-              event: React.PointerEvent<HTMLButtonElement>,
-            ) => {
-              props.onPointerDownCapture?.(event);
-              // WebKit 鼠标点击按钮时保留原焦点，菜单关闭后会回到整个面板。
-              if (
-                !event.defaultPrevented &&
-                event.pointerType === "mouse" &&
-                event.button === 0
-              ) {
-                event.currentTarget.focus({ preventScroll: true });
-              }
-            },
-          })}
-        />
-      </menu.TriggerSlot.Provider>
+      <menu.Trigger
+        {...withoutUndefined(props)}
+        onPointerDownCapture={(event) => {
+          props.onPointerDownCapture?.(event);
+          // WebKit 鼠标点击时保留原焦点，先聚焦触发器以便关闭后返回。
+          if (
+            !event.defaultPrevented &&
+            event.pointerType === "mouse" &&
+            event.button === 0
+          ) {
+            event.currentTarget.focus({ preventScroll: true });
+          }
+        }}
+      />
     );
   }
   return (

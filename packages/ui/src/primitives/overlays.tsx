@@ -17,6 +17,7 @@ import {
   FloatingSurfaceContext,
   SurfaceDecoration,
   useThemeComponents,
+  withoutUndefined,
   withPanelSurface,
 } from "../theme/components.js";
 import { Button } from "./actions.js";
@@ -462,18 +463,6 @@ const ActivePopover = React.createContext<ActivePopoverValue | null>(null);
 
 export function usePopoverTheme(): ThemePopover | null {
   return React.useContext(ActivePopover)?.theme ?? null;
-}
-
-type DefinedProps<T extends object> = {
-  [Key in keyof T]?: Exclude<T[Key], undefined>;
-};
-
-function withoutUndefined<T extends object>(props: T): DefinedProps<T> {
-  const result: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(props)) {
-    if (value !== undefined) result[key] = value;
-  }
-  return result as DefinedProps<T>;
 }
 
 type PopoverRootProps = React.ComponentProps<typeof PopoverPrimitive.Root> & {
