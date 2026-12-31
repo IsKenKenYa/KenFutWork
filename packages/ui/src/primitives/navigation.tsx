@@ -1,5 +1,6 @@
 "use client";
 
+import { useComposedRefs } from "@radix-ui/react-compose-refs";
 import { cva, type VariantProps } from "class-variance-authority";
 import {
   CheckIcon,
@@ -177,6 +178,7 @@ export type SelectItemOption = { value: string; label: string };
 interface SelectContextValue {
   items: readonly SelectItemOption[] | undefined;
   currentValue: string | undefined;
+  triggerRef?: React.RefCallback<HTMLButtonElement>;
   closeFocus?: React.RefObject<
     React.ComponentProps<typeof SelectPrimitive.Content>["onCloseAutoFocus"]
   >;
@@ -211,6 +213,9 @@ export function Select({
   value,
   defaultValue,
   onValueChange,
+  open,
+  defaultOpen,
+  onOpenChange,
   items,
   "aria-label": _ariaLabel,
   ...props
@@ -224,35 +229,51 @@ export function Select({
     string | undefined
   >(defaultValue);
   const currentValue = value !== undefined ? value : uncontrolledValue;
-
+  // 切换组件时只将焦点交给原本聚焦的那个选择框。
+  const focused = React.useRef(false);
+  const triggerRef = React.useCallback((node: HTMLButtonElement | null) => {
+    if (!node) return;
+    if (focused.current) node.focus({ preventScroll: true });
+    return () => {
+      focused.current = node.ownerDocument.activeElement === node;
+    };
+  }, []);
+  // 主题加载完成时会更换 Root，已展开的列表和当前选项由公共组件保留。
+  const [localOpen, setLocalOpen] = React.useState(defaultOpen ?? false);
+  const handleOpenChange = React.useCallback(
+    (next: boolean) => {
+      if (open === undefined) setLocalOpen(next);
+      onOpenChange?.(next);
+    },
+    [open, onOpenChange],
+  );
   const handleValueChange = React.useCallback(
-    (next: string) => {
-      const decoded = decodeSelectValue(next);
-      if (value === undefined) setUncontrolledValue(decoded);
-      onValueChange?.(decoded);
+    (next: string | null) => {
+      if (next === null) return;
+      if (value === undefined) setUncontrolledValue(next);
+      onValueChange?.(next);
     },
     [onValueChange, value],
   );
-
-  const encodedValue = encodeSelectValue(value);
+  const rootProps = {
+    ...props,
+    open: open ?? localOpen,
+    onOpenChange: handleOpenChange,
+  };
   const encodedDefault = encodeSelectValue(defaultValue);
   const contextValue = React.useMemo(
-    () => ({ items, currentValue, closeFocus }),
-    [items, currentValue],
+    () => ({ items, currentValue, closeFocus, triggerRef }),
+    [items, currentValue, triggerRef],
   );
 
   if (theme.Select) {
     return (
       <SelectContext.Provider value={contextValue}>
         <theme.Select.Root
-          {...props}
-          {...(value !== undefined && { value })}
+          {...rootProps}
+          value={currentValue ?? null}
           {...(defaultValue !== undefined && { defaultValue })}
-          onValueChange={(next) => {
-            if (next === null) return;
-            if (value === undefined) setUncontrolledValue(next);
-            onValueChange?.(next);
-          }}
+          onValueChange={handleValueChange}
           onOpenChangeComplete={(open) => {
             if (!open)
               closeFocus.current?.(
@@ -267,12 +288,12 @@ export function Select({
     <SelectContext.Provider value={contextValue}>
       <SelectPrimitive.Root
         data-slot="select"
-        {...(encodedValue !== undefined ? { value: encodedValue } : {})}
+        value={encodeSelectValue(currentValue) ?? ""}
         {...(encodedDefault !== undefined
           ? { defaultValue: encodedDefault }
           : {})}
-        onValueChange={handleValueChange}
-        {...props}
+        onValueChange={(next) => handleValueChange(decodeSelectValue(next))}
+        {...rootProps}
       />
     </SelectContext.Provider>
   );
@@ -346,12 +367,18 @@ export function SelectTrigger({
   indicator,
   hideChevron = false,
   chevronClassName,
+  ref,
   ...props
 }: SelectTriggerProps) {
   const theme = useThemeComponents();
+  const triggerRef = useComposedRefs(
+    ref,
+    React.useContext(SelectContext).triggerRef,
+  );
   if (theme.Select) {
     return (
       <theme.Select.Trigger
+        ref={triggerRef}
         data-variant={variant}
         data-size={size}
         className={cn(
@@ -368,6 +395,7 @@ export function SelectTrigger({
   }
   return (
     <SelectPrimitive.Trigger
+      ref={triggerRef}
       data-slot="select-trigger"
       data-variant={variant}
       data-size={size}

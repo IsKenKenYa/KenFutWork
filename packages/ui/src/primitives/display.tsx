@@ -41,11 +41,11 @@ export function Surface({
   VariantProps<typeof surfaceVariants> & {
     asChild?: boolean;
   }) {
-  const theme = useThemeComponents();
+  const Card = useThemeComponents().Card?.Surface;
   const optical =
     variant === "glass" &&
     !/\boverflow-(?:hidden|clip)\b/.test(className ?? "");
-  const Comp = asChild ? Slot.Root : theme.Card && optical ? theme.Card : "div";
+  const Comp = asChild ? Slot.Root : Card && optical ? Card : "div";
   return (
     <Comp
       data-slot="surface"

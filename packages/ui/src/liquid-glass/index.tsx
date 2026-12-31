@@ -7,6 +7,8 @@ import {
   lazy,
   type ReactNode,
   useContext,
+  useLayoutEffect,
+  useState,
 } from "react";
 import { twMerge } from "tailwind-merge";
 import { GlassSlider } from "./controls/lenses.js";
@@ -119,12 +121,7 @@ function GlassGroup({ className, children, ...props }: ComponentProps<"div">) {
 // 工作台和设置各有独立背景。浮层在 body 中，需读取浮层下面的页面。
 const backdrop = "[data-desktop-window-frame], .kenfutwork-code-shell";
 
-function WorkbenchCard(
-  props: ComponentProps<"div"> & { "data-slot"?: string },
-) {
-  // 设置列表共用页面的磨砂背景，独立展示卡片才绘制折射层。
-  if (props["data-slot"] === "card")
-    return <div {...props} data-glass-content-card="" />;
+function WorkbenchCard(props: ComponentProps<"div">) {
   return <GlassCard {...props} surface="frosted" adaptive={false} />;
 }
 
@@ -136,6 +133,17 @@ function StatusBadge({ children, ...props }: ComponentProps<"span">) {
       <GlassLayer material="tinted" swell={false} />
       {children}
     </span>
+  );
+}
+
+function WorkbenchSelect({ open, ...props }: ComponentProps<typeof Select.Root>) {
+  // UI SDK 只在展开时聚焦选项。接手已打开的列表时，先挂载按钮再于首帧前展开。
+  const [mounted, setMounted] = useState(!open);
+  useLayoutEffect(() => {
+    if (!mounted) setMounted(true);
+  }, [mounted]);
+  return (
+    <Select.Root {...props} {...(open !== undefined && { open: mounted && open })} />
   );
 }
 
@@ -390,7 +398,10 @@ export const liquidGlassComponents = {
   Button: WorkbenchButton,
   Input: WorkbenchInput,
   StatusBadge,
-  Card: WorkbenchCard,
+  Card: {
+    Surface: WorkbenchCard,
+    content: { "data-glass-content-card": "", className: "overflow-clip" },
+  },
   Group: GlassGroup,
   ButtonGroup: {
     Root: GlassButtonGroup,
@@ -445,7 +456,7 @@ export const liquidGlassComponents = {
   Search: WorkbenchSearch,
   Select: {
     triggerClassName: "rounded-full",
-    Root: Select.Root,
+    Root: WorkbenchSelect,
     Trigger: Select.Trigger,
     Content: Select.Content,
     List: Select.List,

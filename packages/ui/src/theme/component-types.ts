@@ -130,7 +130,10 @@ export type ThemeComponents = Partial<{
     }
   >;
   StatusBadge: ComponentType<ComponentProps<"span">>;
-  Card: Panel;
+  Card: {
+    Surface: Panel;
+    content: SurfaceProps;
+  };
   Group: Panel;
   FloatingCard: Panel;
   floatingTabs: { list: string; item: string; active: string };

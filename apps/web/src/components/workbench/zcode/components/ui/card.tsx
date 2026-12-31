@@ -71,15 +71,16 @@ function Card({
   size = "default",
   ...props
 }: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
-  const theme = useThemeComponents();
-  const CardSurface = theme.Card ?? "div";
+  // 主题切换时保留表单所在的节点，避免重新创建正在操作的控件。
+  const content = useThemeComponents().Card?.content;
   return (
-    <CardSurface
+    <div
+      {...content}
       data-slot="card"
       data-size={size}
       className={cn(
         "group/card flex flex-col gap-4 rounded-xl border border-card-border bg-card py-4 text-ui-base/relaxed text-foreground has-[>img:first-child]:pt-0 data-[size=sm]:gap-3 data-[size=sm]:py-3 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
-        theme.Card ? "overflow-clip" : "overflow-hidden",
+        content?.className ?? "overflow-hidden",
         className,
       )}
       {...props}

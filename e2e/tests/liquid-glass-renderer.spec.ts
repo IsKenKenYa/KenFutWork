@@ -140,6 +140,85 @@ test("分组选择框使用玻璃拉伸动画，键盘跳过禁用项并可选�
   expect(errors).toEqual([]);
 });
 
+test("更换选择框组件后保留已选值和打开的列表，仍可用键盘继续选择", async ({
+  page,
+}) => {
+  await page.setContent('<div id="root"></div>');
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { createRoot } from "react-dom/client";
+    import { ThemeComponentsContext } from "@kenfutwork/ui";
+    import { liquidGlassComponents } from "@kenfutwork/ui/liquid-glass";
+    import { Card, CardContent } from "@zui/components/ui/card";
+    import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@zui/components/ui/select";
+    const root = createRoot(document.getElementById("root"));
+    export const changes = { values: [], opens: [] };
+    export function show(glass) {
+      root.render(
+        <ThemeComponentsContext value={glass ? liquidGlassComponents : {}}>
+          <Card><CardContent>
+            <Select defaultValue="" onValueChange={value => changes.values.push(value)} onOpenChange={open => changes.opens.push(open)}>
+              <SelectTrigger aria-label="语言" style={{ margin: 60, width: 180, height: 34 }}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">自动</SelectItem>
+                <SelectItem value="zh">简体中文</SelectItem>
+              </SelectContent>
+            </Select>
+          </CardContent></Card>
+        </ThemeComponentsContext>
+      );
+    }
+    show(false);
+    `,
+  );
+  const toggle = (glass: boolean) =>
+    page.evaluate((next) => Reflect.get(window, "glass").show(next), glass);
+  const trigger = page.getByRole("combobox", { name: "语言" });
+  const list = page.getByRole("listbox");
+  await trigger.press("Enter");
+  await list.getByRole("option", { name: "简体中文" }).click();
+  await expect(trigger).toHaveText("简体中文");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(list).toBeVisible();
+  await toggle(true);
+  await expect(trigger).toHaveAttribute("data-glass-anchor", "");
+  await expect(trigger).toHaveText("简体中文");
+  await expect(list).toBeVisible();
+  await expect(list.getByRole("option", { name: "简体中文" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(trigger).toHaveText("自动");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(list).toBeVisible();
+  await toggle(false);
+  await expect(list).toHaveAttribute("data-slot", "select-content");
+  await expect(list.getByRole("option", { name: "自动" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(trigger).not.toHaveAttribute("data-glass-anchor");
+  await expect(trigger).toHaveText("自动");
+  await expect(trigger).toBeFocused();
+  // 用户已经用 Tab 到达按钮，下一次按键发生在组件加载完成后。
+  await toggle(true);
+  await expect(trigger).toHaveAttribute("data-glass-anchor", "");
+  await expect(trigger).toBeFocused();
+  await toggle(false);
+  await expect(trigger).not.toHaveAttribute("data-glass-anchor");
+  await expect(trigger).toBeFocused();
+  expect(
+    await page.evaluate(() => Reflect.get(window, "glass").changes),
+  ).toEqual({
+    values: ["zh", ""],
+    opens: [true, false, true, false, true, false],
+  });
+});
+
 test("玻璃输入框保留焦点、表单值、重置和原生特殊类型", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
