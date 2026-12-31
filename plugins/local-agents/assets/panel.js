@@ -14,6 +14,7 @@
     query: "",
     busy: false,
     saving: false,
+    pickingPath: false,
     providers: [],
     preferences: {},
     providerInstances: [],
@@ -83,7 +84,7 @@
         .replaceAll("kfw-gem", `kfw-gem-${uid}`)
         .replaceAll("kfw-mm", `kfw-mm-${uid}`)
         .replaceAll("kfw-qwen-grad", `kfw-qwen-grad-${uid}`)
-        .replaceAll("kfw-ag-grad", `kfw-ag-grad-${uid}`);
+        .replaceAll("kfw-ag-", `kfw-ag-${uid}-`);
       const doc = new DOMParser().parseFromString(scopedSvg, "image/svg+xml");
       const svg = doc.documentElement;
       if (svg && svg.nodeName.toLowerCase() === "svg") {
@@ -314,8 +315,46 @@
     if (state.saving) return;
     state.modalKey = null;
     state.modalDraft = null;
+    state.pickingPath = false;
     els.modalBackdrop.hidden = true;
     clear(els.modalDialog);
+  }
+
+  async function pickCliFolder(targetKey) {
+    if (state.saving || state.pickingPath) return;
+    state.pickingPath = true;
+    renderModal();
+    try {
+      const status = await apiJson("/api/system/directory-picker");
+      if (status?.available !== true) {
+        showToast(
+          status?.reason || "当前形态不支持系统文件夹选择器，请手动填写路径。",
+          true,
+        );
+        return;
+      }
+      const result = await apiJson("/api/system/pick-directory", {
+        method: "POST",
+        body: {},
+      });
+      if (state.modalKey !== targetKey || !state.modalDraft) return;
+      if (result?.status === "picked" && result.path) {
+        state.modalDraft.cliPath = result.path;
+        return;
+      }
+      if (result?.status === "unavailable" || result?.status === "failed") {
+        showToast(result.reason || "打开文件夹选择器失败", true);
+      }
+    } catch (err) {
+      if (state.modalKey === targetKey) {
+        showToast(err instanceof Error ? err.message : String(err), true);
+      }
+    } finally {
+      state.pickingPath = false;
+      if (state.modalKey === targetKey && state.modalDraft) {
+        renderModal();
+      }
+    }
   }
 
   async function loadAll(forceRefresh) {
@@ -684,20 +723,32 @@
       }
     }
 
-    // 程序路径
+    // 程序路径（支持手动填写路径，也支持打开系统文件夹选择器）
     const pathField = el("div", "field");
     pathField.appendChild(el("label", "field-label", "程序路径"));
+    const pathRow = el("div", "input-row");
     const pathInput = document.createElement("input");
     pathInput.type = "text";
-    pathInput.disabled = state.saving;
+    pathInput.disabled = state.saving || state.pickingPath;
     pathInput.placeholder = isCustom
       ? "填写可执行文件路径或命令名"
-      : "自动检测（留空即可）";
+      : "留空自动检测（支持填路径或选文件夹）";
     pathInput.value = draft.cliPath;
     pathInput.addEventListener("input", () => {
       draft.cliPath = pathInput.value;
     });
-    pathField.appendChild(pathInput);
+    const pickBtn = el("button", "btn", state.pickingPath ? "选择中…" : "选择");
+    pickBtn.id = "btn-pick-cli-path";
+    pickBtn.type = "button";
+    pickBtn.title = "打开文件夹选择器";
+    pickBtn.setAttribute("aria-label", "选择文件夹");
+    pickBtn.disabled = state.saving || state.pickingPath;
+    pickBtn.addEventListener("click", () => {
+      void pickCliFolder(key);
+    });
+    pathRow.appendChild(pathInput);
+    pathRow.appendChild(pickBtn);
+    pathField.appendChild(pathRow);
     body.appendChild(pathField);
 
     // 通用智能体支持填写启动参数
@@ -743,7 +794,7 @@
       state.saving ? "保存中…" : "保存",
     );
     saveBtn.type = "button";
-    saveBtn.disabled = state.saving;
+    saveBtn.disabled = state.saving || state.pickingPath;
     saveBtn.addEventListener("click", () => {
       const cliPath = draft.cliPath.trim();
       if (isCustom && !cliPath) {
