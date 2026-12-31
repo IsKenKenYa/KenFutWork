@@ -324,6 +324,8 @@ export const thinkingDeltaEventSchema = z.object({
   /** 子代理内部思考：路由同 {@link messageDeltaEventSchema.agentCallId}。 */
   agentName: z.string().min(1).optional(),
   agentCallId: z.string().min(1).optional(),
+  /** 群聊发言者归因（普通单人内置对话可省略）。 */
+  sender: messageSenderSchema.optional(),
   timestamp: timestampSchema,
 });
 

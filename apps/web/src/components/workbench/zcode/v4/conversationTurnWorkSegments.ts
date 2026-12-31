@@ -79,6 +79,22 @@ function isAssistantWorkRow(row: ConversationRow): row is AssistantWorkRow {
   return row.kind !== "turnHeader" && row.kind !== "userInput";
 }
 
+/**
+ * 群聊同一轮次内可能有多个成员分别回复；每位成员的最终正文都应保持外置可见，
+ * 不能因为排在另一位成员的思考/工具行之前而被收进「已工作」折叠区。
+ * 单聊正文不含 sender，集合为空，完全沿用原有单锚点规则。
+ */
+function collectGroupMemberFinalTextRowIds(rows: readonly AssistantWorkRow[]): Set<number> {
+  const latestBySender = new Map<string, number>();
+  for (const row of rows) {
+    if (!isAssistantTextRow(row) || !row.sender) continue;
+    const senderKey = row.sender.agentRef || row.sender.displayName;
+    if (!senderKey) continue;
+    latestBySender.set(senderKey, row.rowId);
+  }
+  return new Set(latestBySender.values());
+}
+
 function splitVisualWorkSegments(rows: readonly ConversationRow[]): DraftVisualWorkSegment[] {
   const segments: DraftVisualWorkSegment[] = [];
   let current: DraftVisualWorkSegment = { orderedRows: [] };
@@ -164,13 +180,21 @@ export function buildConversationTurnWorkSegments(options: {
     const visibleAssistantIndex = visibleAssistantTextRow
       ? segmentFlowRows.findIndex((row) => row.rowId === visibleAssistantTextRow.rowId)
       : -1;
+    const groupMemberFinalTextRowIds = options.timelineOnly
+      ? new Set<number>()
+      : collectGroupMemberFinalTextRowIds(segmentFlowRows);
     const segmentHistoryRows = options.timelineOnly
       ? []
-      : visibleAssistantIndex < 0
-        ? segmentFlowRows
-        : segmentFlowRows.slice(0, visibleAssistantIndex);
+      : (visibleAssistantIndex < 0
+          ? segmentFlowRows
+          : segmentFlowRows.slice(0, visibleAssistantIndex)
+        ).filter((row) => !groupMemberFinalTextRowIds.has(row.rowId));
     const segmentFollowingRows =
-      visibleAssistantIndex < 0 ? [] : segmentFlowRows.slice(visibleAssistantIndex + 1);
+      visibleAssistantIndex < 0
+        ? []
+        : segmentFlowRows
+            .slice(visibleAssistantIndex + 1)
+            .filter((row) => !groupMemberFinalTextRowIds.has(row.rowId));
     const segmentRunning = segmentIndex === visualDrafts.length - 1 && options.isRunning;
     const segmentDurationMs = resolveSegmentDurationMs({
       header: options.header,

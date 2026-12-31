@@ -22,7 +22,7 @@ function resolveLogoSrc(asset: unknown): string {
   return "/logo-mark.png";
 }
 
-const APP_BRAND_LOGO_SRC = resolveLogoSrc(appLogoUrl);
+export const APP_BRAND_LOGO_SRC = resolveLogoSrc(appLogoUrl);
 
 /**
  * 渲染官方品牌矢量图标（通过 DOMParser 挂载静态 SVG，避免手画路径与内联 HTML 注入风险）。
@@ -49,7 +49,8 @@ function BrandSvg({
     const scoped = template
       .replaceAll("kfw-gem", `kfw-gem-${uid}`)
       .replaceAll("kfw-mm", `kfw-mm-${uid}`)
-      .replaceAll("kfw-qwen-grad", `kfw-qwen-grad-${uid}`);
+      .replaceAll("kfw-qwen-grad", `kfw-qwen-grad-${uid}`)
+      .replaceAll("kfw-ag-grad", `kfw-ag-grad-${uid}`);
 
     const parsed = new DOMParser().parseFromString(scoped, "image/svg+xml");
     const svg = parsed.documentElement;

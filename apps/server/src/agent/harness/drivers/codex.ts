@@ -267,9 +267,11 @@ export function createCodexHarnessProvider(
       >();
       const startupTimeoutMs =
         AGENT_GOVERNANCE_DEFAULTS.cliDriverStartupTimeoutMs;
-      const requestTimeoutMs =
+      const requestTimeoutMs = Math.max(
         context.limits?.executeTimeoutMs ??
-        AGENT_GOVERNANCE_DEFAULTS.hostMcpBridgeTimeoutMs;
+          AGENT_GOVERNANCE_DEFAULTS.hostMcpBridgeTimeoutMs,
+        context.limits?.streamIdleTimeoutMs ?? 0,
+      );
 
       let pushEvent: ((event: StreamEvent) => void) | null = null;
       const collected: string[] = [];
@@ -305,6 +307,7 @@ export function createCodexHarnessProvider(
         | ((result: { status: string; message?: string }) => void)
         | null = null;
       let turnReject: ((error: Error) => void) | null = null;
+      let touchTurnActivity: (() => void) | null = null;
       let usageStep = 0;
 
       const failAll = (error: Error) => {
@@ -365,6 +368,7 @@ export function createCodexHarnessProvider(
               entry.resolve(msg.result);
             }
           } else if (msg.method === "item/agentMessage/delta") {
+            touchTurnActivity?.();
             const params = msg.params as { delta?: unknown; itemId?: unknown };
             if (typeof params?.delta === "string" && params.delta) {
               collected.push(params.delta);
@@ -379,6 +383,7 @@ export function createCodexHarnessProvider(
               });
             }
           } else if (msg.method === "item/started") {
+            touchTurnActivity?.();
             const params = msg.params as { item?: Record<string, unknown> };
             const item = params?.item;
             if (item && typeof item === "object") {
@@ -421,6 +426,7 @@ export function createCodexHarnessProvider(
               }
             }
           } else if (msg.method === "item/completed") {
+            touchTurnActivity?.();
             const params = msg.params as { item?: Record<string, unknown> };
             const item = params?.item;
             if (item && typeof item === "object") {
@@ -468,6 +474,7 @@ export function createCodexHarnessProvider(
               }
             }
           } else if (msg.method === "thread/tokenUsage/updated") {
+            touchTurnActivity?.();
             const params = msg.params as {
               tokenUsage?: {
                 last?: {
@@ -656,25 +663,47 @@ export function createCodexHarnessProvider(
               resumed && resumeBinding
                 ? history.slice(resumeBinding.syncedHostMessages)
                 : history;
+            let lastObservedBridgeInvocations = bridge.getInvocationCount();
             const settledPromise = new Promise<{
               status: string;
               message?: string;
             }>((resolve, reject) => {
-              const timer = setTimeout(
-                () =>
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              const arm = () => {
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(() => {
+                  clearInterval(poll);
+                  touchTurnActivity = null;
                   reject(
                     new Error(`Codex turn 超时（>${requestTimeoutMs}ms）。`),
-                  ),
-                requestTimeoutMs,
-              );
-              timer.unref?.();
+                  );
+                }, requestTimeoutMs);
+                timer.unref?.();
+              };
+              const poll = setInterval(() => {
+                const currentCount = bridge.getInvocationCount();
+                if (
+                  bridge.getInFlightCount() > 0 ||
+                  currentCount !== lastObservedBridgeInvocations
+                ) {
+                  lastObservedBridgeInvocations = currentCount;
+                  arm();
+                }
+              }, 1_000);
+              poll.unref?.();
+              touchTurnActivity = arm;
+              arm();
               turnResolve = (result) => {
-                clearTimeout(timer);
+                if (timer) clearTimeout(timer);
+                clearInterval(poll);
+                touchTurnActivity = null;
                 turnReject = null;
                 resolve(result);
               };
               turnReject = (err) => {
-                clearTimeout(timer);
+                if (timer) clearTimeout(timer);
+                clearInterval(poll);
+                touchTurnActivity = null;
                 reject(err);
               };
             });

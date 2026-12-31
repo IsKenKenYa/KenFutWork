@@ -6,7 +6,10 @@ import { Root as CodeRoot } from "@zui/Root";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
-import { renderManagementDocument } from "../src/components/workbench/zcode/host/managementDocument";
+import {
+  ManagementDocument,
+  renderManagementDocument,
+} from "../src/components/workbench/zcode/host/managementDocument";
 import { createCodePlatform } from "../src/components/workbench/zcode/host/platform";
 import { bindCodeWorkspaceServices } from "../src/components/workbench/zcode/host/workspaceServices";
 import {
@@ -382,4 +385,107 @@ it("同页双客户端安装插件时发出方不自回环，另一端工作台�
     workbenchClient.dispose();
     managementClient.dispose();
   }
+});
+
+it("隐藏态空闲预热设置页后首次点开插件市场，render 阶段同步切页且不闪出设置页或空态", async () => {
+  installCodeRootBrowser();
+  const calls: Array<{ service: string; method: string; args: unknown[] }> = [];
+  const fallback = createCodeRootHostFetch(calls, { rejectOpen: false });
+  const plugin = {
+    id: "local__prewarmed",
+    name: "prewarmed",
+    version: "1.0.0",
+    enabled: true,
+    source: "url",
+    marketplace: "local",
+    rootPath: "/packages/prewarmed",
+    skillRootCount: 0,
+    commandRootCount: 0,
+    mcpServerNames: [],
+  };
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/rpc") && init?.body) {
+      const call = JSON.parse(String(init.body));
+      if (call.service === "plugin-management") {
+        calls.push(call);
+        return Response.json({
+          result:
+            call.method === "listPlugins"
+              ? { plugins: [plugin], diagnostics: [] }
+              : {
+                  marketplaces: [
+                    {
+                      id: "local",
+                      name: "本机",
+                      source: { type: "local", path: "/packages" },
+                      pluginCount: 1,
+                    },
+                  ],
+                  availablePlugins: [],
+                  installedPlugins: [
+                    {
+                      id: plugin.id,
+                      name: plugin.name,
+                      marketplace: "local",
+                      version: plugin.version,
+                      enabled: true,
+                      scope: "user",
+                    },
+                  ],
+                  restorableBuiltins: [],
+                  diagnostics: [],
+                  capability: { supported: true },
+                },
+        });
+      }
+    }
+    return fallback(url, init);
+  });
+
+  const host = new CodeHttpChannelClient({ apiBase: "https://host.example" });
+  client = host;
+  await host.connect();
+  release = bindCodeWorkspaceServices(host);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const mounted = createRoot(container);
+  root = mounted;
+  const close = vi.fn();
+
+  // 1. 模拟工作台首帧后的隐藏态空闲预热（默认 target 为 settings）
+  await act(async () => {
+    mounted.render(
+      <ManagementDocument
+        client={host}
+        initialTarget={{ page: "settings" }}
+        user={null}
+        onClose={close}
+        visible={false}
+      />,
+    );
+  });
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.service === "plugin-management" && call.method === "listPlugins",
+      ),
+    ).toBe(true),
+  );
+
+  // 2. 首次切到 visible=true 且目标为 plugins：同一提交中直接呈现插件市场，绝不闪出 settings-page
+  await act(async () => {
+    mounted.render(
+      <ManagementDocument
+        client={host}
+        initialTarget={{ page: "plugins" }}
+        user={null}
+        onClose={close}
+        visible={true}
+      />,
+    );
+  });
+  expect(screen.queryByTestId("settings-page")).toBeNull();
+  expect(screen.getByTestId("plugin-store-root")).not.toBeNull();
+  expect(screen.queryByText(/当前市场暂无可用插件|暂无可用插件/)).toBeNull();
 });

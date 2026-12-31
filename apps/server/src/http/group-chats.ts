@@ -33,6 +33,7 @@ export function registerGroupChatRoutes(
     dispatchTargets?: (input: {
       actor: import("../features/local-instance/types.js").LocalActor;
       conversationId: string;
+      messageId: string;
       targets: readonly string[];
       content: string;
     }) => Promise<string[]>;
@@ -151,6 +152,7 @@ export function registerGroupChatRoutes(
         runIds = await deps.dispatchTargets({
           actor,
           conversationId: id,
+          messageId: outcome.id,
           targets: outcome.targets,
           content: parsed.data.content,
         });
@@ -218,6 +220,7 @@ export function registerGroupChatRoutes(
       });
     }
     const { id } = request.params as { id: string };
+    await deps.stopConversation?.(id);
     const deleted = await deps.service.deleteGroupChat(actor, id);
     if (!deleted) {
       return reply.code(404).send({

@@ -110,6 +110,7 @@ import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
 import {
   consumePendingDraftAgentRef,
   setPendingDraftAgentRef,
+  subscribeGroupChatsChanged,
   useLocalAgentsPluginStatus,
 } from "@zui/host/localAgentsPluginState.js";
 import {
@@ -684,19 +685,24 @@ function ConversationComposerImpl({
     }
     // 插件停用或卸载时仍读取会话归属真相：避免旧群聊或外部 Agent 对话
     // 退化为普通内置单聊并意外续聊，改为保留历史记录且明确禁止发送。
-    void fetchAgentConversations().then((list) => {
-      if (cancelled) return;
-      const found = list.find((entry) => entry.id === sessionId);
-      setActiveGroupChat(found?.conversationKind === "group" ? found : null);
-      if (found?.conversationKind === "single") {
-        setAgentSelection({
-          scopeKey: configPickerScopeKey,
-          agentRef: found.agentRef || "first-party",
-        });
-      }
-    });
+    const syncConversationAgent = () => {
+      void fetchAgentConversations().then((list) => {
+        if (cancelled) return;
+        const found = list.find((entry) => entry.id === sessionId);
+        setActiveGroupChat(found?.conversationKind === "group" ? found : null);
+        if (found?.conversationKind === "single") {
+          setAgentSelection({
+            scopeKey: configPickerScopeKey,
+            agentRef: found.agentRef || "first-party",
+          });
+        }
+      });
+    };
+    syncConversationAgent();
+    const unsubGroupChats = subscribeGroupChatsChanged(syncConversationAgent);
     return () => {
       cancelled = true;
+      unsubGroupChats();
     };
   }, [configPickerScopeKey, sessionId]);
   const localAgentsDisabledForConversation =
@@ -800,10 +806,22 @@ function ConversationComposerImpl({
       setSelectedMentionRefs((prev) =>
         prev.includes(member.agentRef) ? prev : [...prev, member.agentRef],
       );
-      const nextText = text.replace(
-        /@([^\s@]*)$/u,
-        `@${member.displayName} `,
-      );
+      if (inputApiRef.current?.replaceTrailingAtWithMention) {
+        inputApiRef.current.replaceTrailingAtWithMention({
+          id: `group-member:${member.agentRef}`,
+          category: "subagents",
+          label: member.displayName,
+          value: member.agentRef,
+          markdown: `@${member.displayName}`,
+          data: { agentIconKind: member.iconKind },
+        });
+        const nextText = inputApiRef.current.getMarkdown();
+        updateText(nextText);
+        updateComposerContent({ text: nextText });
+        inputApiRef.current.focus();
+        return;
+      }
+      const nextText = text.replace(/@([^\s@]*)$/u, `@${member.displayName} `);
       inputApiRef.current?.setText(nextText);
       updateText(nextText);
       updateComposerContent({ text: nextText });
@@ -811,9 +829,25 @@ function ConversationComposerImpl({
     },
     [text, updateComposerContent, updateText],
   );
-  const handleRemoveGroupMention = useCallback((agentRef: string) => {
-    setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
-  }, []);
+  const handleRemoveGroupMention = useCallback(
+    (agentRef: string) => {
+      const member = activeGroupChat?.groupMembers.find(
+        (item) => item.agentRef === agentRef,
+      );
+      setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
+      if (inputApiRef.current?.removeMentionByValue) {
+        inputApiRef.current.removeMentionByValue(
+          agentRef,
+          member ? `@${member.displayName}` : undefined,
+        );
+        const nextText = inputApiRef.current.getMarkdown();
+        updateText(nextText);
+        updateComposerContent({ text: nextText });
+        inputApiRef.current.focus();
+      }
+    },
+    [activeGroupChat, updateComposerContent, updateText],
+  );
 
   // ── 附件全链路（选择/粘贴/拖拽/画板/预传/门禁）──
   const attachmentsApi = useComposerAttachments({
@@ -1897,11 +1931,27 @@ function ConversationComposerImpl({
     (value: string) => {
       conversationTelemetry?.recordComposerTextChange(value);
       updateText(value);
+      if (activeGroupChat) {
+        const lowerValue = value.toLowerCase();
+        setSelectedMentionRefs((prev) => {
+          if (prev.length === 0) return prev;
+          const next = prev.filter((ref) => {
+            const member = activeGroupChat.groupMembers.find(
+              (item) => item.agentRef === ref,
+            );
+            return member
+              ? lowerValue.includes(`@${member.displayName.toLowerCase()}`)
+              : true;
+          });
+          return next.length === prev.length ? prev : next;
+        });
+      }
       // 正文先进入与 mode/model 相同的内存 Draft；防抖只负责补充最新 Lexical JSON。
       updateComposerContent({ text: value });
       scheduleDraftPersist();
     },
     [
+      activeGroupChat,
       conversationTelemetry,
       scheduleDraftPersist,
       updateComposerContent,
@@ -2869,7 +2919,9 @@ function ConversationComposerImpl({
           showSlashButton={true}
           // @ 是 Plugin / 文件 / 对话 / 画板主入口；# 会话与 $ / ¥ / ￥ Skills
           // 仍由 MentionPlugin 保留兼容触发，但不在 + 菜单重复展示。
-          showMentionButton={true}
+          // 群聊中 `@` 专用于 GroupMentionPicker 选成员，关闭通用文件/上下文提及面板，
+          // 避免两套弹层重叠以及多词成员名（如 @DeepSeek Harness）被拆成错误 chip。
+          showMentionButton={!activeGroupChat}
           topContent={topContentNode}
           attachmentAction={attachmentAction}
           inputTestId={TID_V4_COMPOSER_INPUT}
@@ -2881,7 +2933,7 @@ function ConversationComposerImpl({
             suppressGoalCommands ? ["goal"] : undefined
           }
           appSlashCommands={appSlashCommands}
-          enableMentionPanel={true}
+          enableMentionPanel={!activeGroupChat}
           leadingActions={leadingActionsNode}
           submitControl={submitControlNode}
           className="p-0"

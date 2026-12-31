@@ -1,4 +1,5 @@
 import { memo, useState } from "react";
+import type { GroupMember, HarnessIconKind } from "@kenfutwork/shared";
 import {
   Bot,
   Cable,
@@ -9,6 +10,7 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
+import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { FileDisplayInline } from "@zui/lib/fileDisplay.js";
 import { isTrustedPluginIconSource } from "@zui/lib/pluginIconSource.js";
 import { usePluginReferenceIconProjection } from "@zui/v4/pluginReferenceIconContext.js";
@@ -124,6 +126,22 @@ function V4UserInputMention({
     );
   }
 
+  if (part.type === "groupMember") {
+    return (
+      <span
+        data-group-member-mention={part.agentRef}
+        className="mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 align-baseline text-ui-base leading-5 font-medium text-foreground"
+      >
+        <AgentIcon
+          iconKind={(part.iconKind as HarnessIconKind) ?? "generic"}
+          size="xs"
+          decorative
+        />
+        <span>@{part.label}</span>
+      </span>
+    );
+  }
+
   if (part.type === "subagent") {
     return (
       <span className={mentionClassName("subagents")}>
@@ -184,14 +202,19 @@ export const ConversationUserInputContent = memo(function ConversationUserInputC
   text,
   attachments = EMPTY_ATTACHMENTS,
   contextAttachmentCount = 0,
+  groupMembers,
 }: {
   text: string;
   attachments?: readonly unknown[];
   contextAttachmentCount?: number;
+  groupMembers?: readonly GroupMember[];
 }) {
   const pluginIconProjection = usePluginReferenceIconProjection();
   const goalQuery = parseV4UserInputGoalQuery(text, attachments, contextAttachmentCount);
-  const parts = parseMentionMarkdown(text);
+  const parts = parseMentionMarkdown(
+    text,
+    groupMembers && groupMembers.length > 0 ? { groupMembers } : undefined,
+  );
   const authoritativeGoalPartIndex = goalQuery
     ? parts.findIndex(
         (part) =>

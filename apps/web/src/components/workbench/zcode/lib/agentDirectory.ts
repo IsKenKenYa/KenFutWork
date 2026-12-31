@@ -1,15 +1,21 @@
 import type {
+  CliDriverPreference,
   GroupChatCreateRequest,
   GroupChatSummary,
   GroupChatUpdateRequest,
   GroupMember,
   HarnessIconKind,
+  ProviderChatApi,
+  ProviderInstanceModel,
+  ProviderInstanceResponse,
   RegisteredHarnessProviderSummary,
 } from "@kenfutwork/shared";
 import {
   groupChatListResponseSchema,
   groupChatSummarySchema,
   harnessProviderListResponseSchema,
+  localAgentChatApis,
+  providerInstanceListResponseSchema,
 } from "@kenfutwork/shared";
 import { getSurfaceApiBase } from "@zui/host/surfaceApi.js";
 
@@ -38,14 +44,186 @@ function apiUrl(path: string): string {
 /** 读取已注册的 Harness 驱动与本机可用 Agent 清单。 */
 export async function fetchAvailableAgents(
   fetchImpl: typeof fetch = fetch,
+  options?: { refresh?: boolean },
 ): Promise<RegisteredHarnessProviderSummary[]> {
-  const response = await fetchImpl(apiUrl("/api/instance/harness-providers"), {
+  const path = options?.refresh
+    ? "/api/instance/harness-providers?refresh=1"
+    : "/api/instance/harness-providers";
+  const response = await fetchImpl(apiUrl(path), {
     credentials: "include",
   });
   if (!response.ok) return [];
   const data = (await response.json()) as unknown;
   const parsed = harnessProviderListResponseSchema.safeParse(data);
   return parsed.success ? parsed.data.providers : [];
+}
+
+/** 判定一个「待登录」智能体是否已安装且支持直接切换为 KenFutWork 内置模型。 */
+export function canSwitchNeedsLoginToHostProvider(
+  agent: RegisteredHarnessProviderSummary,
+): boolean {
+  return (
+    agent.available === false &&
+    Boolean(agent.binaryPath?.trim()) &&
+    Boolean(agent.authModes?.includes("host-provider"))
+  );
+}
+
+/** 判定智能体是否可在单聊或群聊选择器中被选中（可用，或已安装且可切为 KenFutWork 模型）。 */
+export function isSelectableWorkbenchAgent(
+  agent: RegisteredHarnessProviderSummary,
+): boolean {
+  return agent.available !== false || canSwitchNeedsLoginToHostProvider(agent);
+}
+
+function resolveModelChatApi(
+  instance: ProviderInstanceResponse,
+  model: ProviderInstanceModel,
+): ProviderChatApi | null {
+  if (model.chatApi) {
+    const switchesProtocol =
+      (model.chatApi === "anthropic" && instance.protocol !== "anthropic") ||
+      ((model.chatApi === "completions" || model.chatApi === "responses") &&
+        instance.protocol !== "openai-compatible");
+    if (switchesProtocol && !instance.compat?.endpoints?.[model.chatApi]) {
+      return null;
+    }
+    return model.chatApi;
+  }
+  if (instance.protocol === "anthropic") return "anthropic";
+  if (instance.protocol === "openai-compatible") {
+    return instance.compat?.chatApi === "responses"
+      ? "responses"
+      : "completions";
+  }
+  return null;
+}
+
+function pickCompatibleHostModel(
+  driverKey: string,
+  instances: readonly ProviderInstanceResponse[],
+  defaultModelRef?: string,
+): { providerInstanceId: string; model: string; label: string } | null {
+  const candidates: Array<{
+    providerInstanceId: string;
+    model: string;
+    label: string;
+    hasCredential: boolean;
+  }> = [];
+  for (const instance of instances) {
+    if (instance.enabled === false) continue;
+    const hasHeaders = instance.headerKeys.length > 0;
+    const allowed = localAgentChatApis(driverKey, hasHeaders);
+    if (allowed.length === 0) continue;
+    for (const model of instance.models) {
+      if (model.capability !== "chat" || model.enabled === false) continue;
+      const api = resolveModelChatApi(instance, model);
+      if (!api || !allowed.includes(api)) continue;
+      candidates.push({
+        providerInstanceId: instance.id,
+        model: model.id,
+        label: `${instance.name || instance.id} / ${model.name || model.id}`,
+        hasCredential: instance.hasCredential,
+      });
+    }
+  }
+  if (candidates.length === 0) return null;
+  const trimmedDefault = defaultModelRef?.trim() ?? "";
+  if (trimmedDefault) {
+    const colon = trimmedDefault.indexOf(":");
+    const defInst = colon > 0 ? trimmedDefault.slice(0, colon) : "";
+    const defModel = colon > 0 ? trimmedDefault.slice(colon + 1) : "";
+    const exact = candidates.find(
+      (item) =>
+        item.hasCredential &&
+        item.providerInstanceId === defInst &&
+        item.model === defModel,
+    );
+    if (exact) return exact;
+  }
+  return candidates.find((item) => item.hasCredential) ?? candidates[0] ?? null;
+}
+
+/**
+ * 将支持宿主模型注入的「待登录」智能体一键切换为 KenFutWork 模型，
+ * 优先绑定当前默认对话模型，其次选用首个兼容且已配密钥的供应商模型。
+ */
+export async function enableHostProviderForAgent(
+  agent: RegisteredHarnessProviderSummary,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true; modelLabel: string } | { ok: false; message: string }> {
+  const driverKey =
+    agent.providerId?.trim() ||
+    (agent.agentRef ?? agent.id).split(":")[0] ||
+    "";
+  if (!driverKey || !agent.authModes?.includes("host-provider")) {
+    return {
+      ok: false,
+      message: `${agent.displayName} 暂不支持切换为 KenFutWork 模型，请先完成自带配置登录。`,
+    };
+  }
+  const [settingsRes, instancesRes] = await Promise.all([
+    fetchImpl(apiUrl("/api/instance/settings"), { credentials: "include" }),
+    fetchImpl(apiUrl("/api/provider-instances"), { credentials: "include" }),
+  ]);
+  if (!settingsRes.ok || !instancesRes.ok) {
+    return { ok: false, message: "读取模型设置失败，请稍后重试。" };
+  }
+  const settingsBody = (await settingsRes.json().catch(() => null)) as {
+    settings?: {
+      defaultModel?: string;
+      cliDriverPreferences?: Record<string, CliDriverPreference>;
+    };
+  } | null;
+  const instancesParsed = providerInstanceListResponseSchema.safeParse(
+    await instancesRes.json().catch(() => null),
+  );
+  const instances = instancesParsed.success
+    ? instancesParsed.data.instances
+    : [];
+  const chosen = pickCompatibleHostModel(
+    driverKey,
+    instances,
+    settingsBody?.settings?.defaultModel,
+  );
+  if (!chosen) {
+    return {
+      ok: false,
+      message: `未找到与 ${agent.displayName} 兼容的 KenFutWork 对话模型，请先在「设置 → 模型设置」中配置供应商。`,
+    };
+  }
+  const existingPrefs = settingsBody?.settings?.cliDriverPreferences ?? {};
+  const prevPref = existingPrefs[driverKey];
+  const nextPref: CliDriverPreference = {
+    ...(prevPref?.cliPath ? { cliPath: prevPref.cliPath } : {}),
+    ...(prevPref?.args ? { args: prevPref.args } : {}),
+    authMode: "host-provider",
+    providerInstanceId: chosen.providerInstanceId,
+    model: chosen.model,
+  };
+  const patchRes = await fetchImpl(apiUrl("/api/instance/settings"), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      cliDriverPreferences: {
+        ...existingPrefs,
+        [driverKey]: nextPref,
+      },
+    }),
+  });
+  if (!patchRes.ok) {
+    const errBody = (await patchRes.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    return {
+      ok: false,
+      message:
+        errBody?.error?.message ??
+        `切换 ${agent.displayName} 为 KenFutWork 模型失败。`,
+    };
+  }
+  return { ok: true, modelLabel: chosen.label };
 }
 
 /** 读取普通单 Agent 对话与多 Agent 群聊（按更新时间倒序）。 */
@@ -252,12 +430,12 @@ export function resolveAgentIconLabel(iconKind: HarnessIconKind): string {
     opencode: "OpenCode",
     deepseek: "DeepSeek",
     "command-code": "CommandCode",
-    antigravity: "反重力",
+    antigravity: "Google Antigravity",
     pi: "Pi",
     grok: "Grok",
-    gemini: "Gemini",
+    gemini: "Gemini CLI",
     qwen: "Qwen",
-    kimi: "Kimi",
+    kimi: "Kimi Code",
     kiro: "Kiro",
     qoder: "Qoder",
     cline: "Cline",

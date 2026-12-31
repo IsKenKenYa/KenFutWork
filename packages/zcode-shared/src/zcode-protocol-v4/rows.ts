@@ -149,6 +149,14 @@ export const userInputRowSchema = z.object({
 });
 export type UserInputRow = z.infer<typeof userInputRowSchema>;
 
+// 群聊成员发言署名（单聊缺省，保持既有 snapshot 零变化）。
+export const rowSenderSchema = z.object({
+  agentRef: z.string().min(1),
+  displayName: z.string().min(1),
+  iconKind: z.string().min(1).optional(),
+});
+export type RowSender = z.infer<typeof rowSenderSchema>;
+
 // assistantText / reasoning。
 // 不变量：追加只能进 state="streaming" 的行；普通新 response 必然新 rowId。唯一例外是
 // ProductProjection 已由 length/zero-tool 事实确认的 output-token Continue，会重新打开同 turn
@@ -158,6 +166,7 @@ export const assistantTextRowSchema = z.object({
   kind: z.literal("assistantText"),
   // 同一模型 response 的正文与工具共享此 ID；optional 兼容旧 snapshot。
   assistantResponseId: z.string().min(1).optional(),
+  sender: rowSenderSchema.optional(),
   text: z.string(),
   state: z.enum(["streaming", "complete", "interrupted", "failed"]),
   model: z.string().optional(),
@@ -170,6 +179,7 @@ export const reasoningRowSchema = z.object({
   kind: z.literal("reasoning"),
   // 同一模型 response 的思考、正文与工具共享此 ID；optional 兼容旧 snapshot。
   assistantResponseId: z.string().min(1).optional(),
+  sender: rowSenderSchema.optional(),
   text: z.string(),
   state: z.enum(["streaming", "complete", "interrupted"]),
   durationMs: z.number().optional(),
@@ -193,6 +203,7 @@ export const toolCallRowSchema = z.object({
   kind: z.literal("toolCall"),
   // 同一模型 response 的正文与工具共享此 ID；optional 兼容旧 snapshot。
   assistantResponseId: z.string().min(1).optional(),
+  sender: rowSenderSchema.optional(),
   toolCallId: z.string(),
   toolName: z.string(),
   status: z.enum(["inputStreaming", "pendingApproval", "running", "success", "error", "cancelled"]),

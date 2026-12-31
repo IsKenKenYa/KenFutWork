@@ -377,6 +377,8 @@ test("工作台模式保留文字轨道，拖动透镜切换模式，项目标�
 async function createProject(page: Page, name: string): Promise<E2eProject> {
   await expandSidebar(page);
   await page.getByTestId("project-add").click();
+  await expect(page.getByTestId("sidebar-project-open-folder")).toBeVisible();
+  await page.getByTestId("sidebar-project-create-empty").click();
   const create = page.getByRole("dialog");
   await create.locator("input").first().fill(name);
   const created = page.waitForResponse(
@@ -387,6 +389,48 @@ async function createProject(page: Page, name: string): Promise<E2eProject> {
   expect(response.ok()).toBe(true);
   return (await response.json()).project;
 }
+
+test("侧栏添加项目保持常显，经典与玻璃菜单都能用键盘打开和关闭", async ({
+  page,
+}) => {
+  const saved = await settings();
+  try {
+    await openWorkbench(page, "/workbench?mode=code");
+    await expandSidebar(page);
+    const add = page.getByTestId("project-add");
+    const menu = page.getByRole("menu");
+    for (const name of ["ZCode 经典", "液态玻璃"]) {
+      await openSettingsSection(page, "外观");
+      await choose(page, "主题选择", name);
+      await page.getByTestId("settings-back-button").click();
+      await page.mouse.move(900, 500);
+      await expect(add).toBeVisible();
+      await expect(add.locator("..")).toHaveCSS("opacity", "1");
+      if (name === "液态玻璃") {
+        await expect(add).toHaveAttribute("data-glass-ready", "");
+      }
+      await add.press("Enter");
+      await expect(menu.getByRole("menuitem")).toHaveCount(2);
+      await expect(
+        menu.getByTestId("sidebar-project-open-folder"),
+      ).toBeVisible();
+      await expect(
+        menu.getByTestId("sidebar-project-create-empty"),
+      ).toBeVisible();
+      if (name === "液态玻璃") {
+        await expect(menu).toHaveAttribute("data-glass-popup", "");
+        await expect(menu.locator(":scope > canvas")).toBeVisible();
+      } else {
+        await expect(menu.locator("canvas")).toHaveCount(0);
+      }
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(add).toBeFocused();
+    }
+  } finally {
+    await restore(page, saved);
+  }
+});
 
 test("玻璃菜单可更改排序，查看对话分支并下载当前会话", async ({ page }) => {
   const saved = await settings();

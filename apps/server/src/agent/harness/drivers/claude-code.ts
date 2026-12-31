@@ -174,6 +174,8 @@ export function createClaudeCodeHarnessProvider(
         ...(cli.extraEnv ?? {}),
       };
       if (authMode === "host-provider" && options.hostProvider) {
+        delete env.ANTHROPIC_AUTH_TOKEN;
+        delete env.CLAUDE_CODE_OAUTH_TOKEN;
         if (options.hostProvider.apiKey) {
           env.ANTHROPIC_API_KEY = options.hostProvider.apiKey;
         }

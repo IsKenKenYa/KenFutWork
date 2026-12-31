@@ -14,6 +14,7 @@ export function WorkspacePurposeSection({
   open,
   onOpenChange,
   action,
+  keepActionVisible = false,
   children,
   testId,
   sortableId,
@@ -23,6 +24,8 @@ export function WorkspacePurposeSection({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   action: ReactNode;
+  /** 常显右侧主操作（如项目区 `+` 按钮），避免空态下必须悬停才能找到入口。 */
+  keepActionVisible?: boolean;
   children: ReactNode;
   testId: string;
   sortableId: string;
@@ -80,20 +83,28 @@ export function WorkspacePurposeSection({
               )}
             </Button>
           </CollapsibleTrigger>
-          <div className="flex shrink-0 items-center pr-1.5 opacity-0 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
+          <div className="flex shrink-0 items-center pr-1.5">
             <Button
               bare
               ref={setActivatorNodeRef}
               type="button"
               aria-label={dragHandleLabel}
               data-purpose-section-drag-handle={sortableId}
-              className="flex size-6 touch-none cursor-grab items-center justify-center rounded-md text-foreground-subtlest outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 active:cursor-grabbing"
+              className="flex size-6 touch-none cursor-grab items-center justify-center rounded-md text-foreground-subtlest opacity-0 outline-none transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/30 group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 active:cursor-grabbing [@media(hover:none)]:opacity-100"
               {...attributes}
               {...listeners}
             >
               <GripVertical aria-hidden="true" className="size-3.5" />
             </Button>
-            {action}
+            <div
+              className={
+                keepActionVisible
+                  ? "flex items-center"
+                  : "flex items-center opacity-0 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100"
+              }
+            >
+              {action}
+            </div>
           </div>
         </div>
         <CollapsibleContent>{children}</CollapsibleContent>

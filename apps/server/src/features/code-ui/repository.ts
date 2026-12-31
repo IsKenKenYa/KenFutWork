@@ -205,6 +205,7 @@ export interface CodeUiRootInsert {
   scope: CodeExecutionScope;
   createdByClientId: string | null;
   threadId: string;
+  agentRef?: string | null;
   state: CodeUiConversationState;
   /** 仅关联已准备私有资源的SQL事实，与根Task/state/ACK同事务；禁止外部I/O。 */
   publishArtifacts?: (scoped: InstanceSqlClient) => Promise<void>;
@@ -322,12 +323,13 @@ async function insertRoot(scoped: InstanceSqlClient, input: CodeUiRootInsert) {
     [input.sessionId, input.projectId, input.createdByClientId, input.threadId],
   );
   const root = await scoped.queryOne<CodeUiSessionRecord>(
-    `insert into public.code_ui_sessions (id, instance_id, project_id, chat_session_id, root_session_id, state, root_directory, additional_directories, sandbox_mode, scope_generation)
-     values ($1, :instance, $2, $1, $1, $3::jsonb, $4, $5::jsonb, $6, $7) returning *`,
+    `insert into public.code_ui_sessions (id, instance_id, project_id, chat_session_id, root_session_id, state, agent_ref, root_directory, additional_directories, sandbox_mode, scope_generation)
+     values ($1, :instance, $2, $1, $1, $3::jsonb, $4, $5, $6::jsonb, $7, $8) returning *`,
     [
       input.sessionId,
       input.projectId,
       jsonbSafeStringify(input.state),
+      input.agentRef ?? null,
       input.scope.rootDirectory,
       jsonbSafeStringify(input.scope.additionalDirectories),
       input.scope.sandboxMode,
@@ -811,6 +813,7 @@ export function createCodeUiRepository(
         scope: CodeExecutionScope;
         createdByClientId: string | null;
         threadId: string;
+        agentRef?: string | null;
         state: CodeUiConversationState;
         command: { clientId: string; commandId: string; fingerprint: string };
         initializeInput?: (root: CodeUiSessionRecord) => {

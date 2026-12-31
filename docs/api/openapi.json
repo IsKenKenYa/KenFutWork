@@ -68795,6 +68795,28 @@
                 "type": "string",
                 "minLength": 1
               },
+              "sender": {
+                "type": "object",
+                "properties": {
+                  "agentRef": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "iconKind": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "agentRef",
+                  "displayName"
+                ],
+                "additionalProperties": false
+              },
               "text": {
                 "type": "string"
               },
@@ -68892,6 +68914,28 @@
               "assistantResponseId": {
                 "type": "string",
                 "minLength": 1
+              },
+              "sender": {
+                "type": "object",
+                "properties": {
+                  "agentRef": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "iconKind": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "agentRef",
+                  "displayName"
+                ],
+                "additionalProperties": false
               },
               "text": {
                 "type": "string"
@@ -74310,6 +74354,28 @@
           "assistantResponseId": {
             "type": "string",
             "minLength": 1
+          },
+          "sender": {
+            "type": "object",
+            "properties": {
+              "agentRef": {
+                "type": "string",
+                "minLength": 1
+              },
+              "displayName": {
+                "type": "string",
+                "minLength": 1
+              },
+              "iconKind": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "agentRef",
+              "displayName"
+            ],
+            "additionalProperties": false
           },
           "toolCallId": {
             "type": "string"

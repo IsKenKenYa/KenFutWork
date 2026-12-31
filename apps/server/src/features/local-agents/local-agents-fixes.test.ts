@@ -1,9 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import http from "node:http";
-import { LOCAL_AGENTS_PLUGIN_BUNDLE_NAME } from "@kenfutwork/shared";
+import {
+  LOCAL_AGENTS_PLUGIN_BUNDLE_NAME,
+  localAgentChatApis,
+} from "@kenfutwork/shared";
 import Fastify from "fastify";
 import { load as loadYaml } from "js-yaml";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   createAcpHarnessProvider,
   probeAcpDriverStatus,
@@ -13,6 +17,7 @@ import {
   findLocalCli,
 } from "../../agent/harness/cli-detection.js";
 import { OPENMAUSBOT_ACP_SPECS } from "../../agent/harness/drivers/acp-specs.js";
+import { preparePiHostProviderLaunch } from "../../agent/harness/pi-rpc.js";
 import {
   AGENT_HARNESS_PROVIDER_CAPABILITY,
   findRegisteredHarnessProvider,
@@ -177,11 +182,17 @@ it("指定的 CLI 不存在时不会改用默认程序，取消指定后仍可�
 });
 
 describe("Pi 与 Copilot shim 探测修复", () => {
+  const withoutPiAuth = {
+    PATH: process.env.PATH ?? "",
+    USERPROFILE: "/nonexistent-kfw-pi",
+  };
+
   it("Pi 未安装时 listAgents 诚实返回 available: false", async () => {
     clearCliProbeCache();
     const capabilities = new CapabilityRegistryImpl();
     const plugin = createPiRpcHarnessPlugin({
       command: "nonexistent-kfw-pi-binary-12345",
+      env: withoutPiAuth,
     });
     plugin.apply({
       get: () => capabilities,
@@ -204,30 +215,149 @@ describe("Pi 与 Copilot shim 探测修复", () => {
     });
   });
 
-  it("Pi 指向真实可执行文件时 listAgents 返回 available: true 与版本号", async () => {
+  it("Pi 指向真实可执行文件时按自带配置与 KenFutWork 模型两种模式正确判定可用性", async () => {
     clearCliProbeCache();
-    const capabilities = new CapabilityRegistryImpl();
-    const plugin = createPiRpcHarnessPlugin({
+    // 1) 已安装但无自带凭据且处于 native 模式 -> 待登录（返回 binaryPath 且支持切换 host-provider）
+    const capsNativeNoAuth = new CapabilityRegistryImpl();
+    createPiRpcHarnessPlugin({
       command: process.execPath,
-    });
-    plugin.apply({
-      get: () => capabilities,
+      env: withoutPiAuth,
+    }).apply({
+      get: () => capsNativeNoAuth,
     } as never);
-    const registered = capabilities.list<RegisteredHarnessProvider>(
+    const nativeNoAuthReg = capsNativeNoAuth.list<RegisteredHarnessProvider>(
       AGENT_HARNESS_PROVIDER_CAPABILITY,
     )[0]?.value;
-    const agents = await registered?.listAgents?.({ instanceId: "inst-1" });
-    expect(agents?.[0]).toMatchObject({
+    const noAuthAgents = await nativeNoAuthReg?.listAgents?.({
+      instanceId: "inst-1",
+    });
+    expect(noAuthAgents?.[0]).toMatchObject({
+      id: "pi-rpc",
+      available: false,
+      signedIn: false,
+      authMode: "native",
+      authModes: ["native", "host-provider"],
+      binaryPath: process.execPath,
+    });
+    expect(noAuthAgents?.[0]?.version).toMatch(/^v?\d+\./u);
+
+    // 2) 自带凭据就绪 -> available: true
+    const capsNativeSignedIn = new CapabilityRegistryImpl();
+    createPiRpcHarnessPlugin({
+      command: process.execPath,
+      env: { PATH: process.env.PATH ?? "", OPENAI_API_KEY: "sk-pi-native" },
+    }).apply({
+      get: () => capsNativeSignedIn,
+    } as never);
+    const nativeSignedInReg =
+      capsNativeSignedIn.list<RegisteredHarnessProvider>(
+        AGENT_HARNESS_PROVIDER_CAPABILITY,
+      )[0]?.value;
+    const signedInAgents = await nativeSignedInReg?.listAgents?.({
+      instanceId: "inst-1",
+    });
+    expect(signedInAgents?.[0]).toMatchObject({
       id: "pi-rpc",
       available: true,
       signedIn: true,
       supportsDirectInvocation: true,
       binaryPath: process.execPath,
     });
-    expect(agents?.[0]?.version).toMatch(/^v?\d+\./u);
+
+    // 3) 切换为 KenFutWork 模型（host-provider）-> 无需自带凭据即可用
+    const capsHost = new CapabilityRegistryImpl();
+    createPiRpcHarnessPlugin({
+      command: process.execPath,
+      env: withoutPiAuth,
+    }).apply({
+      get: () => capsHost,
+      tryGet: (key: string) => {
+        if (key === "settings") {
+          return {
+            getInstanceSettings: async () => ({
+              cliDriverPreferences: {
+                "pi-rpc": {
+                  authMode: "host-provider",
+                  providerInstanceId: "prov-1",
+                  model: "glm-5",
+                },
+              },
+              cliDriverProbeCacheTtlMs: 0,
+            }),
+          };
+        }
+        if (key === "modelProviders") {
+          return {
+            resolveCredentials: async () => ({
+              protocol: "openai-compatible",
+              apiKey: "kfw-secret",
+              baseUrl: "http://127.0.0.1:9999/v1",
+              models: [{ id: "glm-5", name: "GLM-5", capability: "chat" }],
+            }),
+          };
+        }
+        return undefined;
+      },
+    } as never);
+    const hostReg = capsHost.list<RegisteredHarnessProvider>(
+      AGENT_HARNESS_PROVIDER_CAPABILITY,
+    )[0]?.value;
+    const hostAgents = await hostReg?.listAgents?.({ instanceId: "inst-1" });
+    expect(hostAgents?.[0]).toMatchObject({
+      id: "pi-rpc",
+      available: true,
+      signedIn: true,
+      authMode: "host-provider",
+      authModes: ["native", "host-provider"],
+      binaryPath: process.execPath,
+    });
   });
 
-  it("Copilot VS Code copilot-shim 占位器被 validateDetected 判定为不可用", () => {
+  it("Pi host-provider 注入生成隔离 PI_CODING_AGENT_DIR/models.json 且不落盘明文密钥", async () => {
+    const prepared = await preparePiHostProviderLaunch({
+      protocol: "openai-compatible",
+      baseUrl: "http://127.0.0.1:9999/v1",
+      apiKey: "kfw-pi-secret",
+      model: "glm-5.3-flash",
+      headers: { "X-Custom": "1" },
+    });
+    const agentDir = prepared.env.PI_CODING_AGENT_DIR;
+    if (!agentDir) throw new Error("未生成 PI_CODING_AGENT_DIR");
+    try {
+      const text = readFileSync(`${agentDir}/models.json`, "utf8");
+      expect(text).not.toContain("kfw-pi-secret");
+      expect(prepared.env.KENFUTWORK_PI_API_KEY).toBe("kfw-pi-secret");
+      expect(prepared.providerArgs).toEqual([
+        "--provider",
+        "kenfutwork",
+        "--model",
+        "glm-5.3-flash",
+      ]);
+      const parsed = JSON.parse(text) as {
+        providers: {
+          kenfutwork: {
+            api: string;
+            baseUrl: string;
+            apiKey: string;
+            headers?: Record<string, string>;
+            models: Array<{ id: string }>;
+          };
+        };
+      };
+      expect(parsed.providers.kenfutwork).toEqual({
+        baseUrl: "http://127.0.0.1:9999/v1",
+        api: "openai-completions",
+        apiKey: "$KENFUTWORK_PI_API_KEY",
+        headers: { "X-Custom": "1" },
+        models: [{ id: "glm-5.3-flash" }],
+      });
+    } finally {
+      await prepared.cleanup();
+    }
+    expect(existsSync(agentDir)).toBe(false);
+  });
+
+  it("Copilot VS Code copilot-shim 占位器被 validateDetected 判定为未安装（不返回 binaryPath）", async () => {
     const copilot = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === "copilot");
     expect(copilot?.validateDetected).toBeTypeOf("function");
     const shimVerdict = copilot?.validateDetected?.(
@@ -253,22 +383,82 @@ describe("Pi 与 Copilot shim 探测修复", () => {
       {},
     );
     expect(realVerdict?.ok).toBe(true);
+
+    // 校验 probeAcpDriverStatus 在 validateDetected 拒绝时清除 detected，避免误显示为「待登录」
+    if (!copilot) throw new Error("缺少 copilot spec");
+    const rejectedSpec = {
+      ...copilot,
+      validateDetected: () => ({
+        ok: false,
+        reason: "未安装 GitHub Copilot CLI（检测到 VS Code 占位启动器）",
+      }),
+    };
+    const rejected = await probeAcpDriverStatus(rejectedSpec, {
+      explicitCliPath: process.execPath,
+      cacheTtlMs: 0,
+    });
+    expect(rejected.detected).toBeNull();
+    expect(rejected.available).toBe(false);
+    expect(rejected.signedIn).toBe(false);
+    expect(rejected.unavailableReason).toContain("VS Code");
   });
 
-  it("本机若仅存在 VS Code copilot-shim，probeAcpDriverStatus 返回 available: false", async () => {
-    clearCliProbeCache();
-    const copilot = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === "copilot");
-    if (!copilot) throw new Error("缺少 copilot spec");
-    const status = await probeAcpDriverStatus(copilot, { cacheTtlMs: 0 });
-    if (
-      status.detected &&
-      /copilot-shim/iu.test(status.detected.binaryPath) &&
-      !status.detected.version
-    ) {
-      expect(status.available).toBe(false);
-      expect(status.signedIn).toBe(false);
-      expect(status.unavailableReason).toContain("VS Code");
+  it("全部 ACP 驱动的 authModes 与 localAgentChatApis 严格一致，Kimi Code/Antigravity/Gemini 命名与注入正确", async () => {
+    for (const spec of OPENMAUSBOT_ACP_SPECS) {
+      const supportsHostInSpec = spec.authModes.includes("host-provider");
+      const supportsHostInApis = localAgentChatApis(spec.id).length > 0;
+      expect(supportsHostInSpec, spec.id).toBe(supportsHostInApis);
     }
+
+    const kimi = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === "kimi");
+    expect(kimi?.displayName).toBe("Kimi Code");
+    expect(kimi?.authModes).toEqual(["native", "host-provider"]);
+    const kimiLaunch = await kimi?.prepareHostProviderLaunch?.({
+      protocol: "openai-compatible",
+      baseUrl: "http://127.0.0.1:9999/v1",
+      apiKey: "kfw-kimi-key",
+      model: "kimi-k2",
+      headers: { "X-Trace": "1" },
+      env: {},
+    });
+    const kimiHome = kimiLaunch?.env?.KIMI_CODE_HOME;
+    if (!kimiHome) throw new Error("未生成 KIMI_CODE_HOME");
+    try {
+      const toml = readFileSync(`${kimiHome}/config.toml`, "utf8");
+      expect(toml).toContain('default_model = "kenfutwork/kimi-k2"');
+      expect(toml).toContain('type = "openai_legacy"');
+      expect(toml).toContain('base_url = "http://127.0.0.1:9999/v1"');
+      expect(toml).toContain('"X-Trace" = "1"');
+    } finally {
+      await kimiLaunch.cleanup?.();
+    }
+    expect(existsSync(kimiHome)).toBe(false);
+
+    const copilot = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === "copilot");
+    expect(copilot?.authModes).toEqual(["native", "host-provider"]);
+    const copilotLaunch = await copilot?.prepareHostProviderLaunch?.({
+      protocol: "openai-compatible",
+      baseUrl: "http://127.0.0.1:9999/v1/",
+      apiKey: "kfw-cp-key",
+      model: "glm-5",
+      env: {},
+    });
+    expect(copilotLaunch?.env).toEqual({
+      COPILOT_PROVIDER_BASE_URL: "http://127.0.0.1:9999/v1",
+      COPILOT_PROVIDER_TYPE: "openai",
+      COPILOT_MODEL: "glm-5",
+      COPILOT_PROVIDER_API_KEY: "kfw-cp-key",
+    });
+    expect(copilotLaunch?.unsetEnv).toContain("GITHUB_TOKEN");
+
+    const antigravity = OPENMAUSBOT_ACP_SPECS.find(
+      (item) => item.id === "antigravity",
+    );
+    expect(antigravity?.displayName).toBe("Google Antigravity");
+    expect(antigravity?.spawnArgs({ authMode: "native" })).toEqual(["acp"]);
+
+    const gemini = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === "gemini");
+    expect(gemini?.displayName).toBe("Gemini CLI");
   });
 });
 
@@ -540,6 +730,274 @@ describe("host-provider 注入配置与真实 CLI 联调验证", () => {
       }
     } finally {
       await probe.close();
+    }
+  });
+
+  it("真实 DeepSeek Harness 与 OpenCode 经宿主 MCP 工具桥完成 db_query 端到端往返调用", {
+    timeout: 90_000,
+  }, async ({ skip }) => {
+    const dshCli = await findLocalCli({ names: ["dsh"], cacheTtlMs: 0 });
+    const ocCli = await findLocalCli({ names: ["opencode"], cacheTtlMs: 0 });
+    if (!dshCli && !ocCli) return skip("本机未安装 dsh 或 opencode");
+
+    const targets = [
+      ...(dshCli ? (["deepseek"] as const) : []),
+      ...(ocCli ? (["opencode"] as const) : []),
+    ];
+
+    for (const driver of targets) {
+      let step = 0;
+      const hostCalls: Array<{ name: string; args: Record<string, unknown> }> =
+        [];
+      const server = http.createServer((req, res) => {
+        let body = "";
+        req.on("data", (chunk: Buffer) => {
+          body += chunk.toString("utf8");
+        });
+        req.on("end", () => {
+          const payload = JSON.parse(body) as {
+            model: string;
+            stream?: boolean;
+            tools?: Array<{ function?: { name?: string }; name?: string }>;
+            messages?: unknown[];
+          };
+          const toolNames =
+            payload.tools?.map((t) => t.function?.name ?? t.name ?? "") ?? [];
+          const dbTool = toolNames.find((name) => name.includes("db_query"));
+          if (!dbTool) {
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(
+              JSON.stringify({
+                id: "c0",
+                object: "chat.completion",
+                model: payload.model,
+                choices: [
+                  {
+                    index: 0,
+                    message: { role: "assistant", content: "NO_DB_TOOL" },
+                    finish_reason: "stop",
+                  },
+                ],
+              }),
+            );
+            return;
+          }
+          step += 1;
+          const isStream = Boolean(payload.stream);
+          if (step === 1) {
+            const argsJson = JSON.stringify({ sql: "SELECT 42" });
+            if (isStream) {
+              res.writeHead(200, { "content-type": "text/event-stream" });
+              res.write(
+                `data: ${JSON.stringify({
+                  id: "c1",
+                  object: "chat.completion.chunk",
+                  model: payload.model,
+                  choices: [
+                    {
+                      index: 0,
+                      delta: {
+                        role: "assistant",
+                        tool_calls: [
+                          {
+                            index: 0,
+                            id: "call_1",
+                            type: "function",
+                            function: { name: dbTool, arguments: argsJson },
+                          },
+                        ],
+                      },
+                      finish_reason: null,
+                    },
+                  ],
+                })}\n\n`,
+              );
+              res.write(
+                `data: ${JSON.stringify({
+                  id: "c1",
+                  object: "chat.completion.chunk",
+                  model: payload.model,
+                  choices: [
+                    { index: 0, delta: {}, finish_reason: "tool_calls" },
+                  ],
+                })}\n\n`,
+              );
+              res.write("data: [DONE]\n\n");
+              res.end();
+            } else {
+              res.writeHead(200, { "content-type": "application/json" });
+              res.end(
+                JSON.stringify({
+                  id: "c1",
+                  object: "chat.completion",
+                  model: payload.model,
+                  choices: [
+                    {
+                      index: 0,
+                      message: {
+                        role: "assistant",
+                        content: null,
+                        tool_calls: [
+                          {
+                            id: "call_1",
+                            type: "function",
+                            function: { name: dbTool, arguments: argsJson },
+                          },
+                        ],
+                      },
+                      finish_reason: "tool_calls",
+                    },
+                  ],
+                }),
+              );
+            }
+          } else {
+            const seen = JSON.stringify(payload.messages ?? []).includes(
+              "MAGIC_42",
+            );
+            const text = seen ? "RESULT_OK:MAGIC_42" : "RESULT_MISSING";
+            if (isStream) {
+              res.writeHead(200, { "content-type": "text/event-stream" });
+              res.write(
+                `data: ${JSON.stringify({
+                  id: "c2",
+                  object: "chat.completion.chunk",
+                  model: payload.model,
+                  choices: [
+                    {
+                      index: 0,
+                      delta: { role: "assistant", content: text },
+                      finish_reason: null,
+                    },
+                  ],
+                })}\n\n`,
+              );
+              res.write(
+                `data: ${JSON.stringify({
+                  id: "c2",
+                  object: "chat.completion.chunk",
+                  model: payload.model,
+                  choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+                })}\n\n`,
+              );
+              res.write("data: [DONE]\n\n");
+              res.end();
+            } else {
+              res.writeHead(200, { "content-type": "application/json" });
+              res.end(
+                JSON.stringify({
+                  id: "c2",
+                  object: "chat.completion",
+                  model: payload.model,
+                  choices: [
+                    {
+                      index: 0,
+                      message: { role: "assistant", content: text },
+                      finish_reason: "stop",
+                    },
+                  ],
+                }),
+              );
+            }
+          }
+        });
+      });
+
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve),
+      );
+      try {
+        const address = server.address();
+        if (!address || typeof address === "string") {
+          throw new Error("无法获取回环端口");
+        }
+        const spec = OPENMAUSBOT_ACP_SPECS.find((item) => item.id === driver);
+        if (!spec) throw new Error(`缺少 ${driver} 驱动`);
+        const provider = createAcpHarnessProvider(spec, () => ({
+          authMode: "host-provider",
+          hostProvider: {
+            baseUrl: `http://127.0.0.1:${address.port}/v1`,
+            apiKey: "kfw-bridge-key",
+            model: "kfw-bridge-model",
+            protocol: "openai-compatible",
+          },
+        }));
+        const events: Array<Record<string, unknown>> = [];
+        const session = await provider.open({
+          systemPrompt: "test",
+          runId: `run-bridge-${driver}`,
+          sessionId: `sess-bridge-${driver}`,
+          conversationId: `conv-bridge-${driver}`,
+          externalNativeTools: true,
+          tools: {
+            catalog: [
+              {
+                name: "db_list_connections",
+                description: "List DB connections",
+                parameters: z.toJSONSchema(z.object({}).strict()) as Record<
+                  string,
+                  unknown
+                >,
+              },
+              {
+                name: "team_task_create",
+                description: "Create team board task",
+                parameters: z.toJSONSchema(
+                  z
+                    .object({
+                      title: z.string().trim().min(1).max(200),
+                      depends_on: z.array(z.uuid()).optional(),
+                    })
+                    .strict(),
+                ) as Record<string, unknown>,
+              },
+              {
+                name: "db_query",
+                description: "Query DB",
+                parameters: z.toJSONSchema(
+                  z
+                    .object({
+                      sql: z.string().min(1),
+                    })
+                    .strict(),
+                ) as Record<string, unknown>,
+              },
+            ],
+            execute: async (name, args) => {
+              hostCalls.push({ name, args });
+              return { modelContent: [{ type: "text", text: "MAGIC_42" }] };
+            },
+          },
+        });
+        try {
+          for await (const ev of session.stream({
+            messages: [{ content: "query db" }],
+          })) {
+            events.push(ev as unknown as Record<string, unknown>);
+            if (ev.type === "run.failed" || ev.type === "run.completed") break;
+          }
+        } finally {
+          await session.release?.();
+        }
+        expect(hostCalls, driver).toEqual([
+          { name: "db_query", args: { sql: "SELECT 42" } },
+        ]);
+        const reply = events
+          .filter((ev) => ev.type === "message.delta")
+          .map((ev) => String(ev.delta ?? ""))
+          .join("");
+        expect(reply, driver).toContain("MAGIC_42");
+        expect(events.at(-1)?.type, driver).toBe("run.completed");
+        // 宿主桥工具不得泄漏为重复的 external-native 工具事件。
+        const leakedHostToolEvents = events.filter(
+          (ev) =>
+            (ev.type === "tool.started" || ev.type === "tool.completed") &&
+            String(ev.toolName ?? "").includes("db_query"),
+        );
+        expect(leakedHostToolEvents, driver).toEqual([]);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     }
   });
 });

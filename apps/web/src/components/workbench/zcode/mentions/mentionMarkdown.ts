@@ -93,6 +93,17 @@ export function buildPluginMentionMarkdown(label: string, pluginId: string): str
   return `[${escapeMarkdownLabel(`@${label}`)}](plugin://${escapeMarkdownDestination(pluginId)})`;
 }
 
+export interface GroupMemberMentionTarget {
+  agentRef: string;
+  displayName: string;
+  iconKind?: string;
+}
+
+export interface ParseMentionMarkdownOptions {
+  /** 群聊成员清单：命中时按最长展示名整段解析为 groupMember，避免中文漏匹配或多词名称被空格截断。 */
+  groupMembers?: readonly GroupMemberMentionTarget[];
+}
+
 type MentionTextPart =
   | { type: "text"; text: string }
   | { type: "file"; label: string }
@@ -100,6 +111,7 @@ type MentionTextPart =
   | { type: "skill"; label: string }
   | { type: "command"; label: string }
   | { type: "subagent"; label: string }
+  | { type: "groupMember"; label: string; agentRef: string; iconKind?: string }
   | { type: "session"; label: string }
   | { type: "plugin"; label: string; pluginId?: string };
 
@@ -176,8 +188,101 @@ function parseInlineMentionTokens(segment: string): MentionTextPart[] {
   return parts;
 }
 
-export function parseMentionMarkdown(content: string): MentionTextPart[] {
+function isMentionLeadingBoundary(char: string | undefined): boolean {
+  // 排除邮箱本地部（如 mail@foo），同时允许句首、空白、中文标点或中文正文后直接接 `@成员名`。
+  return char === undefined || !/[A-Za-z0-9._-]/u.test(char);
+}
+
+function isMentionTrailingBoundary(
+  memberName: string,
+  nextChar: string | undefined,
+): boolean {
+  if (nextChar === undefined) return true;
+  if (/[\s,，.。:：;；!！?？、)）\]】]/u.test(nextChar)) return true;
+  // 英文/数字结尾的成员名后紧跟中文正文（如 `@DeepSeek Harness请回答`）也视为边界，
+  // 但紧跟 ASCII 字母/数字时不算（避免把 `@DeepSeekFoo` 误拆）。
+  const lastChar = memberName.at(-1) ?? "";
+  if (/[A-Za-z0-9]/u.test(lastChar)) {
+    return !/[A-Za-z0-9._-]/u.test(nextChar);
+  }
+  return true;
+}
+
+/**
+ * 线性扫描群聊 `@成员展示名`（按展示名降序最长匹配，不引入动态正则，零 ReDoS 风险）。
+ * 未命中的空隙交回原有 `parseInlineMentionTokens` 处理。
+ */
+function parseSegmentWithGroupMembers(
+  segment: string,
+  groupMembers?: readonly GroupMemberMentionTarget[],
+): MentionTextPart[] {
+  const normalizedMembers = (groupMembers ?? [])
+    .filter((member) => member.displayName.trim().length > 0)
+    .map((member) => ({
+      ...member,
+      displayName: member.displayName.trim(),
+      lowerName: member.displayName.trim().toLowerCase(),
+    }))
+    .sort((left, right) => right.displayName.length - left.displayName.length);
+
+  if (normalizedMembers.length === 0) {
+    return parseInlineMentionTokens(segment);
+  }
+
+  const lowerSegment = segment.toLowerCase();
   const parts: MentionTextPart[] = [];
+  let gapStart = 0;
+  let searchFrom = 0;
+
+  while (searchFrom < segment.length) {
+    const atIndex = segment.indexOf("@", searchFrom);
+    if (atIndex < 0) break;
+
+    if (!isMentionLeadingBoundary(atIndex > 0 ? segment[atIndex - 1] : undefined)) {
+      searchFrom = atIndex + 1;
+      continue;
+    }
+
+    const matched = normalizedMembers.find((member) => {
+      const end = atIndex + 1 + member.lowerName.length;
+      if (!lowerSegment.startsWith(member.lowerName, atIndex + 1)) return false;
+      return isMentionTrailingBoundary(
+        member.displayName,
+        end < segment.length ? segment[end] : undefined,
+      );
+    });
+
+    if (!matched) {
+      searchFrom = atIndex + 1;
+      continue;
+    }
+
+    if (atIndex > gapStart) {
+      parts.push(...parseInlineMentionTokens(segment.slice(gapStart, atIndex)));
+    }
+    parts.push({
+      type: "groupMember",
+      label: matched.displayName,
+      agentRef: matched.agentRef,
+      ...(matched.iconKind ? { iconKind: matched.iconKind } : {}),
+    });
+    gapStart = atIndex + 1 + matched.displayName.length;
+    searchFrom = gapStart;
+  }
+
+  if (gapStart < segment.length) {
+    parts.push(...parseInlineMentionTokens(segment.slice(gapStart)));
+  }
+
+  return parts;
+}
+
+export function parseMentionMarkdown(
+  content: string,
+  options?: ParseMentionMarkdownOptions,
+): MentionTextPart[] {
+  const parts: MentionTextPart[] = [];
+  const groupMembers = options?.groupMembers;
   LINK_MENTION_MARKDOWN_PATTERN.lastIndex = 0;
   let cursor = 0;
 
@@ -187,7 +292,7 @@ export function parseMentionMarkdown(content: string): MentionTextPart[] {
     const destination = match[2] ?? match[3] ?? "";
     const matchStart = match.index ?? 0;
     if (matchStart > cursor) {
-      parts.push(...parseInlineMentionTokens(content.slice(cursor, matchStart)));
+      parts.push(...parseSegmentWithGroupMembers(content.slice(cursor, matchStart), groupMembers));
     }
     if (/^#sess_[a-zA-Z0-9._-]+$/.test(destination)) {
       parts.push({ type: "session", label: label.startsWith("#") ? label.slice(1) : label });
@@ -215,7 +320,7 @@ export function parseMentionMarkdown(content: string): MentionTextPart[] {
   }
 
   if (cursor < content.length) {
-    parts.push(...parseInlineMentionTokens(content.slice(cursor)));
+    parts.push(...parseSegmentWithGroupMembers(content.slice(cursor), groupMembers));
   }
 
   return parts;

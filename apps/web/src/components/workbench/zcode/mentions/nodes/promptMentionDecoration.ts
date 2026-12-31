@@ -1,3 +1,6 @@
+import type { HarnessIconKind } from "@kenfutwork/shared";
+import { AGENT_BRAND_SVG_MAP } from "@zui/lib/agentBrandSvgs.js";
+import { APP_BRAND_LOGO_SRC } from "@zui/lib/agentIcons.js";
 import {
   DOCUMENT_FILE_ICON_SRC,
   FOLDER_FILE_ICON_SRC,
@@ -61,6 +64,15 @@ function setImage(dom: HTMLElement, url: string, fallback: () => void) {
   image.src = url;
 }
 
+function setRawSvgMask(dom: HTMLElement, rawSvg: string) {
+  dom.style.removeProperty("--mention-image");
+  dom.style.setProperty(
+    "--mention-mask",
+    cssUrl(`data:image/svg+xml,${encodeURIComponent(rawSvg)}`),
+  );
+  dom.style.setProperty("--mention-icon-color", "currentColor");
+}
+
 export function decoratePromptMention(
   dom: HTMLElement,
   category: MentionCategory,
@@ -68,6 +80,30 @@ export function decoratePromptMention(
   data?: MentionItemData,
 ) {
   pendingImages.delete(dom);
+  if (category === "subagents" && data?.agentIconKind) {
+    const iconKind = data.agentIconKind as HarnessIconKind;
+    const fallback = () => setMask(dom, SUBAGENT_MENTION_ICON_NODE);
+    if (iconKind === "first-party") {
+      setImage(dom, APP_BRAND_LOGO_SRC, fallback);
+      return;
+    }
+    const rawSvg = AGENT_BRAND_SVG_MAP[iconKind] ?? AGENT_BRAND_SVG_MAP.generic;
+    if (rawSvg) {
+      // 纯单色（仅用 currentColor）图标走 mask 跟随主题前景色，彩色品牌图标走 image 原色展示。
+      if (rawSvg.includes("currentColor") && !rawSvg.includes("#")) {
+        setRawSvgMask(dom, rawSvg);
+      } else {
+        setImage(
+          dom,
+          `data:image/svg+xml,${encodeURIComponent(rawSvg)}`,
+          fallback,
+        );
+      }
+      return;
+    }
+    fallback();
+    return;
+  }
   if (category === "plugins") {
     const fallback = () => setMask(dom, PLUGIN_MENTION_ICON_NODE);
     const icon = resolvePluginIconSource(value, data?.icon);

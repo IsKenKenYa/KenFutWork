@@ -30,13 +30,22 @@ export function localAgentChatApis(
 ): readonly ProviderChatApi[] {
   switch (driverId) {
     case "deepseek":
+    case "pi-rpc":
       return ["completions", "responses", "anthropic"];
     case "opencode":
+    case "kimi":
       return ["completions", "anthropic"];
+    case "copilot":
+      return hasCustomHeaders ? [] : ["completions", "anthropic"];
+    case "qwen":
+    case "minimax-code":
+      return hasCustomHeaders ? [] : ["completions"];
     case "codex":
       return hasCustomHeaders ? [] : ["responses"];
     case "claude-code":
       return hasCustomHeaders ? [] : ["anthropic"];
+    case "custom-acp":
+      return hasCustomHeaders ? [] : ["completions", "responses", "anthropic"];
     default:
       return [];
   }

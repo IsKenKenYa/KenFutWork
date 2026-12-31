@@ -47,6 +47,8 @@ import type {
   V4ConversationFileRewindPreviewResult,
 } from "@zcode/shared/zcode-protocol-v4";
 import { AssistantPreviewCards } from "@zui/AssistantPreviewCards.js";
+import { inferAgentIconKind } from "@zui/lib/agentDirectory.js";
+import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { AssistantCodeCommentCards } from "@zui/AssistantCodeCommentCards.js";
 import { useAssistantCodeCommentFeatureEnabled } from "@zui/AssistantCodeCommentFeatureProvider.js";
 import {
@@ -129,6 +131,24 @@ import { ConversationHookDetailsAction } from "@zui/v4/ConversationHookDetailsAc
 import { formatModelChangeLabel } from "@zui/v4/composer/modelTriggerDisplay.js";
 import { formatMessageTimeLabel } from "@zui/v4/messageTimeLabel.js";
 import { parseConversationShareContext } from "@zui/lib/conversationShareContext.js";
+
+function GroupRowSenderBadge({
+  sender,
+}: {
+  sender?: { agentRef: string; displayName: string; iconKind?: string };
+}) {
+  if (!sender) return null;
+  const senderIconKind = inferAgentIconKind(sender.iconKind ?? sender.agentRef);
+  return (
+    <div
+      data-testid="group-row-sender"
+      className="mb-1 flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle"
+    >
+      <AgentIcon iconKind={senderIconKind} size="sm" decorative />
+      <span className="truncate">{sender.displayName}</span>
+    </div>
+  );
+}
 
 function RowShell({
   rowId,
@@ -1271,6 +1291,7 @@ const UserInputRowView = memo(function UserInputRowView({
                 text={visibleText}
                 attachments={row.attachments}
                 contextAttachmentCount={countComposerPromptContexts(parsedPrompt)}
+                groupMembers={context.groupMembers}
               />
             </ConversationUserInputBody>
           ) : null}
@@ -1526,6 +1547,7 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
       chatRole="assistant"
       className="group/assistant-row"
     >
+      <GroupRowSenderBadge sender={row.sender} />
       {/* assistant 文本走 streamdown（MessageResponse），
           markdown/代码块正式渲染；streaming 模式对未闭合 markdown 容错。 */}
       {/* MessageResponse 只消费自身声明的 props，不会把 data-* 透传到真实 DOM，
@@ -1619,6 +1641,7 @@ const ReasoningRowView = memo(function ReasoningRowView({
   }
   return (
     <RowShell rowId={row.rowId}>
+      <GroupRowSenderBadge sender={row.sender} />
       <Reasoning
         className="w-full"
         isStreaming={streaming}
@@ -1998,6 +2021,7 @@ const ToolCallRowView = memo(function ToolCallRowView({
   // ConversationAssistantWorkItems 的 gap-4 组容器统一给。
   return (
     <RowShell rowId={row.rowId} className="py-0">
+      <GroupRowSenderBadge sender={row.sender} />
       <div data-conversation-selectable="true">
         <ToolCallBlock
           toolCallNode={toolCallNode}

@@ -45,6 +45,7 @@ import {
   KEY_ENTER_COMMAND,
   type EditorState,
   type LexicalEditor,
+  type LexicalNode,
 } from "lexical";
 import { SlashCommandPlugin } from "./SlashCommandPlugin";
 import type { AppSlashCommand } from "./slashCommandHelpers";
@@ -85,6 +86,11 @@ export interface LexicalChatInputHandle {
   prependMentionIfMissing: (mention: ComposerMentionPrefill) => boolean;
   setMention: (mention: ComposerMentionPrefill, trailingText?: string) => void;
   insertMention: (mention: ComposerMentionPrefill, selectionState?: EditorState) => void;
+  replaceTrailingAtWithMention: (
+    mention: ComposerMentionPrefill,
+    trailingText?: string,
+  ) => void;
+  removeMentionByValue: (value: string, fallbackPlainText?: string) => void;
   setText: (text: string) => void;
   setTextWithPluginMentions: (text: string) => void;
   setEditorStateJson: (editorStateJson: string) => void;
@@ -1253,6 +1259,135 @@ function insertEditorMention(
   );
 }
 
+/**
+ * 将编辑器末尾（或当前光标前）正在输入的 `@query` 替换为原子 PromptMentionNode，
+ * 同时保留此前已经插入的其他 mention 芯片不被降级为纯文本。
+ */
+function replaceTrailingAtWithEditorMention(
+  editor: LexicalEditor,
+  mention: ComposerMentionPrefill,
+  trailingText = " ",
+) {
+  editor.update(
+    () => {
+      const root = $getRoot();
+      const plainTextNodes = root
+        .getAllTextNodes()
+        .filter((node) => !$isPromptMentionNode(node));
+      const selection = $getSelection();
+      let targetNode =
+        $isRangeSelection(selection) &&
+        selection.isCollapsed() &&
+        $isTextNode(selection.anchor.getNode()) &&
+        !$isPromptMentionNode(selection.anchor.getNode())
+          ? selection.anchor.getNode()
+          : plainTextNodes.at(-1) ?? null;
+
+      if (targetNode && $isTextNode(targetNode) && !$isPromptMentionNode(targetNode)) {
+        const textContent = targetNode.getTextContent();
+        const cursorOffset =
+          $isRangeSelection(selection) &&
+          selection.isCollapsed() &&
+          selection.anchor.getNode().is(targetNode)
+            ? selection.anchor.offset
+            : textContent.length;
+        const prefix = textContent.slice(0, cursorOffset);
+        const match = /@([^\s@]*)$/u.exec(prefix);
+        if (match) {
+          const matchStart = match.index;
+          const beforeText = textContent.slice(0, matchStart);
+          const afterText = textContent.slice(cursorOffset);
+          const mentionNode = $createPromptMentionNode(mention);
+          const needsSpace = trailingText.length > 0 && !/^\s/u.test(afterText);
+          const spaceNode = needsSpace ? $createTextNode(trailingText) : null;
+          const afterNode = afterText.length > 0 ? $createTextNode(afterText) : null;
+
+          if (beforeText.length > 0) {
+            targetNode.setTextContent(beforeText);
+            targetNode.insertAfter(mentionNode);
+          } else {
+            targetNode.insertBefore(mentionNode);
+            targetNode.remove();
+          }
+          let anchor: LexicalNode = mentionNode;
+          if (spaceNode) {
+            anchor.insertAfter(spaceNode);
+            anchor = spaceNode;
+          }
+          if (afterNode) {
+            anchor.insertAfter(afterNode);
+          }
+          if (spaceNode) {
+            spaceNode.selectEnd();
+          } else if (afterNode) {
+            afterNode.select(0, 0);
+          } else {
+            mentionNode.selectNext(0, 0);
+          }
+          return;
+        }
+      }
+
+      // 兜底：没有待替换的 `@query` 时直接追加到末段尾部
+      const lastChild = root.getLastChild();
+      const paragraph = $isParagraphNode(lastChild) ? lastChild : $createParagraphNode();
+      if (!$isParagraphNode(lastChild)) {
+        root.append(paragraph);
+      }
+      const mentionNode = $createPromptMentionNode(mention);
+      const spaceNode = $createTextNode(trailingText);
+      paragraph.append(mentionNode, spaceNode);
+      spaceNode.selectEnd();
+    },
+    { discrete: true, tag: PROGRAMMATIC_UPDATE_TAG },
+  );
+}
+
+/** 按 value 移除编辑器中的 PromptMentionNode（或对应纯文本回退），供群聊芯片 × 按钮同步清理输入。 */
+function removeEditorMentionByValue(
+  editor: LexicalEditor,
+  value: string,
+  fallbackPlainText?: string,
+) {
+  editor.update(
+    () => {
+      const root = $getRoot();
+      let removed = false;
+      for (const node of root.getAllTextNodes()) {
+        if ($isPromptMentionNode(node) && node.getMention().value === value) {
+          const next = node.getNextSibling();
+          if ($isTextNode(next) && !$isPromptMentionNode(next)) {
+            const nextText = next.getTextContent();
+            if (nextText.startsWith(" ")) {
+              const trimmed = nextText.slice(1);
+              if (trimmed.length > 0) next.setTextContent(trimmed);
+              else next.remove();
+            }
+          }
+          node.remove();
+          removed = true;
+        }
+      }
+      if (!removed && fallbackPlainText) {
+        for (const node of root.getAllTextNodes()) {
+          if ($isPromptMentionNode(node)) continue;
+          const content = node.getTextContent();
+          const index = content.indexOf(fallbackPlainText);
+          if (index < 0) continue;
+          const afterIndex = index + fallbackPlainText.length;
+          const skipSpace = content[afterIndex] === " " ? 1 : 0;
+          const updated =
+            content.slice(0, index) + content.slice(afterIndex + skipSpace);
+          if (updated.length > 0) node.setTextContent(updated);
+          else node.remove();
+          break;
+        }
+      }
+    },
+    { discrete: true, tag: PROGRAMMATIC_UPDATE_TAG },
+  );
+}
+
 function EditorApiPlugin({
   editorApiRef,
 }: {
@@ -1281,6 +1416,10 @@ function EditorApiPlugin({
       ) => appendEditorFileMention(editor, label, value, markdown, data, trailingText),
       insertMention: (mention, selectionState) =>
         insertEditorMention(editor, mention, selectionState),
+      replaceTrailingAtWithMention: (mention, trailingText) =>
+        replaceTrailingAtWithEditorMention(editor, mention, trailingText),
+      removeMentionByValue: (value, fallbackPlainText) =>
+        removeEditorMentionByValue(editor, value, fallbackPlainText),
       prependMentionIfMissing: (mention) => prependEditorMentionIfMissing(editor, mention),
       setMention: (mention, trailingText) =>
         replaceEditorWithMention(editor, mention, trailingText),

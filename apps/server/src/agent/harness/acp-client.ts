@@ -180,7 +180,8 @@ interface RpcPending {
   method: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
+  resetTimer?: () => void;
 }
 
 /** 解析 `session/prompt` 返回的 token 用量（源自 OpenMausBot prompt-usage.ts）。 */
@@ -431,9 +432,11 @@ export function createAcpHarnessProvider(
       const pending = new Map<number, RpcPending>();
       const startupTimeoutMs =
         AGENT_GOVERNANCE_DEFAULTS.cliDriverStartupTimeoutMs;
-      const requestTimeoutMs =
+      const requestTimeoutMs = Math.max(
         context.limits?.executeTimeoutMs ??
-        AGENT_GOVERNANCE_DEFAULTS.hostMcpBridgeTimeoutMs;
+          AGENT_GOVERNANCE_DEFAULTS.hostMcpBridgeTimeoutMs,
+        context.limits?.streamIdleTimeoutMs ?? 0,
+      );
 
       const eventBase = () => ({
         runId: context.runId,
@@ -450,9 +453,28 @@ export function createAcpHarnessProvider(
 
       const failAll = (error: Error) => {
         for (const [id, entry] of pending) {
-          clearTimeout(entry.timer);
+          if (entry.timer) clearTimeout(entry.timer);
           pending.delete(id);
           entry.reject(error);
+        }
+      };
+
+      let lastObservedBridgeInvocations = bridge.getInvocationCount();
+      const touchActivePrompt = () => {
+        for (const entry of pending.values()) {
+          if (entry.method === "session/prompt") {
+            entry.resetTimer?.();
+          }
+        }
+      };
+      const checkBridgeActivity = () => {
+        const currentCount = bridge.getInvocationCount();
+        if (
+          bridge.getInFlightCount() > 0 ||
+          currentCount !== lastObservedBridgeInvocations
+        ) {
+          lastObservedBridgeInvocations = currentCount;
+          touchActivePrompt();
         }
       };
 
@@ -485,19 +507,51 @@ export function createAcpHarnessProvider(
         method: string,
         params: unknown,
         timeoutMs: number,
+        inactivityReset = false,
       ): Promise<unknown> =>
         new Promise((resolve, reject) => {
           const id = nextId++;
-          const timer = setTimeout(() => {
-            pending.delete(id);
-            reject(
-              new Error(
-                `${spec.displayName} 的 ${method} 请求超时（>${timeoutMs}ms）。`,
-              ),
-            );
-          }, timeoutMs);
-          timer.unref?.();
-          pending.set(id, { method, resolve, reject, timer });
+          let pollTimer: ReturnType<typeof setInterval> | undefined;
+          const clearTimers = (entry: RpcPending | undefined) => {
+            if (entry?.timer) clearTimeout(entry.timer);
+            if (pollTimer) {
+              clearInterval(pollTimer);
+              pollTimer = undefined;
+            }
+          };
+          const armTimer = (entry: RpcPending) => {
+            if (entry.timer) clearTimeout(entry.timer);
+            entry.timer = setTimeout(() => {
+              clearTimers(entry);
+              pending.delete(id);
+              reject(
+                new Error(
+                  `${spec.displayName} 的 ${method} 请求超时（>${timeoutMs}ms）。`,
+                ),
+              );
+            }, timeoutMs);
+            entry.timer.unref?.();
+          };
+          const entry: RpcPending = {
+            method,
+            resolve: (value) => {
+              clearTimers(entry);
+              resolve(value);
+            },
+            reject: (err) => {
+              clearTimers(entry);
+              reject(err);
+            },
+          };
+          if (inactivityReset) {
+            entry.resetTimer = () => {
+              if (pending.has(id)) armTimer(entry);
+            };
+            pollTimer = setInterval(checkBridgeActivity, 1_000);
+            pollTimer.unref?.();
+          }
+          armTimer(entry);
+          pending.set(id, entry);
           sendRaw({ jsonrpc: "2.0", id, method, params });
         });
 
@@ -520,6 +574,7 @@ export function createAcpHarnessProvider(
             ? content.text
             : undefined;
         if (kind === "agent_message_chunk" && text) {
+          touchActivePrompt();
           seenTextParts.push(text);
           emit({
             type: "message.delta",
@@ -533,6 +588,7 @@ export function createAcpHarnessProvider(
           return;
         }
         if (kind === "agent_thought_chunk" && text) {
+          touchActivePrompt();
           emit({
             type: "thinking.delta",
             ...eventBase(),
@@ -544,16 +600,41 @@ export function createAcpHarnessProvider(
           });
           return;
         }
+        const resolveAcpToolCandidates = (
+          rec: Record<string, unknown>,
+        ): string[] => {
+          const meta =
+            rec._meta && typeof rec._meta === "object"
+              ? (rec._meta as Record<string, unknown>)
+              : undefined;
+          const raw = [
+            rec.name,
+            rec.toolName,
+            meta?.toolName,
+            meta?.name,
+            rec.title,
+          ];
+          const names: string[] = [];
+          for (const candidate of raw) {
+            if (typeof candidate === "string" && candidate.trim()) {
+              names.push(candidate.trim());
+            }
+          }
+          return names;
+        };
         if (kind === "tool_call") {
+          touchActivePrompt();
           const toolCallId =
             typeof update.toolCallId === "string" ? update.toolCallId : "";
-          const toolName =
-            typeof update.title === "string" && update.title
-              ? update.title
-              : "tool";
+          const candidates = resolveAcpToolCandidates(update);
+          const toolName = candidates[0] ?? "tool";
           if (!toolCallId) return;
           // 命中宿主 MCP 工具桥的调用由宿主内核发权威回执，此处跳过避免重复渲染。
-          if (isHostBridgeToolName(toolName, bridgeToolNames)) {
+          if (
+            candidates.some((name) =>
+              isHostBridgeToolName(name, bridgeToolNames),
+            )
+          ) {
             bridgeToolCallIds.add(toolCallId);
             return;
           }
@@ -573,6 +654,7 @@ export function createAcpHarnessProvider(
           return;
         }
         if (kind === "tool_call_update") {
+          touchActivePrompt();
           const toolCallId =
             typeof update.toolCallId === "string" ? update.toolCallId : "";
           const status = update.status;
@@ -582,12 +664,16 @@ export function createAcpHarnessProvider(
             bridgeToolCallIds.delete(toolCallId);
             return;
           }
+          const candidates = resolveAcpToolCandidates(update);
           const toolName =
-            typeof update.title === "string" && update.title
-              ? update.title
-              : (nativeToolNames.get(toolCallId) ?? "tool");
+            candidates[0] ?? nativeToolNames.get(toolCallId) ?? "tool";
           nativeToolNames.delete(toolCallId);
-          if (isHostBridgeToolName(toolName, bridgeToolNames)) {
+          if (
+            candidates.some((name) =>
+              isHostBridgeToolName(name, bridgeToolNames),
+            ) ||
+            isHostBridgeToolName(toolName, bridgeToolNames)
+          ) {
             return;
           }
           const outputText = Array.isArray(update.content)
@@ -748,7 +834,7 @@ export function createAcpHarnessProvider(
             const key = Number(msg.id);
             const entry = pending.get(key);
             if (!entry) continue;
-            clearTimeout(entry.timer);
+            if (entry.timer) clearTimeout(entry.timer);
             pending.delete(key);
             if (msg.error) {
               entry.reject(
@@ -974,6 +1060,7 @@ export function createAcpHarnessProvider(
                 prompt: [{ type: "text", text: promptText }],
               },
               requestTimeoutMs,
+              true,
             )) as { stopReason?: string };
             const usage = parseAcpPromptUsage(result);
             if (usage && context.onUsage) {
@@ -1127,7 +1214,7 @@ export async function probeAcpDriverStatus(
     const verdict = spec.validateDetected(detected, env);
     if (!verdict.ok) {
       return {
-        detected,
+        detected: null,
         signedIn: false,
         available: false,
         unavailableReason: verdict.reason ?? `未安装 ${spec.displayName}`,

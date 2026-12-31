@@ -60,6 +60,7 @@ export function GroupMentionPicker({
               key={member.agentRef}
               type="button"
               role="option"
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => onPick(member)}
               className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs text-foreground hover:bg-muted"
             >

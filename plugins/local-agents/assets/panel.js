@@ -1,13 +1,14 @@
 /**
  * 智能体团队配置面板（经典脚本，无构建、无外部依赖）。
  * 1) 顶部仅保留搜索与「重新检测」，移除底栏与冗余云端分区；
- * 2) 主体以双列卡片网格按「可用」「未连接」两组展示内置智能体、全部本机智能体与「通用」入口；
+ * 2) 主体以双列卡片网格按「可用」「待登录」「未安装」三组展示内置智能体、全部本机智能体与「通用」入口；
  * 3) 所有品牌图标取自官方 SVG（brand-icons.js）与 KenFutWork 品牌标（kenfutwork-logo.svg）；
- * 4) 点击任意卡片弹出居中配置弹窗，支持切换「自带配置」/「KenFutWork 模型」与设置程序路径/参数。
+ * 4) 点击任意外部智能体卡片（含 Pi）统一弹出居中配置弹窗，支持切换「自带配置」/「KenFutWork 模型」与设置程序路径/参数。
  */
 
 (() => {
   const BRAND_ICONS = window.__KFW_BRAND_ICONS__ || {};
+  let iconUidSeq = 0;
 
   const state = {
     query: "",
@@ -76,7 +77,14 @@
     }
     const rawSvg = BRAND_ICONS[iconKind] || BRAND_ICONS.generic || "";
     if (rawSvg) {
-      const doc = new DOMParser().parseFromString(rawSvg, "image/svg+xml");
+      iconUidSeq += 1;
+      const uid = `p${iconUidSeq}`;
+      const scopedSvg = rawSvg
+        .replaceAll("kfw-gem", `kfw-gem-${uid}`)
+        .replaceAll("kfw-mm", `kfw-mm-${uid}`)
+        .replaceAll("kfw-qwen-grad", `kfw-qwen-grad-${uid}`)
+        .replaceAll("kfw-ag-grad", `kfw-ag-grad-${uid}`);
+      const doc = new DOMParser().parseFromString(scopedSvg, "image/svg+xml");
       const svg = doc.documentElement;
       if (svg && svg.nodeName.toLowerCase() === "svg") {
         tile.appendChild(document.importNode(svg, true));
@@ -142,29 +150,96 @@
     return provider.providerId || provider.id;
   }
 
-  function chatModelsOf(instance) {
+  function supportsHostProvider(provider) {
+    return Boolean(
+      Array.isArray(provider?.authModes) &&
+        provider.authModes.indexOf("host-provider") >= 0,
+    );
+  }
+
+  function allowedChatApisForDriver(driverKey, hasCustomHeaders) {
+    switch (driverKey) {
+      case "deepseek":
+      case "pi-rpc":
+        return ["completions", "responses", "anthropic"];
+      case "opencode":
+      case "kimi":
+        return ["completions", "anthropic"];
+      case "copilot":
+        return hasCustomHeaders ? [] : ["completions", "anthropic"];
+      case "qwen":
+      case "minimax-code":
+        return hasCustomHeaders ? [] : ["completions"];
+      case "codex":
+        return hasCustomHeaders ? [] : ["responses"];
+      case "claude-code":
+        return hasCustomHeaders ? [] : ["anthropic"];
+      case "custom-acp":
+        return hasCustomHeaders
+          ? []
+          : ["completions", "responses", "anthropic"];
+      default:
+        return [];
+    }
+  }
+
+  function modelChatApi(instance, model) {
+    if (model?.chatApi) {
+      const switchesProtocol =
+        (model.chatApi === "anthropic" && instance?.protocol !== "anthropic") ||
+        ((model.chatApi === "completions" || model.chatApi === "responses") &&
+          instance?.protocol !== "openai-compatible");
+      if (switchesProtocol && !instance?.compat?.endpoints?.[model.chatApi]) {
+        return null;
+      }
+      return model.chatApi;
+    }
+    const protocol = instance?.protocol;
+    if (protocol === "anthropic") return "anthropic";
+    if (protocol === "openai-compatible") {
+      return instance?.compat?.chatApi === "responses"
+        ? "responses"
+        : "completions";
+    }
+    return null;
+  }
+
+  function chatModelsOf(instance, driverKey) {
     if (!instance || !Array.isArray(instance.models)) return [];
-    return instance.models.filter(
-      (m) => m && m.capability === "chat" && m.enabled !== false,
+    const hasHeaders = Boolean(
+      (Array.isArray(instance.headerKeys) && instance.headerKeys.length > 0) ||
+        (instance.headers && Object.keys(instance.headers).length > 0),
     );
+    const allowed = driverKey
+      ? allowedChatApisForDriver(driverKey, hasHeaders)
+      : null;
+    return instance.models.filter((m) => {
+      if (m?.capability !== "chat" || m.enabled === false) return false;
+      if (!allowed) return true;
+      const api = modelChatApi(instance, m);
+      return Boolean(api && allowed.indexOf(api) >= 0);
+    });
   }
 
-  function activeHostInstances() {
-    return state.providerInstances.filter(
-      (inst) => inst && inst.enabled !== false,
-    );
+  function activeHostInstances(driverKey) {
+    return state.providerInstances.filter((inst) => {
+      if (!inst || inst.enabled === false) return false;
+      if (!driverKey) return true;
+      return chatModelsOf(inst, driverKey).length > 0;
+    });
   }
 
-  function firstHostSelection() {
-    const instances = activeHostInstances();
+  function firstHostSelection(driverKey) {
+    const instances = activeHostInstances(driverKey);
     if (instances.length === 0) return { providerInstanceId: "", model: "" };
     const preferred =
       instances.find(
-        (inst) => inst.hasCredential && chatModelsOf(inst).length > 0,
+        (inst) =>
+          inst.hasCredential && chatModelsOf(inst, driverKey).length > 0,
       ) ||
-      instances.find((inst) => chatModelsOf(inst).length > 0) ||
+      instances.find((inst) => chatModelsOf(inst, driverKey).length > 0) ||
       instances[0];
-    const models = chatModelsOf(preferred);
+    const models = chatModelsOf(preferred, driverKey);
     return {
       providerInstanceId: preferred.id,
       model: models[0] ? models[0].id : "",
@@ -191,7 +266,12 @@
       if (provider.authMode === "host-provider") return "KenFutWork 模型";
       return provider.version ? `v${provider.version}` : "自带配置";
     }
-    if (provider.binaryPath) return "待登录";
+    if (provider.binaryPath) {
+      if (provider.authMode === "host-provider") return "待选模型";
+      return supportsHostProvider(provider)
+        ? "待登录 · 可切 KenFutWork 模型"
+        : "待登录";
+    }
     if (key === "custom-acp") {
       return state.preferences[key] ? "待检查配置" : "接入其他本地智能体";
     }
@@ -202,7 +282,12 @@
   function statusBadgeText(provider) {
     const status = providerStatus(provider);
     if (status === "ok") return "可用";
-    if (status === "warn") return provider.binaryPath ? "待登录" : "待配置";
+    if (status === "warn") {
+      if (provider.binaryPath) {
+        return provider.authMode === "host-provider" ? "待配置" : "待登录";
+      }
+      return "待配置";
+    }
     return driverKeyOf(provider) === "custom-acp" ? "未配置" : "未安装";
   }
 
@@ -213,7 +298,7 @@
   function openModal(provider) {
     const key = driverKeyOf(provider);
     const pref = state.preferences[key] || {};
-    const def = firstHostSelection();
+    const def = firstHostSelection(key);
     state.modalKey = key;
     state.modalDraft = {
       authMode: pref.authMode || provider.authMode || "native",
@@ -351,31 +436,40 @@
     }
 
     const ready = matched
-      .filter((p) => p.available !== false)
+      .filter((p) => providerStatus(p) === "ok")
       .sort((a, b) => {
         if (a.id === "first-party") return -1;
         if (b.id === "first-party") return 1;
         return a.displayName.localeCompare(b.displayName);
       });
 
-    const disconnected = matched
-      .filter((p) => p.available === false)
+    const needsLogin = matched
+      .filter((p) => providerStatus(p) === "warn")
+      .sort((a, b) => {
+        const hostA = supportsHostProvider(a) ? 0 : 1;
+        const hostB = supportsHostProvider(b) ? 0 : 1;
+        if (hostA !== hostB) return hostA - hostB;
+        return a.displayName.localeCompare(b.displayName);
+      });
+
+    const notInstalled = matched
+      .filter((p) => providerStatus(p) === "idle")
       .sort((a, b) => {
         const keyA = driverKeyOf(a);
         const keyB = driverKeyOf(b);
         if (keyA === "custom-acp") return 1;
         if (keyB === "custom-acp") return -1;
-        const scoreA = a.binaryPath || state.preferences[keyA] ? 0 : 1;
-        const scoreB = b.binaryPath || state.preferences[keyB] ? 0 : 1;
-        if (scoreA !== scoreB) return scoreA - scoreB;
         return a.displayName.localeCompare(b.displayName);
       });
 
     if (ready.length > 0) {
       els.content.appendChild(renderSection("可用", ready));
     }
-    if (disconnected.length > 0) {
-      els.content.appendChild(renderSection("未连接", disconnected));
+    if (needsLogin.length > 0) {
+      els.content.appendChild(renderSection("待登录", needsLogin));
+    }
+    if (notInstalled.length > 0) {
+      els.content.appendChild(renderSection("未安装", notInstalled));
     }
   }
 
@@ -395,13 +489,9 @@
     const draft = state.modalDraft;
     const status = providerStatus(provider);
     const isBuiltIn = provider.id === "first-party";
-    const isPi = provider.id === "pi-rpc";
     const isCustom = key === "custom-acp";
     const hasSavedPref = Boolean(state.preferences[key]);
-    const supportsHost = Boolean(
-      Array.isArray(provider.authModes) &&
-        provider.authModes.indexOf("host-provider") >= 0,
-    );
+    const supportsHost = supportsHostProvider(provider);
     if (!supportsHost && draft.authMode === "host-provider") {
       draft.authMode = "native";
     }
@@ -457,34 +547,6 @@
       return;
     }
 
-    if (isPi) {
-      const unavailable = provider.available === false;
-      const box = el(
-        "div",
-        unavailable ? "callout warn" : "callout",
-        unavailable
-          ? provider.unavailableReason || "未安装 Pi CLI。"
-          : provider.version
-            ? `已就绪（v${provider.version}），跟随本机 Pi 配置运行。`
-            : "跟随本机 Pi 配置运行。",
-      );
-      if (provider.binaryPath) {
-        box.appendChild(el("div", "callout-path", provider.binaryPath));
-      }
-      body.appendChild(box);
-      els.modalDialog.appendChild(body);
-
-      const footer = el("div", "modal-footer");
-      const right = el("div", "footer-right");
-      const doneBtn = el("button", "btn primary", "关闭");
-      doneBtn.type = "button";
-      doneBtn.addEventListener("click", closeModal);
-      right.appendChild(doneBtn);
-      footer.appendChild(right);
-      els.modalDialog.appendChild(footer);
-      return;
-    }
-
     if (provider.available === false && provider.unavailableReason) {
       const hint = el(
         "div",
@@ -526,8 +588,11 @@
     if (!supportsHost) hostBtn.title = "当前智能体仅支持自带配置";
     hostBtn.addEventListener("click", () => {
       draft.authMode = "host-provider";
-      if (!draft.providerInstanceId) {
-        const def = firstHostSelection();
+      if (
+        !draft.providerInstanceId ||
+        !activeHostInstances(key).some((i) => i.id === draft.providerInstanceId)
+      ) {
+        const def = firstHostSelection(key);
         draft.providerInstanceId = def.providerInstanceId;
         draft.model = def.model;
       }
@@ -536,17 +601,29 @@
     seg.appendChild(nativeBtn);
     seg.appendChild(hostBtn);
     modeField.appendChild(seg);
+    if (!supportsHost) {
+      modeField.appendChild(
+        el(
+          "span",
+          "field-hint",
+          "该智能体上游协议暂不支持跳过登录由 KenFutWork 接管模型，请先按上方提示完成自带配置登录。",
+        ),
+      );
+    }
     body.appendChild(modeField);
 
-    // 选用 KenFutWork 模型时展示供应商与模型选择
+    // 选用 KenFutWork 模型时展示与当前驱动协议兼容的供应商与模型选择
     if (draft.authMode === "host-provider") {
-      const instances = activeHostInstances();
+      const instances = activeHostInstances(key);
       if (instances.length === 0) {
+        const hasAnyInstance = activeHostInstances(null).length > 0;
         body.appendChild(
           el(
             "div",
             "callout warn",
-            "还没有可用的模型供应商，请先在「设置 → 供应商」中添加。",
+            hasAnyInstance
+              ? "当前已配置的供应商接口协议与该智能体不兼容，请在「设置 → 模型设置」中添加兼容的供应商。"
+              : "还没有可用的模型供应商，请先在「设置 → 模型设置」中添加。",
           ),
         );
       } else {
@@ -569,7 +646,7 @@
         provSel.value = chosenInst.id;
         provSel.addEventListener("change", () => {
           const nextInst = instances.find((i) => i.id === provSel.value);
-          const nextModels = chatModelsOf(nextInst);
+          const nextModels = chatModelsOf(nextInst, key);
           draft.providerInstanceId = provSel.value;
           draft.model = nextModels[0] ? nextModels[0].id : "";
           renderModal();
@@ -577,7 +654,7 @@
         provField.appendChild(provSel);
         body.appendChild(provField);
 
-        const models = chatModelsOf(chosenInst);
+        const models = chatModelsOf(chosenInst, key);
         const modelField = el("div", "field");
         modelField.appendChild(el("label", "field-label", "模型"));
         const modelSel = document.createElement("select");

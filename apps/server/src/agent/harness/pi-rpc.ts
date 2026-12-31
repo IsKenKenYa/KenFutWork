@@ -3,7 +3,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import type { StreamEvent } from "@kenfutwork/shared";
+import type { HarnessAuthMode, StreamEvent } from "@kenfutwork/shared";
+import { renderInstanceHeaders } from "../../providers/instance-headers.js";
+import { ClientFacingRunError } from "../../utils/error-sanitizer.js";
 import type {
   AgentProviderContext,
   AgentProviderInput,
@@ -11,8 +13,15 @@ import type {
   AgentRuntimeProvider,
 } from "../provider-contract.js";
 import {
+  type AcpHostProvider,
+  resolveCliRequestedModel,
+} from "./acp-client.js";
+import { findLocalCli } from "./cli-detection.js";
+import {
   HOST_MCP_SECRET_HEADER,
+  normalizeMcpInputSchema,
   startHostMcpBridge,
+  withLoopbackNoProxy,
 } from "./host-mcp-bridge.js";
 
 /**
@@ -34,6 +43,78 @@ export interface PiRpcHarnessOptions {
   env?: NodeJS.ProcessEnv;
   /** 启动等待上限，防止二进制缺失时无限等待。 */
   startupTimeoutMs?: number;
+}
+
+export interface PiRpcRuntimeOptions {
+  explicitCliPath?: string;
+  authMode?: HarnessAuthMode;
+  hostProvider?: AcpHostProvider;
+  model?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * 为 Pi RPC 准备隔离的宿主模型目录（`PI_CODING_AGENT_DIR/models.json`）：
+ * 密钥仅通过 `$KENFUTWORK_PI_API_KEY` 环境变量引用，不落盘写入临时配置文件。
+ */
+export async function preparePiHostProviderLaunch(
+  input: AcpHostProvider,
+): Promise<{
+  env: Record<string, string | undefined>;
+  providerArgs: readonly string[];
+  cleanup: () => Promise<void>;
+}> {
+  const effectiveModel = input.model?.trim();
+  if (!effectiveModel) {
+    throw new ClientFacingRunError("请在智能体设置中为 Pi 选择对话模型。");
+  }
+  if (
+    input.protocol !== "anthropic" &&
+    input.protocol !== "openai-compatible"
+  ) {
+    throw new ClientFacingRunError(
+      "请为 Pi 选择 OpenAI 或 Anthropic 兼容的聊天模型。",
+    );
+  }
+  const baseUrl = input.baseUrl?.trim();
+  if (!baseUrl) {
+    throw new ClientFacingRunError("请在供应商设置中填写模型接口地址。");
+  }
+  const api =
+    input.protocol === "anthropic"
+      ? "anthropic-messages"
+      : input.useResponsesApi
+        ? "openai-responses"
+        : "openai-completions";
+  const agentDir = await mkdtemp(join(tmpdir(), "kenfutwork-pi-agent-"));
+  const modelsConfig = {
+    providers: {
+      kenfutwork: {
+        baseUrl,
+        api,
+        apiKey: "$KENFUTWORK_PI_API_KEY",
+        ...(input.headers && Object.keys(input.headers).length > 0
+          ? { headers: input.headers }
+          : {}),
+        models: [{ id: effectiveModel }],
+      },
+    },
+  };
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify(modelsConfig, null, 2),
+    { encoding: "utf8", mode: 0o600 },
+  );
+  return {
+    env: {
+      PI_CODING_AGENT_DIR: agentDir,
+      ...(input.apiKey !== undefined
+        ? { KENFUTWORK_PI_API_KEY: input.apiKey }
+        : {}),
+    },
+    providerArgs: ["--provider", "kenfutwork", "--model", effectiveModel],
+    cleanup: () => rm(agentDir, { recursive: true, force: true }),
+  };
 }
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 20_000;
@@ -85,10 +166,24 @@ const BRIDGE_SECRET = ${JSON.stringify(input.secret)};
 const TOOLS = ${JSON.stringify(input.tools)};
 
 function contentFromResult(result) {
-  const modelContent = Array.isArray(result?.modelContent) ? result.modelContent : [];
-  const content = modelContent
-    .filter((block) => block && block.type === "text" && typeof block.text === "string")
-    .map((block) => ({ type: "text", text: block.text }));
+  const rawBlocks = Array.isArray(result?.modelContent)
+    ? result.modelContent
+    : Array.isArray(result?.content)
+      ? result.content
+      : [];
+  const content = [];
+  for (const block of rawBlocks) {
+    if (!block || typeof block !== "object") continue;
+    if (block.type === "text" && typeof block.text === "string") {
+      content.push({ type: "text", text: block.text });
+    } else if (block.type === "image" && typeof block.data === "string" && block.data) {
+      content.push({
+        type: "image",
+        data: block.data,
+        mimeType: typeof block.mimeType === "string" ? block.mimeType : "image/png",
+      });
+    }
+  }
   if (content.length > 0) return content;
   return [{ type: "text", text: JSON.stringify(result?.canonicalOutput ?? result ?? {}) }];
 }
@@ -201,11 +296,13 @@ function resolveSpawnArgs(input: {
   extensionPath?: string;
   tools: readonly PiToolCatalogItem[];
   args?: readonly string[];
+  extraArgs?: readonly string[];
 }): string[] {
   if (input.args) return [...input.args];
   const args = ["--mode", "rpc", "--no-session", "--no-builtin-tools"];
   // 显式关闭自动发现的扩展，只加载本驱动生成的工具桥扩展。
   args.push("--no-extensions");
+  if (input.extraArgs?.length) args.push(...input.extraArgs);
   if (input.extensionPath) args.push("--extension", input.extensionPath);
   if (input.tools.length > 0)
     args.push("--tools", input.tools.map((tool) => tool.name).join(","));
@@ -216,6 +313,26 @@ function now(context: AgentProviderContext): string {
   return context.now?.() ?? new Date().toISOString();
 }
 
+function killPiTree(child: ChildProcessWithoutNullStreams): void {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === "win32" && child.pid) {
+    try {
+      spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+      return;
+    } catch {
+      /* 退回 kill */
+    }
+  }
+  try {
+    child.kill("SIGTERM");
+  } catch {
+    /* 进程已退出 */
+  }
+}
+
 function streamEventBase(context: AgentProviderContext) {
   return {
     runId: context.runId,
@@ -223,8 +340,18 @@ function streamEventBase(context: AgentProviderContext) {
   };
 }
 
+function contentEventBase(context: AgentProviderContext) {
+  return {
+    ...streamEventBase(context),
+    ...(context.sender ? { sender: context.sender } : {}),
+  };
+}
+
 export function createPiRpcHarnessProvider(
   options: PiRpcHarnessOptions = {},
+  resolveOptions?: (
+    context: AgentProviderContext,
+  ) => PiRpcRuntimeOptions | Promise<PiRpcRuntimeOptions>,
 ): AgentRuntimeProvider {
   return {
     id: "pi-rpc",
@@ -236,16 +363,81 @@ export function createPiRpcHarnessProvider(
       nativeTools: false,
     },
     async open(context): Promise<AgentProviderSession> {
+      const runtimeOptions = (await resolveOptions?.(context)) ?? {};
+      const authMode: HarnessAuthMode = runtimeOptions.authMode ?? "native";
       const tools: PiToolCatalogItem[] = context.tools.catalog.map((tool) => ({
         name: tool.name,
         description: tool.description,
-        parameters: structuredClone(tool.parameters),
+        parameters: normalizeMcpInputSchema(tool.parameters),
       }));
-      const bridge = await startHostMcpBridge({
-        context,
-        tools,
-        serverName: "kenfutwork-pi-host",
+      const baseEnv: Record<string, string | undefined> = {
+        ...(runtimeOptions.env ?? options.env ?? process.env),
+      };
+      let spawnCommand =
+        runtimeOptions.explicitCliPath ?? options.command ?? "pi";
+      let prefixArgs: readonly string[] = [];
+      let detectedExtraEnv: Record<string, string | undefined> | undefined;
+      if (!options.args) {
+        const explicitPath =
+          runtimeOptions.explicitCliPath ??
+          (options.command?.includes("/") || options.command?.includes("\\")
+            ? options.command
+            : undefined);
+        const detected = await findLocalCli({
+          names: [options.command?.trim() || "pi"],
+          ...(explicitPath ? { explicitPath } : {}),
+          probeVersion: false,
+          env: baseEnv,
+        });
+        if (!detected) {
+          throw new Error(
+            `未找到本机 Pi CLI（${runtimeOptions.explicitCliPath ?? options.command ?? "pi"}）。请先安装或在设置中指定可执行路径。`,
+          );
+        }
+        spawnCommand = detected.command;
+        prefixArgs = detected.prefixArgs;
+        detectedExtraEnv = detected.extraEnv;
+      }
+      const requestedModel = resolveCliRequestedModel({
+        authMode,
+        preferenceModel: runtimeOptions.model,
+        hostProviderModel: runtimeOptions.hostProvider?.model,
+        routeModel: context.modelRoute?.model,
       });
+      let hostProviderEnv: Record<string, string | undefined> = {};
+      let hostProviderArgs: readonly string[] = [];
+      let hostProviderCleanup: (() => Promise<void>) | undefined;
+      if (authMode === "host-provider") {
+        if (!runtimeOptions.hostProvider) {
+          throw new ClientFacingRunError(
+            "请在智能体设置中为 Pi 选择可用的对话模型。",
+          );
+        }
+        const prepared = await preparePiHostProviderLaunch({
+          ...runtimeOptions.hostProvider,
+          headers: renderInstanceHeaders(
+            runtimeOptions.hostProvider.headers,
+            context,
+          ),
+          ...(requestedModel ? { model: requestedModel } : {}),
+        });
+        hostProviderEnv = prepared.env;
+        hostProviderArgs = prepared.providerArgs;
+        hostProviderCleanup = prepared.cleanup;
+      } else if (requestedModel) {
+        hostProviderArgs = ["--model", requestedModel];
+      }
+      let bridge: Awaited<ReturnType<typeof startHostMcpBridge>>;
+      try {
+        bridge = await startHostMcpBridge({
+          context,
+          tools,
+          serverName: "kenfutwork-pi-host",
+        });
+      } catch (error) {
+        await hostProviderCleanup?.().catch(() => {});
+        throw error;
+      }
       const secret = bridge.secret;
       let extensionDirectory: string | undefined;
       let extensionPath: string | undefined;
@@ -258,23 +450,36 @@ export function createPiRpcHarnessProvider(
           { encoding: "utf8", mode: 0o600 },
         );
       }
+      const childEnv = withLoopbackNoProxy({
+        ...baseEnv,
+        ...(detectedExtraEnv ?? {}),
+        ...hostProviderEnv,
+        KENFUTWORK_PI_BRIDGE_URL: bridge.toolUrl,
+        KENFUTWORK_PI_BRIDGE_SECRET: secret,
+      });
       const child: ChildProcessWithoutNullStreams = spawn(
-        options.command ?? "pi",
-        resolveSpawnArgs({
-          ...(extensionPath ? { extensionPath } : {}),
-          tools,
-          ...(options.args ? { args: options.args } : {}),
-        }),
+        spawnCommand,
+        [
+          ...prefixArgs,
+          ...resolveSpawnArgs({
+            ...(extensionPath ? { extensionPath } : {}),
+            tools,
+            ...(options.args ? { args: options.args } : {}),
+            ...(hostProviderArgs.length > 0
+              ? { extraArgs: hostProviderArgs }
+              : {}),
+          }),
+        ],
         {
           cwd: context.workingDirectory || process.cwd(),
           stdio: ["pipe", "pipe", "pipe"],
-          env: {
-            ...(options.env ?? process.env),
-            KENFUTWORK_PI_BRIDGE_URL: bridge.toolUrl,
-            KENFUTWORK_PI_BRIDGE_SECRET: secret,
-          },
+          env: childEnv as NodeJS.ProcessEnv,
+          windowsHide: true,
         },
       );
+      child.stdin.on("error", () => {
+        /* 避免子进程瞬间退出引发未捕获 EPIPE */
+      });
       let released = false;
       let stderr = "";
       child.stderr.on("data", (chunk: Buffer) => {
@@ -283,9 +488,11 @@ export function createPiRpcHarnessProvider(
       const cleanup = async () => {
         if (released) return;
         released = true;
-        if (child.exitCode === null && child.signalCode === null)
-          child.kill("SIGTERM");
+        killPiTree(child);
         await bridge.close();
+        if (hostProviderCleanup) {
+          await hostProviderCleanup().catch(() => {});
+        }
         if (extensionDirectory)
           await rm(extensionDirectory, { recursive: true, force: true });
       };
@@ -336,9 +543,19 @@ export function createPiRpcHarnessProvider(
             role: "user",
             content: current,
           });
-          const prompt = history
-            ? `[Earlier conversation in this Task]\n${history}\n\n[New user message]\n${current}`
-            : current;
+          const promptParts: string[] = [];
+          if (context.systemPrompt.trim()) {
+            promptParts.push(
+              `[System Instructions]\n${context.systemPrompt.trim()}`,
+            );
+          }
+          if (history) {
+            promptParts.push(`[Earlier conversation in this Task]\n${history}`);
+          }
+          promptParts.push(
+            promptParts.length > 0 ? `[New user message]\n${current}` : current,
+          );
+          const prompt = promptParts.join("\n\n");
           yield {
             type: "run.started",
             runId: context.runId,
@@ -391,14 +608,14 @@ export function createPiRpcHarnessProvider(
                   textSent = true;
                   yield {
                     type: "message.delta",
-                    ...streamEventBase(context),
+                    ...contentEventBase(context),
                     messageId,
                     delta: update.delta,
                   };
                 } else if (update.type === "thinking_delta") {
                   yield {
                     type: "thinking.delta",
-                    ...streamEventBase(context),
+                    ...contentEventBase(context),
                     messageId,
                     delta: update.delta,
                   };
@@ -421,7 +638,7 @@ export function createPiRpcHarnessProvider(
                       textSent = true;
                       yield {
                         type: "message.delta",
-                        ...streamEventBase(context),
+                        ...contentEventBase(context),
                         messageId,
                         delta: text,
                       };
@@ -434,7 +651,7 @@ export function createPiRpcHarnessProvider(
                 if (!record.toolCallId || !record.toolName) continue;
                 yield {
                   type: "tool.started",
-                  ...streamEventBase(context),
+                  ...contentEventBase(context),
                   toolCallId: record.toolCallId,
                   toolName: record.toolName,
                   ...(record.args ? { input: record.args } : {}),
@@ -458,7 +675,7 @@ export function createPiRpcHarnessProvider(
                 });
                 yield {
                   type: "tool.completed",
-                  ...streamEventBase(context),
+                  ...contentEventBase(context),
                   toolCallId: record.toolCallId,
                   toolName: record.toolName,
                   status: record.isError ? "error" : "success",

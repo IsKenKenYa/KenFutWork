@@ -1441,6 +1441,15 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
         const snapshot = root.state!.snapshots.find(
           (entry) => entry.sessionId === loaded.entry.id,
         );
+        const groupActiveEntries =
+          loaded.entry.id === root.id
+            ? (root.state?.groupTurns ?? []).flatMap((turn) =>
+                turn.activeRunIds.map((runId) => ({
+                  turnId: turn.turnId,
+                  runId,
+                })),
+              )
+            : [];
         const execution =
           snapshot?.control.activeWorks.find(
             (work) =>
@@ -1448,18 +1457,31 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
           )?.foregroundExecutionId ??
           (loaded.entry.id === root.id
             ? (root.active_run_id ??
+              groupActiveEntries[0]?.runId ??
               root.state!.inputs?.find((entry) => entry.status === "reserved")
                 ?.previousRunId ??
               null)
             : null);
+        const matchesGroupTarget =
+          payload.expectedForegroundExecutionId !== undefined &&
+          groupActiveEntries.some(
+            (entry) => entry.runId === payload.expectedForegroundExecutionId,
+          );
         if (
           payload.expectedForegroundExecutionId &&
-          payload.expectedForegroundExecutionId !== execution
+          payload.expectedForegroundExecutionId !== execution &&
+          !matchesGroupTarget
         ) {
           targetChanged = true;
           return;
         }
-        if (!execution) return;
+        if (!execution && groupActiveEntries.length === 0) return;
+        const stopRunIds = [
+          ...new Set([
+            ...(execution ? [execution] : []),
+            ...groupActiveEntries.map((entry) => entry.runId),
+          ]),
+        ];
         if (loaded.entry.id === root.id)
           await ctx.deps.repository.appendEvent(
             loaded.instanceId,
@@ -1467,7 +1489,13 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
             {
               key: `input-stop:${envelope.clientId}/${envelope.commandId}`,
               fingerprint: codeUiCommandFingerprint(envelope),
-              event: { type: "input.stop", execution },
+              event: {
+                type: "input.stop",
+                execution: execution ?? stopRunIds[0]!,
+                ...(groupActiveEntries.length > 0
+                  ? { groupRunIds: stopRunIds }
+                  : {}),
+              },
             },
             (current) => {
               const state = structuredClone(current.state!);
@@ -1483,17 +1511,25 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
                 current.active_run_id ??
                 state.inputs?.find((entry) => entry.status === "reserved")
                   ?.previousRunId;
+              const currentGroupMatch =
+                payload.expectedForegroundExecutionId !== undefined &&
+                (state.groupTurns ?? []).some((turn) =>
+                  turn.activeRunIds.includes(
+                    payload.expectedForegroundExecutionId!,
+                  ),
+                );
               if (
                 payload.expectedForegroundExecutionId &&
-                payload.expectedForegroundExecutionId !== activeExecution
+                payload.expectedForegroundExecutionId !== activeExecution &&
+                !currentGroupMatch
               )
                 return { state, activeRunId: current.active_run_id };
               state.stopRequestedRuns = [
-                ...new Set([...(state.stopRequestedRuns ?? []), execution]),
+                ...new Set([...(state.stopRequestedRuns ?? []), ...stopRunIds]),
               ];
               // 尚未派发的权限选择与停止同一根锁失效；迟到CAS不能再次签发。
               for (const record of state.inputs ?? [])
-                if (record.runId === execution)
+                if (stopRunIds.includes(record.runId))
                   delete record.pendingScopeSelection;
               const stopped =
                 state.inputs?.filter(
@@ -1539,6 +1575,74 @@ export function createCodeUiHostRpcDispatcher(ctx: CodeUiHostRpcContext) {
               return { state, activeRunId: current.active_run_id, settlements };
             },
           );
+        if (groupActiveEntries.length > 0) {
+          await Promise.allSettled(
+            stopRunIds.map((runId) =>
+              ctx.deps.agentRuns.cancelRunAndWait(runId),
+            ),
+          );
+          await ctx.deps.repository.appendEvent(
+            loaded.instanceId,
+            root.id,
+            {
+              key: `input-stop-completed:${envelope.clientId}/${envelope.commandId}`,
+              fingerprint: codeUiCommandFingerprint(envelope),
+              event: {
+                type: "input.stopped",
+                execution: execution ?? stopRunIds[0]!,
+                groupRunIds: stopRunIds,
+              },
+            },
+            (current) => {
+              const currentSnapshot = current.state!.snapshots.find(
+                (entry) => entry.sessionId === current.id,
+              )!;
+              const host = createCodeUiConversation({
+                goals: ctx.goals,
+                sessionId: current.id,
+                workspacePath: current.root_directory!,
+                config: currentSnapshot.config,
+                state: current.state!,
+                groupMembers: current.group_members,
+              });
+              const canceledAt = new Date().toISOString();
+              // 群聊停止必须逐一结算所有仍活跃的成员 Run，确保 turnHeader 与 control 立即离开 running。
+              const latestActive = (current.state?.groupTurns ?? []).flatMap(
+                (turn) =>
+                  turn.activeRunIds.map((runId) => ({
+                    turnId: turn.turnId,
+                    runId,
+                  })),
+              );
+              for (const item of latestActive) {
+                host.recordGroupEvent(item.turnId, {
+                  type: "run.canceled",
+                  runId: item.runId,
+                  timestamp: canceledAt,
+                });
+              }
+              const snap = host.getSnapshot();
+              const nextActiveRunId =
+                snap.control.phase === "running"
+                  ? (snap.control.activeWorks.find(
+                      (work) => work.foregroundExecutionId,
+                    )?.foregroundExecutionId ?? null)
+                  : null;
+              return {
+                state: host.exportState(),
+                activeRunId: nextActiveRunId,
+              };
+            },
+          );
+          if (root.root_directory) {
+            await ctx.refreshTaskProjection(
+              loaded.instanceId,
+              root.root_directory,
+              root.project_id,
+            );
+          }
+          return;
+        }
         if (execution) await ctx.deps.agentRuns.cancelRunAndWait(execution);
         if (execution && loaded.entry.id === root.id)
           await ctx.deps.repository.appendEvent(

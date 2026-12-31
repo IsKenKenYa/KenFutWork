@@ -55,7 +55,10 @@ import {
   useBaseWorkspaceServices,
   useWorkspaceServicesResolution,
 } from "@zui/hooks/useWorkspaceServices.js";
+import type { GroupMember } from "@kenfutwork/shared";
+import { subscribeGroupChatsChanged } from "@zui/host/localAgentsPluginState.js";
 import { subscribeSessionBranchSwitched } from "@zui/host/sessionBranchTree.js";
+import { fetchAgentConversations } from "@zui/lib/agentDirectory.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@zui/lib/assistantPreviewCards.js";
 import { isProviderNotReadyError } from "@zui/lib/chatPrepareError.js";
@@ -2492,6 +2495,34 @@ export function SessionPane({
     [sessionId, snapshot?.config, snapshot?.sessionId],
   );
 
+  const [activeGroupMembers, setActiveGroupMembers] = useState<
+    readonly GroupMember[] | undefined
+  >(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    if (!sessionId) {
+      setActiveGroupMembers(undefined);
+      return;
+    }
+    const syncGroupMembers = () => {
+      void fetchAgentConversations().then((list) => {
+        if (cancelled) return;
+        const found = list.find((entry) => entry.id === sessionId);
+        setActiveGroupMembers(
+          found?.conversationKind === "group" && found.groupMembers.length > 0
+            ? found.groupMembers
+            : undefined,
+        );
+      });
+    };
+    syncGroupMembers();
+    const unsub = subscribeGroupChatsChanged(syncGroupMembers);
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [sessionId]);
+
   const rowContext = useMemo<ConversationRowRenderContext>(
     () => ({
       workspacePath,
@@ -2503,6 +2534,7 @@ export function SessionPane({
       theme,
       codePreviewSettings,
       sessionId,
+      ...(activeGroupMembers ? { groupMembers: activeGroupMembers } : {}),
       rootSessionId: rootSessionId ?? sessionId,
       chatLoadingBlockedByActiveWork,
       chatLoadingBlockedByInteraction,
@@ -2573,6 +2605,7 @@ export function SessionPane({
       theme,
       codePreviewSettings,
       sessionId,
+      activeGroupMembers,
       rootSessionId,
       chatLoadingBlockedByActiveWork,
       chatLoadingBlockedByInteraction,
