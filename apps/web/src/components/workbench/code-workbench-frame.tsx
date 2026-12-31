@@ -6,9 +6,18 @@ import type {
   WorkbenchMode,
   WorkbenchModes,
 } from "@kenfutwork/shared";
+import { ThemeComponentsContext, useThemeComponents } from "@kenfutwork/ui";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { DatabaseWorkbenchModal } from "@/components/database/DatabaseWorkbenchHosts";
 import {
   DATABASE_SEND_TO_AI_EVENT,
@@ -71,6 +80,23 @@ const InlineDatabaseSurface = dynamic(
 );
 
 const DEFAULT_MODES: WorkbenchModes = ["code", "design"];
+
+// 设置页覆盖工作台时优先更新可见控件。返回工作台时立即使用当前主题。
+function WorkbenchTheme({
+  active,
+  children,
+}: {
+  active: boolean;
+  children: ReactNode;
+}) {
+  const theme = useThemeComponents();
+  const deferred = useDeferredValue(theme);
+  return (
+    <ThemeComponentsContext value={active ? theme : deferred}>
+      {children}
+    </ThemeComponentsContext>
+  );
+}
 
 /** 同页挂载 Code 工作台宿主，取消跨 iframe 边界。 */
 export function CodeWorkbenchFrame({
@@ -323,7 +349,7 @@ export function CodeWorkbenchFrame({
   }, []);
 
   return (
-    <>
+    <WorkbenchTheme active={active}>
       <CodeWorkbenchHost
         apiBase={apiBase}
         user={hostUser}
@@ -359,6 +385,6 @@ export function CodeWorkbenchFrame({
         />
       )}
       <DatabaseWorkbenchModal active={active} />
-    </>
+    </WorkbenchTheme>
   );
 }

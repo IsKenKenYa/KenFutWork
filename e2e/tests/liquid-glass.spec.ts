@@ -1760,11 +1760,26 @@ test("设置覆盖时暂停工作台绘制，返回时保留原会话草稿和�
     await openSettingsSection(page, "外观");
     await expect(workspace).toBeAttached();
     await expect(workspace).toBeHidden();
+    await choose(page, "主题选择", "ZCode 经典");
+    await expect(page.locator("[data-glass-host]")).toHaveCount(0);
+    // 在选择框换成玻璃的这一批 DOM 更新中，检查被遮挡的工作台是否也在更换控件。
+    const order = await workspace.evaluateHandle((hidden) => {
+      const result = { settingsFirst: false };
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('[aria-label="主题选择"][data-glass-host]'))
+          return;
+        result.settingsFirst = !hidden.querySelector("[data-glass-host]");
+        observer.disconnect();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      return result;
+    });
     await choose(page, "主题选择", "液态玻璃");
     await expect(
       page.getByRole("combobox", { name: "主题选择" }),
     ).toHaveAttribute("data-glass-ready", "");
     await expect(workspace.locator("[data-glass-ready]")).toHaveCount(0);
+    expect(await order.jsonValue()).toEqual({ settingsFirst: true });
     await page.getByTestId("settings-back-button").click();
     await expect(composer).toBeVisible();
     await expect(composer).toContainText(draft);
