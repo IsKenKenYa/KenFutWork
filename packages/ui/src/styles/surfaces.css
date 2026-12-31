@@ -71,7 +71,7 @@
   --color-input-border-focused: var(--kf-focus-ring);
 }
 
-:root[data-kf-surface="liquid"] .kenfutwork-code-shell :focus-visible {
+:root[data-kf-surface="liquid"] .kenfutwork-code-shell :focus-visible:not(:where([data-glass-host] > input)) {
   outline: 2px solid var(--kf-focus-ring) !important;
   outline-offset: 2px;
 }
@@ -99,10 +99,11 @@
     box-shadow: inset -1px 0 var(--kf-border);
   }
 
+  /* GlassInput 的外框在首帧和玻璃就绪后都负责底色与阴影。 */
   :root[data-kf-surface="liquid"] :is(
     [data-slot="input"], [data-slot="textarea"],
     [data-slot="select-trigger"], [data-slot="settings-group"]
-  ):not([data-glass-ready]) {
+  ):not([data-glass-ready], :where([data-glass-host][data-slot="input-group"] > input)) {
     background-color: color-mix(in oklab, var(--kf-card) var(--kf-surface-alpha), transparent);
     box-shadow: var(--kf-shadow-sm);
   }

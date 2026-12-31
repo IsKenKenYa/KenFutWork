@@ -20,7 +20,7 @@
     [data-kf-root] [role="button"],
     [data-kf-root] [role="tab"],
     [data-kf-root] [tabindex]:not([tabindex="-1"])
-  ):focus-visible {
+  ):focus-visible:not(:where([data-glass-host] > input)) {
   outline: 2px solid var(--kf-focus-ring);
   outline-offset: 2px;
 }

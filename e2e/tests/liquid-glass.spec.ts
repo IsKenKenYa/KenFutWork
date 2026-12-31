@@ -907,6 +907,49 @@ test("输入区独立折射，引用候选与媒体模型面板只使用各自�
   }
 });
 
+test("常规设置的玻璃输入框保持内层透明，焦点只显示在外框", async ({ page }) => {
+  const saved = await settings();
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await choose(page, "主题选择", "液态玻璃");
+    const nav = page.getByRole("navigation", { name: "主要项" });
+    const proxy = page.getByPlaceholder(/127\.0\.0\.1:7890/);
+    await expect(
+      page.getByRole("combobox", { name: "界面主题" }),
+    ).toHaveAttribute("data-glass-ready", "");
+    for (const scheme of ["浅色", "深色"]) {
+      await choose(page, "界面主题", scheme);
+      await nav.getByRole("button", { name: "常规", exact: true }).click();
+      for (const field of [
+        proxy,
+        page.getByPlaceholder(/MesloLGS NF/),
+        page.getByPlaceholder(/localhost,127/),
+        page.getByPlaceholder(/root-ca\.pem/),
+      ]) {
+        await field.scrollIntoViewIfNeeded();
+        const frame = field.locator("..");
+        await expect(frame).toHaveAttribute("data-glass-ready", "");
+        await expect(field).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(field).toHaveCSS("box-shadow", "none");
+      }
+      await proxy.fill("http://localhost:7890");
+      await expect(proxy).toBeFocused();
+      await expect(proxy).toHaveValue("http://localhost:7890");
+      await expect(proxy).toHaveCSS("outline-style", "none");
+      await expect(proxy.locator("..")).toHaveCSS("outline-style", "solid");
+      await nav.getByRole("button", { name: "外观", exact: true }).click();
+    }
+    await choose(page, "主题选择", "ZCode 经典");
+    await nav.getByRole("button", { name: "常规", exact: true }).click();
+    await expect(proxy).toBeVisible();
+    await expect(proxy.locator("..")).not.toHaveAttribute("data-glass-host");
+    await expect(proxy).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("常规设置的语言列表从玻璃按钮展开，关闭可继续操作选择框", async ({
   page,
 }) => {
@@ -1716,6 +1759,9 @@ test("主题管理使用玻璃卡片、徽标和可清空的输入框", async ({
     await expect(badge.locator("[data-glass-marquee]")).toHaveCount(0);
     await expect(input.locator("..")).toHaveAttribute("data-glass-ready", "");
     await input.fill("经典");
+    await expect(input).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(input).toHaveCSS("outline-style", "none");
+    await expect(input.locator("..")).toHaveCSS("outline-style", "solid");
     await expect(
       dialog.getByRole("checkbox", { name: "选择主题 液态玻璃" }),
     ).toHaveCount(0);
