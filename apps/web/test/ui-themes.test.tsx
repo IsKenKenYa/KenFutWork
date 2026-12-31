@@ -4,9 +4,12 @@ import { parseAppearanceSettings } from "@kenfutwork/shared";
 import {
   AppearanceProvider,
   COMPONENT_THEMES,
+  findThemeById,
   readCachedAppearance,
+  registerPluginTheme,
 } from "@kenfutwork/ui";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -100,6 +103,72 @@ describe("简化主题系统", () => {
     openWithTheme("warm-paper");
     expect(document.documentElement.dataset.kfPack).toBe("warm-paper");
     expect(readCachedAppearance(window.localStorage)).toBeNull();
+  });
+
+  it("工作台注册的插件主题可直接选用，卸载和重新注册同步更新已打开的外观页", async () => {
+    const theme = {
+      id: "cyber-mint",
+      name: "赛博薄荷",
+      tagline: "插件青绿配色",
+      basePack: "frosted-glass",
+      swatches: CUSTOM_SWATCHES,
+      components: { Select: "liquid-glass" },
+    } as const;
+    openWithTheme("zcode-classic");
+    act(() => {
+      registerUiTheme(theme);
+    });
+    const selection = () => screen.getByRole("combobox", { name: "主题选择" });
+    await userEvent.click(selection());
+    await userEvent.click(
+      screen.getByRole("option", { name: "赛博薄荷（插件）" }),
+    );
+    const root = document.documentElement;
+    expect(selection().textContent).toContain("赛博薄荷（插件）");
+    expect(root.dataset.kfPack).toBe("frosted-glass");
+    expect(root.dataset.kfSurface).toBe("frosted");
+    expect(findThemeById(theme.id)).toMatchObject({
+      kind: "plugin",
+      theme: { components: theme.components },
+    });
+    expect(readCachedAppearance(window.localStorage)?.customThemes).toEqual([]);
+    act(() => unregisterUiTheme(theme.id));
+    expect(selection().textContent).not.toContain("赛博薄荷");
+    expect(root.dataset.kfSurface).toBe("solid");
+    act(() => {
+      registerPluginTheme(
+        toAppearanceCustomTheme({ ...theme, name: "薄荷新版" }),
+      );
+    });
+    expect(selection().textContent).toContain("薄荷新版（插件）");
+    expect(root.dataset.kfSurface).toBe("frosted");
+  });
+
+  it("插件重新登记后释放旧版本不会移除正在使用的主题", () => {
+    const theme = {
+      id: "cyber-mint",
+      name: "赛博薄荷",
+      tagline: "插件青绿配色",
+      swatches: CUSTOM_SWATCHES,
+    };
+    const dispose = registerUiTheme(theme);
+    openWithTheme(theme.id);
+    act(() => {
+      registerUiTheme({ ...theme, name: "薄荷新版", surface: "frosted" });
+      dispose();
+    });
+    expect(
+      screen.getByRole("combobox", { name: "主题选择" }).textContent,
+    ).toContain("薄荷新版");
+    expect(document.documentElement.dataset.kfSurface).toBe("frosted");
+  });
+
+  it("明暗切换时本机曾选的主题不会覆盖当前实例材质", () => {
+    setActiveUiThemeId("liquid-glass");
+    openWithTheme("zcode-classic");
+    applyTheme("zai-light");
+    expect(document.documentElement.dataset.kfPack).toBe("zcode-classic");
+    expect(document.documentElement.dataset.kfSurface).toBe("solid");
   });
 
   it("同时存在同名的本机旧主题和实例主题时读取实例版本", () => {

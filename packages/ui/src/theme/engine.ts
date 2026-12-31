@@ -22,6 +22,7 @@ import {
   buildTokensFromSwatches,
   getBuiltinStylePack,
   type ResolvedColorScheme,
+  resolveBuiltinStylePack,
 } from "./style-packs.js";
 
 export const APPEARANCE_STORAGE_KEY = "kenfutwork-appearance";
@@ -32,6 +33,7 @@ export interface PluginThemeDefinition extends AppearanceCustomTheme {
 }
 
 const pluginThemes = new Map<string, PluginThemeDefinition>();
+const pluginListeners = new Set<() => void>();
 // 组件包可以复用现有配色，主题选择和重开仍按组件包自己的 ID 解析。
 const componentPalettes = COMPONENT_THEMES.filter(
   (pack) => !getBuiltinStylePack(pack.id),
@@ -94,10 +96,26 @@ export function registerPluginTheme(
   input: Omit<PluginThemeDefinition, "source">,
 ): () => void {
   const parsed = appearanceCustomThemeSchema.parse(input);
+  validateComponentChoices(parsed.components);
   const definition: PluginThemeDefinition = { ...parsed, source: "plugin" };
   pluginThemes.set(definition.id, definition);
+  for (const listener of pluginListeners) listener();
   return () => {
-    pluginThemes.delete(definition.id);
+    if (pluginThemes.get(definition.id) === definition)
+      unregisterPluginTheme(definition.id);
+  };
+}
+
+export function unregisterPluginTheme(id: string): boolean {
+  if (!pluginThemes.delete(id)) return false;
+  for (const listener of pluginListeners) listener();
+  return true;
+}
+
+export function subscribePluginThemes(listener: () => void): () => void {
+  pluginListeners.add(listener);
+  return () => {
+    pluginListeners.delete(listener);
   };
 }
 
@@ -124,26 +142,33 @@ export function findThemeById(
   return undefined;
 }
 
-/** 根据当前明暗解析应激活的主题 ID，不存在时回落默认 KenFut Studio。 */
+/** 返回登记表中的原对象，供 React 在插件安装、替换或卸载时识别当前主题。 */
+export function resolveActiveTheme(
+  settings: AppearanceSettings,
+  scheme: ResolvedColorScheme,
+) {
+  const requested =
+    scheme === "dark" ? settings.darkThemeId : settings.lightThemeId;
+  const resolved = findThemeById(requested, settings.customThemes);
+  if (resolved?.kind === "builtin") return resolved.pack;
+  return resolved?.theme ?? resolveBuiltinStylePack(DEFAULT_STYLE_PACK_ID);
+}
+
 export function resolveActiveThemeId(
   settings: AppearanceSettings,
   scheme: ResolvedColorScheme,
 ): string {
-  const requested =
-    scheme === "dark" ? settings.darkThemeId : settings.lightThemeId;
-  return findThemeById(requested, settings.customThemes)
-    ? requested
-    : DEFAULT_STYLE_PACK_ID;
+  return resolveActiveTheme(settings, scheme).id;
 }
 
 /** 解析主题的语义表面材质：显式 surface 优先，未声明时继承基础风格包。 */
 export function resolveThemeSurface(
-  resolved: ReturnType<typeof findThemeById>,
+  theme: Partial<Pick<AppearanceCustomTheme, "surface" | "basePack">>,
 ): AppearanceThemeSurface {
-  if (!resolved) return "solid";
-  if (resolved.kind === "builtin") return resolved.pack.surface;
-  if (resolved.theme.surface) return resolved.theme.surface;
-  return getBuiltinStylePack(resolved.theme.basePack)?.surface ?? "solid";
+  if (theme.surface) return theme.surface;
+  return theme.basePack
+    ? resolveBuiltinStylePack(theme.basePack).surface
+    : "solid";
 }
 
 /** 将五维外观设置单帧同步到目标根元素（默认 document.documentElement）。 */
@@ -151,6 +176,7 @@ export function applyAppearanceToDocument(
   settings: AppearanceSettings,
   scheme: ResolvedColorScheme,
   target?: HTMLElement,
+  theme = resolveActiveTheme(settings, scheme),
 ): void {
   if (typeof document === "undefined" && !target) return;
   const root = target ?? document.documentElement;
@@ -161,18 +187,14 @@ export function applyAppearanceToDocument(
   appliedDynamicKeys = [];
   root.style.removeProperty("background-color");
 
-  const activeThemeId = resolveActiveThemeId(settings, scheme);
-  const resolved = findThemeById(activeThemeId, settings.customThemes);
-  const basePackId =
-    resolved?.kind === "builtin"
-      ? resolved.pack.id
-      : (resolved?.theme.basePack ?? DEFAULT_STYLE_PACK_ID);
+  const activeThemeId = theme.id;
+  const basePackId = "basePack" in theme ? theme.basePack : theme.id;
 
   root.classList.toggle("dark", scheme === "dark");
   root.style.colorScheme = scheme;
   root.setAttribute("data-kf-root", "true");
   root.setAttribute("data-kf-pack", basePackId);
-  root.setAttribute("data-kf-surface", resolveThemeSurface(resolved));
+  root.setAttribute("data-kf-surface", resolveThemeSurface(theme));
 
   if (settings.neutralPalette === "auto") {
     root.removeAttribute("data-kf-neutral");
@@ -209,8 +231,8 @@ export function applyAppearanceToDocument(
   root.setAttribute("data-kf-chrome", settings.layout.panelChrome);
 
   const dynamicTokens: Record<string, string> = {};
-  if (resolved && resolved.kind !== "builtin") {
-    const { swatches, tokens } = resolved.theme;
+  if ("basePack" in theme) {
+    const { swatches, tokens } = theme;
     if (!inheritsThemeColors(basePackId, swatches, scheme)) {
       Object.assign(
         dynamicTokens,
@@ -271,9 +293,8 @@ export function applyAppearanceToDocument(
     const metaThemeColor = document.querySelector<HTMLMetaElement>(
       'meta[name="theme-color"]',
     );
-    const bootBg = resolveBootBackground(settings, scheme);
     if (metaThemeColor) {
-      metaThemeColor.content = bootBg;
+      metaThemeColor.content = resolveBootBackground(settings, scheme);
     }
     window.dispatchEvent(
       new CustomEvent(APPEARANCE_CHANGE_EVENT, {
@@ -288,24 +309,17 @@ export function resolveBootBackground(
   settings: AppearanceSettings,
   scheme: ResolvedColorScheme,
 ): string {
-  const activeId = resolveActiveThemeId(settings, scheme);
-  const found = findThemeById(activeId, settings.customThemes);
-  if (found?.kind === "builtin") {
-    return found.pack.palettes[scheme].background;
-  }
-  if (found) {
-    return found.theme.swatches[scheme][0];
-  }
-  return (
-    getBuiltinStylePack(DEFAULT_STYLE_PACK_ID)?.palettes[scheme].background ??
-    (scheme === "dark" ? "#111317" : "#f7f8fa")
-  );
+  const theme = resolveActiveTheme(settings, scheme);
+  return "palettes" in theme
+    ? theme.palettes[scheme].background
+    : theme.swatches[scheme][0];
 }
 
 /** 计算画布当前应采用的 --kfc-* 主题 ID（跟随工作台或独立覆写）。 */
 export function resolveCanvasThemeId(
   settings: AppearanceSettings,
   scheme: ResolvedColorScheme,
+  theme = resolveActiveTheme(settings, scheme),
 ): string {
   if (
     !settings.canvasSync.followWorkbench &&
@@ -313,15 +327,9 @@ export function resolveCanvasThemeId(
   ) {
     return settings.canvasSync.overrideThemeId;
   }
-  const activeId = resolveActiveThemeId(settings, scheme);
-  const found = findThemeById(activeId, settings.customThemes);
   const pack =
-    found?.kind === "builtin"
-      ? found.pack
-      : getBuiltinStylePack(found?.theme.basePack ?? DEFAULT_STYLE_PACK_ID);
-  return (
-    pack?.canvasThemeMap[scheme] ?? (scheme === "dark" ? "graphite" : "paper")
-  );
+    "basePack" in theme ? resolveBuiltinStylePack(theme.basePack) : theme;
+  return pack.canvasThemeMap[scheme];
 }
 
 /** 读取浏览器首屏快照缓存；缺失时尝试迁移旧版 kenfutwork-ui-* 键。 */

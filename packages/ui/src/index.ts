@@ -225,7 +225,10 @@ export {
   resolveBootBackground,
   resolveCanvasThemeId,
   resolveColorScheme,
+  resolveThemeSurface,
   sanitizeFontFamily,
+  subscribePluginThemes,
+  unregisterPluginTheme,
   writeCachedAppearance,
 } from "./theme/engine.js";
 export {

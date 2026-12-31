@@ -12,9 +12,10 @@ import { ComponentThemeProvider } from "./components.js";
 import {
   applyAppearanceToDocument,
   readCachedAppearance,
-  resolveActiveThemeId,
+  resolveActiveTheme,
   resolveCanvasThemeId,
   resolveColorScheme,
+  subscribePluginThemes,
   writeCachedAppearance,
 } from "./engine.js";
 import type { ResolvedColorScheme } from "./style-packs.js";
@@ -114,20 +115,28 @@ export function AppearanceProvider({
     [overrideScheme, settings.colorMode, systemPrefersDark],
   );
 
-  const activeThemeId = React.useMemo(
-    () => resolveActiveThemeId(settings, resolvedScheme),
-    [settings, resolvedScheme],
+  const readTheme = () => resolveActiveTheme(settings, resolvedScheme);
+  const activeTheme = React.useSyncExternalStore(
+    subscribePluginThemes,
+    readTheme,
+    readTheme,
   );
-
-  const canvasThemeId = React.useMemo(
-    () => resolveCanvasThemeId(settings, resolvedScheme),
-    [settings, resolvedScheme],
+  const activeThemeId = activeTheme.id;
+  const canvasThemeId = resolveCanvasThemeId(
+    settings,
+    resolvedScheme,
+    activeTheme,
   );
 
   React.useEffect(() => {
     if (!applyToDocument || typeof document === "undefined") return;
-    applyAppearanceToDocument(settings, resolvedScheme);
-  }, [applyToDocument, resolvedScheme, settings]);
+    applyAppearanceToDocument(
+      settings,
+      resolvedScheme,
+      document.documentElement,
+      activeTheme,
+    );
+  }, [activeTheme, applyToDocument, resolvedScheme, settings]);
 
   const onPersistRef = React.useRef(onPersist);
   onPersistRef.current = onPersist;

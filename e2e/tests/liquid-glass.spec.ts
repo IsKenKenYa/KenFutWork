@@ -1305,11 +1305,63 @@ test("导入液态玻璃主题包后复用选择框动画，重新打开仍保�
   }
 });
 
+const selectThemeFile = new URL(
+  "../../docs/视觉设计/原型/经典玻璃选择框.json",
+  import.meta.url,
+);
+
+test("工作台插件登记和卸载选择框主题时同步更新当前页面和重开后的界面", async ({
+  page,
+}) => {
+  const saved = await settings();
+  const pack = {
+    ...JSON.parse(await readFile(selectThemeFile, "utf8")),
+    id: "plugin-select",
+    name: "选择框扩展",
+  };
+  const register = () =>
+    page.evaluate((theme) => {
+      Reflect.get(window, "__KENFUTWORK_UI_THEMES__").register(theme);
+    }, pack);
+  const trigger = page.getByRole("combobox", { name: "主题选择" });
+  const label = `${pack.name}（插件）`;
+  try {
+    await openWorkbench(page);
+    await openSettingsSection(page, "外观");
+    await register();
+    await choose(page, "主题选择", label);
+    await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    await expect.poll(appearance).toMatchObject({
+      lightThemeId: pack.id,
+      darkThemeId: pack.id,
+      customThemes: saved.appearance.customThemes,
+    });
+    await page.reload();
+    await openSettingsSection(page, "外观");
+    await register();
+    await expect(trigger).toContainText(label);
+    await expect(trigger).toHaveAttribute("data-glass-ready", "");
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-kf-surface",
+      "solid",
+    );
+    await trigger.press("Enter");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await page.evaluate((id) => {
+      Reflect.get(window, "__KENFUTWORK_UI_THEMES__").unregister(id);
+    }, pack.id);
+    await expect(trigger).not.toContainText(label);
+    await expect(page.locator("[data-glass-host]")).toHaveCount(0);
+  } finally {
+    await restore(page, saved);
+  }
+});
+
 test("只替换选择框的主题包跨设置工作台和画布生效", async ({ page }) => {
   const saved = await settings();
-  const file = await readFile(
-    new URL("../../docs/视觉设计/原型/经典玻璃选择框.json", import.meta.url),
-  );
+  const file = await readFile(selectThemeFile);
   const pack = JSON.parse(file.toString("utf8"));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

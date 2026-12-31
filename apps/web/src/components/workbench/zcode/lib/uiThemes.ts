@@ -9,8 +9,12 @@ import {
   stylePackIdSchema,
 } from "@kenfutwork/shared";
 import {
-  getBuiltinStylePack,
   inheritsThemeColors,
+  listPluginThemes,
+  registerPluginTheme,
+  resolveThemeSurface,
+  subscribePluginThemes,
+  unregisterPluginTheme,
   validateComponentChoices,
   WORKBENCH_THEMES,
 } from "@kenfutwork/ui";
@@ -86,7 +90,6 @@ export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze(
 );
 
 const BUILTIN_IDS = new Set(BUILTIN_UI_THEMES.map((item) => item.id));
-const pluginThemes = new Map<string, UiThemeDefinition>();
 const listeners = new Set<() => void>();
 let appliedDynamicTokenKeys: string[] = [];
 
@@ -94,6 +97,10 @@ function emitChange(): void {
   for (const listener of listeners) {
     listener();
   }
+  notifyThemeHost();
+}
+
+function notifyThemeHost(): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(
       new CustomEvent(UI_THEME_CHANGE_EVENT, {
@@ -547,18 +554,14 @@ export function importUiThemeJson(rawJson: string): UiThemeDefinition {
 }
 
 export function listUiThemes(): UiThemeDefinition[] {
-  return [
-    ...BUILTIN_UI_THEMES,
-    ...readCustomUiThemes(),
-    ...pluginThemes.values(),
-  ];
+  return [...BUILTIN_UI_THEMES, ...readCustomUiThemes(), ...listPluginThemes()];
 }
 
 export function getUiTheme(id: string): UiThemeDefinition | undefined {
   return (
     BUILTIN_UI_THEMES.find((item) => item.id === id) ??
     readCustomUiThemes().find((item) => item.id === id) ??
-    pluginThemes.get(id)
+    listPluginThemes().find((item) => item.id === id)
   );
 }
 
@@ -573,52 +576,42 @@ export function registerUiTheme(definition: UiThemeDefinition): () => void {
   if (BUILTIN_IDS.has(definition.id)) {
     throw new Error(`禁止覆盖内置主题：${definition.id}`);
   }
-  const components = validateComponentChoices(definition.components);
-  const normalized: UiThemeDefinition = {
-    id: definition.id,
+  const theme = toAppearanceCustomTheme({
+    ...definition,
     name: definition.name.trim() || definition.id,
     tagline: definition.tagline.trim() || "插件主题",
-    ...(definition.basePack ? { basePack: definition.basePack } : {}),
-    ...(components ? { components } : {}),
-    ...(definition.surface ? { surface: definition.surface } : {}),
-    ...(definition.zones ? { zones: definition.zones } : {}),
-    ...(definition.author ? { author: definition.author } : {}),
-    ...(definition.version ? { version: definition.version } : {}),
-    swatches: definition.swatches,
-    tokens: {
-      ...(definition.tokens?.light
-        ? { light: sanitizeTokenMap(definition.tokens.light) }
-        : {}),
-      ...(definition.tokens?.dark
-        ? { dark: sanitizeTokenMap(definition.tokens.dark) }
-        : {}),
-    },
-    source: "plugin",
-  };
-  pluginThemes.set(normalized.id, normalized);
-  if (getActiveUiThemeId() === normalized.id) {
+  });
+  const dispose = registerPluginTheme(theme);
+  if (getActiveUiThemeId() === theme.id) {
     applyCurrentUiTheme();
   }
-  emitChange();
-  return () => unregisterUiTheme(normalized.id);
+  notifyThemeHost();
+  return () => {
+    dispose();
+    if (!getUiTheme(theme.id)) onPluginThemeRemoved(theme.id);
+  };
 }
 
 export function unregisterUiTheme(id: string): void {
-  const wasActive =
-    getActiveUiThemeId() === id ||
-    (typeof document !== "undefined" &&
-      document.documentElement.getAttribute("data-ui-theme") === id);
-  if (!pluginThemes.delete(id)) return;
-  if (wasActive) {
+  if (unregisterPluginTheme(id)) onPluginThemeRemoved(id);
+}
+
+function onPluginThemeRemoved(id: string): void {
+  if (
+    typeof document !== "undefined" &&
+    document.documentElement.getAttribute("data-ui-theme") === id
+  ) {
     // 卸载当前激活的插件主题时仅回到默认主题，不覆盖用户其它持久化偏好。
     applyUiTheme(DEFAULT_UI_THEME_ID, detectResolvedColorScheme());
   }
-  emitChange();
+  notifyThemeHost();
 }
 
 export function subscribeUiThemes(listener: () => void): () => void {
+  const unsubscribePlugins = subscribePluginThemes(listener);
   listeners.add(listener);
   return () => {
+    unsubscribePlugins();
     listeners.delete(listener);
   };
 }
@@ -792,14 +785,8 @@ export function applyUiTheme(
     if (!engineOwnsSurface) root.setAttribute("data-kf-surface", "solid");
   } else {
     root.setAttribute("data-ui-theme", resolved.id);
-    const surface =
-      resolved.surface ??
-      (resolved.basePack
-        ? getBuiltinStylePack(resolved.basePack)?.surface
-        : undefined) ??
-      (resolved.id === "liquid-glass" ? "liquid" : "solid");
-    if (!engineOwnsSurface || resolved.surface) {
-      root.setAttribute("data-kf-surface", surface);
+    if (!engineOwnsSurface) {
+      root.setAttribute("data-kf-surface", resolveThemeSurface(resolved));
     }
     const overrides = resolved.tokens?.[colorScheme];
     if (overrides) {
@@ -835,11 +822,10 @@ function hasStoredLegacyKey(key: string): boolean {
 }
 
 export function applyCurrentUiTheme(colorScheme?: "light" | "dark"): void {
-  // 本地没有显式保存旧皮肤时，交给 AppearanceProvider 管理当前主题，避免默认值覆盖服务端下发的主题。
+  // 已由公共主题引擎管理的页面只沿用本机字体和布局设置。
   if (
     typeof window !== "undefined" &&
     typeof document !== "undefined" &&
-    !hasStoredLegacyKey(UI_THEME_STORAGE_KEY) &&
     document.documentElement.hasAttribute("data-kf-pack")
   ) {
     if (hasStoredLegacyKey(UI_FONT_STORAGE_KEY)) {
