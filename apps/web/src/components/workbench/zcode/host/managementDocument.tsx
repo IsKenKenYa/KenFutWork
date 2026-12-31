@@ -14,6 +14,7 @@ import { AutomationsMainBreadcrumbFrame } from "@zui/settings/AutomationsMainBre
 import { CodingPlanUpgradeDialogProvider } from "@zui/settings/CodingPlanUpgradeDialogProvider.js";
 import { PluginStorePage } from "@zui/settings/PluginStorePage.js";
 import { setMcpStorePlatform } from "@zui/store/mcpStore.js";
+import { usePluginManagementStore } from "@zui/store/pluginManagementStore.js";
 import { StoreProvider } from "@zui/store/StoreProvider.js";
 import { TabStoreProvider } from "@zui/store/TabStoreProvider.js";
 import { LucideProvider } from "lucide-react";
@@ -80,16 +81,34 @@ export function ManagementDocument({
   );
   const desktop = Boolean(createMacDesktopChrome());
   const [target, setTarget] = useState(initialTarget);
+  const [syncedPropTarget, setSyncedPropTarget] = useState(initialTarget);
+  const [wasVisible, setWasVisible] = useState(visible);
+  // 在 render 阶段同步外部目标（而非等提交后的 useEffect）：
+  // 隐藏态空闲预热默认挂载的是 settings；用户首次点「插件市场」把 visible 翻为 true 且
+  // initialTarget 切到 plugins 时，若等 useEffect 才 setTarget，首帧会先绘制一整屏设置页再跳回市场。
+  if (visible && (!wasVisible || syncedPropTarget !== initialTarget)) {
+    prepareTarget(initialTarget);
+    setSyncedPropTarget(initialTarget);
+    setWasVisible(true);
+    setTarget(initialTarget);
+  } else if (!visible && wasVisible) {
+    setWasVisible(false);
+  }
   useLayoutEffect(() => {
     if (!visible) return;
     setMcpStorePlatform(platform);
     return () => setMcpStorePlatform(null);
   }, [platform, visible]);
+  // 隐藏态空闲预热时顺带预拉用户级插件目录：首次点开插件市场直接命中已加载数据，避免空白/空态闪跳。
   useEffect(() => {
-    if (!visible) return;
-    prepareTarget(initialTarget);
-    setTarget(initialTarget);
-  }, [initialTarget, visible]);
+    if (visible) return;
+    if (platform.pluginManagementCapabilities?.sourceInstall !== true) return;
+    void usePluginManagementStore.getState().initialize({
+      workspacePath: "",
+      configScope: "user",
+      pluginService: services.pluginManagementService,
+    });
+  }, [platform, services.pluginManagementService, visible]);
   // 兼容独立文档形态：打开期间若仍收到父窗 management-target，同样切页。
   useEffect(() => {
     if (typeof window === "undefined" || window.parent === window) return;

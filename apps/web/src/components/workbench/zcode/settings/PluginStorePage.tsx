@@ -118,6 +118,13 @@ export function PluginStorePage({
   }, [initialNavigationTarget]);
 
   const normalizedWorkspaceIdentity = workspaceIdentity?.trim() || null;
+  // 首次挂载时 initialize 在 useEffect 里才开始，首帧 store.loading 仍为 false；
+  // 未完成首轮目录读取前先按 loading 处理，避免短暂闪出「暂无可用插件」空态。
+  const needsInitialLoad =
+    Boolean(workspacePath || nativeSources) &&
+    !error &&
+    (loadedWorkspacePath !== storeWorkspacePath ||
+      loadedWorkspaceIdentity !== normalizedWorkspaceIdentity);
   const reconcileSources = useCallback(async () => {
     await initialize({ workspacePath: storeWorkspacePath, workspaceIdentity: workspaceIdentity, configScope: "user", pluginService: pluginManagementService, forceReload: true });
     const state = usePluginManagementStore.getState();
@@ -610,7 +617,11 @@ export function PluginStorePage({
           items={items}
           marketplaces={marketplaces}
           actions={actions}
-          loading={loading || (operationId?.startsWith("marketplace:update:") ?? false)}
+          loading={
+            loading ||
+            needsInitialLoad ||
+            (operationId?.startsWith("marketplace:update:") ?? false)
+          }
           query={query}
           onQueryChange={setQuery}
           segment={segment}
