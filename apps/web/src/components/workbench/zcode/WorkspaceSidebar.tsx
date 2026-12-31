@@ -115,6 +115,7 @@ import {
   Cloud,
   Cpu,
   Folder,
+  FolderPlus,
   Hash,
   ListFilter,
   Maximize2,
@@ -292,6 +293,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   pluginStoreActive = false,
   onOpenWorkEngine,
   workEngineActive = false,
+  onOpenFolder,
+  allowOpenWorkspace = true,
   onFileTreeOpenChange,
 }: {
   workspacePath: string;
@@ -353,6 +356,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   /** Work 模式主区切到「Work 引擎」信息页（会话主区之外的显式入口）。 */
   onOpenWorkEngine?: () => void;
   workEngineActive?: boolean;
+  /** 复用右侧「选择项目 → 打开文件夹」同一条原生目录选择与项目归属判定链路。 */
+  onOpenFolder?: () => void;
+  allowOpenWorkspace?: boolean;
   onFileTreeOpenChange?: (open: boolean) => void;
 }) {
   const { intl, localePreference, setLocalePreference } = useZCodeIntl();
@@ -1512,31 +1518,84 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                                   }
                                   onOpenChange={handleProjectSectionOpenChange}
                                   testId={TID_PROJECT_SECTION}
+                                  keepActionVisible={true}
                                   action={
                                     <>
-                                      <ControlHintTooltip
-                                        title={intl.formatMessage({
-                                          id: "workspaceSidebar.addProject",
-                                        })}
-                                      >
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon-sm"
-                                          className="text-foreground-subtle hover:text-foreground"
-                                          aria-label={intl.formatMessage({
+                                      {allowOpenWorkspace && onOpenFolder ? (
+                                        <DropdownMenu>
+                                          <ControlHintTooltip
+                                            title={intl.formatMessage({
+                                              id: "workspaceSidebar.addProject",
+                                            })}
+                                          >
+                                            <DropdownMenuTrigger asChild>
+                                              <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon-sm"
+                                                className="text-foreground-subtle hover:text-foreground"
+                                                aria-label={intl.formatMessage({
+                                                  id: "workspaceSidebar.addProject",
+                                                })}
+                                                data-testid={TID_PROJECT_ADD}
+                                              >
+                                                <Plus className="size-3.5" />
+                                              </Button>
+                                            </DropdownMenuTrigger>
+                                          </ControlHintTooltip>
+                                          <DropdownMenuContent
+                                            align="end"
+                                            className="w-44"
+                                          >
+                                            <DropdownMenuItem
+                                              data-testid="sidebar-project-open-folder"
+                                              onSelect={() => onOpenFolder()}
+                                            >
+                                              <FolderPlus className="size-4 text-foreground-subtle" />
+                                              <span>
+                                                {intl.formatMessage({
+                                                  id: "workspace.openFolder",
+                                                })}
+                                              </span>
+                                            </DropdownMenuItem>
+                                            {projectNavigation ? (
+                                              <DropdownMenuItem
+                                                data-testid="sidebar-project-create-empty"
+                                                onSelect={() =>
+                                                  setCreateProjectOpen(true)
+                                                }
+                                              >
+                                                <Plus className="size-4 text-foreground-subtle" />
+                                                <span>新建空白项目</span>
+                                              </DropdownMenuItem>
+                                            ) : null}
+                                          </DropdownMenuContent>
+                                        </DropdownMenu>
+                                      ) : (
+                                        <ControlHintTooltip
+                                          title={intl.formatMessage({
                                             id: "workspaceSidebar.addProject",
                                           })}
-                                          data-testid={TID_PROJECT_ADD}
-                                          onClick={() => {
-                                            if (projectNavigation) {
-                                              setCreateProjectOpen(true);
-                                            }
-                                          }}
                                         >
-                                          <Plus className="size-3.5" />
-                                        </Button>
-                                      </ControlHintTooltip>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-sm"
+                                            className="text-foreground-subtle hover:text-foreground"
+                                            aria-label={intl.formatMessage({
+                                              id: "workspaceSidebar.addProject",
+                                            })}
+                                            data-testid={TID_PROJECT_ADD}
+                                            onClick={() => {
+                                              if (projectNavigation) {
+                                                setCreateProjectOpen(true);
+                                              }
+                                            }}
+                                          >
+                                            <Plus className="size-3.5" />
+                                          </Button>
+                                        </ControlHintTooltip>
+                                      )}
                                       {projectNavigation ? (
                                         <ProjectCreateDialog
                                           open={createProjectOpen}

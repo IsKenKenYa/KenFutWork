@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@zui/components/ui/tooltip";
 import { PlatformProvider } from "@zui/hooks/usePlatform";
 import { ServiceProvider } from "@zui/hooks/useServices";
@@ -97,13 +98,19 @@ function stubProjectHttp(
   };
 }
 
-async function mountWorkbench() {
+async function mountWorkbench(options?: {
+  selectDirectory?: () => Promise<string | null>;
+}) {
   client = new CodeHttpChannelClient({ apiBase: "https://host.example" });
   await client.connect();
   client.registerWorkspaces([rootWorkspace]);
   release = bindCodeWorkspaceServices(client);
   const host = client;
-  const platform = createCodePlatform(host);
+  const platform = createCodePlatform(host, {
+    ...(options?.selectDirectory
+      ? { selectDirectory: options.selectDirectory }
+      : {}),
+  });
   render(
     <ServiceProvider services={host.services}>
       <PlatformProvider platform={platform}>
@@ -131,15 +138,17 @@ async function mountWorkbench() {
   );
 }
 
-/** 添加项目是一次真实创建：POST 建项目 → 刷新列表 → 打开对应工作区标签。 */
-it("侧栏添加项目打开表单，提交后创建并进入项目", async () => {
+/** 添加项目菜单支持打开本地文件夹与新建空白项目：新建表单提交后创建并进入工作区标签。 */
+it("侧栏添加项目菜单选择新建空白项目后打开表单，提交创建并进入项目", async () => {
   installCodeRootBrowser();
   const created: CreatedProject[] = [];
   const posts: Array<Record<string, unknown>> = [];
   vi.stubGlobal("fetch", stubProjectHttp(created, posts));
   await mountWorkbench();
 
-  fireEvent.click(await screen.findByTestId(TID_PROJECT_ADD));
+  const user = userEvent.setup();
+  await user.click(await screen.findByTestId(TID_PROJECT_ADD));
+  await user.click(await screen.findByTestId("sidebar-project-create-empty"));
   const dialog = await screen.findByRole("dialog");
   expect(dialog.textContent).toContain("新建项目");
   fireEvent.change(screen.getByLabelText("名称"), {
@@ -154,6 +163,22 @@ it("侧栏添加项目打开表单，提交后创建并进入项目", async () =
   expect((await screen.findAllByText("验收项目")).length).toBeGreaterThan(0);
 });
 
+it("侧栏添加项目菜单支持复用打开文件夹链路选择本机目录", async () => {
+  installCodeRootBrowser();
+  const created: CreatedProject[] = [];
+  const posts: Array<Record<string, unknown>> = [];
+  vi.stubGlobal("fetch", stubProjectHttp(created, posts));
+  const selectDirectory = vi.fn(async () => null);
+  await mountWorkbench({ selectDirectory });
+
+  const user = userEvent.setup();
+  await user.click(await screen.findByTestId(TID_PROJECT_ADD));
+  await user.click(await screen.findByTestId("sidebar-project-open-folder"));
+
+  await waitFor(() => expect(selectDirectory).toHaveBeenCalledTimes(1));
+  expect(posts).toEqual([]);
+});
+
 it("空名称不能提交，取消不创建项目", async () => {
   installCodeRootBrowser();
   const created: CreatedProject[] = [];
@@ -161,7 +186,9 @@ it("空名称不能提交，取消不创建项目", async () => {
   vi.stubGlobal("fetch", stubProjectHttp(created, posts));
   await mountWorkbench();
 
-  fireEvent.click(await screen.findByTestId(TID_PROJECT_ADD));
+  const user = userEvent.setup();
+  await user.click(await screen.findByTestId(TID_PROJECT_ADD));
+  await user.click(await screen.findByTestId("sidebar-project-create-empty"));
   await screen.findByRole("dialog");
   expect(
     screen.getByRole("button", { name: "创建" }).hasAttribute("disabled"),

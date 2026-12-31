@@ -2250,6 +2250,8 @@ export const WorkspaceShellLayout = memo(
                       pluginStoreActive={workspaceMainView === "plugin-store"}
                       onOpenWorkEngine={() => onWorkspaceMainViewChange("work")}
                       workEngineActive={workspaceMainView === "work"}
+                      onOpenFolder={onOpenFolderFromWorkspaceMenu}
+                      allowOpenWorkspace={allowOpenWorkspace}
                       onFileTreeOpenChange={setIsSidebarFileTreeOpen}
                     />
                   </WorkflowRunOpenProvider>
