@@ -50,6 +50,7 @@ import {
   GlassPopoverTrigger,
 } from "./glass-popover.js";
 import {
+  GlassButtonSurface,
   GlassPopupAnchor,
   GlassPopupContext,
   surfaceCard,
@@ -64,7 +65,7 @@ const panelOptics = { ...CARD_OPTICS, pointerLight: false, dark: DARK };
 const trackOptics = { pointerLight: false, cursorLight: false, mirror: 0 };
 const floatingOptics = surfaceCard(PANEL_DARK.controls);
 
-function FloatingCard({ className, ...props }: ComponentProps<"div">) {
+function FloatingCard({ className, children, ...props }: ComponentProps<"div">) {
   return (
     <GlassCard
       {...floatingOptics}
@@ -74,7 +75,11 @@ function FloatingCard({ className, ...props }: ComponentProps<"div">) {
         className,
       )}
       {...props}
-    />
+    >
+      <GlassButtonSurface.Provider value="panel">
+        {children}
+      </GlassButtonSurface.Provider>
+    </GlassCard>
   );
 }
 
@@ -90,8 +95,6 @@ function GlassTrack(
   );
 }
 
-const Group = createContext(false);
-
 function GlassGroup({ className, children, ...props }: ComponentProps<"div">) {
   return (
     <div
@@ -105,7 +108,9 @@ function GlassGroup({ className, children, ...props }: ComponentProps<"div">) {
       {...props}
     >
       <GlassLayer surface="hybrid" />
-      <Group.Provider value={true}>{children}</Group.Provider>
+      <GlassButtonSurface.Provider value="group">
+        {children}
+      </GlassButtonSurface.Provider>
     </div>
   );
 }
@@ -187,7 +192,7 @@ function WorkbenchButton(
   },
 ) {
   const grouped = useContext(Bar);
-  const shared = useContext(Group);
+  const surface = useContext(GlassButtonSurface);
   const popup = useContext(GlassPopupContext);
   const trigger = useContext(TriggerSlot);
   const variant = props["data-variant"];
@@ -197,7 +202,7 @@ function WorkbenchButton(
         <button {...props} />
       </GlassButtonGroupItem>
     );
-  if (shared)
+  if (surface === "group")
     return (
       <button
         {...props}
@@ -216,6 +221,8 @@ function WorkbenchButton(
   const size = props["data-size"] ?? "default";
   const anchor = trigger && popup;
   if (!anchor) {
+    // 列表里的普通选项共用面板玻璃，独立按钮与子菜单仍保留各自的动效。
+    if (surface === "panel" && !variant) return <button {...props} />;
     if (variant === "link" || variant === "ghost") return <button {...props} />;
     if (size === "xs" || size === "icon-xs") {
       return (

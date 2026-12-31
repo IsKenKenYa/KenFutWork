@@ -1824,6 +1824,7 @@ export const OVER_CENTER =
 export const OVER_EDGE = 'data-[side=bottom]:[transform:translateY(calc(var(--anchor-height)*-1))] data-[side=top]:[transform:translateY(var(--anchor-height))]'
 
 export const GlassPopupContext = createContext<GlassPopup | null>(null)
+export const GlassButtonSurface = createContext<'group' | 'panel' | null>(null)
 
 const canvasStyle = { position: 'absolute', zIndex: -1, maxWidth: 'none', pointerEvents: 'none', width: 0, height: 0 } as const
 
@@ -1831,7 +1832,7 @@ const canvasStyle = { position: 'absolute', zIndex: -1, maxWidth: 'none', pointe
 export function renderPopupLayer({ children, ...props }: ComponentProps<'div'>, { open }: { open: boolean }) {
   return (
     <div {...props}>
-      {children}
+      <GlassButtonSurface.Provider value="panel">{children}</GlassButtonSurface.Provider>
       {open && <DismissableLayer hidden />}
     </div>
   )

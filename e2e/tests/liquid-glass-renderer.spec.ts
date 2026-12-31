@@ -668,8 +668,8 @@ test("经典和玻璃浮层均按时间选择器的布局横向排列小时和�
       return <Popover>
         <PopoverTrigger asChild><Button bare>{name}</Button></PopoverTrigger>
         <PopoverContent align="start" sideOffset={4} className="w-29 flex-row gap-0 p-0">
-          <button style={{width:56,height:64}}>小时</button>
-          <button style={{width:56,height:64}}>分钟</button>
+          <Button bare style={{width:56,height:64}}>小时</Button>
+          <Button bare style={{width:56,height:64}}>分钟</Button>
         </PopoverContent>
       </Popover>;
     }
@@ -691,6 +691,7 @@ test("经典和玻璃浮层均按时间选择器的布局横向排列小时和�
     await expect(panel).toHaveCSS("z-index", "60");
     const columns = panel.getByRole("button");
     await expect(columns).toHaveText(["小时", "分钟"]);
+    await expect(columns.locator("canvas")).toHaveCount(0);
     // 在同一动画帧测量两列，避免把展开过程中的位移算进列间距。
     const [first, second] = await columns.evaluateAll((buttons) =>
       buttons.map((button) => button.getBoundingClientRect().toJSON()),
@@ -865,7 +866,7 @@ test("按钮组和小按钮共用底色，正常按钮和展示卡片保留独�
     import {ThemeComponentsContext} from "./theme/components";
     import {Button} from "./primitives/actions";
     import {Surface} from "./primitives/display";
-    const {Group}=liquidGlassComponents;
+    const {Group, FloatingCard}=liquidGlassComponents;
     createRoot(document.getElementById("root")).render(
       <ThemeComponentsContext.Provider value={liquidGlassComponents}>
         <Group aria-label="页面"><Button>上一页</Button><Button variant="secondary">下一页</Button></Group>
@@ -874,6 +875,11 @@ test("按钮组和小按钮共用底色，正常按钮和展示卡片保留独�
         <Button variant="ghost">隐藏</Button>
         <Button disabled>保存</Button>
         <Button size="lg">创建</Button>
+        <Button bare>独立操作</Button>
+        <FloatingCard aria-label="媒体模型" style={{width:240,height:92}}>
+          <Button bare onClick={e => e.currentTarget.setAttribute("aria-pressed", "true")}>视频</Button>
+          <Button bare disabled>手动</Button>
+        </FloatingCard>
         <Surface>内容</Surface>
         <Surface variant="glass" className="overflow-hidden">裁切</Surface>
         <Surface variant="glass" style={{width:210,height:92}}>展示</Surface>
@@ -888,7 +894,14 @@ test("按钮组和小按钮共用底色，正常按钮和展示卡片保留独�
       page.getByRole("button", { name }).locator("canvas"),
     ).toHaveCount(0);
   }
-  for (const name of ["保存", "创建"]) {
+  const media = page.getByLabel("媒体模型");
+  await expect(media).toHaveAttribute("data-glass-ready", "");
+  await expect(media.locator("canvas")).toHaveCount(1);
+  const video = media.getByRole("button", { name: "视频" });
+  await video.press("Enter");
+  await expect(video).toHaveAttribute("aria-pressed", "true");
+  await expect(media.getByRole("button", { name: "手动" })).toBeDisabled();
+  for (const name of ["保存", "创建", "独立操作"]) {
     await expect(page.getByRole("button", { name })).toHaveAttribute(
       "data-glass-ready",
       "",
