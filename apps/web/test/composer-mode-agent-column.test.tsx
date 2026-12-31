@@ -280,3 +280,182 @@ test("已有消息的会话点击其他智能体时不静默覆盖，提示新�
   await user.click(screen.getByRole("button", { name: "新建对话" }));
   expect(onRequestNewChatWithAgent).toHaveBeenCalledWith("opencode:default");
 });
+
+test("单聊智能体列展示支持切换 KenFutWork 模型的待登录智能体，隐藏不可切换的待登录智能体，选中时自动写入 host-provider", async () => {
+  const user = userEvent.setup();
+  surfaceJson.mockImplementation(async (path: string) => {
+    if (path === "/api/permissions/tier") {
+      return { tier: "default", automationTier: "default" };
+    }
+    if (path === "/api/execution-modes") return MODES;
+    if (path.startsWith("/api/execution-modes/")) return { mode: "agent" };
+    if (path === "/api/plugins") {
+      return {
+        plugins: [
+          {
+            name: LOCAL_AGENTS_PLUGIN_BUNDLE_NAME,
+            installed: true,
+            enabled: true,
+          },
+        ],
+      };
+    }
+    return {};
+  });
+
+  const providersWithNeedsLogin = {
+    providers: [
+      PROVIDERS_RESPONSE.providers[0],
+      {
+        id: "kimi:default",
+        agentRef: "kimi:default",
+        providerId: "kimi",
+        displayName: "Kimi Code",
+        iconKind: "kimi",
+        available: false,
+        binaryPath: "C:\\Tools\\kimi.exe",
+        authMode: "native",
+        authModes: ["native", "host-provider"],
+        capabilities: {
+          context: "host",
+          compaction: false,
+          branch: true,
+          subagents: false,
+          nativeTools: true,
+        },
+      },
+      {
+        id: "command-code:default",
+        agentRef: "command-code:default",
+        providerId: "command-code",
+        displayName: "Command Code",
+        iconKind: "command-code",
+        available: false,
+        binaryPath: "D:\\nvm\\v22.20.0\\command-code.cmd",
+        authMode: "native",
+        authModes: ["native"],
+        capabilities: {
+          context: "host",
+          compaction: false,
+          branch: true,
+          subagents: false,
+          nativeTools: true,
+        },
+      },
+    ],
+  };
+
+  let patchedSettingsBody: Record<string, unknown> | null = null;
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/instance/harness-providers")) {
+        return new Response(JSON.stringify(providersWithNeedsLogin), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("/api/instance/settings") && init?.method === "PATCH") {
+        patchedSettingsBody = JSON.parse(String(init.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        return new Response(JSON.stringify({ settings: patchedSettingsBody }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("/api/instance/settings")) {
+        return new Response(
+          JSON.stringify({
+            settings: {
+              defaultModel: "aiping:GLM-5.3-Flash",
+              cliDriverPreferences: {},
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/provider-instances")) {
+        return new Response(
+          JSON.stringify({
+            instances: [
+              {
+                id: "aiping",
+                scope: "local",
+                name: "AiPing",
+                protocol: "openai-compatible",
+                baseUrl: "https://www.aiping.cn/api/v1",
+                configRevision: 1,
+                headerKeys: [],
+                enabled: true,
+                hasCredential: true,
+                models: [
+                  {
+                    id: "GLM-5.3-Flash",
+                    name: "GLM-5.3-Flash",
+                    capability: "chat",
+                    enabled: true,
+                  },
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (
+        url.includes("/api/conversations/sess-needs-login/agent") &&
+        init?.method === "PATCH"
+      ) {
+        return new Response(
+          JSON.stringify({
+            id: "00000000-0000-4000-8000-000000000011",
+            projectId: "00000000-0000-4000-8000-000000000012",
+            title: "新对话",
+            conversationKind: "single",
+            agentRef: "kimi:default",
+            groupAdminAgentRef: null,
+            groupMembers: [],
+            updatedAt: "2026-12-30T00:00:00.000Z",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+
+  const onSelectAgentRef = vi.fn();
+  render(
+    <ModeSwitchHarness
+      sessionId="sess-needs-login"
+      hasMessages={false}
+      selectedAgentRef="first-party"
+      onSelectAgentRef={onSelectAgentRef}
+    />,
+  );
+
+  await openMenu(user);
+  await waitFor(() =>
+    expect(screen.getByRole("group", { name: "智能体" })).toBeTruthy(),
+  );
+  expect(screen.getByText("Kimi Code")).toBeTruthy();
+  expect(screen.getByText("切内置模型")).toBeTruthy();
+  expect(screen.queryByText("Command Code")).toBeNull();
+
+  await user.click(screen.getByRole("menuitemradio", { name: /Kimi Code/ }));
+  await waitFor(() =>
+    expect(onSelectAgentRef).toHaveBeenCalledWith("kimi:default"),
+  );
+  expect(patchedSettingsBody).toEqual({
+    cliDriverPreferences: {
+      kimi: {
+        authMode: "host-provider",
+        providerInstanceId: "aiping",
+        model: "GLM-5.3-Flash",
+      },
+    },
+  });
+});

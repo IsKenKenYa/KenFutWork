@@ -4,7 +4,8 @@ import type {
   GroupMember,
   RegisteredHarnessProviderSummary,
 } from "@kenfutwork/shared";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type {
   AssistantTextRow,
   ReasoningRow,
@@ -13,8 +14,13 @@ import type {
 import { parseMentionMarkdown } from "@zui/mentions/mentionMarkdown";
 import { ConversationUserInputContent } from "@zui/v4/ConversationUserInputContent";
 import { buildConversationTurnWorkSegments } from "@zui/v4/conversationTurnWorkSegments";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GroupChatCreateDialog } from "@/components/workbench/zcode/host/GroupChatCreateDialog";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("智能体团队与卸载后保留历史 UI 校验", () => {
   it("新建群聊弹窗自动隐藏不可用的 Pi 与 Copilot shim", () => {
@@ -95,6 +101,189 @@ describe("智能体团队与卸载后保留历史 UI 校验", () => {
     expect(screen.getByText("DeepSeek Harness")).toBeTruthy();
     expect(screen.queryByText("Pi")).toBeNull();
     expect(screen.queryByText("GitHub Copilot")).toBeNull();
+  });
+
+  it("新建群聊弹窗允许选择可切换 KenFutWork 模型的待登录智能体并在创建前自动切为内置模型", async () => {
+    const user = userEvent.setup();
+    const agents: RegisteredHarnessProviderSummary[] = [
+      {
+        id: "first-party",
+        agentRef: "first-party",
+        providerId: "first-party",
+        displayName: "内置",
+        iconKind: "first-party",
+        available: true,
+        capabilities: {
+          context: "host",
+          compaction: true,
+          branch: true,
+          subagents: true,
+          nativeTools: false,
+        },
+      },
+      {
+        id: "pi-rpc",
+        agentRef: "pi-rpc",
+        providerId: "pi-rpc",
+        displayName: "Pi",
+        iconKind: "pi",
+        available: false,
+        binaryPath: "C:\\Tools\\pi.cmd",
+        authMode: "native",
+        authModes: ["native", "host-provider"],
+        capabilities: {
+          context: "host",
+          compaction: false,
+          branch: true,
+          subagents: false,
+          nativeTools: false,
+        },
+      },
+      {
+        id: "command-code:default",
+        agentRef: "command-code:default",
+        providerId: "command-code",
+        displayName: "Command Code",
+        iconKind: "command-code",
+        available: false,
+        binaryPath: "D:\\nvm\\v22.20.0\\command-code.cmd",
+        authMode: "native",
+        authModes: ["native"],
+        capabilities: {
+          context: "host",
+          compaction: false,
+          branch: true,
+          subagents: false,
+          nativeTools: true,
+        },
+      },
+    ];
+
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        calls.push(`${init?.method ?? "GET"} ${url}`);
+        if (
+          url.includes("/api/instance/settings") &&
+          init?.method === "PATCH"
+        ) {
+          return new Response(JSON.stringify({ settings: {} }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (url.includes("/api/instance/settings")) {
+          return new Response(
+            JSON.stringify({
+              settings: {
+                defaultModel: "aiping:GLM-5.3-Flash",
+                cliDriverPreferences: {},
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/provider-instances")) {
+          return new Response(
+            JSON.stringify({
+              instances: [
+                {
+                  id: "aiping",
+                  scope: "local",
+                  name: "AiPing",
+                  protocol: "openai-compatible",
+                  baseUrl: "https://www.aiping.cn/api/v1",
+                  configRevision: 1,
+                  headerKeys: [],
+                  enabled: true,
+                  hasCredential: true,
+                  models: [
+                    {
+                      id: "GLM-5.3-Flash",
+                      name: "GLM-5.3-Flash",
+                      capability: "chat",
+                      enabled: true,
+                    },
+                  ],
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/instance/harness-providers")) {
+          return new Response(JSON.stringify({ providers: agents }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        if (url.includes("/api/group-chats") && init?.method === "POST") {
+          return new Response(
+            JSON.stringify({
+              id: "00000000-0000-4000-8000-000000000099",
+              projectId: "00000000-0000-4000-8000-000000000098",
+              title: "Pi 联调群",
+              conversationKind: "group",
+              agentRef: null,
+              groupAdminAgentRef: "first-party",
+              groupMembers: [
+                {
+                  agentRef: "first-party",
+                  displayName: "内置",
+                  iconKind: "first-party",
+                  role: "admin",
+                },
+                {
+                  agentRef: "pi-rpc",
+                  displayName: "Pi",
+                  iconKind: "pi",
+                  role: "member",
+                },
+              ],
+              updatedAt: "2026-12-30T00:00:00.000Z",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+
+    const onCreated = vi.fn();
+    render(
+      <GroupChatCreateDialog
+        open
+        agents={agents}
+        onClose={() => {}}
+        onCreated={onCreated}
+      />,
+    );
+    expect(screen.getByText("内置")).toBeTruthy();
+    expect(screen.getByText("Pi")).toBeTruthy();
+    expect(screen.getByText("待登录 · 可切内置模型")).toBeTruthy();
+    expect(screen.queryByText("Command Code")).toBeNull();
+
+    await user.type(screen.getByPlaceholderText("群聊名称"), "Pi 联调群");
+    const checkboxes = screen.getAllByRole("checkbox");
+    const firstBox = checkboxes[0];
+    const secondBox = checkboxes[1];
+    if (!firstBox || !secondBox) throw new Error("缺少成员复选框");
+    await user.click(firstBox);
+    await user.click(secondBox);
+    expect(screen.getByText("创建时切为内置模型")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "创建群聊" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    const patchIdx = calls.findIndex(
+      (c) => c.startsWith("PATCH ") && c.includes("/api/instance/settings"),
+    );
+    const postIdx = calls.findIndex(
+      (c) => c.startsWith("POST ") && c.includes("/api/group-chats"),
+    );
+    expect(patchIdx).toBeGreaterThan(-1);
+    expect(postIdx).toBeGreaterThan(patchIdx);
   });
 
   it("ConversationComposer 在插件卸载/停用时仍读取会话归属真相并禁止续聊", () => {
@@ -326,7 +515,7 @@ describe("智能体团队与卸载后保留历史 UI 校验", () => {
       "utf8",
     );
     expect(panelJs).toContain(
-      "该智能体上游 ACP 协议暂不支持由 KenFutWork 接管模型",
+      "该智能体上游协议暂不支持跳过登录由 KenFutWork 接管模型",
     );
   });
 

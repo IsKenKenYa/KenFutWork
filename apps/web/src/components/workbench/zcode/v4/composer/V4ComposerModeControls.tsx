@@ -21,6 +21,7 @@ import {
   executionModeIcons,
 } from "@zui/host/ExecutionModeChip.js";
 import {
+  notifyAgentsChanged,
   notifyGroupChatsChanged,
   subscribeAgentsChanged,
   useLocalAgentsPluginEnabled,
@@ -35,8 +36,11 @@ import {
 } from "@zui/host/PermissionTierControl.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import {
+  canSwitchNeedsLoginToHostProvider,
+  enableHostProviderForAgent,
   fetchAvailableAgents,
   inferAgentIconKind,
+  isSelectableWorkbenchAgent,
   updateConversationAgent,
 } from "@zui/lib/agentDirectory.js";
 import { AgentIcon } from "@zui/lib/agentIcons.js";
@@ -221,11 +225,17 @@ function V4ComposerModeSwitchImpl({
   const effectiveAgentRef = selectedAgentRef || "first-party";
   const availableAgents = useMemo(
     () =>
-      agents.filter(
-        (entry) =>
-          entry.available !== false ||
-          (entry.agentRef ?? entry.id) === effectiveAgentRef,
-      ),
+      agents
+        .filter(
+          (entry) =>
+            isSelectableWorkbenchAgent(entry) ||
+            (entry.agentRef ?? entry.id) === effectiveAgentRef,
+        )
+        .sort((a, b) => {
+          const rankA = a.available !== false ? 0 : 1;
+          const rankB = b.available !== false ? 0 : 1;
+          return rankA - rankB;
+        }),
     [agents, effectiveAgentRef],
   );
   const hasExternalBinding =
@@ -233,6 +243,30 @@ function V4ComposerModeSwitchImpl({
   const showAgentColumn =
     !isGroupChat &&
     (hasExternalBinding || (pluginEnabled && availableAgents.length > 1));
+
+  const ensureAgentReady = useCallback(
+    async (nextRef: string): Promise<boolean> => {
+      const target = agents.find(
+        (entry) => (entry.agentRef ?? entry.id) === nextRef,
+      );
+      if (!target || !canSwitchNeedsLoginToHostProvider(target)) return true;
+      setAgentSaving(true);
+      try {
+        const switched = await enableHostProviderForAgent(target);
+        if (!switched.ok) {
+          setAgentError(switched.message);
+          return false;
+        }
+        const refreshed = await fetchAvailableAgents(fetch, { refresh: true });
+        if (refreshed.length > 0) setAgents(refreshed);
+        notifyAgentsChanged();
+        return true;
+      } finally {
+        setAgentSaving(false);
+      }
+    },
+    [agents],
+  );
 
   const handleSelectAgent = useCallback(
     async (nextRef: string) => {
@@ -242,6 +276,8 @@ function V4ComposerModeSwitchImpl({
         setAgentBlockedTarget(nextRef);
         return;
       }
+      const ready = await ensureAgentReady(nextRef);
+      if (!ready) return;
       if (sessionId) {
         setAgentSaving(true);
         try {
@@ -262,7 +298,13 @@ function V4ComposerModeSwitchImpl({
       setAgentBlockedTarget(null);
       onSelectAgentRef?.(nextRef);
     },
-    [effectiveAgentRef, hasMessages, onSelectAgentRef, sessionId],
+    [
+      effectiveAgentRef,
+      ensureAgentReady,
+      hasMessages,
+      onSelectAgentRef,
+      sessionId,
+    ],
   );
 
   const permissions = PERMISSION_MENU_TIERS;
@@ -462,6 +504,8 @@ function V4ComposerModeSwitchImpl({
                         const ref = agent.agentRef ?? agent.id;
                         const iconKind =
                           agent.iconKind ?? inferAgentIconKind(ref);
+                        const needsHostSwitch =
+                          canSwitchNeedsLoginToHostProvider(agent);
                         return (
                           <DropdownMenuRadioItem
                             key={ref}
@@ -472,6 +516,11 @@ function V4ComposerModeSwitchImpl({
                               if (hasMessages && ref !== effectiveAgentRef) {
                                 event.preventDefault();
                                 setAgentBlockedTarget(ref);
+                                return;
+                              }
+                              if (needsHostSwitch) {
+                                event.preventDefault();
+                                void handleSelectAgent(ref);
                               }
                             }}
                           >
@@ -483,6 +532,11 @@ function V4ComposerModeSwitchImpl({
                             <span className="min-w-0 truncate">
                               {agent.displayName}
                             </span>
+                            {needsHostSwitch ? (
+                              <span className="ml-auto shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                                切内置模型
+                              </span>
+                            ) : null}
                           </DropdownMenuRadioItem>
                         );
                       })}
@@ -494,12 +548,16 @@ function V4ComposerModeSwitchImpl({
                       {onRequestNewChatWithAgent ? (
                         <button
                           type="button"
-                          className="font-medium underline"
+                          disabled={agentSaving}
+                          className="font-medium underline disabled:opacity-50"
                           onClick={() => {
                             const target = agentBlockedTarget;
-                            setAgentBlockedTarget(null);
-                            onConfigPickerOpenChange("mode", false);
-                            onRequestNewChatWithAgent(target);
+                            void ensureAgentReady(target).then((ok) => {
+                              if (!ok) return;
+                              setAgentBlockedTarget(null);
+                              onConfigPickerOpenChange("mode", false);
+                              onRequestNewChatWithAgent(target);
+                            });
                           }}
                         >
                           新建对话

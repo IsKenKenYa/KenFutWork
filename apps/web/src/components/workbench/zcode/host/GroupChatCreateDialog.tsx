@@ -4,13 +4,20 @@ import type {
   RegisteredHarnessProviderSummary,
 } from "@kenfutwork/shared";
 import {
+  canSwitchNeedsLoginToHostProvider,
   createGroupChat,
+  enableHostProviderForAgent,
+  fetchAvailableAgents,
   inferAgentIconKind,
+  isSelectableWorkbenchAgent,
 } from "@zui/lib/agentDirectory.js";
 import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { notifyGroupChatsChanged } from "./localAgentsPluginState";
+import {
+  notifyAgentsChanged,
+  notifyGroupChatsChanged,
+} from "./localAgentsPluginState";
 
 export function GroupChatCreateDialog({
   open,
@@ -42,7 +49,11 @@ export function GroupChatCreateDialog({
 
   if (!open) return null;
 
-  const selectable = agents.filter((agent) => agent.available !== false);
+  const selectable = agents.filter(isSelectableWorkbenchAgent).sort((a, b) => {
+    const rankA = a.available !== false ? 0 : 1;
+    const rankB = b.available !== false ? 0 : 1;
+    return rankA - rankB;
+  });
 
   const toggleMember = (ref: string) => {
     setSelectedRefs((prev) => {
@@ -70,6 +81,13 @@ export function GroupChatCreateDialog({
     const resolvedAdmin = selectedRefs.includes(adminRef)
       ? adminRef
       : (selectedRefs[0] ?? "");
+    const selectedAgents = selectedRefs
+      .map((ref) =>
+        selectable.find((item) => (item.agentRef ?? item.id) === ref),
+      )
+      .filter((item): item is RegisteredHarnessProviderSummary =>
+        Boolean(item),
+      );
     const members: GroupMember[] = selectedRefs.map((ref) => {
       const info = selectable.find(
         (item) => (item.agentRef ?? item.id) === ref,
@@ -82,6 +100,19 @@ export function GroupChatCreateDialog({
       };
     });
     setSubmitting(true);
+    const toSwitch = selectedAgents.filter(canSwitchNeedsLoginToHostProvider);
+    if (toSwitch.length > 0) {
+      for (const target of toSwitch) {
+        const switched = await enableHostProviderForAgent(target);
+        if (!switched.ok) {
+          setSubmitting(false);
+          setError(switched.message);
+          return;
+        }
+      }
+      await fetchAvailableAgents(fetch, { refresh: true }).catch(() => []);
+      notifyAgentsChanged();
+    }
     const result = await createGroupChat({
       ...(projectId ? { projectId } : {}),
       title: title.trim(),
@@ -151,6 +182,7 @@ export function GroupChatCreateDialog({
             {selectable.map((agent) => {
               const ref = agent.agentRef ?? agent.id;
               const checked = selectedRefs.includes(ref);
+              const needsHostSwitch = canSwitchNeedsLoginToHostProvider(agent);
               return (
                 <div
                   key={ref}
@@ -171,6 +203,13 @@ export function GroupChatCreateDialog({
                     <span className="truncate font-medium">
                       {agent.displayName}
                     </span>
+                    {needsHostSwitch ? (
+                      <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                        {checked
+                          ? "创建时切为内置模型"
+                          : "待登录 · 可切内置模型"}
+                      </span>
+                    ) : null}
                   </label>
                   {checked ? (
                     <button
