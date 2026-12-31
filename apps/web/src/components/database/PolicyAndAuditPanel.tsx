@@ -14,7 +14,7 @@ import {
   type DatabasePermissionPolicy,
   type DatabasePolicyPreset,
 } from "@kenfutwork/shared";
-import { Switch } from "@kenfutwork/ui";
+import { CheckboxInput, Switch } from "@kenfutwork/ui";
 import {
   Bot,
   Check,
@@ -855,10 +855,9 @@ export function AuditLogPanel({
         </Select>
         {connectionId ? (
           <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 px-1 text-muted-foreground select-none">
-            <input
-              type="checkbox"
+            <CheckboxInput
               checked={onlyCurrent}
-              onChange={(e) => setOnlyCurrent(e.target.checked)}
+              onCheckedChange={setOnlyCurrent}
               className="m-0 size-3.5 shrink-0"
             />
             <span className="leading-none">仅看当前连接</span>

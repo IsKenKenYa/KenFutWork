@@ -8,6 +8,7 @@ import {
   type MediaDriverVersion,
   type ProviderInstanceResponse,
 } from "@kenfutwork/shared";
+import { CheckboxInput } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -1200,12 +1201,9 @@ export function MediaDriversPanel({
                   </div>
                 </div>
                 <label className="flex items-center gap-2 pt-1 text-ui-sm text-foreground">
-                  <input
-                    type="checkbox"
+                  <CheckboxInput
                     checked={originsApproved}
-                    onChange={(event) =>
-                      setOriginsApproved(event.target.checked)
-                    }
+                    onCheckedChange={setOriginsApproved}
                   />
                   授权访问以上域名
                 </label>
@@ -1438,14 +1436,12 @@ export function MediaDriversPanel({
                               key={origin}
                               className="flex items-center gap-2 font-mono text-ui-sm wrap-anywhere text-foreground"
                             >
-                              <input
-                                type="checkbox"
+                              <CheckboxInput
                                 disabled={configSaving}
                                 checked={configCredentialOrigins.includes(
                                   origin,
                                 )}
-                                onChange={(event) => {
-                                  const checked = event.target.checked;
+                                onCheckedChange={(checked) => {
                                   if (configError) setConfigError(null);
                                   setConfigCredentialOrigins((prev) =>
                                     checked

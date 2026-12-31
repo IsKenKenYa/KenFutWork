@@ -382,6 +382,63 @@ test("单独替换开关时自动化和常规设置同步变化并保留各自�
   expect(await keepAwake.locator("span").getAttribute("class")).toBe(thumb);
 });
 
+test("表单复选框在经典和玻璃之间保留半选、标签点击、引用与键盘操作", async ({
+  page,
+}) => {
+  await page.addStyleTag({
+    path: fileURLToPath(new URL("styles/themes.css", source)),
+  });
+  await loadRenderer(
+    page,
+    `
+    import { useRef, useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { CheckboxInput, ThemeComponentsContext } from "@kenfutwork/ui";
+    import { liquidGlassComponents } from "@kenfutwork/ui/liquid-glass";
+    function Options() {
+      const [value, setValue] = useState("indeterminate");
+      const [changes, setChanges] = useState(0);
+      const [glass, setGlass] = useState(false);
+      const ref = useRef(null);
+      return <ThemeComponentsContext value={glass ? { Checkbox: liquidGlassComponents.Checkbox } : {}}>
+        <form>
+          <label><CheckboxInput ref={ref} checked={value} onCheckedChange={checked => {
+            setValue(checked);
+            setChanges(n => n + 1);
+          }} /><span>全选</span></label>
+          <output>{changes}</output>
+          <button type="button" onClick={() => setGlass(v => !v)}>切换</button>
+          <button type="button" onClick={() => ref.current.focus()}>定位</button>
+        </form>
+      </ThemeComponentsContext>;
+    }
+    createRoot(document.body).render(<Options />);
+  `,
+  );
+  const field = page.getByRole("checkbox", { name: "全选" });
+  const swap = page.getByRole("button", { name: "切换" });
+  const focus = page.getByRole("button", { name: "定位" });
+  await expect(field).toHaveJSProperty("indeterminate", true);
+  await swap.click();
+  await expect(field).toHaveAttribute("aria-checked", "mixed");
+  await expect(field.locator("canvas")).toHaveAttribute("data-glass-ready", "");
+  await page.getByText("全选", { exact: true }).click();
+  await expect(field).toBeChecked();
+  await expect(page.locator("output")).toHaveText("1");
+  await focus.click();
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(field).not.toBeChecked();
+  await expect(page.locator("output")).toHaveText("2");
+  await swap.click();
+  await expect(field).toHaveJSProperty("indeterminate", false);
+  await focus.click();
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(field).toBeChecked();
+  await expect(page.locator("output")).toHaveText("3");
+});
+
 test("剪辑滑块保留小数步长和零长度区间", async ({ page }) => {
   await page.addStyleTag({
     path: fileURLToPath(new URL("styles/themes.css", source)),

@@ -10,7 +10,7 @@ import {
   type DatabaseEngine,
   type DatabaseEnvironment,
 } from "@kenfutwork/shared";
-import { OptionSelect } from "@kenfutwork/ui";
+import { CheckboxInput, OptionSelect } from "@kenfutwork/ui";
 import {
   AlertCircle,
   CheckCircle2,
@@ -945,22 +945,18 @@ export function ConnectionFormDialog({
                 {showSsl ? (
                   <div className="space-y-2 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
                     <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
+                      <CheckboxInput
                         checked={sslEnabled}
-                        onChange={(e) => setSslEnabled(e.target.checked)}
+                        onCheckedChange={setSslEnabled}
                       />
                       启用 SSL/TLS 连接
                     </label>
                     {sslEnabled ? (
                       <>
                         <label className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
+                          <CheckboxInput
                             checked={sslRejectUnauthorized}
-                            onChange={(e) =>
-                              setSslRejectUnauthorized(e.target.checked)
-                            }
+                            onCheckedChange={setSslRejectUnauthorized}
                           />
                           严格校验服务端证书 (rejectUnauthorized)
                         </label>
@@ -1002,10 +998,9 @@ export function ConnectionFormDialog({
                 {showSsh ? (
                   <div className="space-y-2.5 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
                     <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
+                      <CheckboxInput
                         checked={sshEnabled}
-                        onChange={(e) => setSshEnabled(e.target.checked)}
+                        onCheckedChange={setSshEnabled}
                       />
                       通过 SSH 跳板机转发连接目标数据库
                     </label>

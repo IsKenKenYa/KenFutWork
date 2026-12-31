@@ -1,9 +1,11 @@
+import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type {
   GroupMember,
   RegisteredHarnessProviderSummary,
 } from "@kenfutwork/shared";
+import { COMPONENT_THEMES, ThemeComponentsContext } from "@kenfutwork/ui";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
@@ -23,7 +25,7 @@ afterEach(() => {
 });
 
 describe("智能体团队与卸载后保留历史 UI 校验", () => {
-  it("新建群聊弹窗自动隐藏不可用的 Pi 与 Copilot shim", () => {
+  it("新建群聊只显示可选成员，切换控件后保留名称与所选成员", async () => {
     const agents: RegisteredHarnessProviderSummary[] = [
       {
         id: "first-party",
@@ -89,18 +91,52 @@ describe("智能体团队与卸载后保留历史 UI 校验", () => {
         },
       },
     ];
-    render(
+    const dialog = (
       <GroupChatCreateDialog
         open
         agents={agents}
         onClose={() => {}}
         onCreated={() => {}}
-      />,
+      />
+    );
+    const view = render(
+      <ThemeComponentsContext value={{}}>{dialog}</ThemeComponentsContext>,
+    );
+    // 弹窗在侧栏滚动区域外显示，否则中心位置的控件会被判定为不可见。
+    expect(view.container).not.toContainElement(
+      screen.getByRole("dialog", { name: "新建群聊" }),
     );
     expect(screen.getByText("内置")).toBeTruthy();
     expect(screen.getByText("DeepSeek Harness")).toBeTruthy();
     expect(screen.queryByText("Pi")).toBeNull();
     expect(screen.queryByText("GitHub Copilot")).toBeNull();
+    const user = userEvent.setup();
+    const title = () => screen.getByRole("textbox", { name: "群聊名称" });
+    const member = () => screen.getByRole("checkbox", { name: /内置/ });
+    expect(member()).toBeInstanceOf(HTMLInputElement);
+    await user.type(title(), "方案讨论");
+    await user.click(screen.getByText("内置"));
+    expect(member()).toBeChecked();
+    const glass = COMPONENT_THEMES.find((item) => item.id === "liquid-glass");
+    if (!glass) throw new Error("未登记液态玻璃");
+    view.rerender(
+      <ThemeComponentsContext value={await glass.load()}>
+        {dialog}
+      </ThemeComponentsContext>,
+    );
+    expect(title()).toHaveValue("方案讨论");
+    expect(title().parentElement).toHaveAttribute("data-glass-host");
+    expect(member().querySelector("canvas[data-glass-control]")).not.toBeNull();
+    expect(member()).toBeChecked();
+    view.rerender(
+      <ThemeComponentsContext value={{}}>{dialog}</ThemeComponentsContext>,
+    );
+    expect(member()).toBeInstanceOf(HTMLInputElement);
+    expect(member()).toBeChecked();
+    expect(title()).toHaveValue("方案讨论");
+    member().focus();
+    await user.keyboard(" ");
+    expect(member()).not.toBeChecked();
   });
 
   it("新建群聊弹窗允许选择可切换 KenFutWork 模型的待登录智能体并在创建前自动切为内置模型", async () => {

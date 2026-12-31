@@ -6,7 +6,7 @@ import type {
   CanvasStoreApi,
   NodeRegistry,
 } from "@kenfut/canvas";
-import { OptionSelect } from "@kenfutwork/ui";
+import { CheckboxInput, OptionSelect } from "@kenfutwork/ui";
 import {
   Box,
   Clapperboard,
@@ -447,10 +447,9 @@ export function CanvasListView(props: CanvasListViewProps) {
           >
             <div className="flex items-center gap-3">
               <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
+                <CheckboxInput
                   checked={allFilteredSelected}
-                  onChange={toggleSelectAllFiltered}
+                  onCheckedChange={toggleSelectAllFiltered}
                   aria-label="全选当前列表"
                 />
                 <span>已选 {validSelectedIds.length} 项</span>
@@ -622,10 +621,9 @@ export function CanvasListView(props: CanvasListViewProps) {
                             : "absolute top-2.5 left-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border/50 bg-background/75 opacity-60 backdrop-blur-sm transition-opacity group-hover:opacity-100"
                         }
                       >
-                        <input
-                          type="checkbox"
+                        <CheckboxInput
                           checked={checked}
-                          onChange={() => toggleSelect(node.id)}
+                          onCheckedChange={() => toggleSelect(node.id)}
                           aria-label={`选择节点 ${title}`}
                           className="h-3.5 w-3.5 cursor-pointer accent-primary"
                         />

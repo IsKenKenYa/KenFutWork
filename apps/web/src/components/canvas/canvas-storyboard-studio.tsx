@@ -10,7 +10,7 @@ import {
   type KenFutCanvasHostAdapter,
   type NodeOutputItem,
 } from "@kenfut/canvas";
-import { OptionSelect } from "@kenfutwork/ui";
+import { CheckboxInput, OptionSelect } from "@kenfutwork/ui";
 import {
   ArrowDown,
   ArrowUp,
@@ -648,11 +648,10 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
 
         <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
           <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
-            <input
-              type="checkbox"
+            <CheckboxInput
               checked={includeVideoNodes}
               data-testid="storyboard-include-video"
-              onChange={(event) => setIncludeVideoNodes(event.target.checked)}
+              onCheckedChange={setIncludeVideoNodes}
               className="h-3.5 w-3.5 rounded border-input accent-primary"
             />
             <span>同步视频节点</span>

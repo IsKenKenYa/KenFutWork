@@ -3,6 +3,7 @@ import type {
   GroupMember,
   RegisteredHarnessProviderSummary,
 } from "@kenfutwork/shared";
+import { CheckboxInput, Input, SurfaceDecoration } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   canSwitchNeedsLoginToHostProvider,
@@ -15,6 +16,7 @@ import {
 import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   notifyAgentsChanged,
   notifyGroupChatsChanged,
@@ -133,7 +135,7 @@ export function GroupChatCreateDialog({
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -144,9 +146,11 @@ export function GroupChatCreateDialog({
       }}
     >
       <form
+        data-slot="dialog-content"
         onSubmit={(event) => void handleSubmit(event)}
         className="w-full max-w-md space-y-4 rounded-xl border border-border bg-background p-5 shadow-xl"
       >
+        <SurfaceDecoration kind="panel" />
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-foreground">新建群聊</h2>
           <Button
@@ -162,7 +166,8 @@ export function GroupChatCreateDialog({
 
         <label className="block space-y-1.5">
           <span className="text-xs font-medium text-foreground">群聊名称</span>
-          <input
+          <Input
+            unstyled
             type="text"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
@@ -191,10 +196,9 @@ export function GroupChatCreateDialog({
                   className="flex items-center justify-between gap-2 px-3 py-2 transition-colors hover:bg-muted/60"
                 >
                   <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-xs text-foreground">
-                    <input
-                      type="checkbox"
+                    <CheckboxInput
                       checked={checked}
-                      onChange={() => toggleMember(ref)}
+                      onCheckedChange={() => toggleMember(ref)}
                       className="size-3.5 accent-foreground"
                     />
                     <AgentIcon
@@ -261,6 +265,7 @@ export function GroupChatCreateDialog({
           </Button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

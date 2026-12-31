@@ -88,6 +88,7 @@ export {
 } from "./primitives/display.js";
 export {
   Checkbox,
+  CheckboxInput,
   FormField,
   type FormFieldProps,
   Input,

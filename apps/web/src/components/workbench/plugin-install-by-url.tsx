@@ -1,6 +1,7 @@
 "use client";
 
 import type { CompatReport, PluginBundleManifest } from "@kenfutwork/shared";
+import { CheckboxInput } from "@kenfutwork/ui";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -176,10 +177,9 @@ export function PluginInstallByUrl({
           <CompatReportView report={report} />
           {hasLifecycleIssue(report) ? (
             <label className="flex items-start gap-2 text-xs">
-              <input
-                type="checkbox"
+              <CheckboxInput
                 checked={allowScripts}
-                onChange={(event) => setAllowScripts(event.target.checked)}
+                onCheckedChange={setAllowScripts}
                 className="mt-0.5"
                 data-testid="allow-lifecycle"
               />

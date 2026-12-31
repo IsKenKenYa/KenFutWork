@@ -6,6 +6,7 @@ import type {
   ProviderInstanceResponse,
   ProviderModelDiscoverResponse,
 } from "@kenfutwork/shared";
+import { CheckboxInput } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -523,10 +524,9 @@ export function MagpieConnectPanel({
           </span>
           {removedFromMagpieCount > 0 ? (
             <label className="flex items-center gap-1.5 text-ui-base text-foreground-subtle">
-              <input
-                type="checkbox"
+              <CheckboxInput
                 checked={pruneRemoved}
-                onChange={(event) => setPruneRemoved(event.target.checked)}
+                onCheckedChange={setPruneRemoved}
               />
               清理已下线 ({removedFromMagpieCount})
             </label>

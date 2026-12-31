@@ -11,6 +11,7 @@ import {
   workHostEditorsResponseSchema,
   workOfficeToolsResponseSchema,
 } from "@kenfutwork/shared";
+import { CheckboxInput } from "@kenfutwork/ui";
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -389,17 +390,16 @@ export function WorkOfficeSetupDialog({ enabled }: { enabled: boolean }) {
                             disabled ? "cursor-not-allowed opacity-50" : ""
                           }`}
                         >
-                          <input
-                            type="checkbox"
+                          <CheckboxInput
                             checked={
                               editor.installed ||
                               Boolean(selectedEditors[editor.id])
                             }
                             disabled={disabled}
-                            onChange={(event) =>
+                            onCheckedChange={(checked) =>
                               setSelectedEditors((current) => ({
                                 ...current,
-                                [editor.id]: event.target.checked,
+                                [editor.id]: checked,
                               }))
                             }
                           />
@@ -431,14 +431,13 @@ export function WorkOfficeSetupDialog({ enabled }: { enabled: boolean }) {
                         disabled ? "cursor-not-allowed opacity-50" : ""
                       }`}
                     >
-                      <input
-                        type="checkbox"
+                      <CheckboxInput
                         checked={tool.installed || Boolean(selected[id])}
                         disabled={disabled}
-                        onChange={(event) =>
+                        onCheckedChange={(checked) =>
                           setSelected((current) => ({
                             ...current,
-                            [id]: event.target.checked,
+                            [id]: checked,
                           }))
                         }
                       />

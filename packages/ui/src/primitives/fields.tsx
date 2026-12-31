@@ -1,5 +1,6 @@
 "use client";
 
+import { useComposedRefs } from "@radix-ui/react-compose-refs";
 import { cva, type VariantProps } from "class-variance-authority";
 import { CheckIcon } from "lucide-react";
 import {
@@ -239,5 +240,46 @@ export function Checkbox({
         <CheckIcon aria-hidden="true" className="size-3 stroke-[2.5]" />
       </Control.Indicator>
     </Control.Root>
+  );
+}
+
+/** 与 OptionSelect 一样，经典表单保留原生输入框和浏览器的选中样式。 */
+export function CheckboxInput({
+  checked,
+  onCheckedChange,
+  ref,
+  ...props
+}: React.AriaAttributes & {
+  id?: string;
+  className?: string;
+  disabled?: boolean;
+  checked: boolean | "indeterminate";
+  onCheckedChange: (checked: boolean) => void;
+  ref?: React.Ref<HTMLInputElement | HTMLButtonElement>;
+}) {
+  const { Checkbox: themed } = useThemeComponents();
+  const controlRef = useComposedRefs(ref, (node) => {
+    if (node instanceof HTMLInputElement) {
+      node.indeterminate = checked === "indeterminate";
+    }
+  });
+  if (themed) {
+    return (
+      <Checkbox
+        {...props}
+        ref={controlRef}
+        checked={checked}
+        onCheckedChange={(value) => onCheckedChange(value === true)}
+      />
+    );
+  }
+  return (
+    <input
+      {...props}
+      ref={controlRef}
+      type="checkbox"
+      checked={checked === true}
+      onChange={(event) => onCheckedChange(event.currentTarget.checked)}
+    />
   );
 }

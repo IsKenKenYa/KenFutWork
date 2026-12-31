@@ -4,6 +4,7 @@ import type {
   DatabaseConnectionSummary,
   DatabaseTableDetailResponse,
 } from "@kenfutwork/shared";
+import { CheckboxInput } from "@kenfutwork/ui";
 import {
   Check,
   Code2,
@@ -801,15 +802,12 @@ export function TableStructureDesigner({
                           />
                         </td>
                         <td className="px-2 py-1.5 text-center">
-                          <input
-                            type="checkbox"
+                          <CheckboxInput
                             disabled={isDeleted || col.isPrimaryKey}
                             aria-label={`列 ${col.name || index + 1} 可空`}
                             checked={col.nullable}
-                            onChange={(e) =>
-                              updateColumn(col.id, {
-                                nullable: e.target.checked,
-                              })
+                            onCheckedChange={(nullable) =>
+                              updateColumn(col.id, { nullable })
                             }
                             className="size-3.5 accent-primary"
                           />
@@ -987,15 +985,12 @@ export function TableStructureDesigner({
                             )}
                           </td>
                           <td className="px-2 py-1.5 text-center">
-                            <input
-                              type="checkbox"
+                            <CheckboxInput
                               disabled={isPrimary || isDeleted}
                               aria-label={`索引 ${idx.name || i + 1} 唯一`}
                               checked={idx.unique}
-                              onChange={(e) =>
-                                updateIndex(idx.id, {
-                                  unique: e.target.checked,
-                                })
+                              onCheckedChange={(unique) =>
+                                updateIndex(idx.id, { unique })
                               }
                               className="size-3.5 accent-primary"
                             />
